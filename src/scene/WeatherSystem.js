@@ -4,7 +4,7 @@ export const WEATHER_MODES = ['clear', 'dust', 'mist', 'drizzle'];
 
 export function normalizeWeatherMode(id) {
   if (WEATHER_MODES.includes(id)) return id;
-  return 'dust';
+  return 'clear';
 }
 
 export function getNextWeatherMode(current) {
@@ -36,10 +36,10 @@ export const WEATHER_LIGHTING_PRESETS = {
     bgMix: 0.0,
     fogTint: 0xffffff,
     fogMix: 0.0,
-    fogDensityMult: 0.88,
+    fogDensityMult: 1.0,
     fogDensityAdd: 0.0,
-    envIntensityMult: 1.02,
-    exposureOffset: 0.02,
+    envIntensityMult: 1.0,
+    exposureOffset: 0.0,
     dustWeight: 0.0,
     mistWeight: 0.0,
     drizzleWeight: 0.0,
@@ -141,8 +141,8 @@ export function buildWeatherSystem(scene) {
   const weatherGroup = new THREE.Group();
   weatherGroup.name = 'WeatherParticlesGroup';
 
-  let currentWeather = 'dust';
-  let dustAlpha = 1.0;
+  let currentWeather = 'clear';
+  let dustAlpha = 0.0;
   let mistAlpha = 0.0;
   let drizzleAlpha = 0.0;
   let globalVisible = true;

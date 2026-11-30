@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Ghost, Volume2, VolumeX } from 'lucide-react';
+import { Ghost, Sun, Volume2, VolumeX } from 'lucide-react';
 import {
   BodyKitSpec,
   MapSpec,
   RaceModeId,
   RaceTelemetry,
+  SeasonMode,
+  TimeOfDayMode,
   formatRaceTime,
 } from '../types/game';
 
@@ -41,6 +43,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     drift: false,
     nitro: false,
   });
+  const [stylePanelOpen, setStylePanelOpen] = useState(false);
+  const activeSeason: SeasonMode = telemetry.season || 'summer';
+  const activeTimeOfDay: TimeOfDayMode = telemetry.timeOfDay || 'day';
 
   // Clear all touch controls when unmounting
   useEffect(() => {
@@ -71,7 +76,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const isShockwave = Boolean(telemetry.shockwaveActive);
   const isSlipstreaming = Boolean(telemetry.slipstreamActive);
   const autoGasEnabled = telemetry.autoGas ?? true;
-  const isHighSpeed = telemetry.speedKmh >= 85 || isBoosting;
   const driftCharge = telemetry.driftCharge ?? 0;
   const driftBoostTier =
     telemetry.driftBoostTier ??
@@ -124,35 +128,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
       }}
     >
-      {/* NEON ARCADE SPEED LINES OVERLAY (High Speed >= 85 KM/H or Turbo/Shockwave Boost) */}
-      {isHighSpeed && (
-        <div
-          className="fixed inset-0 pointer-events-none z-0 transition-opacity duration-200"
-          style={{
-            opacity: isShockwave ? 0.95 : isBoosting ? 0.85 : Math.min(0.55, (telemetry.speedKmh - 80) / 45),
-            background: isShockwave
-              ? 'radial-gradient(circle at 50% 50%, transparent 52%, rgba(232, 121, 249, 0.28) 84%, rgba(168, 85, 247, 0.48) 100%)'
-              : isBoosting
-                ? 'radial-gradient(circle at 50% 50%, transparent 56%, rgba(0, 240, 255, 0.22) 86%, rgba(56, 189, 248, 0.42) 100%)'
-                : 'radial-gradient(circle at 50% 50%, transparent 64%, rgba(0, 240, 255, 0.12) 90%, rgba(251, 191, 36, 0.22) 100%)',
-          }}
-        >
-          {/* Left & Right Neon Velocity Streaks */}
-          <div className="absolute inset-y-8 left-2 w-16 flex flex-col justify-around opacity-80">
-            <div className="h-[2px] w-14 bg-gradient-to-r from-cyan-400 to-transparent animate-pulse" />
-            <div className="h-[2px] w-10 bg-gradient-to-r from-fuchsia-400 to-transparent" />
-            <div className="h-[2px] w-16 bg-gradient-to-r from-cyan-300 to-transparent animate-pulse" />
-            <div className="h-[2px] w-12 bg-gradient-to-r from-sky-400 to-transparent" />
-          </div>
-          <div className="absolute inset-y-8 right-2 w-16 flex flex-col justify-around items-end opacity-80">
-            <div className="h-[2px] w-14 bg-gradient-to-l from-cyan-400 to-transparent animate-pulse" />
-            <div className="h-[2px] w-10 bg-gradient-to-l from-fuchsia-400 to-transparent" />
-            <div className="h-[2px] w-16 bg-gradient-to-l from-cyan-300 to-transparent animate-pulse" />
-            <div className="h-[2px] w-12 bg-gradient-to-l from-sky-400 to-transparent" />
-          </div>
-        </div>
-      )}
-
       {/* FLOATING 3D-PROJECTED RIVAL NAME & DISTANCE TAGS (VIPER, KIRA, REAPER) */}
       {activeModeId !== 'time_attack' &&
         telemetry.countdownStep === 0 &&
@@ -275,6 +250,78 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           >
             {autoGasEnabled ? 'AUTO' : 'PEDAL'}
           </button>
+
+          {/* SlowRoads Live Season & Time-of-Day Style Toggle */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setStylePanelOpen((v) => !v);
+              }}
+              style={{ touchAction: 'manipulation' }}
+              title="Switch Season & Time of Day"
+              aria-label="Switch Season and Time of Day"
+              className={`h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg sm:rounded-xl border flex items-center gap-1 font-['Orbitron'] italic font-extrabold text-[8px] sm:text-[9px] tracking-wider uppercase cursor-pointer shadow-lg active:scale-95 transition-colors whitespace-nowrap ${
+                stylePanelOpen
+                  ? 'bg-cyan-950/90 border-cyan-400 text-cyan-200'
+                  : 'bg-slate-950/80 border-white/25 text-slate-100'
+              }`}
+            >
+              <Sun className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
+              <span>STYLE</span>
+            </button>
+
+            {stylePanelOpen && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute left-0 top-9 sm:top-10 z-50 w-56 sm:w-64 rounded-xl bg-slate-950/95 border border-white/20 p-2.5 shadow-2xl flex flex-col gap-2"
+              >
+                <div>
+                  <div className="text-[8px] font-['Orbitron'] tracking-widest text-slate-400 uppercase mb-1">
+                    Season
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(['spring', 'summer', 'autumn', 'winter'] as SeasonMode[]).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => window.__theRaceEngine?.setSeason?.(s)}
+                        className={`py-1 rounded-md text-[8px] sm:text-[9px] font-['Orbitron'] font-bold uppercase cursor-pointer border transition-colors ${
+                          activeSeason === s
+                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                            : 'bg-slate-900 border-white/10 text-slate-300 hover:border-white/30'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[8px] font-['Orbitron'] tracking-widest text-slate-400 uppercase mb-1">
+                    Time of Day
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(['dawn', 'day', 'sunset', 'night'] as TimeOfDayMode[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => window.__theRaceEngine?.setTimeOfDay?.(t)}
+                        className={`py-1 rounded-md text-[8px] sm:text-[9px] font-['Orbitron'] font-bold uppercase cursor-pointer border transition-colors ${
+                          activeTimeOfDay === t
+                            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                            : 'bg-slate-900 border-white/10 text-slate-300 hover:border-white/30'
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Optional Personal Best Ghost Car Toggle in Circuit Mode */}
           {activeModeId === 'circuit' && telemetry.hasGhostPb && (

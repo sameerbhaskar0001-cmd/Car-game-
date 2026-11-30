@@ -16,12 +16,12 @@ const HDRI_URLS = {
 };
 
 const BASE_ENV_INTENSITY = {
-  coast: 1.05,
-  city: 1.18,
-  canyon: 1.02,
-  drift: 1.10,
-  desert: 1.08,
-  forest: 1.04,
+  coast: 0.68,
+  city: 0.72,
+  canyon: 0.64,
+  drift: 0.62,
+  desert: 0.68,
+  forest: 0.65,
 };
 
 export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = null) {
@@ -35,14 +35,13 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
   const pmremCache = new Map();
   const inflight = new Map();
   let activeMapId = null;
-  let activeWeather = 'sunny';
+  let activeWeather = 'clear';
   let disposed = false;
 
   function computeIntensity(mapId, weather) {
-    const base = BASE_ENV_INTENSITY[mapId] ?? 1.05;
-    if (weather === 'rain') return base * 0.94;
-    if (weather === 'night') return base * 0.88;
-    if (weather === 'fog') return base * 0.84;
+    const base = BASE_ENV_INTENSITY[mapId] ?? 0.66;
+    if (weather === 'drizzle' || weather === 'rain') return base * 0.85;
+    if (weather === 'mist' || weather === 'fog') return base * 0.88;
     return base;
   }
 

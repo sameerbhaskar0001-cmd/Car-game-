@@ -52,46 +52,46 @@ export function buildMicroKart() {
     metalness: 0.05,
   });
 
-  // Soft multi-layered local contact-shadow decal directly under the kart chassis & 4 tires
-  // Positioned at Y = 0.00072m (0.42mm in 0.58x world space) with polygonOffset -8 so it always
-  // renders cleanly above the crowned CoasterRoadwayMesh surface without depth-buffer occlusion.
+  // Soft pitch-black radial contact shadow directly under the car chassis & 4 tires
+  // Parented to kartRoot (road-surface plane) with transparent: true, depthWrite: false, polygonOffset -2
+  // so it stays 100% glued flat to the asphalt even when chassisGroup rolls, squats, or dives on springs.
   const shadowCanvas = document.createElement('canvas');
   shadowCanvas.width = 256;
   shadowCanvas.height = 256;
   const sCtx = shadowCanvas.getContext('2d');
   sCtx.clearRect(0, 0, 256, 256);
 
-  // 1. Wide soft ambient-occlusion penumbra across the entire kart footprint
+  // 1. Soft radial ambient-occlusion penumbra tightly fitted around the car chassis footprint
   sCtx.save();
   sCtx.translate(128, 128);
-  sCtx.scale(0.86, 1.08);
-  const penumbraGrad = sCtx.createRadialGradient(0, 0, 14, 0, 0, 112);
-  penumbraGrad.addColorStop(0.0, 'rgba(2, 2, 5, 0.92)');
-  penumbraGrad.addColorStop(0.48, 'rgba(3, 3, 7, 0.76)');
-  penumbraGrad.addColorStop(0.76, 'rgba(5, 5, 10, 0.34)');
-  penumbraGrad.addColorStop(1.0, 'rgba(6, 6, 12, 0.0)');
+  sCtx.scale(0.82, 1.08);
+  const penumbraGrad = sCtx.createRadialGradient(0, 0, 12, 0, 0, 112);
+  penumbraGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.96)');
+  penumbraGrad.addColorStop(0.46, 'rgba(0, 0, 2, 0.84)');
+  penumbraGrad.addColorStop(0.76, 'rgba(1, 1, 4, 0.38)');
+  penumbraGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
   sCtx.fillStyle = penumbraGrad;
   sCtx.beginPath();
   sCtx.arc(0, 0, 112, 0, Math.PI * 2);
   sCtx.fill();
   sCtx.restore();
 
-  // 2. Deep under-chassis floorpan, nose splitter & rear diffuser umbra core
+  // 2. Pitch-black under-chassis floorpan, nose splitter & rear diffuser umbra core
   sCtx.save();
   sCtx.translate(128, 128);
   sCtx.scale(0.58, 0.92);
-  const coreGrad = sCtx.createRadialGradient(0, 0, 10, 0, 0, 96);
-  coreGrad.addColorStop(0.0, 'rgba(1, 1, 3, 0.96)');
-  coreGrad.addColorStop(0.62, 'rgba(2, 2, 5, 0.88)');
-  coreGrad.addColorStop(0.88, 'rgba(4, 4, 8, 0.38)');
-  coreGrad.addColorStop(1.0, 'rgba(4, 4, 8, 0.0)');
+  const coreGrad = sCtx.createRadialGradient(0, 0, 8, 0, 0, 96);
+  coreGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.99)');
+  coreGrad.addColorStop(0.64, 'rgba(0, 0, 2, 0.92)');
+  coreGrad.addColorStop(0.88, 'rgba(0, 0, 3, 0.44)');
+  coreGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
   sCtx.fillStyle = coreGrad;
   sCtx.beginPath();
   sCtx.arc(0, 0, 96, 0, Math.PI * 2);
   sCtx.fill();
   sCtx.restore();
 
-  // 3. Four dark elliptical wheel-contact shadow blobs at (±0.32, ±0.28) in UV space
+  // 3. Four pitch-black elliptical tire contact patch shadows at (±0.28, ±0.23) in UV space
   for (const [wx, wz] of [
     [-0.28, -0.22],
     [+0.28, -0.22],
@@ -104,9 +104,9 @@ export function buildMicroKart() {
     sCtx.translate(cx, cy);
     sCtx.scale(0.82, 1.28);
     const wGrad = sCtx.createRadialGradient(0, 0, 4, 0, 0, 34);
-    wGrad.addColorStop(0.0, 'rgba(1, 1, 3, 0.95)');
-    wGrad.addColorStop(0.55, 'rgba(2, 2, 5, 0.72)');
-    wGrad.addColorStop(1.0, 'rgba(4, 4, 8, 0.0)');
+    wGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.98)');
+    wGrad.addColorStop(0.58, 'rgba(0, 0, 2, 0.78)');
+    wGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     sCtx.fillStyle = wGrad;
     sCtx.beginPath();
     sCtx.arc(0, 0, 34, 0, Math.PI * 2);
@@ -116,19 +116,21 @@ export function buildMicroKart() {
 
   const kartShadowTex = new THREE.CanvasTexture(shadowCanvas);
   const kartShadowQuad = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.0175, 0.0240),
+    new THREE.PlaneGeometry(0.0158, 0.0236),
     new THREE.MeshBasicMaterial({
       map: kartShadowTex,
       transparent: true,
-      opacity: 0.90,
+      opacity: 0.94,
       depthWrite: false,
+      fog: false,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
   kartShadowQuad.rotation.x = -Math.PI / 2;
-  kartShadowQuad.position.set(0, 0.00002, -0.0002);
+  kartShadowQuad.position.set(0, 0.00008, -0.0001);
+  kartShadowQuad.renderOrder = 1;
   kartShadowQuad.castShadow = false;
   kartShadowQuad.receiveShadow = false;
   kartRoot.add(kartShadowQuad);
@@ -399,19 +401,70 @@ export function buildMicroKart() {
   const wheelMeshes = [];
 
   // -------------------------------------------------------------------------
-  // 3. TWIN FORWARD-FACING 3D SPOTLIGHT HEADLIGHTS (Crucial for Neon City & Canyon)
+  // 3. TWIN FORWARD-FACING 3D SPOTLIGHT HEADLIGHTS + SOFT VOLUMETRIC BEAMS
+  //    Illuminates the wide asphalt & rolling hills during Dawn, Sunset & Night!
   // -------------------------------------------------------------------------
   const headlightLensGeo = new THREE.BoxGeometry(0.0016, 0.0006, 0.0004);
   const headlightLensMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    emissive: new THREE.Color(0xe0f2fe),
+    emissive: new THREE.Color(0xfff5dd),
     emissiveIntensity: 2.2,
     roughness: 0.08,
     toneMapped: false,
   });
 
+  // Soft volumetric headlight beam cone shader (zero hard edges, additive warm-white glow)
+  const beamConeLength = 0.056;
+  const beamConeGeo = new THREE.CylinderGeometry(0.0009, 0.0115, beamConeLength, 14, 1, true);
+  beamConeGeo.rotateX(-Math.PI / 2);
+  beamConeGeo.translate(0, 0, beamConeLength * 0.5);
+
+  const headlightBeamMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uIntensity: { value: 0.0 },
+      uColor: { value: new THREE.Color(0xfff1d6) },
+    },
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uIntensity;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      varying vec3 vNormal;
+      varying vec3 vViewDir;
+      void main() {
+        // vUv.y = 1 near car nose, 0 at far cone end
+        float axial = smoothstep(0.0, 0.85, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
+        float edgeSoft = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 2.1);
+        float alpha = clamp(axial * edgeSoft * uIntensity * 0.11, 0.0, 0.14);
+        if (alpha < 0.004) discard;
+        gl_FragColor = vec4(uColor * (0.85 + 0.35 * vUv.y), alpha);
+      }
+    `,
+  });
+
   const headlightSpotLights = [];
+  const headlightBeamCones = [];
   const headlightLenses = [];
+  let targetHeadlightLevel = 0.0;
+  let currentHeadlightLevel = 0.0;
+
   for (const hx of [-0.0033, 0.0033]) {
     const lensMesh = new THREE.Mesh(headlightLensGeo, headlightLensMat);
     lensMesh.position.set(hx, 0.0028, 0.0098);
@@ -421,15 +474,52 @@ export function buildMicroKart() {
     headlightLenses.push(lensMesh);
 
     const targetObj = new THREE.Object3D();
-    targetObj.position.set(hx * 1.15, 0.0018, 0.22);
+    // Aim gently down the road ahead so Night headlights illuminate the asphalt cleanly without a bright close blob
+    targetObj.position.set(hx * 1.35, -0.0022, 0.22);
     chassisGroup.add(targetObj);
 
-    const spot = new THREE.SpotLight(0xf0f9ff, 0.0, 0.24, Math.PI * 0.22, 0.98, 2.0);
-    spot.position.set(hx, 0.0046, 0.0092);
+    const spot = new THREE.SpotLight(0xfff6e8, 0.0, 0.44, Math.PI * 0.24, 0.88, 1.45);
+    spot.position.set(hx, 0.0044, 0.0096);
     spot.target = targetObj;
+    spot.castShadow = false;
     spot.visible = false;
     chassisGroup.add(spot);
     headlightSpotLights.push(spot);
+
+    const beamMesh = new THREE.Mesh(beamConeGeo, headlightBeamMat);
+    beamMesh.position.set(hx * 0.95, 0.0031, 0.0096);
+    beamMesh.rotation.x = 0.045;
+    beamMesh.rotation.y = hx > 0 ? 0.030 : -0.030;
+    beamMesh.visible = false;
+    beamMesh.renderOrder = 3;
+    chassisGroup.add(beamMesh);
+    headlightBeamCones.push(beamMesh);
+  }
+
+  function applyHeadlightVisualState() {
+    // Strictly Night-only subtle warm headlight beam so Day/Dawn/Dusk road & contact shadows stay razor-crisp
+    const active = !isOnTurntable && !cockpitRoadOnly && currentHeadlightLevel > 0.02;
+    const spotIntensity = active ? currentHeadlightLevel * 0.42 : 0.0;
+    for (let i = 0; i < headlightSpotLights.length; i++) {
+      const spot = headlightSpotLights[i];
+      if (spot) {
+        spot.visible = active;
+        spot.intensity = spotIntensity;
+      }
+      const beam = headlightBeamCones[i];
+      if (beam) {
+        beam.visible = active;
+      }
+    }
+    headlightBeamMat.uniforms.uIntensity.value = active ? currentHeadlightLevel : 0.0;
+  }
+
+  function setHeadlightIntensity(level01, snapImmediate = false) {
+    targetHeadlightLevel = THREE.MathUtils.clamp(Number(level01) || 0.0, 0.0, 1.0);
+    if (snapImmediate) {
+      currentHeadlightLevel = targetHeadlightLevel;
+      applyHeadlightVisualState();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -664,6 +754,14 @@ export function buildMicroKart() {
       attachedCosmoCar.setBraking(isBraking);
     }
 
+    // Smoothly ramp twin forward headlight beams for Dawn, Sunset & Night driving
+    currentHeadlightLevel = THREE.MathUtils.lerp(
+      currentHeadlightLevel,
+      targetHeadlightLevel,
+      Math.min(1.0, dt * 6.0)
+    );
+    applyHeadlightVisualState();
+
     // 3. Apply drift slip-angle yaw + suspension roll/hop + terrain pitch + 360° Mid-Air Stunt Rotations to chassisGroup
     const spinT = state.spinoutTimer || 0.0;
     const tumblePhase = performance.now() * 0.024;
@@ -676,8 +774,10 @@ export function buildMicroKart() {
     const stuntSpin = state.stuntSpinAngle || 0.0;
     const stuntRoll = state.stuntRollAngle || 0.0;
 
-    // Visceral suspension weight transfer: rear squat under acceleration/nitro, nose dive under braking
-    const accelSquat =
+    // Second-order spring-damped suspension weight transfer from physics controller:
+    // Rear squat on acceleration/nitro, front nose dive on braking, lateral body roll on turns, and bump heave
+    const hasSpringSusp = state.suspPitch !== undefined && state.suspRoll !== undefined;
+    const fallbackAccelSquat =
       !isIdleShowroom && !state.countdownLocked
         ? (state.shockwaveTimer || 0) > 0
           ? -0.052
@@ -686,28 +786,40 @@ export function buildMicroKart() {
             : isBraking
               ? 0.042
               : state.speed > 0.04
-                ? -0.012
+                ? -0.014
                 : 0.0
         : 0.0;
+
+    const targetRoll = isIdleShowroom
+      ? 0.0
+      : hasSpringSusp
+        ? state.suspRoll + tumbleRoll
+        : (state.steerInput || 0.0) * 0.125 + (state.driftAngle || 0.0) * 0.145 + tumbleRoll;
+
+    const targetPitch = isIdleShowroom
+      ? 0.0
+      : hasSpringSusp
+        ? state.suspPitch + (state.rampPitch || 0.0) + landingSquatPitch + tumblePitch
+        : (state.terrainPitch || 0.0) +
+          (state.rampPitch || 0.0) +
+          landingSquatPitch +
+          fallbackAccelSquat +
+          tumblePitch;
 
     smoothDriftYaw = THREE.MathUtils.lerp(
       smoothDriftYaw,
       state.driftAngle || 0.0,
-      Math.min(1, dt * 14)
+      Math.min(1, dt * 15)
     );
     smoothBodyRoll = THREE.MathUtils.lerp(
       smoothBodyRoll,
-      (state.steerInput || 0.0) * 0.125 + (state.driftAngle || 0.0) * 0.145 + tumbleRoll,
-      Math.min(1, dt * 14)
+      targetRoll,
+      Math.min(1, dt * (hasSpringSusp ? 24 : 14))
     );
     smoothChassisPitch = THREE.MathUtils.lerp(
       smoothChassisPitch,
-      (state.terrainPitch || 0.0) +
-        (state.rampPitch || 0.0) +
-        landingSquatPitch +
-        accelSquat +
-        tumblePitch,
-      Math.min(1, dt * 18)
+      targetPitch,
+      Math.min(1, dt * (hasSpringSusp ? 24 : 18))
     );
 
     chassisGroup.rotation.y = smoothDriftYaw + stuntSpin;
@@ -715,9 +827,12 @@ export function buildMicroKart() {
     chassisGroup.rotation.x = smoothChassisPitch;
 
     const idleBob =
-      Math.abs(state.speed) > 0.005 ? Math.sin(performance.now() * 0.06) * 0.00018 : 0.0;
+      !isIdleShowroom && Math.abs(state.speed) > 0.005
+        ? Math.sin(performance.now() * 0.055) * 0.00010
+        : 0.0;
     const landingSquashY = Math.sin(landingComp * Math.PI) * 0.00095;
-    chassisGroup.position.y = idleBob + (state.rumbleLift || 0.0) - landingSquashY;
+    const springHeaveY = hasSpringSusp ? (state.suspHeave || 0.0) : (state.rumbleLift || 0.0);
+    chassisGroup.position.y = idleBob + springHeaveY - landingSquashY;
     const squashFactor = Math.sin(landingComp * Math.PI);
     chassisGroup.scale.set(
       1.0 + squashFactor * 0.055,
@@ -725,13 +840,14 @@ export function buildMicroKart() {
       1.0 + squashFactor * 0.035
     );
 
-    // Keep radial contact shadow aligned with car yaw and fade out cleanly when airborne
+    // Keep pitch-black radial contact shadow glued flat to the road surface (on kartRoot)
+    // aligned with car yaw and fading out cleanly only when jumping off a ramp
     const kScaleCurrent = kartRoot.scale.y || 0.56;
     const hopH = Math.max(0.0, state.hopHeight || 0.0);
-    kartShadowQuad.position.y = 0.00028 - hopH / kScaleCurrent;
+    kartShadowQuad.position.y = 0.00016 - hopH / kScaleCurrent;
     kartShadowQuad.rotation.z = -smoothDriftYaw;
     if (kartShadowQuad.material) {
-      kartShadowQuad.material.opacity = Math.max(0.0, 0.86 - hopH * 140.0);
+      kartShadowQuad.material.opacity = Math.max(0.0, 0.94 - hopH * 145.0);
     }
 
     // 4. Volumetric Twin Nitro Exhaust Flames:
@@ -754,47 +870,42 @@ export function buildMicroKart() {
         0.18 * Math.sin(tSec * 58.0 + phase) +
         0.12 * Math.cos(tSec * 93.0 - phase * 1.4);
       const rScale =
-        (isShockwave ? 1.62 : isBoosting ? 1.32 : 0.65) + 0.10 * Math.sin(tSec * 44.0 + phase);
+        (isShockwave ? 1.24 : isBoosting ? 1.08 : 0.62) + 0.08 * Math.sin(tSec * 44.0 + phase);
       const zScale = isShockwave
-        ? Math.max(1.25, 1.75 + 0.50 * crackle)
+        ? Math.max(1.05, 1.32 + 0.30 * crackle)
         : isBoosting
-          ? Math.max(0.95, 1.35 + 0.40 * crackle)
-          : Math.max(0.28, 0.40 + 0.15 * crackle);
+          ? Math.max(0.85, 1.12 + 0.28 * crackle)
+          : Math.max(0.28, 0.38 + 0.14 * crackle);
       pGroup.scale.set(rScale, rScale, zScale);
       if (pGroup.userData.jetMat) {
         pGroup.userData.jetMat.uniforms.uTime.value = tSec;
         pGroup.userData.jetMat.uniforms.uBoostMix.value = isBoosting ? 1.0 : 0.12;
         pGroup.userData.jetMat.uniforms.uIntensity.value = isShockwave
-          ? Math.min(1.85, 1.48 * crackle)
+          ? Math.min(1.55, 1.28 * crackle)
           : isBoosting
-            ? Math.min(1.55, 1.20 * crackle)
-            : Math.min(0.62, 0.42 * crackle);
+            ? Math.min(1.38, 1.10 * crackle)
+            : Math.min(0.60, 0.40 * crackle);
       }
     }
 
-    // 5. Emit & step subtle glowing fire sparks during genuine corner drifts or Nitro boosts
-    // (Oversized white low-poly smoke spheres disabled so view behind car stays 100% clean)
+    // 5. Emit & step subtle hot-metal sparks ONLY on genuine car/wall impacts
+    // (No floating cartoon particles during Nitro boosts — exhaust uses volumetric tailpipe flames only)
     const kScale = kartRoot.scale.x || 0.58;
     sparkMat.uniforms.uSparkScale.value = kScale;
 
     const isSpinOrImpact = !isIdleShowroom && (state.carImpactTimer || 0) > 0;
-    const isEmitting =
-      !isIdleShowroom &&
-      !state.countdownLocked &&
-      (isSpinOrImpact ||
-        ((state.isDrifting || isBoosting) && absSpeed > 0.05));
-    const emitCount = isShockwave ? 6 : isSpinOrImpact ? 5 : isEmitting ? 4 : 0;
+    const isEmitting = !isIdleShowroom && !state.countdownLocked && isSpinOrImpact;
+    const emitCount = isEmitting ? 5 : 0;
 
     if (driftSmokeMesh.visible) {
       driftSmokeMesh.visible = false;
     }
 
-    // Flicker warm orange firelight onto the roadbed/desk when sparks are flying,
-    // scaled by the Settings "Fire Downcast Light" slider (fireLightMultiplier, default 0.12x)
+    // Flicker warm orange firelight onto the roadbed when impact sparks or exhaust boost are active
     if (fireLightPreviewTimer > 0) {
       fireLightPreviewTimer = Math.max(0.0, fireLightPreviewTimer - dt);
     }
-    const showFireLight = isEmitting || fireLightPreviewTimer > 0;
+    const showFireLight = isEmitting || isBoosting || fireLightPreviewTimer > 0;
     const baseFireIntensity = 0.05 + Math.random() * 0.03;
     sparkFireLight.intensity = showFireLight
       ? baseFireIntensity * fireLightMultiplier
@@ -828,22 +939,12 @@ export function buildMicroKart() {
         sparkAges[idx] = 0.0;
         sparkMaxAges[idx] = 0.20 + Math.random() * 0.18;
         sparkLifeAttr[idx] = 1.0;
-        sparkSizes[idx] = (isShockwave ? 0.9 : 0.65) + Math.random() * 1.15;
+        sparkSizes[idx] = 0.65 + Math.random() * 1.15;
 
-        // Neon Arcade Spark Palette: electric purple/magenta during Shockwave, cyan during boost, amber-gold during drift!
-        if (isShockwave) {
-          sparkColors[idx * 3 + 0] = 0.92 + Math.random() * 0.08;
-          sparkColors[idx * 3 + 1] = 0.22 + Math.random() * 0.30;
-          sparkColors[idx * 3 + 2] = 1.0;
-        } else if (isBoosting) {
-          sparkColors[idx * 3 + 0] = 0.10 + Math.random() * 0.25;
-          sparkColors[idx * 3 + 1] = 0.85 + Math.random() * 0.15;
-          sparkColors[idx * 3 + 2] = 1.0;
-        } else {
-          sparkColors[idx * 3 + 0] = 1.0;
-          sparkColors[idx * 3 + 1] = 0.36 + Math.random() * 0.46;
-          sparkColors[idx * 3 + 2] = 0.04 + Math.random() * 0.14;
-        }
+        // Realistic hot-metal amber/gold collision sparks
+        sparkColors[idx * 3 + 0] = 1.0;
+        sparkColors[idx * 3 + 1] = 0.36 + Math.random() * 0.46;
+        sparkColors[idx * 3 + 2] = 0.04 + Math.random() * 0.14;
       }
     }
 
@@ -952,10 +1053,9 @@ export function buildMicroKart() {
 
   function syncActiveCarVisibility() {
     const hasAnyCarModel = Boolean(attachedCosmoCar || attachedS64Car || attachedGlbScene);
-    const isSupercarAttached = Boolean(attachedCosmoCar && attachedCosmoCar.isSupercar);
-    // Supercars carry their own precision contact shadow; in showroom mode the turntable provides the shadow disc
-    kartShadowQuad.visible =
-      !cockpitRoadOnly && !isIdleShowroom && hasAnyCarModel && !isSupercarAttached;
+    // Keep road-locked pitch-black radial contact shadow active on kartRoot for ALL cars during racing
+    // so the shadow stays 100% flush with the road plane even when chassisGroup rolls or squats!
+    kartShadowQuad.visible = !cockpitRoadOnly && !isIdleShowroom && hasAnyCarModel;
     const isS64Selected =
       currentBodyKit === 's64' ||
       currentBodyKit === 'kit1' ||
@@ -975,7 +1075,8 @@ export function buildMicroKart() {
       attachedCosmoCar.assemblyRoot.visible = !cockpitRoadOnly;
       attachedCosmoCar.assemblyRoot.traverse((c) => {
         if (c.userData && c.userData.isContactShadow) {
-          c.visible = !isOnTurntable && !cockpitRoadOnly;
+          // In race mode, kartShadowQuad on kartRoot renders the road-locked contact shadow so it never tilts with chassis roll
+          c.visible = isIdleShowroom && !isOnTurntable && !cockpitRoadOnly;
         } else {
           c.visible = true;
         }
@@ -1011,9 +1112,7 @@ export function buildMicroKart() {
     for (const lens of headlightLenses) {
       if (lens) lens.visible = false;
     }
-    for (const spot of headlightSpotLights) {
-      if (spot) spot.visible = false;
-    }
+    applyHeadlightVisualState();
   }
 
   function setIdleShowroomMode(idle, onTurntable = false) {
@@ -1051,9 +1150,7 @@ export function buildMicroKart() {
     }
 
     if (changed || nextIdle) {
-      for (const spot of headlightSpotLights) {
-        if (spot) spot.visible = false;
-      }
+      applyHeadlightVisualState();
     }
   }
 
@@ -1382,6 +1479,7 @@ export function buildMicroKart() {
     driftSmokeMesh,
     sparkFireLight,
     setFireLightMultiplier,
+    setHeadlightIntensity,
     setCockpitRoadOnly,
     setIdleShowroomMode,
     setBodyKit,

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WEATHER_LIGHTING_PRESETS, normalizeWeatherMode } from './WeatherSystem.js';
+import { computeSlowRoadsHorizonColor } from './SlowRoadsWorldBuilder.js';
 
 /**
  * Creates the V3.0/V4.0 Golden-Hour Window Sunlight (3200K, #ffb84d -> #ffe8a3),
@@ -26,25 +27,28 @@ export function buildGoldenHourAtmosphere(scene) {
   );
   atmosphereGroup.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xffb84d, 0.85 * defaultSunScale);
-  // Angled from upper-left rear window (~38° diagonal down-and-right across desk)
-  sunLight.position.set(-0.36, 0.68, -0.52);
+  const sunLight = new THREE.DirectionalLight(0xfffdf8, 0.85 * defaultSunScale);
+  // Dynamic car-following sun shadow frustum (~44m x 44m bounds at 2048px PCFSoftShadowMap)
+  const SUN_SHADOW_HALF_EXTENT = 0.048;
+  const SUN_SHADOW_MAP_SIZE = 2048;
+  sunLight.position.set(0.32, 0.78, -0.44);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = 512;
-  sunLight.shadow.mapSize.height = 512;
-  sunLight.shadow.camera.near = 0.08;
-  sunLight.shadow.camera.far = 3.2;
-  sunLight.shadow.camera.left = -0.85;
-  sunLight.shadow.camera.right = 0.85;
-  sunLight.shadow.camera.top = 0.85;
-  sunLight.shadow.camera.bottom = -0.85;
-  sunLight.shadow.bias = -0.00012;
-  sunLight.shadow.normalBias = 0.0006;
-  sunLight.shadow.radius = 1.15;
-  sunLight.shadow.autoUpdate = false;
+  sunLight.shadow.mapSize.width = SUN_SHADOW_MAP_SIZE;
+  sunLight.shadow.mapSize.height = SUN_SHADOW_MAP_SIZE;
+  sunLight.shadow.camera.near = 0.05;
+  sunLight.shadow.camera.far = 0.95;
+  sunLight.shadow.camera.left = -SUN_SHADOW_HALF_EXTENT;
+  sunLight.shadow.camera.right = SUN_SHADOW_HALF_EXTENT;
+  sunLight.shadow.camera.top = SUN_SHADOW_HALF_EXTENT;
+  sunLight.shadow.camera.bottom = -SUN_SHADOW_HALF_EXTENT;
+  sunLight.shadow.bias = -0.00018;
+  sunLight.shadow.normalBias = 0.00055;
+  sunLight.shadow.radius = 2.0;
+  sunLight.shadow.autoUpdate = true;
   sunLight.shadow.needsUpdate = true;
   sunLight.visible = defaultSunScale > 0.005;
   atmosphereGroup.add(sunLight);
+  atmosphereGroup.add(sunLight.target);
 
   // Warm Window Area/Bounce Light moved behind the monitor (z = -0.42 < -0.233)
   const windowGlowLight = new THREE.PointLight(
@@ -596,18 +600,64 @@ export function buildGoldenHourAtmosphere(scene) {
   // Run initial calibration immediately
   updateAtmosphere(0.0, { sunIntensity: defaultSunScale, lampIntensity: defaultLampScale, showDustMotes: false }, null, null, scene, null);
 
-  // Scratch colors & state for zero-allocation smooth weather + map lighting transitions
+  // Scratch colors & vectors for zero-allocation lighting + car-following shadow frustum
   const _targetSunCol = new THREE.Color();
-  const _targetHemiSky = new THREE.Color();
-  const _targetHemiGround = new THREE.Color();
-  const _targetFillCol = new THREE.Color();
-  const _targetRimCol = new THREE.Color();
   const _targetBgCol = new THREE.Color();
   const _targetFogCol = new THREE.Color();
   const _tintScratch = new THREE.Color();
+  const _sunDirection = new THREE.Vector3(0.42, 0.80, -0.44).normalize();
+  const _shadowAnchor = new THREE.Vector3();
+  const _shadowLightRight = new THREE.Vector3();
+  const _shadowLightUp = new THREE.Vector3();
+  const _worldUp = new THREE.Vector3(0, 1, 0);
   let _lastAppliedMapId = null;
   let _lastAppliedShowroom = null;
   let _hasSnappedOutdoor = false;
+
+  /**
+   * Moves the 2048px DirectionalLight orthographic shadow box smoothly with the player car,
+   * snapping to shadow-map texel increments in light space to eliminate shadow-edge shimmer.
+   */
+  function updateSunShadowFocus(focusPos, forwardDir = null) {
+    if (!focusPos || !sunLight.visible) return;
+
+    _shadowAnchor.copy(focusPos);
+    if (forwardDir) {
+      // Shift ~7m ahead of the car so upcoming road, barriers, and trees stay inside the tight shadow box
+      _shadowAnchor.addScaledVector(forwardDir, 0.015);
+    }
+
+    // Build stable orthonormal light basis and snap anchor to exact shadow texel grid
+    _shadowLightRight.crossVectors(_worldUp, _sunDirection);
+    if (_shadowLightRight.lengthSq() < 1e-6) {
+      _shadowLightRight.set(1, 0, 0);
+    } else {
+      _shadowLightRight.normalize();
+    }
+    _shadowLightUp.crossVectors(_sunDirection, _shadowLightRight).normalize();
+
+    const texelWorldSize = (SUN_SHADOW_HALF_EXTENT * 2.0) / SUN_SHADOW_MAP_SIZE;
+    const rx = _shadowAnchor.dot(_shadowLightRight);
+    const ry = _shadowAnchor.dot(_shadowLightUp);
+    const rz = _shadowAnchor.dot(_sunDirection);
+
+    const snappedRx = Math.round(rx / texelWorldSize) * texelWorldSize;
+    const snappedRy = Math.round(ry / texelWorldSize) * texelWorldSize;
+
+    _shadowAnchor
+      .copy(_shadowLightRight)
+      .multiplyScalar(snappedRx)
+      .addScaledVector(_shadowLightUp, snappedRy)
+      .addScaledVector(_sunDirection, rz);
+
+    sunLight.target.position.copy(_shadowAnchor);
+    sunLight.position.copy(_shadowAnchor).addScaledVector(_sunDirection, 0.42);
+    sunLight.target.updateMatrixWorld();
+    sunLight.updateMatrixWorld();
+  }
+
+  const _targetHemiSky = new THREE.Color();
+  const _targetHemiGround = new THREE.Color();
 
   function applyMapAtmospherePreset(
     mapId = 'coast',
@@ -616,7 +666,9 @@ export function buildGoldenHourAtmosphere(scene) {
     renderer = null,
     weatherId = 'clear',
     dt = 0.016,
-    snapImmediate = false
+    snapImmediate = false,
+    timeOfDay = 'day',
+    season = 'summer'
   ) {
     sunbeamGroup.visible = false;
     dustPoints.visible = false;
@@ -628,8 +680,6 @@ export function buildGoldenHourAtmosphere(scene) {
     if (isShowroom) {
       _lastAppliedShowroom = true;
       _hasSnappedOutdoor = false;
-      // Enclosed Pit-Lane Garage: let the dedicated showroom rig + bay ceiling light sculpt the car
-      // with balanced studio contrast (neither pitch-black nor overexposed).
       windowGlowLight.visible = false;
       lampKeyLight.visible = false;
       lampGlowPoint.visible = false;
@@ -637,12 +687,13 @@ export function buildGoldenHourAtmosphere(scene) {
       goldenFillLight.visible = false;
       rimLight.visible = false;
 
+      hemiLight.visible = true;
       hemiLight.color.setHex(0x94a3b8);
       hemiLight.groundColor.setHex(0x1e293b);
       hemiLight.intensity = 0.28;
 
       if (targetScene) {
-        targetScene.environmentIntensity = 0.28;
+        targetScene.environmentIntensity = 0.52;
         if (targetScene.background && targetScene.background.isColor) {
           targetScene.background.setHex(0x090e1a);
         }
@@ -652,22 +703,32 @@ export function buildGoldenHourAtmosphere(scene) {
         }
       }
       if (renderer) {
-        renderer.toneMappingExposure = 0.68;
+        renderer.toneMappingExposure = 0.78;
       }
       return;
     }
 
-    // Outdoor Real-World Circuit Lighting Presets (used for Home Start-Grid Showcase & Race)
+    // SlowRoads Outdoor Lighting Rig:
+    // Crisp directional sun (2048px shadows) + subtle atmospheric Hemisphere sky/ground fill
+    // + horizon-matched FogExp2 so distant rolling hills fade seamlessly into the sky dome!
     lampKeyLight.visible = false;
     lampGlowPoint.visible = false;
     windowGlowLight.visible = false;
+    goldenFillLight.visible = false;
+    goldenFillLight.intensity = 0.0;
+    rimLight.visible = false;
+    rimLight.intensity = 0.0;
+    hemiLight.visible = true;
     sunLight.visible = true;
-    goldenFillLight.visible = true;
-    rimLight.visible = true;
 
     const wMod =
       WEATHER_LIGHTING_PRESETS[normalizeWeatherMode(weatherId)] ||
       WEATHER_LIGHTING_PRESETS.clear;
+
+    const safeTod =
+      timeOfDay === 'dawn' || timeOfDay === 'sunset' || timeOfDay === 'night' ? timeOfDay : 'day';
+    const safeSeason =
+      season === 'spring' || season === 'autumn' || season === 'winter' ? season : 'summer';
 
     const shouldSnap =
       snapImmediate ||
@@ -678,209 +739,97 @@ export function buildGoldenHourAtmosphere(scene) {
     _lastAppliedMapId = mapId;
     _hasSnappedOutdoor = true;
 
-    const blendT = shouldSnap ? 1.0 : 1.0 - Math.exp(-Math.min(Math.max(dt, 0.001), 0.1) * 4.6);
+    const blendT = shouldSnap ? 1.0 : 1.0 - Math.exp(-Math.min(Math.max(dt, 0.001), 0.1) * 4.4);
 
-    let baseSunInt = 1.85;
-    let baseHemiInt = 0.95;
-    let baseFillInt = 0.55;
-    let baseRimInt = 0.62;
-    let baseFogDensity = 0.075;
+    let baseSunInt = 2.15;
+    let baseHemiInt = 0.54;
+    // Calibrated strictly for 0.0022 micro-scale (1.55 density) so distant rolling hills dissolve seamlessly into horizon mist
+    let baseFogDensity = 1.55;
     let baseExposure = 0.96;
-    let baseEnvInt = 0.88;
+    let baseEnvInt = 0.66;
 
-    if (mapId === 'city') {
-      _targetSunCol.setHex(0xc4b5fd);
-      baseSunInt = 1.15;
-      sunLight.position.set(0.42, 0.82, 0.48);
-
-      _targetHemiSky.setHex(0x38bdf8);
-      _targetHemiGround.setHex(0x1e1b4b);
-      baseHemiInt = 0.68;
-
-      goldenFillLight.position.set(0.5, 0.35, -0.55);
-      _targetFillCol.setHex(0x00e5ff);
-      baseFillInt = 0.52;
-
-      rimLight.position.set(-0.4, 0.35, -0.6);
-      _targetRimCol.setHex(0xf472b6);
-      baseRimInt = 0.58;
-
-      _targetBgCol.setHex(0x0a132c);
-      _targetFogCol.setHex(0x101c3d);
-      baseFogDensity = 0.11;
-      baseExposure = 0.88;
-      baseEnvInt = 0.72;
-    } else if (mapId === 'canyon') {
-      // Chamonix Glacier: crisp bright alpine sun + sky bounce + clear rear rim highlight
-      _targetSunCol.setHex(0xfffbeb);
-      baseSunInt = 1.95;
-      sunLight.position.set(-0.48, 0.78, 0.68);
-
-      _targetHemiSky.setHex(0xbae6fd);
-      _targetHemiGround.setHex(0x64748b);
-      baseHemiInt = 1.05;
-
-      goldenFillLight.position.set(0.45, 0.42, -0.58);
-      _targetFillCol.setHex(0xe0f2fe);
-      baseFillInt = 0.58;
-
-      rimLight.position.set(-0.38, 0.35, -0.62);
-      _targetRimCol.setHex(0x7dd3fc);
-      baseRimInt = 0.55;
-
-      _targetBgCol.setHex(0xc7dff2);
-      _targetFogCol.setHex(0xc7dff2);
-      baseFogDensity = 0.062;
-      baseExposure = 0.96;
-      baseEnvInt = 0.88;
-    } else if (mapId === 'drift') {
-      // Autodrome Arena: high-contrast motorsport stadium daylight + crimson/amber stadium rim
-      _targetSunCol.setHex(0xfff1d6);
+    if (safeTod === 'dawn') {
+      _targetSunCol.setHex(0xffd29e);
+      baseSunInt = 1.42;
+      _sunDirection.set(-0.78, 0.20, -0.59).normalize();
+      _targetHemiSky.setHex(0x88aac7);
+      _targetHemiGround.setHex(0x2d3a46);
+      baseHemiInt = 0.50;
+      baseFogDensity = 1.62;
+      baseExposure = 0.92;
+      baseEnvInt = 0.52;
+    } else if (safeTod === 'sunset') {
+      _targetSunCol.setHex(0xffb470);
       baseSunInt = 1.92;
-      sunLight.position.set(0.52, 0.76, 0.62);
-
-      _targetHemiSky.setHex(0x93c5fd);
-      _targetHemiGround.setHex(0x334155);
-      baseHemiInt = 0.98;
-
-      goldenFillLight.position.set(-0.48, 0.42, -0.55);
-      _targetFillCol.setHex(0xfda4af);
-      baseFillInt = 0.56;
-
-      rimLight.position.set(0.42, 0.36, -0.64);
-      _targetRimCol.setHex(0xfbbf24);
-      baseRimInt = 0.64;
-
-      _targetBgCol.setHex(0x28354a);
-      _targetFogCol.setHex(0x28354a);
-      baseFogDensity = 0.055;
-      baseExposure = 0.97;
-      baseEnvInt = 0.92;
-    } else if (mapId === 'desert') {
-      // Mojave Red Canyon: blazing copper-gold sun + terracotta canyon bounce + warm amber haze
-      _targetSunCol.setHex(0xffd28a);
-      baseSunInt = 2.02;
-      sunLight.position.set(-0.62, 0.64, 0.66);
-
-      _targetHemiSky.setHex(0xfed7aa);
-      _targetHemiGround.setHex(0x9a3412);
-      baseHemiInt = 0.96;
-
-      goldenFillLight.position.set(0.52, 0.44, -0.52);
-      _targetFillCol.setHex(0xfb923c);
-      baseFillInt = 0.60;
-
-      rimLight.position.set(-0.44, 0.36, -0.64);
-      _targetRimCol.setHex(0xfef08a);
-      baseRimInt = 0.65;
-
-      _targetBgCol.setHex(0xd97736);
-      _targetFogCol.setHex(0xd97736);
-      baseFogDensity = 0.068;
-      baseExposure = 0.96;
-      baseEnvInt = 0.90;
-    } else if (mapId === 'forest') {
-      // Hakone Touge Pass: crisp emerald mountain sunlight + cool mist valley bounce
-      _targetSunCol.setHex(0xfef9c3);
-      baseSunInt = 1.88;
-      sunLight.position.set(0.46, 0.78, 0.68);
-
-      _targetHemiSky.setHex(0xa7f3d0);
-      _targetHemiGround.setHex(0x14532d);
-      baseHemiInt = 0.98;
-
-      goldenFillLight.position.set(-0.45, 0.44, -0.56);
-      _targetFillCol.setHex(0x6ee7b7);
-      baseFillInt = 0.54;
-
-      rimLight.position.set(0.38, 0.36, -0.62);
-      _targetRimCol.setHex(0x7dd3fc);
-      baseRimInt = 0.58;
-
-      _targetBgCol.setHex(0x24423a);
-      _targetFogCol.setHex(0x24423a);
-      baseFogDensity = 0.065;
-      baseExposure = 0.96;
-      baseEnvInt = 0.88;
+      _sunDirection.set(-0.84, 0.16, 0.52).normalize();
+      _targetHemiSky.setHex(0xc97b8e);
+      _targetHemiGround.setHex(0x362822);
+      baseHemiInt = 0.48;
+      baseFogDensity = 1.58;
+      baseExposure = 0.94;
+      baseEnvInt = 0.58;
+    } else if (safeTod === 'night') {
+      _targetSunCol.setHex(0x7ca0e0);
+      baseSunInt = 0.34;
+      _sunDirection.set(0.35, 0.52, -0.78).normalize();
+      _targetHemiSky.setHex(0x1a335e);
+      _targetHemiGround.setHex(0x070d1a);
+      baseHemiInt = 0.26;
+      baseFogDensity = 1.68;
+      baseExposure = 0.90;
+      baseEnvInt = 0.28;
     } else {
-      // 'coast': Amalfi Riviera — warm golden sunlight + sky-blue fill + crisp rim
-      _targetSunCol.setHex(0xffe0a6);
-      baseSunInt = 1.85;
-      sunLight.position.set(-0.55, 0.72, 0.72);
-
-      _targetHemiSky.setHex(0x93c5fd);
-      _targetHemiGround.setHex(0xb45309);
-      baseHemiInt = 0.95;
-
-      goldenFillLight.position.set(0.45, 0.45, -0.55);
-      _targetFillCol.setHex(0xfdba74);
-      baseFillInt = 0.55;
-
-      rimLight.position.set(-0.45, 0.38, -0.65);
-      _targetRimCol.setHex(0xfef08a);
-      baseRimInt = 0.62;
-
-      _targetBgCol.setHex(0xe89c6c);
-      _targetFogCol.setHex(0xd99b66);
-      baseFogDensity = 0.075;
+      // 'day': Crisp slowroads.io natural daylight with 1.55 FogExp2 atmospheric horizon mist
+      _targetSunCol.setHex(0xfffaf0);
+      baseSunInt = 2.18;
+      _sunDirection.set(0.42, 0.76, -0.48).normalize();
+      _targetHemiSky.setHex(0xafd2ec);
+      _targetHemiGround.setHex(0x3e4c36);
+      baseHemiInt = 0.56;
+      baseFogDensity = 1.55;
       baseExposure = 0.96;
-      baseEnvInt = 0.88;
+      baseEnvInt = 0.68;
     }
 
-    // Apply weather lighting & atmosphere tint modifiers onto map base preset
+    // Lock FogExp2 & scene background 1:1 to SlowRoadsSkyDome uHorizonColor (pixel-exact horizon dissolution!)
+    computeSlowRoadsHorizonColor(safeTod, safeSeason, _targetFogCol);
+    _targetBgCol.copy(_targetFogCol);
+
+    if (safeTod !== 'night' && safeSeason === 'winter') {
+      _targetHemiGround.setHex(0x8fa0b0);
+      baseFogDensity = Math.min(1.74, baseFogDensity + 0.08);
+    }
+
+    if (shouldSnap) {
+      sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.42);
+    }
+
+    // Apply optional rain/mist weather modifiers on top of Time-of-Day + Season
     if (wMod.sunTintMix > 0) {
       _tintScratch.setHex(wMod.sunTint);
       _targetSunCol.lerp(_tintScratch, wMod.sunTintMix);
     }
-    if (wMod.hemiSkyMix > 0) {
-      _tintScratch.setHex(wMod.hemiSkyTint);
-      _targetHemiSky.lerp(_tintScratch, wMod.hemiSkyMix);
-    }
-    if (wMod.hemiGroundMix > 0) {
-      _tintScratch.setHex(wMod.hemiGroundTint);
-      _targetHemiGround.lerp(_tintScratch, wMod.hemiGroundMix);
-    }
-    if (wMod.fillMix > 0) {
-      _tintScratch.setHex(wMod.fillTint);
-      _targetFillCol.lerp(_tintScratch, wMod.fillMix);
-    }
-    if (wMod.rimMix > 0) {
-      _tintScratch.setHex(wMod.rimTint);
-      _targetRimCol.lerp(_tintScratch, wMod.rimMix);
-    }
-    if (wMod.bgMix > 0) {
-      _tintScratch.setHex(wMod.bgTint);
-      // Keep night city horizon moody instead of washing out completely in light mist
-      const cityBgScale = mapId === 'city' ? 0.42 : 1.0;
-      _targetBgCol.lerp(_tintScratch, wMod.bgMix * cityBgScale);
-    }
     if (wMod.fogMix > 0) {
       _tintScratch.setHex(wMod.fogTint);
-      const cityFogScale = mapId === 'city' ? 0.5 : 1.0;
-      _targetFogCol.lerp(_tintScratch, wMod.fogMix * cityFogScale);
+      const nightScale = safeTod === 'night' ? 0.35 : 0.72;
+      _targetFogCol.lerp(_tintScratch, wMod.fogMix * nightScale);
+      _targetBgCol.lerp(_tintScratch, wMod.fogMix * nightScale);
     }
 
     const targetSunInt = baseSunInt * wMod.sunIntensityMult;
-    const targetHemiInt = baseHemiInt * wMod.hemiIntensityMult;
-    const targetFillInt = baseFillInt * wMod.fillIntensityMult;
-    const targetRimInt = baseRimInt * wMod.rimIntensityMult;
-    const targetFogDensity = baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd;
+    const targetFogDensity = THREE.MathUtils.clamp(
+      baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 1.4,
+      1.35,
+      2.35
+    );
     const targetEnvInt = baseEnvInt * wMod.envIntensityMult;
-    const targetExposure = THREE.MathUtils.clamp(baseExposure + wMod.exposureOffset, 0.72, 1.12);
+    const targetExposure = THREE.MathUtils.clamp(baseExposure + wMod.exposureOffset, 0.78, 1.05);
 
-    // Smoothly interpolate all active lights, sky/fog, environment IBL, and exposure
     sunLight.color.lerp(_targetSunCol, blendT);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunInt, blendT);
-
     hemiLight.color.lerp(_targetHemiSky, blendT);
     hemiLight.groundColor.lerp(_targetHemiGround, blendT);
-    hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, targetHemiInt, blendT);
-
-    goldenFillLight.color.lerp(_targetFillCol, blendT);
-    goldenFillLight.intensity = THREE.MathUtils.lerp(goldenFillLight.intensity, targetFillInt, blendT);
-
-    rimLight.color.lerp(_targetRimCol, blendT);
-    rimLight.intensity = THREE.MathUtils.lerp(rimLight.intensity, targetRimInt, blendT);
+    hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, baseHemiInt, blendT);
 
     if (targetScene) {
       const currentEnv = targetScene.environmentIntensity ?? baseEnvInt;
@@ -930,6 +879,7 @@ export function buildGoldenHourAtmosphere(scene) {
     godRayCurtainGroup,
     dustPoints,
     requestShadowMapUpdate,
+    updateSunShadowFocus,
     updateAtmosphere,
     applyMapAtmospherePreset,
     update: updateAtmosphere,

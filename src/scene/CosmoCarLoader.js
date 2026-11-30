@@ -371,10 +371,8 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
 
   carScene.traverse((child) => {
     if (child.isMesh) {
-      // Cast clean contact shadows onto turntable/track, but disable receiveShadow on 2cm sub-meshes
-      // to eliminate shadow-map acne dark blotches on doors, roofs, and hoods.
       child.castShadow = true;
-      child.receiveShadow = false;
+      child.receiveShadow = true;
 
       if (child.geometry && !child.geometry.attributes.normal) {
         child.geometry.computeVertexNormals();

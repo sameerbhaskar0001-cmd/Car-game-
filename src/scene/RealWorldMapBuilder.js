@@ -9,10 +9,13 @@ import {
 import {
   getSharedGltfLoader,
   getRoadPbrPackForMap,
+  getMaxPbrAnisotropy,
+  getMicroAsphaltDetailMaps,
   loadPhotogrammetryPropTemplate,
   loadMultiPartPropTemplate,
   loadEnvironmentSceneGlb,
 } from './PbrAssetManager.js';
+import { buildSlowRoadsWorld } from './SlowRoadsWorldBuilder.js';
 
 /**
  * Custom 3D Track & AAA Multi-Layered 3D Environment Builder (6 Distinct World Circuits)
@@ -77,6 +80,72 @@ function attachWetPuddleSheenShader(mat, wetnessUniform, cacheKey) {
           float pN2 = roadPuddleNoise(vRoadWorldPos.xz * 62.0 + vec2(4.2, -2.7));
           float puddleMask = smoothstep(0.46, 0.72, pN1 * 0.68 + pN2 * 0.32) * uRoadWetness;
           roughnessFactor = mix(roughnessFactor, 0.14, puddleMask * 0.72);
+        }`
+      );
+  };
+  mat.needsUpdate = true;
+}
+
+/**
+ * Blends a subtle, high-frequency world-space tiled micro-asphalt normal & roughness map
+ * onto an existing GLB road material while preserving its original albedo map & normalMap 100%.
+ * Smoothly fades with distance so close-up tarmac right in front of the camera stays razor-sharp
+ * with zero distant moire.
+ */
+function attachMicroAsphaltDetailShader(mat, cacheKey = 'road_micro_asphalt_v1') {
+  if (!mat || mat.userData?._hasMicroAsphaltDetail) return;
+  const microMaps = getMicroAsphaltDetailMaps();
+  mat.userData._hasMicroAsphaltDetail = true;
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uMicroNormalMap = { value: microMaps.normalMap };
+    shader.uniforms.uMicroRoughMap = { value: microMaps.roughnessMap };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vMicroWorldPos;
+        varying vec3 vMicroViewX;
+        varying vec3 vMicroViewZ;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vMicroWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vMicroViewX = normalize((viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+        vMicroViewZ = normalize((viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D uMicroNormalMap;
+        uniform sampler2D uMicroRoughMap;
+        varying vec3 vMicroWorldPos;
+        varying vec3 vMicroViewX;
+        varying vec3 vMicroViewZ;`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        vec2 microAsphaltUv = vMicroWorldPos.xz * 190.0;
+        float microCamDist = length(vViewPosition);
+        float microAsphaltFade = 1.0 - smoothstep(0.04, 0.16, microCamDist);
+        if (microAsphaltFade > 0.01) {
+          float mRoughSample = texture2D(uMicroRoughMap, microAsphaltUv).r;
+          roughnessFactor = clamp(
+            mix(roughnessFactor, roughnessFactor * (0.76 + mRoughSample * 0.42), microAsphaltFade * 0.55),
+            0.18,
+            0.98
+          );
+        }`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        if (microAsphaltFade > 0.01) {
+          vec3 mNormSample = texture2D(uMicroNormalMap, microAsphaltUv).xyz * 2.0 - 1.0;
+          normal = normalize(normal + (vMicroViewX * mNormSample.x + vMicroViewZ * mNormSample.y) * (0.28 * microAsphaltFade));
         }`
       );
   };
@@ -586,7 +655,7 @@ function ensureUpwardMeshNormalsAndWinding(geometry) {
  */
 function buildSculpted3DTerrainMesh(samples, safeMapId, trackGeo, trackMat) {
   const N = samples.length;
-  const gridSegs = 192;
+  const gridSegs = 88;
   const size = 2.85;
   const halfSize = size * 0.5;
   const geo = trackGeo(new THREE.PlaneGeometry(size, size, gridSegs, gridSegs));
@@ -668,18 +737,29 @@ function buildSculpted3DTerrainMesh(samples, safeMapId, trackGeo, trackMat) {
     const vz = posAttr.getZ(i);
 
     let minDistSq = Infinity;
-    let nearestY = BASE_GROUND_Y;
-    let nearestHw = 0.0175;
-    for (let k = 0; k < lutCount; k++) {
+    let bestK = 0;
+    for (let k = 0; k < lutCount; k += 4) {
       const dx = vx - lutX[k];
       const dz = vz - lutZ[k];
       const dSq = dx * dx + dz * dz;
       if (dSq < minDistSq) {
         minDistSq = dSq;
-        nearestY = lutY[k];
-        nearestHw = lutHw[k];
+        bestK = k;
       }
     }
+    for (let off = -3; off <= 3; off++) {
+      if (off === 0) continue;
+      const k = (bestK + off + lutCount) % lutCount;
+      const dx = vx - lutX[k];
+      const dz = vz - lutZ[k];
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minDistSq) {
+        minDistSq = dSq;
+        bestK = k;
+      }
+    }
+    const nearestY = lutY[bestK];
+    const nearestHw = lutHw[bestK];
 
     const dist = Math.sqrt(minDistSq);
     const margin = dist - (nearestHw + 0.044);
@@ -1174,7 +1254,13 @@ function buildSynchronousFallbackTrack(
   return { group, roadGeo, roadMat };
 }
 
-export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
+export function buildRealWorldMap(mapId = 'coast', splineData, scene, initialEnv = null) {
+  const safeMapId = resolveTrackThemeKey(mapId);
+  return buildSlowRoadsWorld(safeMapId, splineData, scene, initialEnv);
+}
+
+// Legacy builder retained unused below for reference
+export function _buildLegacyRealWorldMapUnused(mapId = 'coast', splineData, scene) {
   const safeMapId = resolveTrackThemeKey(mapId);
   const descriptor = getTrackAssetDescriptor(safeMapId);
 
@@ -1241,16 +1327,16 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
       accent: '#38bdf8',
     },
     drift: {
-      top: 0x0f294a,
-      mid: 0x2563eb,
-      bottom: 0xfde68a,
-      sunDir: [0.52, 0.38, -0.76],
-      sunColor: 0xfff3c4,
+      top: 0x3b82f6,
+      mid: 0x93c5fd,
+      bottom: 0xe2e8f0,
+      sunDir: [0.35, 0.78, -0.52],
+      sunColor: 0xfffbeb,
       cloudColor: 0xffffff,
-      cloudShadow: 0x64748b,
-      cloudDensity: 0.62,
+      cloudShadow: 0x94a3b8,
+      cloudDensity: 0.45,
       starsIntensity: 0.0,
-      accent: '#f43f5e',
+      accent: '#ef4444',
     },
     desert: {
       top: 0x23153c,
@@ -1416,6 +1502,7 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
     f1PodMats.push(podMat);
   }
 
+  gantryAnchor.visible = !descriptor.isCustomDriftGlb;
   rootGroup.add(gantryAnchor);
 
   function setF1StartLights(litCount = 0) {
@@ -1454,6 +1541,8 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
 
   function configureLoadedTrackGlb(gltfScene) {
     if (isDisposed) return;
+    const maxAniso = getMaxPbrAnisotropy();
+    const texSlots = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
 
     gltfScene.traverse((child) => {
       if (child.geometry) disposableGeos.add(child.geometry);
@@ -1462,64 +1551,139 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
         for (const m of mats) {
           if (!m) continue;
           disposableMats.add(m);
-          if (m.map) disposableTexs.add(m.map);
-          if (m.normalMap) disposableTexs.add(m.normalMap);
-          if (m.roughnessMap) disposableTexs.add(m.roughnessMap);
-          if (m.metalnessMap) disposableTexs.add(m.metalnessMap);
-          if (m.emissiveMap) disposableTexs.add(m.emissiveMap);
+          for (let ti = 0; ti < texSlots.length; ti++) {
+            const tex = m[texSlots[ti]];
+            if (tex) {
+              tex.anisotropy = maxAniso;
+              tex.needsUpdate = true;
+              disposableTexs.add(tex);
+            }
+          }
         }
       }
     });
 
-    // Special handling for the user's complete 3D Drift Race Track GLB (`/models/env/drift_race_track.glb`)
+    // Special handling for the complete 3D Drift Race Track GLB (`/models/env/drift_race_track.glb`):
+    // Preserve 100% of the original GLB PBR colors, roughness, and textures with zero artificial overrides!
     if (descriptor.isCustomDriftGlb) {
+      gltfScene.updateMatrixWorld(true);
+      const glbScale = descriptor.customGlbScale || WORLD_TRACK_SCALE;
+      const _meshBox = new THREE.Box3();
+      const _meshCenter = new THREE.Vector3();
+      const _meshSize = new THREE.Vector3();
+
+      // Hide our procedural terrain so the authentic 3D terrain inside `drift_race_track.glb` renders cleanly as in the 3D model previewer
+      sculptedTerrain.visible = false;
+
       gltfScene.traverse((child) => {
         if (!child.isMesh) return;
         const nodeName = (child.name || '').trim();
         const lowerName = nodeName.toLowerCase();
+        const parentName = ((child.parent && child.parent.name) || '').trim().toLowerCase();
         const srcMat = Array.isArray(child.material) ? child.material[0] : child.material;
         const matName = ((srcMat && srcMat.name) || '').toLowerCase();
 
-        child.castShadow = true;
-        child.receiveShadow = true;
-
-        if (lowerName === 'object_0' || lowerName.includes('terrain') || matName === 'grass') {
-          // Hide the flat GLB grass plane near y=0 so our sculpted 3D stadium terrain renders cleanly without z-fighting
-          child.visible = false;
-        } else if (lowerName === 'object_1' || lowerName.includes('road') || matName === 'asphalt') {
-          // Upgrade the 3D Drift Circuit Road with our 1K photoscanned Normal/ARM maps & wet-puddle shader
-          glbRoadMat = trackMat(
-            new THREE.MeshPhysicalMaterial({
-              color: 0xd8e0ea,
-              map: (srcMat && srcMat.map) || procRoadTex,
-              normalMap: (srcMat && srcMat.normalMap) || roadPbrPack.normalMap,
-              normalScale: new THREE.Vector2(0.82, 0.82),
-              roughnessMap: roadPbrPack.armMap,
-              roughness: 0.50,
-              metalness: 0.14,
-              clearcoat: 0.18,
-              clearcoatRoughness: 0.44,
-              reflectivity: 0.50,
-              envMapIntensity: 0.72,
-              side: THREE.DoubleSide,
-            })
-          );
-          attachWetPuddleSheenShader(glbRoadMat, roadWetnessUniform, 'road_puddle_glb_drift');
-          child.material = glbRoadMat;
-        } else if (matName.includes('leaf') || lowerName.includes('bush')) {
-          // 93 3D Trees inside `drift_race_track.glb`: enforce crisp alpha-cutout foliage
+        if (
+          lowerName === 'object_4' ||
+          lowerName === 'object_0' ||
+          lowerName.includes('terrain') ||
+          parentName.includes('terrain') ||
+          matName === 'ground' ||
+          matName === 'grass'
+        ) {
+          // Keep original 3D Terrain mesh (`Terrain_0` / `Object_4`) in its authentic GLB PBR colors
+          child.visible = true;
+          child.castShadow = false;
+          child.receiveShadow = true;
+          if (srcMat) {
+            srcMat.side = THREE.DoubleSide;
+            srcMat.polygonOffset = true;
+            srcMat.polygonOffsetFactor = 2;
+            srcMat.polygonOffsetUnits = 2;
+            srcMat.needsUpdate = true;
+          }
+        } else if (
+          lowerName === 'object_6' ||
+          lowerName === 'object_1' ||
+          lowerName.includes('road') ||
+          parentName.includes('road') ||
+          matName === 'road' ||
+          matName === 'asphalt'
+        ) {
+          // Align Road_1 vertical origin to exact y=0 (BASE_GROUND_Y) and blend crisp close-up micro-asphalt detail
+          child.visible = true;
+          child.castShadow = false;
+          child.receiveShadow = true;
+          if (child.parent && parentName.includes('road')) {
+            child.parent.position.y = 0;
+          }
+          if (srcMat) {
+            srcMat.side = THREE.DoubleSide;
+            attachMicroAsphaltDetailShader(srcMat, 'drift_road_micro_asphalt_v1');
+            srcMat.needsUpdate = true;
+          }
+        } else if (
+          matName.includes('leaf') ||
+          lowerName.includes('bush') ||
+          parentName.includes('bush')
+        ) {
+          // Preserve exact original GLB `Leafs_Mat` chlorophyll color (no artificial 3x color boost)
+          // and use crisp alphaTest cutouts so all 93 3D trees & bushes cast authentic leafy shadows!
+          child.castShadow = true;
+          child.receiveShadow = true;
           if (srcMat) {
             srcMat.alphaTest = 0.35;
             srcMat.transparent = false;
             srcMat.depthWrite = true;
             srcMat.side = THREE.DoubleSide;
-            srcMat.roughness = 0.58;
             srcMat.needsUpdate = true;
           }
-        } else if (srcMat) {
-          // Guardrails (`Rails_03`), sponsor arches (`Banners`), racing flags (`Flags`), arrows, barriers, cones
-          srcMat.side = THREE.DoubleSide;
-          srcMat.envMapIntensity = 1.25;
+        } else {
+          // Guardrails, barriers, banners, stands, poles, flags, tree trunks: true original GLB PBR + real shadows!
+          child.castShadow = true;
+          child.receiveShadow = true;
+          if (srcMat) {
+            srcMat.side = THREE.DoubleSide;
+          }
+          // Hide all small mid-track gymkhana cones so the track surface stays clean
+          if (lowerName.includes('cone') || parentName.includes('cone')) {
+            child.visible = false;
+            return;
+          }
+          const isRail =
+            lowerName.includes('rail') ||
+            parentName.includes('rail') ||
+            matName.includes('rail');
+          const isTreeTrunk =
+            lowerName.includes('tree') ||
+            parentName.includes('tree');
+          // Check if any prop obstacle (`Banners`, `Barrier`, `BarrierCylinder`, `Arrow`, `Flags`) encroaches on the asphalt driving corridor
+          if (!isRail && !isTreeTrunk) {
+            _meshBox.setFromObject(child);
+            if (!_meshBox.isEmpty()) {
+              _meshBox.getCenter(_meshCenter);
+              _meshBox.getSize(_meshSize);
+              const wx = _meshCenter.x * glbScale;
+              const wz = _meshCenter.z * glbScale;
+              const meshRadiusXZ = Math.hypot(_meshSize.x, _meshSize.z) * 0.5 * glbScale;
+              let minRoadDistSq = Infinity;
+              let nearHw = 0.0235;
+              for (let si = 0; si < N; si++) {
+                const sp = samples[si].position;
+                const dx = wx - sp[0];
+                const dz = wz - sp[2];
+                const dSq = dx * dx + dz * dz;
+                if (dSq < minRoadDistSq) {
+                  minRoadDistSq = dSq;
+                  nearHw = samples[si].half_width_m || 0.0235;
+                }
+              }
+              const safeClearDist = Math.max(nearHw, 0.024) + meshRadiusXZ + 0.008;
+              if (minRoadDistSq < safeClearDist * safeClearDist) {
+                child.visible = false;
+              }
+            }
+          }
         }
       });
 
@@ -1796,27 +1960,12 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
   const _left = new THREE.Vector3();
   const _rotMat = new THREE.Matrix4();
 
-  const chevronPlacements = [];
   const viaductPlacements = [];
   for (let i = 0; i < N; i += 3) {
     const s = samples[i];
-    const hw = s.half_width_m || 0.0175;
     const isElevated = s.position[1] > BASE_GROUND_Y + 0.0045;
     if (isElevated && i % 9 === 0 && s.position[1] > BASE_GROUND_Y + 0.0065) {
       viaductPlacements.push(s);
-    }
-    const iPrev = (i - 4 + N) % N;
-    const iNext = (i + 4) % N;
-    const dotTang =
-      samples[iPrev].tangent[0] * samples[iNext].tangent[0] +
-      samples[iPrev].tangent[2] * samples[iNext].tangent[2];
-    // Skip extra procedural chevrons on 'drift' since `drift_race_track.glb` already has 17 3D Arrow signs + 52 barriers
-    if (safeMapId !== 'drift' && dotTang < 0.955 && i % 9 === 0 && !isElevated) {
-      const crossY =
-        samples[iPrev].tangent[0] * samples[iNext].tangent[2] -
-        samples[iPrev].tangent[2] * samples[iNext].tangent[0];
-      const outerSide = crossY > 0 ? 1 : -1;
-      chevronPlacements.push({ sample: s, side: outerSide, outDist: hw + 0.0056 });
     }
   }
 
@@ -1869,107 +2018,6 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
     instPierCols.computeBoundingSphere();
     instPierCaps.computeBoundingSphere();
     rootGroup.add(instPierCols, instPierCaps);
-  }
-
-  if (chevronPlacements.length > 0) {
-    const chevBoardGeo = trackGeo(new THREE.BoxGeometry(0.0005, 0.0038, 0.0064));
-    chevBoardGeo.translate(0, 0.0044, 0);
-    const chevMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(skyCfg.accent),
-        emissive: new THREE.Color(skyCfg.accent),
-        emissiveIntensity: safeMapId === 'city' ? 1.35 : 0.75,
-        roughness: 0.25,
-        metalness: 0.5,
-      })
-    );
-    const instChev = new THREE.InstancedMesh(chevBoardGeo, chevMat, chevronPlacements.length);
-    for (let idx = 0; idx < chevronPlacements.length; idx++) {
-      const { sample: s, side, outDist } = chevronPlacements[idx];
-      _pos.fromArray(s.position);
-      _right.fromArray(s.right);
-      _norm.fromArray(s.normal);
-      _tang.fromArray(s.tangent);
-      _left.crossVectors(_norm, _tang).normalize();
-      _rotMat.makeBasis(_left, _norm, _tang);
-
-      dummy.position.copy(_pos).addScaledVector(_right, side * outDist);
-      dummy.quaternion.setFromRotationMatrix(_rotMat);
-      dummy.rotateY(side > 0 ? -0.35 : 0.35);
-      dummy.scale.setScalar(1.0);
-      dummy.updateMatrix();
-      instChev.setMatrixAt(idx, dummy.matrix);
-    }
-    instChev.instanceMatrix.needsUpdate = true;
-    instChev.computeBoundingSphere();
-    rootGroup.add(instChev);
-  }
-
-  // Tiered Spectator Grandstands on Start Straight
-  const grandstandPlacements = [];
-  for (const idx of [722, 734, 8, 20]) {
-    const s = samples[((idx % N) + N) % N];
-    const hw = s.half_width_m || 0.02;
-    for (const side of [-1, 1]) {
-      const distOut = hw + 0.024;
-      const gx = s.position[0] + s.right[0] * side * distOut;
-      const gz = s.position[2] + s.right[2] * side * distOut;
-      if (isClearOfTrack(gx, gz, 0.011)) {
-        const yaw =
-          Math.atan2(s.tangent[0], s.tangent[2]) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-        const gy = Math.max(BASE_GROUND_Y - 0.001, getTerrainHeightAt(gx, gz));
-        grandstandPlacements.push([gx, gy, gz, yaw]);
-      }
-    }
-  }
-  if (grandstandPlacements.length > 0) {
-    const tier1 = new THREE.BoxGeometry(0.016, 0.003, 0.004);
-    tier1.translate(0, 0.0015, 0.0025);
-    const tier2 = new THREE.BoxGeometry(0.016, 0.006, 0.004);
-    tier2.translate(0, 0.003, -0.001);
-    const tier3 = new THREE.BoxGeometry(0.016, 0.009, 0.004);
-    tier3.translate(0, 0.0045, -0.0045);
-    const gsBodyGeo = trackGeo(mergeNormalizedParts([tier1, tier2, tier3]));
-    tier1.dispose();
-    tier2.dispose();
-    tier3.dispose();
-
-    const gsBodyMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: safeMapId === 'city' ? 0x090f1d : 0x1e293b,
-        roughness: 0.38,
-        metalness: 0.55,
-      })
-    );
-
-    const roofGeo = trackGeo(new THREE.BoxGeometry(0.017, 0.0012, 0.012));
-    roofGeo.rotateX(0.18);
-    roofGeo.translate(0, 0.0125, -0.001);
-    const gsRoofMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(skyCfg.accent),
-        emissive: new THREE.Color(skyCfg.accent),
-        emissiveIntensity: safeMapId === 'city' ? 1.15 : 0.35,
-        roughness: 0.26,
-      })
-    );
-
-    const instGsBody = new THREE.InstancedMesh(gsBodyGeo, gsBodyMat, grandstandPlacements.length);
-    const instGsRoof = new THREE.InstancedMesh(roofGeo, gsRoofMat, grandstandPlacements.length);
-    for (let i = 0; i < grandstandPlacements.length; i++) {
-      const [gx, gy, gz, yaw] = grandstandPlacements[i];
-      dummy.position.set(gx, gy, gz);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.setScalar(1.0);
-      dummy.updateMatrix();
-      instGsBody.setMatrixAt(i, dummy.matrix);
-      instGsRoof.setMatrixAt(i, dummy.matrix);
-    }
-    instGsBody.instanceMatrix.needsUpdate = true;
-    instGsRoof.instanceMatrix.needsUpdate = true;
-    instGsBody.computeBoundingSphere();
-    instGsRoof.computeBoundingSphere();
-    rootGroup.add(instGsBody, instGsRoof);
   }
 
   // -------------------------------------------------------------------------
@@ -2032,33 +2080,20 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
     oceanMesh.position.set(0, BASE_GROUND_Y - 0.0038, 0);
     rootGroup.add(oceanMesh);
 
-    // 2. Tropical Coastal Palm Trees + Modern Dark-Glass Resort Towers
+    // 2. Tropical Coastal Palm Trees
     const palmPlacements = [];
-    const resortPlacements = [];
-    for (let i = 0; i < N; i += 10) {
+    for (let i = 0; i < N; i += 12) {
       const s = samples[i];
+      if (s.position[1] > BASE_GROUND_Y + 0.0045) continue;
       const hw = s.half_width_m || 0.0175;
       for (const side of [-1, 1]) {
         const distOut = hw + 0.032 + ((i * 17 + (side > 0 ? 3 : 0)) % 6) * 0.008;
         const px = s.position[0] + s.right[0] * side * distOut;
         const pz = s.position[2] + s.right[2] * side * distOut;
         if (isClearOfTrack(px, pz, 0.018)) {
-          const py = Math.max(BASE_GROUND_Y - 0.0015, getTerrainHeightAt(px, pz) - 0.0006);
+          const py = Math.max(BASE_GROUND_Y - 0.0015, getTerrainHeightAt(px, pz) - 0.0012);
           const sc = 0.96 + ((i * 3) % 5) * 0.16;
           palmPlacements.push([px, py, pz, sc, i * 1.15 + side]);
-        }
-
-        if (i % 20 === 0) {
-          const towerDist = hw + 0.058 + ((i * 11) % 4) * 0.018;
-          const vx = s.position[0] + s.right[0] * side * towerDist;
-          const vz = s.position[2] + s.right[2] * side * towerDist;
-          if (isClearOfTrack(vx, vz, 0.025)) {
-            const vy = Math.max(BASE_GROUND_Y - 0.001, getTerrainHeightAt(vx, vz) - 0.0008);
-            const sc = 0.95 + (i % 4) * 0.22;
-            const yaw =
-              Math.atan2(s.tangent[0], s.tangent[2]) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-            resortPlacements.push([vx, vy, vz, sc, yaw]);
-          }
         }
       }
     }
@@ -2091,63 +2126,6 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
       instTrunks.computeBoundingSphere();
       instFronds.computeBoundingSphere();
       rootGroup.add(instTrunks, instFronds);
-    }
-
-    if (resortPlacements.length > 0) {
-      const vLower = new THREE.BoxGeometry(0.024, 0.028, 0.016);
-      vLower.translate(0, 0.014, 0);
-      const vUpper = new THREE.BoxGeometry(0.016, 0.022, 0.013);
-      vUpper.translate(-0.002, 0.039, 0);
-      const resortBodyGeo = trackGeo(mergeNormalizedParts([vLower, vUpper]));
-      vLower.dispose();
-      vUpper.dispose();
-
-      const b1 = new THREE.BoxGeometry(0.0246, 0.0018, 0.0166);
-      b1.translate(0, 0.012, 0);
-      const b2 = new THREE.BoxGeometry(0.0246, 0.0018, 0.0166);
-      b2.translate(0, 0.024, 0);
-      const b3 = new THREE.BoxGeometry(0.0166, 0.0018, 0.0136);
-      b3.translate(-0.002, 0.044, 0);
-      const resortGlowGeo = trackGeo(mergeNormalizedParts([b1, b2, b3]));
-      b1.dispose();
-      b2.dispose();
-      b3.dispose();
-
-      const resortMat = trackMat(
-        new THREE.MeshPhysicalMaterial({
-          color: 0x0f172a,
-          roughness: 0.16,
-          metalness: 0.72,
-          clearcoat: 0.85,
-          envMapIntensity: 1.65,
-        })
-      );
-      const resortGlowMat = trackMat(
-        new THREE.MeshBasicMaterial({
-          color: 0xffb347,
-          toneMapped: false,
-        })
-      );
-      const instResorts = new THREE.InstancedMesh(resortBodyGeo, resortMat, resortPlacements.length);
-      const instResortGlow = new THREE.InstancedMesh(
-        resortGlowGeo,
-        resortGlowMat,
-        resortPlacements.length
-      );
-      for (let i = 0; i < resortPlacements.length; i++) {
-        const [vx, vy, vz, sc, yaw] = resortPlacements[i];
-        dummy.position.set(vx, vy, vz);
-        dummy.rotation.set(0, yaw, 0);
-        dummy.scale.setScalar(sc);
-        dummy.updateMatrix();
-        instResorts.setMatrixAt(i, dummy.matrix);
-        instResortGlow.setMatrixAt(i, dummy.matrix);
-      }
-      instResorts.instanceMatrix.needsUpdate = true;
-      instResortGlow.instanceMatrix.needsUpdate = true;
-      instResorts.computeBoundingSphere();
-      instResortGlow.computeBoundingSphere();
-      rootGroup.add(instResorts, instResortGlow);
     }
 
     // 3. Iconic 3D Coastal Headland Lighthouse with Rotating Volumetric Beacon Beam
@@ -2524,7 +2502,7 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
       }
       if (placements.length === 0) return;
       const inst = new THREE.InstancedMesh(tpl.geometry, tpl.material, placements.length);
-      inst.castShadow = false;
+      inst.castShadow = true;
       inst.receiveShadow = true;
       for (let i = 0; i < placements.length; i++) {
         const p = placements[i];
@@ -2541,35 +2519,35 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
   }
 
   // 2) Real 3D Multi-Part Normal-Mapped Forest Trees (`forest_tree_01.glb` from user's uploaded Forest Scene)
+  // Skip on 'drift' because `drift_race_track.glb` already includes 93 built-in 3D trees & bushes
   if (
     safeMapId === 'forest' ||
     safeMapId === 'coast' ||
-    safeMapId === 'drift' ||
     safeMapId === 'canyon'
   ) {
     loadMultiPartPropTemplate('forest_tree_01').then((parts) => {
       if (isDisposed || !parts) return;
       const treePlacements = [];
-      const strideStep = safeMapId === 'forest' ? 5 : safeMapId === 'canyon' ? 7 : 10;
-      const maxRows = safeMapId === 'forest' ? 3 : 2;
+      const strideStep = safeMapId === 'forest' ? 7 : safeMapId === 'canyon' ? 10 : 12;
+      const maxRows = 2;
 
       for (let i = 0; i < N; i += strideStep) {
         const s = samples[i];
+        if (s.position[1] > BASE_GROUND_Y + 0.0055) continue;
         const hw = s.half_width_m || 0.022;
         for (const side of [-1, 1]) {
           for (let row = 0; row < maxRows; row++) {
             if (row === 1 && i % (strideStep * 2) !== 0) continue;
-            if (row === 2 && i % (strideStep * 3) !== 0) continue;
             const distOut =
               hw +
-              (safeMapId === 'drift' ? 0.042 : 0.026) +
-              row * 0.032 +
+              0.028 +
+              row * 0.034 +
               ((i * 19 + (side > 0 ? 4 : 0) + row * 3) % 6) * 0.0075;
             const tx = s.position[0] + s.right[0] * side * distOut;
             const tz = s.position[2] + s.right[2] * side * distOut;
-            if (isClearOfTrack(tx, tz, 0.016)) {
-              const ty = Math.max(BASE_GROUND_Y - 0.0018, getTerrainHeightAt(tx, tz) - 0.0012);
-              const sc = 0.026 + row * 0.007 + ((i + row * 2) % 5) * 0.0045;
+            if (isClearOfTrack(tx, tz, 0.018)) {
+              const ty = Math.min(s.position[1] - 0.001, getTerrainHeightAt(tx, tz) - 0.0025);
+              const sc = 0.025 + row * 0.006 + ((i + row * 2) % 5) * 0.004;
               treePlacements.push({
                 x: tx,
                 y: ty,
@@ -2598,56 +2576,18 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
     });
   }
 
-  // 3) User's 22-Tree 3D Forest Grove Island Scene (`forest_trees_scene.glb`) on Hakone Touge & Amalfi Riviera
-  if (safeMapId === 'forest' || safeMapId === 'coast') {
-    loadEnvironmentSceneGlb('forest_trees_scene').then((sceneTemplate) => {
-      if (isDisposed || !sceneTemplate) return;
-      const groveSpots =
-        safeMapId === 'forest'
-          ? [
-              { x: 0.0, z: 0.0, scale: 0.011, yaw: 0.3 },
-              { x: -0.26, z: 0.14, scale: 0.0095, yaw: 1.8 },
-              { x: 0.24, z: -0.16, scale: 0.0095, yaw: -1.1 },
-            ]
-          : [{ x: -0.18, z: 0.12, scale: 0.0085, yaw: 0.75 }];
-
-      for (const spot of groveSpots) {
-        if (!isClearOfTrack(spot.x, spot.z, 0.075)) continue;
-        const groveClone = sceneTemplate.clone(true);
-        const gy = Math.max(BASE_GROUND_Y - 0.002, getTerrainHeightAt(spot.x, spot.z) - 0.002);
-        groveClone.position.set(spot.x, gy, spot.z);
-        groveClone.rotation.y = spot.yaw;
-        groveClone.scale.setScalar(spot.scale);
-        photogrammetryGroup.add(groveClone);
-      }
-    });
-  }
-
-  // 4) User's 3D Snowy Mountain Road Scene & 360° 3D Mountain Massifs (`snowy_mountain_scene.glb`)
-  // Replaces ALL old 6-sided ConeGeometry pyramid mountains across outdoor tracks!
-  if (safeMapId !== 'city') {
+  // 3) Grounded 360° 3D Horizon Mountain Massifs (`snowy_mountain_scene.glb`)
+  // Placed strictly on the outer horizon perimeter and grounded at BASE_GROUND_Y - 0.018 so zero mountains ever float in the sky or over the road!
+  if (safeMapId === 'canyon' || safeMapId === 'desert' || safeMapId === 'forest' || safeMapId === 'coast') {
     loadEnvironmentSceneGlb('snowy_mountain_scene').then((snowScene) => {
       if (isDisposed || !snowScene) return;
 
-      // On Chamonix Glacier ('canyon'), mount the detailed 3D Snowy Mountain Road Pass diorama in the alpine valley
-      if (safeMapId === 'canyon') {
-        const passClone = snowScene.clone(true);
-        passClone.scale.setScalar(0.00145);
-        passClone.position.set(-0.08, BASE_GROUND_Y - 0.004, 0.04);
-        passClone.rotation.y = 0.42;
-        photogrammetryGroup.add(passClone);
-      }
-
-      // Extract the massive 3D `SnowyMountainMassif` (535m x 955m x 196m) & `SnowyMountainForest`
       let massifMesh = null;
-      let forestMesh = null;
       snowScene.traverse((child) => {
         if (!child.isMesh) return;
         const n = (child.name || '').toLowerCase();
         if (n.includes('mountainmassif') || n.includes('mountain_mountain')) {
           massifMesh = child;
-        } else if (n.includes('mountainforest') || n === 'background_trees_background_trees_0') {
-          forestMesh = child;
         }
       });
 
@@ -2655,7 +2595,6 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
         const ringCount = 6;
         let massifMat = massifMesh.material;
 
-        // Re-theme the 3D mountain range PBR material for non-snow biomes (Mojave Red Canyon, Hakone Forest, Amalfi Coast, Autodrome)
         if (safeMapId === 'desert') {
           massifMat = trackMat(
             new THREE.MeshStandardMaterial({
@@ -2674,10 +2613,10 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
               metalness: 0.06,
             })
           );
-        } else if (safeMapId === 'coast' || safeMapId === 'drift') {
+        } else if (safeMapId === 'coast') {
           massifMat = trackMat(
             new THREE.MeshStandardMaterial({
-              color: safeMapId === 'coast' ? 0x243447 : 0x263829,
+              color: 0x243447,
               normalMap: massifMesh.material?.normalMap || null,
               roughness: 0.84,
               metalness: 0.08,
@@ -2686,42 +2625,33 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
         }
 
         const instMassifs = new THREE.InstancedMesh(massifMesh.geometry, massifMat, ringCount);
+        instMassifs.castShadow = false;
         instMassifs.receiveShadow = true;
-
-        const instForest =
-          safeMapId === 'canyon' && forestMesh && forestMesh.geometry
-            ? new THREE.InstancedMesh(forestMesh.geometry, forestMesh.material, ringCount)
-            : null;
 
         for (let i = 0; i < ringCount; i++) {
           const ang = (i / ringCount) * Math.PI * 2.0 + 0.25;
-          const rad = 1.08 + (i % 2) * 0.16;
-          const sc = 0.00145 + (i % 3) * 0.00022;
+          const rad = 1.36 + (i % 2) * 0.14;
+          const sc = 0.0014 + (i % 3) * 0.00018;
+          // Grounded firmly below BASE_GROUND_Y so the mountain base sits in the ground, never floating in the sky
           heroDummy.position.set(
             Math.cos(ang) * rad,
-            BASE_GROUND_Y + 0.075,
+            BASE_GROUND_Y - 0.018,
             Math.sin(ang) * rad
           );
           heroDummy.rotation.set(0, ang + Math.PI * 0.5, 0);
-          heroDummy.scale.set(sc, sc * (0.95 + (i % 2) * 0.18), sc);
+          heroDummy.scale.set(sc, sc * (0.88 + (i % 2) * 0.16), sc);
           heroDummy.updateMatrix();
           instMassifs.setMatrixAt(i, heroDummy.matrix);
-          if (instForest) instForest.setMatrixAt(i, heroDummy.matrix);
         }
         instMassifs.instanceMatrix.needsUpdate = true;
         instMassifs.computeBoundingSphere();
         photogrammetryGroup.add(instMassifs);
-
-        if (instForest) {
-          instForest.instanceMatrix.needsUpdate = true;
-          instForest.computeBoundingSphere();
-          photogrammetryGroup.add(instForest);
-        }
       }
     });
   }
 
-  // 5) Poly Haven 3D Photogrammetry Canyon Cliffs (`canyon_cliff_01.glb`) & Rock Faces (`rock_face_01.glb`)
+  // 4) Poly Haven 3D Photogrammetry Canyon Cliffs (`canyon_cliff_01.glb`) & Rock Faces (`rock_face_01.glb`)
+  // Strictly grounded into the terrain on non-elevated sections so their bottom scan edges never hover in mid-air
   if (
     safeMapId === 'desert' ||
     safeMapId === 'coast' ||
@@ -2731,18 +2661,19 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
     loadMultiPartPropTemplate('canyon_cliff_01').then((parts) => {
       if (isDisposed || !parts) return;
       const cliffPlacements = [];
-      const stride = safeMapId === 'desert' ? 14 : 26;
+      const stride = safeMapId === 'desert' ? 18 : 30;
       for (let i = 6; i < N; i += stride) {
         const s = samples[i];
+        if (s.position[1] > BASE_GROUND_Y + 0.004) continue;
         const hw = s.half_width_m || 0.022;
         for (const side of [-1, 1]) {
           if (safeMapId !== 'desert' && side < 0 && i % (stride * 2) !== 6) continue;
-          const distOut = hw + (safeMapId === 'desert' ? 0.048 : 0.058) + ((i * 7) % 4) * 0.015;
+          const distOut = hw + (safeMapId === 'desert' ? 0.054 : 0.062) + ((i * 7) % 4) * 0.014;
           const cx = s.position[0] + s.right[0] * side * distOut;
           const cz = s.position[2] + s.right[2] * side * distOut;
-          if (isClearOfTrack(cx, cz, 0.028)) {
-            const cy = Math.max(BASE_GROUND_Y - 0.004, getTerrainHeightAt(cx, cz) - 0.003);
-            const sc = (safeMapId === 'desert' ? 0.068 : 0.052) + (i % 4) * 0.016;
+          if (isClearOfTrack(cx, cz, 0.032)) {
+            const cy = Math.min(BASE_GROUND_Y - 0.008, getTerrainHeightAt(cx, cz) - 0.014);
+            const sc = (safeMapId === 'desert' ? 0.044 : 0.036) + (i % 3) * 0.008;
             const yaw =
               Math.atan2(s.tangent[0], s.tangent[2]) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
             cliffPlacements.push({
@@ -2750,7 +2681,7 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
               y: cy,
               z: cz,
               yaw,
-              scaleXYZ: [sc * 1.25, sc * (0.95 + (i % 3) * 0.25), sc],
+              scaleXYZ: [sc * 1.15, sc * 0.95, sc],
             });
           }
         }
@@ -2761,40 +2692,42 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
     loadMultiPartPropTemplate('rock_face_01').then((parts) => {
       if (isDisposed || !parts) return;
       const rockPlacements = [];
-      const stride = safeMapId === 'desert' ? 16 : 24;
+      const stride = safeMapId === 'desert' ? 20 : 28;
       for (let i = 12; i < N; i += stride) {
         const s = samples[i];
+        if (s.position[1] > BASE_GROUND_Y + 0.004) continue;
         const hw = s.half_width_m || 0.022;
         const side = (i / stride) % 2 === 0 ? 1 : -1;
-        const distOut = hw + 0.036 + ((i * 11) % 5) * 0.012;
+        const distOut = hw + 0.042 + ((i * 11) % 5) * 0.012;
         const rx = s.position[0] + s.right[0] * side * distOut;
         const rz = s.position[2] + s.right[2] * side * distOut;
-        if (isClearOfTrack(rx, rz, 0.022)) {
-          const ry = Math.max(BASE_GROUND_Y - 0.003, getTerrainHeightAt(rx, rz) - 0.002);
-          const sc = 0.042 + (i % 3) * 0.014;
+        if (isClearOfTrack(rx, rz, 0.026)) {
+          const ry = Math.min(BASE_GROUND_Y - 0.007, getTerrainHeightAt(rx, rz) - 0.012);
+          const sc = 0.032 + (i % 3) * 0.008;
           const yaw = Math.atan2(s.tangent[0], s.tangent[2]) + i * 0.7;
           rockPlacements.push({ x: rx, y: ry, z: rz, yaw, scale: sc });
         }
       }
-      spawnMultiPartInstancedProp(parts, rockPlacements, { castShadow: false });
+      spawnMultiPartInstancedProp(parts, rockPlacements, { castShadow: true });
     });
   }
 
-  // 6) Poly Haven 3D Photogrammetry Desert Trees (`desert_tree_01.glb` — Quiver Trees) for Mojave Red Canyon
+  // 5) Poly Haven 3D Photogrammetry Desert Trees (`desert_tree_01.glb` — Quiver Trees) for Mojave Red Canyon
   if (safeMapId === 'desert') {
     loadMultiPartPropTemplate('desert_tree_01').then((parts) => {
       if (isDisposed || !parts) return;
       const desertTreePlacements = [];
-      for (let i = 0; i < N; i += 8) {
+      for (let i = 0; i < N; i += 10) {
         const s = samples[i];
+        if (s.position[1] > BASE_GROUND_Y + 0.005) continue;
         const hw = s.half_width_m || 0.022;
         for (const side of [-1, 1]) {
-          const distOut = hw + 0.025 + ((i * 13 + (side > 0 ? 3 : 0)) % 6) * 0.009;
+          const distOut = hw + 0.028 + ((i * 13 + (side > 0 ? 3 : 0)) % 6) * 0.009;
           const tx = s.position[0] + s.right[0] * side * distOut;
           const tz = s.position[2] + s.right[2] * side * distOut;
-          if (isClearOfTrack(tx, tz, 0.015)) {
-            const ty = Math.max(BASE_GROUND_Y - 0.0015, getTerrainHeightAt(tx, tz) - 0.001);
-            const sc = 0.022 + ((i * 5) % 5) * 0.0045;
+          if (isClearOfTrack(tx, tz, 0.016)) {
+            const ty = Math.min(s.position[1] - 0.001, getTerrainHeightAt(tx, tz) - 0.002);
+            const sc = 0.022 + ((i * 5) % 5) * 0.004;
             desertTreePlacements.push({
               x: tx,
               y: ty,
@@ -2809,49 +2742,59 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene) {
     });
   }
 
-  // 7) Poly Haven 3D Photogrammetry Street Lamps (`street_lamp_01.glb`) along trackside
-  loadMultiPartPropTemplate('street_lamp_01').then((parts) => {
-    if (isDisposed || !parts) return;
-    const lampPlacements = [];
-    const lampStride = safeMapId === 'city' ? 16 : 24;
-    for (let i = 8; i < N; i += lampStride) {
-      const s = samples[i];
-      if (s.position[1] > BASE_GROUND_Y + 0.0045) continue;
-      const hw = s.half_width_m || 0.0175;
-      for (const side of [-1, 1]) {
-        const outDist = hw + (safeMapId === 'drift' ? 0.014 : 0.0068);
-        const lx = s.position[0] + s.right[0] * side * outDist;
-        const lz = s.position[2] + s.right[2] * side * outDist;
-        const ly = s.position[1] - 0.0005;
-        const yaw =
-          Math.atan2(s.tangent[0], s.tangent[2]) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-        lampPlacements.push({ x: lx, y: ly, z: lz, yaw, scale: 0.022 });
+  // 6) Poly Haven 3D Photogrammetry Street Lamps (`street_lamp_01.glb`) along trackside (skip on 'drift')
+  if (safeMapId !== 'drift') {
+    loadMultiPartPropTemplate('street_lamp_01').then((parts) => {
+      if (isDisposed || !parts) return;
+      const lampPlacements = [];
+      const lampStride = safeMapId === 'city' ? 18 : 28;
+      for (let i = 8; i < N; i += lampStride) {
+        const s = samples[i];
+        if (s.position[1] > BASE_GROUND_Y + 0.0045) continue;
+        const hw = s.half_width_m || 0.0175;
+        for (const side of [-1, 1]) {
+          const outDist = hw + 0.0068;
+          const lx = s.position[0] + s.right[0] * side * outDist;
+          const lz = s.position[2] + s.right[2] * side * outDist;
+          const ly = s.position[1] - 0.0005;
+          const yaw =
+            Math.atan2(s.tangent[0], s.tangent[2]) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+          lampPlacements.push({ x: lx, y: ly, z: lz, yaw, scale: 0.022 });
+        }
       }
-    }
-    spawnMultiPartInstancedProp(parts, lampPlacements, { castShadow: false });
-  });
+      spawnMultiPartInstancedProp(parts, lampPlacements, { castShadow: true });
+    });
+  }
 
-  // 8) Photogrammetry Coastal / Alpine / Desert Boulders flanking outer turns
-  if (safeMapId !== 'city') {
+  // 7) Photogrammetry Coastal / Alpine / Desert Boulders flanking outer turns (skip on 'city' and 'drift')
+  if (safeMapId !== 'city' && safeMapId !== 'drift') {
     loadPhotogrammetryPropTemplate('boulder_01').then((tpl) => {
       if (isDisposed || !tpl) return;
       const boulderFractions = [0.11, 0.19, 0.34, 0.43, 0.62, 0.71, 0.85, 0.91];
-      const inst = new THREE.InstancedMesh(tpl.geometry, tpl.material, boulderFractions.length);
-      inst.castShadow = false;
-      inst.receiveShadow = true;
+      const placements = [];
       for (let i = 0; i < boulderFractions.length; i++) {
         const idx = Math.floor(boulderFractions[i] * N) % N;
         const s = samples[idx];
+        if (s.position[1] > BASE_GROUND_Y + 0.004) continue;
         const hw = s.half_width_m || 0.024;
         const side = i % 2 === 0 ? -1 : 1;
-        const lat = side * (hw + 0.042 + (i % 3) * 0.016);
+        const lat = side * (hw + 0.046 + (i % 3) * 0.016);
         const bx = s.position[0] + s.right[0] * lat;
         const bz = s.position[2] + s.right[2] * lat;
-        const by = getTerrainHeightAt(bx, bz) - 0.004;
-        const sc = 0.038 + (i % 3) * 0.014;
-        heroDummy.position.set(bx, by, bz);
-        heroDummy.rotation.set(0, i * 1.37, 0);
-        heroDummy.scale.set(sc * 1.15, sc * 0.92, sc);
+        if (!isClearOfTrack(bx, bz, 0.024)) continue;
+        const by = Math.min(BASE_GROUND_Y - 0.006, getTerrainHeightAt(bx, bz) - 0.01);
+        const sc = 0.032 + (i % 3) * 0.01;
+        placements.push({ bx, by, bz, sc, rotY: i * 1.37 });
+      }
+      if (placements.length === 0) return;
+      const inst = new THREE.InstancedMesh(tpl.geometry, tpl.material, placements.length);
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      for (let i = 0; i < placements.length; i++) {
+        const p = placements[i];
+        heroDummy.position.set(p.bx, p.by, p.bz);
+        heroDummy.rotation.set(0, p.rotY, 0);
+        heroDummy.scale.set(p.sc * 1.15, p.sc * 0.92, p.sc);
         heroDummy.updateMatrix();
         inst.setMatrixAt(i, heroDummy.matrix);
       }

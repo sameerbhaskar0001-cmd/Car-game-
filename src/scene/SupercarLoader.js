@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getSharedGltfLoader } from './PbrAssetManager.js';
+import { getSharedGltfLoader, getMaxPbrAnisotropy } from './PbrAssetManager.js';
 
 /**
  * Universal AAA High-Poly Supercar Loader (Draco GLB + Royal Asphalt Material Pipeline).
@@ -489,8 +489,8 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
 
   clonedScene.traverse((obj) => {
     if (!obj.isMesh) return;
-    obj.castShadow = false;
-    obj.receiveShadow = false;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
 
     const srcMats = Array.isArray(obj.material) ? obj.material : [obj.material];
     const nextMats = srcMats.map((srcMat) => {
@@ -508,7 +508,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           map: null,
           metalness: 0.82,
           roughness: 0.24,
-          envMapIntensity: 1.25,
+          envMapIntensity: 0.95,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.darkUnderbodyMatchers)) {
@@ -533,15 +533,15 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
             : new THREE.Color(resolvedPaintHex || '#c80828'),
           map: useOrigLivery ? origMap : null,
           normalMap: srcMat.normalMap || null,
-          metalness: useOrigLivery ? (hasIridescentPreset ? 0.56 : 0.48) : paintMetalness,
+          metalness: useOrigLivery ? (hasIridescentPreset ? 0.54 : 0.46) : paintMetalness,
           roughness: useOrigLivery ? (hasIridescentPreset ? 0.18 : 0.22) : paintRoughness,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-          reflectivity: 1.0,
-          iridescence: hasIridescentPreset && useOrigLivery ? 0.92 : 0.0,
-          iridescenceIOR: 1.85,
+          clearcoatRoughness: 0.05,
+          reflectivity: 0.95,
+          iridescence: hasIridescentPreset && useOrigLivery ? 0.42 : 0.0,
+          iridescenceIOR: 1.65,
           iridescenceThicknessRange: [160, 420],
-          envMapIntensity: 1.65,
+          envMapIntensity: 1.05,
           side: srcMat.side ?? THREE.FrontSide,
         });
         if (hasIridescentPreset) {
@@ -711,12 +711,13 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
         }
       }
 
-      // Sharpen all supercar textures at grazing angles (fixes blurry hood/roof liveries!)
+      // Sharpen all supercar textures at grazing angles (up to 16x anisotropy)
+      const maxAniso = getMaxPbrAnisotropy();
       const texSlots = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'];
       for (let t = 0; t < texSlots.length; t++) {
         const tex = upgraded[texSlots[t]];
         if (tex) {
-          tex.anisotropy = Math.max(tex.anisotropy || 1, 8);
+          tex.anisotropy = maxAniso;
         }
       }
 
@@ -729,24 +730,29 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   });
 
   // ---------------------------------------------------------------------------
-  // Grounded Rich Charcoal Contact Shadow flush under the supercar (Race Track only!)
-  // Automatically hidden on the Garage turntable via userData.isContactShadow so
-  // no double shadow plane ever overlaps or cuts across the bottom of the tires!
+  // Subtle Soft Tire & Under-Chassis Contact Shadow flush under the supercar
+  // Combines with the dynamic 2048px DirectionalLight sun shadow so tires look firmly planted!
   // ---------------------------------------------------------------------------
   const contactTex = getRichContactShadowTexture();
   const aoMat = new THREE.MeshBasicMaterial({
     map: contactTex,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.76,
     depthWrite: false,
-    polygonOffset: false,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
-  const aoGeo = new THREE.PlaneGeometry(carWidth * 1.16, carLen * 1.10);
+  const aoGeo = new THREE.PlaneGeometry(carWidth * 1.15, carLen * 1.10);
   const aoShadowMesh = new THREE.Mesh(aoGeo, aoMat);
   aoShadowMesh.name = 'SupercarContactShadow';
   aoShadowMesh.userData.isContactShadow = true;
+  aoShadowMesh.castShadow = false;
+  aoShadowMesh.receiveShadow = false;
   aoShadowMesh.rotation.x = -Math.PI / 2;
-  aoShadowMesh.position.set(0, 0.000015, 0);
+  aoShadowMesh.position.set(0, 0.00005, 0);
+  aoShadowMesh.renderOrder = 1;
   assemblyRoot.add(aoShadowMesh);
   ownedMaterials.push(aoMat);
   ownedGeometries.push(aoGeo);
@@ -861,7 +867,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
         m.metalness = m.userData.hasIridescentPreset ? 0.56 : 0.48;
         m.roughness = m.userData.hasIridescentPreset ? 0.18 : 0.22;
         if (m.userData.hasIridescentPreset) {
-          m.iridescence = 0.92;
+          m.iridescence = 0.42;
           if (m.userData.uUseStockLivery) m.userData.uUseStockLivery.value = 1.0;
         }
       } else {

@@ -13,6 +13,9 @@ export type GameState =
 
 export type MapId = 'coast' | 'city' | 'canyon' | 'drift' | 'desert' | 'forest';
 
+export type SeasonMode = 'spring' | 'summer' | 'autumn' | 'winter';
+export type TimeOfDayMode = 'dawn' | 'day' | 'sunset' | 'night';
+
 export type RaceModeId = 'circuit' | 'elimination' | 'drift' | 'time_attack';
 
 export interface RaceModeSpec {
@@ -705,6 +708,8 @@ export interface RaceTelemetry {
   slipstreamActive?: boolean;
   autoGas?: boolean;
   weather?: WeatherMode;
+  season?: SeasonMode;
+  timeOfDay?: TimeOfDayMode;
   actionBanner?: string | null;
   actionBannerColor?: string;
   isDrifting: boolean;
@@ -1001,6 +1006,10 @@ export interface TheRaceEngineBridge {
   setWeather?: (mode: WeatherMode) => WeatherMode;
   getWeather?: () => WeatherMode;
   cycleWeather?: () => WeatherMode;
+  setSeason?: (season: SeasonMode) => SeasonMode;
+  getSeason?: () => SeasonMode;
+  setTimeOfDay?: (timeOfDay: TimeOfDayMode) => TimeOfDayMode;
+  getTimeOfDay?: () => TimeOfDayMode;
   setBodyKit: (
     kitId: BodyKitId,
     stats?: {

@@ -52,7 +52,7 @@ export function createVFXManager(scene) {
 
   const smokeUniforms = {
     uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2.0) },
-    uSmokeColor: { value: new THREE.Color(0xdbe6f4) },
+    uSmokeColor: { value: new THREE.Color(0xc8d0da) },
   };
 
   const smokeMat = new THREE.ShaderMaterial({
@@ -165,7 +165,7 @@ export function createVFXManager(scene) {
   smokeSizeAttr.needsUpdate = true;
   smokePhaseAttr.needsUpdate = true;
 
-  function spawnSmokePuff(wx, wy, wz, vx, vy, vz, baseScale = 1.0, peakAlpha = 0.24) {
+  function spawnSmokePuff(wx, wy, wz, vx, vy, vz, baseScale = 1.0, peakAlpha = 0.21) {
     const idx = smokeCursor;
     smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
     smokePosX[idx] = wx;
@@ -199,7 +199,7 @@ export function createVFXManager(scene) {
   skidGeo.setAttribute('aInstanceAlpha', skidAlphaAttr);
 
   const skidMat = new THREE.MeshBasicMaterial({
-    color: 0x11151e,
+    color: 0x0a0d12,
     transparent: true,
     opacity: 1.0,
     depthWrite: false,
@@ -265,14 +265,14 @@ export function createVFXManager(scene) {
     skidMesh.setMatrixAt(idx, _dummy.matrix);
     skidAge[idx] = 0.0;
     skidActive[idx] = 1;
-    skidAlphaArr[idx] = 0.32;
+    skidAlphaArr[idx] = 0.56;
   }
 
   // =========================================================================
   // 3. POOLED SPARK & NITRO EXHAUST PARTICLES (InstancedMesh, 160 instances)
   // =========================================================================
   const MAX_SPARKS = 160;
-  const sparkGeo = new THREE.BoxGeometry(0.00024, 0.00024, 0.00145);
+  const sparkGeo = new THREE.BoxGeometry(0.000045, 0.000045, 0.00028);
   const sparkAlphaArr = new Float32Array(MAX_SPARKS);
   const sparkAlphaAttr = new THREE.InstancedBufferAttribute(sparkAlphaArr, 1);
   sparkAlphaAttr.setUsage(THREE.DynamicDrawUsage);
@@ -326,40 +326,40 @@ export function createVFXManager(scene) {
   /**
    * Spawn a burst of bright orange/yellow collision sparks at `contactPos`.
    */
-  function spawnCollisionSparks(contactPos, contactNormal, count = 24, intensity = 1.0) {
+  function spawnCollisionSparks(contactPos, contactNormal, count = 14, intensity = 1.0) {
     if (!contactPos) return;
     const nVec = contactNormal || _up;
-    const burstCount = Math.min(40, Math.max(8, count));
-    const speedMag = 0.14 + 0.16 * THREE.MathUtils.clamp(intensity, 0.3, 1.5);
+    const burstCount = Math.min(18, Math.max(6, Math.round(count * 0.55)));
+    const speedMag = 0.085 + 0.095 * THREE.MathUtils.clamp(intensity, 0.3, 1.3);
 
     for (let i = 0; i < burstCount; i++) {
       const idx = sparkCursor;
       sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
 
-      sparkPosX[idx] = contactPos.x + (Math.random() - 0.5) * 0.0014;
-      sparkPosY[idx] = contactPos.y + Math.random() * 0.0010;
-      sparkPosZ[idx] = contactPos.z + (Math.random() - 0.5) * 0.0014;
+      sparkPosX[idx] = contactPos.x + (Math.random() - 0.5) * 0.0009;
+      sparkPosY[idx] = contactPos.y + Math.random() * 0.0005;
+      sparkPosZ[idx] = contactPos.z + (Math.random() - 0.5) * 0.0009;
 
-      const spreadX = (Math.random() - 0.5) * 2.0;
-      const spreadY = 0.45 + Math.random() * 1.35;
-      const spreadZ = (Math.random() - 0.5) * 2.0;
+      const spreadX = (Math.random() - 0.5) * 1.6;
+      const spreadY = 0.25 + Math.random() * 0.85;
+      const spreadZ = (Math.random() - 0.5) * 1.6;
       _v0
         .set(
-          nVec.x * 0.9 + spreadX,
-          Math.abs(nVec.y) * 0.5 + spreadY,
-          nVec.z * 0.9 + spreadZ
+          nVec.x * 0.8 + spreadX,
+          Math.abs(nVec.y) * 0.35 + spreadY,
+          nVec.z * 0.8 + spreadZ
         )
         .normalize()
-        .multiplyScalar(speedMag * (0.6 + Math.random() * 0.85));
+        .multiplyScalar(speedMag * (0.55 + Math.random() * 0.75));
 
       sparkVelX[idx] = _v0.x;
       sparkVelY[idx] = _v0.y;
       sparkVelZ[idx] = _v0.z;
       sparkAge[idx] = 0.0;
-      sparkMaxAge[idx] = 0.24 + Math.random() * 0.22;
-      sparkFloorY[idx] = contactPos.y - 0.0012;
-      sparkScale[idx] = 0.85 + Math.random() * 0.75;
-      sparkGravity[idx] = 0.72;
+      sparkMaxAge[idx] = 0.16 + Math.random() * 0.16;
+      sparkFloorY[idx] = contactPos.y - 0.0008;
+      sparkScale[idx] = 0.45 + Math.random() * 0.45;
+      sparkGravity[idx] = 0.68;
       sparkAlphaArr[idx] = 1.0;
 
       // Bright orange / gold / white-hot spark palette
@@ -423,54 +423,9 @@ export function createVFXManager(scene) {
     if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
   }
 
-  /**
-   * Spawn twin cyan/orange nitro exhaust flame particles from the rear tailpipes.
-   */
-  function spawnNitroFlameEmbers(kartPos, state, kScale) {
-    _v1.copy(state.tangent).multiplyScalar(-1); // rear direction
-    const sideOffset = 0.0022 * kScale;
-    const rearOffset = 0.0102 * kScale;
-    const upOffset = 0.0017 * kScale;
+  // Nitro exhaust uses volumetric blue/orange tailpipe flames on the car itself
+  // (floating rectangular BoxGeometry speed strips removed for clean AAA visuals).
 
-    for (let pipe = 0; pipe < 2; pipe++) {
-      const sideSign = pipe === 0 ? -1 : 1;
-      const idx = sparkCursor;
-      sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
-
-      _v0
-        .copy(kartPos)
-        .addScaledVector(state.right, sideSign * sideOffset + (Math.random() - 0.5) * 0.0004)
-        .addScaledVector(_v1, rearOffset)
-        .addScaledVector(state.normal, upOffset + (Math.random() - 0.5) * 0.0003);
-
-      sparkPosX[idx] = _v0.x;
-      sparkPosY[idx] = _v0.y;
-      sparkPosZ[idx] = _v0.z;
-
-      const jetSpeed = (0.16 + Math.random() * 0.14) * (0.7 + 0.3 * kScale);
-      sparkVelX[idx] = _v1.x * jetSpeed + (Math.random() - 0.5) * 0.02;
-      sparkVelY[idx] = _v1.y * jetSpeed + 0.01 + Math.random() * 0.015;
-      sparkVelZ[idx] = _v1.z * jetSpeed + (Math.random() - 0.5) * 0.02;
-
-      sparkAge[idx] = 0.0;
-      sparkMaxAge[idx] = 0.11 + Math.random() * 0.08;
-      sparkFloorY[idx] = _v0.y - 0.002;
-      sparkScale[idx] = 0.70 + Math.random() * 0.55;
-      sparkGravity[idx] = 0.04;
-      sparkAlphaArr[idx] = 0.95;
-
-      // Alternate vibrant electric cyan & fiery afterburner orange
-      if (Math.random() < 0.52) {
-        _color.setRGB(0.15, 1.15, 1.45); // electric cyan
-      } else {
-        _color.setRGB(1.45, 0.62, 0.10); // hot orange
-      }
-      sparkMesh.setColorAt(idx, _color);
-    }
-    if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
-  }
-
-  let nitroEmitAccum = 0;
 
   /**
    * Advances all pooled VFX systems cleanly at 60 FPS (scaled by `dt`).
@@ -488,13 +443,18 @@ export function createVFXManager(scene) {
     const isDriftingActive =
       Boolean(state.isDrifting) && speedMag > 0.035 && !state.countdownLocked && !isAirborne;
 
+    const isHardBrakingSlip =
+      Boolean(state.isBraking) && speedMag > 0.068 && !state.countdownLocked && !isAirborne;
+    const isSlippingOnAsphalt = isDriftingActive || isHardBrakingSlip;
+
     // ---------------------------------------------------------------------
     // A. Compute Rear Tire Ground Contact Points & Stamp Skid Marks + Smoke
     // ---------------------------------------------------------------------
-    if (isDriftingActive) {
+    if (isSlippingOnAsphalt) {
       const tireHalfW = 0.00265 * kScale;
       const rearWheelZ = 0.0050 * kScale;
-      const tireRadiusY = 0.00054;
+      // Flush on beveled asphalt surface (0.00018 above root road contact)
+      const tireRadiusY = 0.00018;
       const slipYaw = (state.driftAngle || 0.0) * 0.65;
       const cosSlip = Math.cos(slipYaw);
       const sinSlip = Math.sin(slipYaw);
@@ -515,38 +475,43 @@ export function createVFXManager(scene) {
         .addScaledVector(state.tangent, -tireHalfW * sinSlip);
 
       if (hasPrevSkid) {
-        stampSkidSegment(prevLeftTirePos, currLeftTirePos, state.normal, kScale * 0.95);
-        stampSkidSegment(prevRightTirePos, currRightTirePos, state.normal, kScale * 0.95);
+        stampSkidSegment(prevLeftTirePos, currLeftTirePos, state.normal, kScale * 0.98);
+        stampSkidSegment(prevRightTirePos, currRightTirePos, state.normal, kScale * 0.98);
       }
       prevLeftTirePos.copy(currLeftTirePos);
       prevRightTirePos.copy(currRightTirePos);
       hasPrevSkid = true;
 
-      // Emit expanding tire smoke puffs smoothly from rear wheels (~35 puffs/sec)
+      // Emit subtle grey tire smoke puffs smoothly from rear wheels (~35 puffs/sec)
       smokeEmitAccum += clampedDt;
       if (smokeEmitAccum >= 0.026) {
         smokeEmitAccum = 0;
         const backVx = -state.tangent.x * 0.022;
-        const backVy = -state.tangent.y * 0.022 + 0.016;
+        const backVy = -state.tangent.y * 0.022 + 0.014;
         const backVz = -state.tangent.z * 0.022;
+        const slipIntensity = isDriftingActive
+          ? THREE.MathUtils.clamp(0.16 + Math.abs(state.driftAngle || 0.0) * 0.14, 0.16, 0.25)
+          : 0.14;
 
         spawnSmokePuff(
           currLeftTirePos.x,
-          currLeftTirePos.y + 0.0008,
+          currLeftTirePos.y + 0.0006,
           currLeftTirePos.z,
-          backVx + (Math.random() - 0.5) * 0.016,
-          backVy + Math.random() * 0.010,
-          backVz + (Math.random() - 0.5) * 0.016,
-          kScale
+          backVx + (Math.random() - 0.5) * 0.015,
+          backVy + Math.random() * 0.009,
+          backVz + (Math.random() - 0.5) * 0.015,
+          kScale * 0.92,
+          slipIntensity
         );
         spawnSmokePuff(
           currRightTirePos.x,
-          currRightTirePos.y + 0.0008,
+          currRightTirePos.y + 0.0006,
           currRightTirePos.z,
-          backVx + (Math.random() - 0.5) * 0.016,
-          backVy + Math.random() * 0.010,
-          backVz + (Math.random() - 0.5) * 0.016,
-          kScale
+          backVx + (Math.random() - 0.5) * 0.015,
+          backVy + Math.random() * 0.009,
+          backVz + (Math.random() - 0.5) * 0.015,
+          kScale * 0.92,
+          slipIntensity
         );
       }
     } else {
@@ -555,15 +520,8 @@ export function createVFXManager(scene) {
     }
 
     // ---------------------------------------------------------------------
-    // B. Nitro Boost Exhaust Flame Particles & Jump Landing Tire Dust Burst
+    // B. Jump Landing Tire Dust Burst
     // ---------------------------------------------------------------------
-    if ((state.boostActive || 0) > 0 && !state.countdownLocked && speedMag > 0.02) {
-      nitroEmitAccum += clampedDt;
-      if (nitroEmitAccum >= 0.018) {
-        nitroEmitAccum = 0;
-        spawnNitroFlameEmbers(state.position, state, kScale);
-      }
-    }
 
     if ((state.landingCompression || 0) > 0.72) {
       const tireHalfW = 0.0029 * kScale;
@@ -644,9 +602,9 @@ export function createVFXManager(scene) {
           skidMesh.setMatrixAt(i, _dummy.matrix);
         } else {
           const lifeFrac = skidAge[i] / SKID_MAX_LIFETIME;
-          // Hold crisp dark tread for first 45% of life, then fade smoothly to 0
-          const fade = lifeFrac < 0.45 ? 1.0 : 1.0 - (lifeFrac - 0.45) / 0.55;
-          skidAlphaArr[i] = 0.32 * fade;
+          // Hold crisp dark tread for first 50% of life, then fade smoothly to 0
+          const fade = lifeFrac < 0.50 ? 1.0 : 1.0 - (lifeFrac - 0.50) / 0.50;
+          skidAlphaArr[i] = 0.56 * fade;
         }
       }
     }
@@ -692,7 +650,7 @@ export function createVFXManager(scene) {
           _quat.setFromUnitVectors(_v1.set(0, 0, 1), _v0);
           _dummy.quaternion.copy(_quat);
         }
-        const stretchZ = THREE.MathUtils.clamp(speedLen * 8.0, 0.7, 2.6);
+        const stretchZ = THREE.MathUtils.clamp(speedLen * 5.2, 0.55, 1.45);
         const s = sparkScale[i] * (1.0 - t * 0.45);
         _dummy.scale.set(s, s, s * stretchZ);
         _dummy.updateMatrix();
@@ -813,7 +771,6 @@ export function createVFXManager(scene) {
   function reset() {
     hasPrevSkid = false;
     smokeEmitAccum = 0;
-    nitroEmitAccum = 0;
     rainSprayAccum = 0;
 
     for (let i = 0; i < MAX_SMOKE; i++) {

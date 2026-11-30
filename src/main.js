@@ -25,6 +25,11 @@ import {
 import { getTrackSplineForMap } from './scene/WorldTrackRegistry.js';
 import { buildPitLaneGarage } from './scene/PitLaneGarageBuilder.js';
 import { buildRealWorldMap } from './scene/RealWorldMapBuilder.js';
+import {
+  getDefaultEnvironmentForMap,
+  normalizeSeasonMode,
+  normalizeTimeOfDayMode,
+} from './scene/SlowRoadsWorldBuilder.js';
 import { createKartPhysicsController } from './physics/KartPhysicsController.js';
 import { createWebAudioSynth } from './audio/WebAudioSynth.js';
 import { createPowerupManager } from './combat/PowerupManager.js';
@@ -212,7 +217,7 @@ async function initApp() {
     }
   });
   pmremGenerator.dispose();
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = 0.65;
 
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
   hdriManager = createHdriEnvironmentManager(renderer, scene, fallbackStudioEnvTex);
@@ -346,13 +351,13 @@ async function initApp() {
   // 2. INITIALIZE REAL-WORLD MAP REGISTRY & SPLINE DATA ('coast' | 'city' | 'canyon')
   // -------------------------------------------------------------------------
   let currentMapId = 'coast';
-  let currentWeather = 'dust';
+  let currentWeather = 'clear';
   let initialSavedKitId = 'v12_goblin';
   let initialSavedPaintHex = null;
   try {
     const savedMap = window.localStorage.getItem('the_race_3d_selected_map_v1');
     if (savedMap) currentMapId = normalizeMapId(savedMap);
-    const savedWeather = window.localStorage.getItem('the_race_3d_weather_v1');
+    const savedWeather = window.localStorage.getItem('the_race_3d_weather_v2');
     if (savedWeather) currentWeather = normalizeWeatherMode(savedWeather);
     const savedKit = window.localStorage.getItem('the_race_3d_equipped_kit_v1');
     if (savedKit) initialSavedKitId = normalizeCarId(savedKit);
@@ -360,6 +365,16 @@ async function initApp() {
     if (savedPaint && savedPaint.startsWith('#')) initialSavedPaintHex = savedPaint;
   } catch (_e) {
     // ignore storage read error
+  }
+
+  const initialEnv = getDefaultEnvironmentForMap(currentMapId);
+  let currentSeason = initialEnv.season;
+  let currentTimeOfDay = initialEnv.timeOfDay;
+
+  function getHeadlightLevelForTimeOfDay(tod) {
+    // Strictly OFF in Day, Dawn & Dusk/Sunset so asphalt & contact shadows never wash out;
+    // enable subtle warm beam ONLY in Night mode.
+    return tod === 'night' ? 1.0 : 0.0;
   }
 
   let splineData = getTrackSplineForMap(currentMapId);
@@ -390,7 +405,7 @@ async function initApp() {
     droneKartScale: false,
     panoKart100: true,
   };
-  scene.environmentIntensity = 0.72;
+  scene.environmentIntensity = 0.65;
 
   const atmosphere = buildGoldenHourAtmosphere(scene);
   const weatherSystem = buildWeatherSystem(scene);
@@ -400,7 +415,10 @@ async function initApp() {
   }
   const pitGarage = buildPitLaneGarage(scene, new THREE.Vector3(0.0, 0.088, 0.22));
   pitGarage.rootGroup.visible = false; // Shown strictly in GARAGE workshop mode
-  let activeWorldMap = buildRealWorldMap(currentMapId, splineData, scene);
+  let activeWorldMap = buildRealWorldMap(currentMapId, splineData, scene, {
+    season: currentSeason,
+    timeOfDay: currentTimeOfDay,
+  });
   if (isSoftwareGl && activeWorldMap.setDetailLevel) {
     activeWorldMap.setDetailLevel(true);
   }
@@ -408,6 +426,9 @@ async function initApp() {
 
   const microKart = buildMicroKart();
   microKart.kartRoot.scale.setScalar(0.49);
+  if (microKart.setHeadlightIntensity) {
+    microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), true);
+  }
   scene.add(microKart.kartRoot);
   if (microKart.driftSmokeMesh) {
     scene.add(microKart.driftSmokeMesh);
@@ -1394,6 +1415,8 @@ async function initApp() {
   const _camDesiredLook = new THREE.Vector3();
   const _camBlendedUp = new THREE.Vector3();
   const _camRoadAnchor = new THREE.Vector3();
+  let camTurnLagLat = 0.0;
+  let camTurnLagVel = 0.0;
 
   // Initialize 1P room & curtain visibility for default Mode 1
   sync1PRoomAndCurtainVisibility(activeCameraMode);
@@ -1801,10 +1824,9 @@ async function initApp() {
     }
 
     if (activeCameraMode === 1) {
-      // Tight, Weighty Arcade Chase Cam:
-      // Keeps the car large and grounded — clamps pull-back at top speed/nitro to <= +1.3m equivalent
-      // (+0.0020 world units) and braking push-in to <= -0.4m equivalent (-0.0007 world units).
-      // Speed & boost sensation come primarily from smooth Dynamic FOV (60° -> 74°–78°), micro shake, & speed lines!
+      // Speed-Reactive Grounded Chase Camera:
+      // Keeps the player car center-locked with subtle spring lag on sharp turns,
+      // road-surface micro-vibration at 200+ km/h, and smooth FOV pull-back during Nitro/Shockwave.
       const maxRefSpeed = 0.142 * (st.topSpeedMultiplier || 1.0);
       const speedNorm = THREE.MathUtils.clamp(Math.abs(st.speed) / maxRefSpeed, 0.0, 1.35);
       const isBoostingNow = (st.boostActive || 0.0) > 0.0;
@@ -1813,9 +1835,9 @@ async function initApp() {
       // Subtle high-frequency micro camera shake that intensifies at top speed & nitro
       let speedShakeRight = 0.0;
       let speedShakeUp = 0.0;
-      if (!isScreenshotMode && speedNorm > 0.42) {
+      if (!isScreenshotMode && speedNorm > 0.52) {
         const highSpeedIntensity =
-          THREE.MathUtils.smoothstep(speedNorm, 0.42, 1.15) * (isBoostingNow ? 1.45 : 1.0);
+          THREE.MathUtils.smoothstep(speedNorm, 0.52, 1.18) * (isBoostingNow ? 1.40 : 1.0);
         const noiseX =
           Math.sin(elapsedTime * 67.0) * 0.50 +
           Math.sin(elapsedTime * 113.0 + 1.7) * 0.35 +
@@ -1824,8 +1846,8 @@ async function initApp() {
           Math.cos(elapsedTime * 79.0 + 0.8) * 0.50 +
           Math.sin(elapsedTime * 131.0 + 2.3) * 0.35 +
           Math.sin(elapsedTime * 173.0) * 0.15;
-        speedShakeRight = noiseX * 0.00044 * highSpeedIntensity;
-        speedShakeUp = noiseY * 0.00038 * highSpeedIntensity;
+        speedShakeRight = noiseX * 0.00038 * highSpeedIntensity;
+        speedShakeUp = noiseY * 0.00032 * highSpeedIntensity;
       }
 
       const totalShakeRight = shakeRight + speedShakeRight;
@@ -1839,8 +1861,8 @@ async function initApp() {
 
       // Clamped pull-back (<= +0.0020 ≈ +1.25m real scale) & gentle brake push-in (<= -0.0007 ≈ -0.4m)
       const speedPull = THREE.MathUtils.clamp(speedNorm * 0.0008, 0.0, 0.0009);
-      const boostPull = isShockwaveNow ? 0.0011 : isBoostingNow ? 0.0007 : 0.0;
-      const brakePush = isBrakingNow && !isBoostingNow ? -0.0007 : 0.0;
+      const boostPull = isShockwaveNow ? 0.0011 : isBoostingNow ? 0.00075 : 0.0;
+      const brakePush = isBrakingNow && !isBoostingNow ? -0.00065 : 0.0;
       const clampedOffset = THREE.MathUtils.clamp(speedPull + boostPull + brakePush, -0.0007, 0.0020);
       const desiredFollowDist = baseDist + clampedOffset;
       chaseFollowDistSmooth = THREE.MathUtils.lerp(
@@ -1849,21 +1871,43 @@ async function initApp() {
         isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 9.5)
       );
       const followDist = chaseFollowDistSmooth;
-      const camLift = 0.0044 + portraitLift;
+      const camLift = 0.0043 + portraitLift;
 
-      // Dynamic Corner & Drift Lateral Swing (punchy Asphalt 9 wide slide framing)
-      const camSwingLat = THREE.MathUtils.clamp(
-        (st.driftAngle || 0.0) * 0.0054 - (st.steerSmooth || 0.0) * 0.0014,
-        -0.0042,
-        0.0042
+      // Center-locked chase framing with tightly damped subtle turn lag (zero boat sway!)
+      const maxSwing = isPortraitCam ? 0.00024 : 0.00044;
+      const turnRateFactor = THREE.MathUtils.clamp(speedNorm, 0.20, 1.15);
+      const targetTurnLagLat = THREE.MathUtils.clamp(
+        ((st.driftAngle || 0.0) * 0.00075 -
+          (st.steerSmooth || 0.0) * 0.00032) *
+          turnRateFactor,
+        -maxSwing,
+        maxSwing
       );
+      if (isScreenshotMode) {
+        camTurnLagLat = targetTurnLagLat;
+        camTurnLagVel = 0.0;
+      } else {
+        const lagSpringK = 195.0;
+        const lagSpringD = 28.0;
+        const lagForce = (targetTurnLagLat - camTurnLagLat) * lagSpringK - camTurnLagVel * lagSpringD;
+        camTurnLagVel += lagForce * Math.min(dt, 0.05);
+        camTurnLagLat = THREE.MathUtils.clamp(
+          camTurnLagLat + camTurnLagVel * Math.min(dt, 0.05),
+          -maxSwing,
+          maxSwing
+        );
+      }
+      const camSwingLat = camTurnLagLat;
 
-      // Subtle High-Speed Asphalt Micro-Vibration above ~180 km/h for raw speed feel
-      const highSpeedRatio = THREE.MathUtils.clamp((speedNorm - 0.62) / 0.38, 0.0, 1.0);
-      const vibAmp = (highSpeedRatio * 0.00014 + (isShockwaveNow ? 0.00018 : isBoostingNow ? 0.00009 : 0.0)) * (st.hopHeight > 0.0006 ? 0.15 : 1.0);
-      const vibT = performance.now() * 0.045;
+      // Slight road-surface vibration at 200+ km/h (speedNorm >= 0.66) for grounded high-speed feel
+      const highSpeed200Ratio = THREE.MathUtils.clamp((speedNorm - 0.66) / 0.34, 0.0, 1.0);
+      const vibAmp =
+        (highSpeed200Ratio * 0.00015 +
+          (isShockwaveNow ? 0.00018 : isBoostingNow ? 0.00010 : 0.0)) *
+        (st.hopHeight > 0.0006 ? 0.15 : 1.0);
+      const vibT = performance.now() * 0.048;
       const roadVibRight = vibAmp > 0 ? Math.sin(vibT * 1.7) * vibAmp : 0.0;
-      const roadVibUp = vibAmp > 0 ? Math.cos(vibT * 2.3) * vibAmp * 0.75 : 0.0;
+      const roadVibUp = vibAmp > 0 ? Math.cos(vibT * 2.4) * vibAmp * 0.80 : 0.0;
 
       _camDesiredPos
         .copy(st.position)
@@ -1908,7 +1952,7 @@ async function initApp() {
         _camDesiredLook
           .copy(st.position)
           .addScaledVector(camForward, 0.018)
-          .lerp(_camSplineAhead, 0.35)
+          .lerp(_camSplineAhead, isPortraitCam ? 0.12 : 0.18)
           .addScaledVector(st.normal, lookNormalLift);
       } else {
         _camDesiredLook
@@ -1923,31 +1967,32 @@ async function initApp() {
           .addScaledVector(st.normal, speedShakeUp);
       }
 
-      // Asphalt 9 Dynamic Speed FOV Punch: tight 56° launch -> 72° top speed -> 79° Nitro/Shockwave warp!
-      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.08) * 16.0, 0.0, 16.5);
-      const boostFovBonus = isShockwaveNow ? 6.8 : isBoostingNow ? 4.4 : 0.0;
-      const driftFovBonus = st.isDrifting ? 1.8 : 0.0;
-      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -2.2 : 0.0;
+      // Smooth speed & Nitro/Shockwave camera FOV pull-back (55.5° base -> 65.5° speed -> 73°–75° Nitro/Shock)
+      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.12) * 10.2, 0.0, 10.6);
+      const boostFovBonus = isShockwaveNow ? 7.8 : isBoostingNow ? 5.6 : 0.0;
+      const driftFovBonus = st.isDrifting ? 1.4 : 0.0;
+      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -1.8 : 0.0;
       const targetArcadeFov = THREE.MathUtils.clamp(
-        56.0 + speedFovGain + boostFovBonus + driftFovBonus + brakeFovTrim,
-        54.0,
-        79.5
+        55.5 + speedFovGain + boostFovBonus + driftFovBonus + brakeFovTrim,
+        53.5,
+        75.0
       );
-      if (Math.abs(camera.fov - targetArcadeFov) > 0.05) {
-        camera.fov = THREE.MathUtils.lerp(camera.fov, targetArcadeFov, 1.0 - Math.exp(-dt * 8.5));
+      if (Math.abs(camera.fov - targetArcadeFov) > 0.04) {
+        const fovRate = isShockwaveNow || isBoostingNow ? 10.5 : 8.0;
+        camera.fov = THREE.MathUtils.lerp(camera.fov, targetArcadeFov, 1.0 - Math.exp(-dt * fovRate));
         camera.updateProjectionMatrix();
       }
 
-      // Dynamic Horizon Roll / Lean into high-speed turns & power slides
+      // Rock-steady grounded horizon (near-zero roll so the car never feels like a wobbling boat!)
       const camBankRoll = THREE.MathUtils.clamp(
-        -(st.steerSmooth || 0.0) * 0.036 + (st.driftAngle || 0.0) * 0.056,
-        -0.068,
-        0.068
+        -(st.steerSmooth || 0.0) * 0.006 + (st.driftAngle || 0.0) * 0.010,
+        -0.010,
+        0.010
       );
-      const smoothUp = isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 12.0);
+      const smoothUp = isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 14.0);
       _camBlendedUp
-        .set(0, 0.88, 0)
-        .addScaledVector(st.normal, 0.12)
+        .set(0, 0.94, 0)
+        .addScaledVector(st.normal, 0.06)
         .addScaledVector(st.right, camBankRoll)
         .normalize();
       camCurrentUp.lerp(_camBlendedUp, smoothUp).normalize();
@@ -3522,10 +3567,16 @@ async function initApp() {
     vfxManager = createVFXManager(scene);
     vfxManager.setVisible(currentAppScreen === 'RACE');
 
-    // 2. Build new map spline & 3D outdoor world
+    // 2. Build new map spline & 3D outdoor world with its default Season & Time-of-Day
+    const nextEnv = getDefaultEnvironmentForMap(currentMapId);
+    currentSeason = nextEnv.season;
+    currentTimeOfDay = nextEnv.timeOfDay;
     splineData = getTrackSplineForMap(currentMapId);
     syncSectorNames(splineData);
-    activeWorldMap = buildRealWorldMap(currentMapId, splineData, scene);
+    activeWorldMap = buildRealWorldMap(currentMapId, splineData, scene, {
+      season: currentSeason,
+      timeOfDay: currentTimeOfDay,
+    });
     if ((isSoftwareGl || gpuLowPowerTier) && activeWorldMap.setDetailLevel) {
       activeWorldMap.setDetailLevel(true);
     }
@@ -3568,9 +3619,44 @@ async function initApp() {
     } else if (currentAppScreen === 'RACE') {
       snapChaseCameraToStartGrid();
     }
-    if (atmosphere.applyMapAtmospherePreset) {
-      atmosphere.applyMapAtmospherePreset(currentMapId, isGarage, scene, renderer, currentWeather, 0.016, true);
+    if (microKart.setHeadlightIntensity) {
+      microKart.setHeadlightIntensity(
+        isGarage ? 0.0 : getHeadlightLevelForTimeOfDay(currentTimeOfDay),
+        true
+      );
     }
+    if (atmosphere.applyMapAtmospherePreset) {
+      atmosphere.applyMapAtmospherePreset(
+        currentMapId,
+        isGarage,
+        scene,
+        renderer,
+        currentWeather,
+        0.016,
+        true,
+        currentTimeOfDay,
+        currentSeason
+      );
+    }
+  }
+
+  function setActiveSeason(seasonMode) {
+    currentSeason = normalizeSeasonMode(seasonMode);
+    if (activeWorldMap && activeWorldMap.setSeason) {
+      activeWorldMap.setSeason(currentSeason, false);
+    }
+    return currentSeason;
+  }
+
+  function setActiveTimeOfDay(timeMode) {
+    currentTimeOfDay = normalizeTimeOfDayMode(timeMode);
+    if (activeWorldMap && activeWorldMap.setTimeOfDay) {
+      activeWorldMap.setTimeOfDay(currentTimeOfDay, false);
+    }
+    if (microKart.setHeadlightIntensity && currentAppScreen !== 'GARAGE') {
+      microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), false);
+    }
+    return currentTimeOfDay;
   }
 
   function setActiveWeather(mode) {
@@ -3580,7 +3666,7 @@ async function initApp() {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
     }
     try {
-      window.localStorage.setItem('the_race_3d_weather_v1', currentWeather);
+      window.localStorage.setItem('the_race_3d_weather_v2', currentWeather);
     } catch (_e) {
       // ignore storage write error
     }
@@ -3635,7 +3721,17 @@ async function initApp() {
           pitGarage.rootGroup.visible = false;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = true;
           if (atmosphere.applyMapAtmospherePreset) {
-            atmosphere.applyMapAtmospherePreset(currentMapId, false, scene, renderer, currentWeather, 0.016, true);
+            atmosphere.applyMapAtmospherePreset(
+              currentMapId,
+              false,
+              scene,
+              renderer,
+              currentWeather,
+              0.016,
+              true,
+              currentTimeOfDay,
+              currentSeason
+            );
           }
           if (hdriManager) hdriManager.setShowroomBoost(false);
           if (prev !== 'MENU' && prev !== 'EVENTS' && prev !== 'MISSIONS') {
@@ -3646,7 +3742,17 @@ async function initApp() {
           pitGarage.rootGroup.visible = true;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
           if (atmosphere.applyMapAtmospherePreset) {
-            atmosphere.applyMapAtmospherePreset(currentMapId, true, scene, renderer, currentWeather, 0.016, true);
+            atmosphere.applyMapAtmospherePreset(
+              currentMapId,
+              true,
+              scene,
+              renderer,
+              currentWeather,
+              0.016,
+              true,
+              currentTimeOfDay,
+              currentSeason
+            );
           }
           if (hdriManager) hdriManager.setShowroomBoost(true);
         }
@@ -3669,6 +3775,18 @@ async function initApp() {
     },
     cycleWeather() {
       return setActiveWeather(getNextWeatherMode(currentWeather));
+    },
+    setSeason(seasonMode) {
+      return setActiveSeason(seasonMode);
+    },
+    getSeason() {
+      return currentSeason;
+    },
+    setTimeOfDay(timeMode) {
+      return setActiveTimeOfDay(timeMode);
+    },
+    getTimeOfDay() {
+      return currentTimeOfDay;
     },
     setRaceMode(modeId) {
       return setActiveRaceMode(modeId);
@@ -3991,7 +4109,20 @@ async function initApp() {
       if (ghostManager) ghostManager.ghostRoot.visible = false;
       if (audioSynth.setRainAmbience) audioSynth.setRainAmbience(0.0);
       if (atmosphere.applyMapAtmospherePreset) {
-        atmosphere.applyMapAtmospherePreset(currentMapId, true, scene, renderer, currentWeather, dt, false);
+        atmosphere.applyMapAtmospherePreset(
+          currentMapId,
+          true,
+          scene,
+          renderer,
+          currentWeather,
+          dt,
+          false,
+          currentTimeOfDay,
+          currentSeason
+        );
+      }
+      if (microKart.setHeadlightIntensity) {
+        microKart.setHeadlightIntensity(0.0, true);
       }
 
       const activeShowroomDof = (settings.dofStrength ?? 0.0) > 0.01;
@@ -4016,7 +4147,7 @@ async function initApp() {
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) {
         activeWorldMap.rootGroup.visible = true;
-        activeWorldMap.update(elapsedTime);
+        activeWorldMap.update(elapsedTime, physics.state.position);
       }
       if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = false;
       if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = false;
@@ -4075,8 +4206,24 @@ async function initApp() {
       camera.position.copy(camCurrentPos);
       camera.lookAt(camCurrentLookAt);
 
+      if (microKart.setHeadlightIntensity) {
+        microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), true);
+      }
       if (atmosphere.applyMapAtmospherePreset) {
-        atmosphere.applyMapAtmospherePreset(currentMapId, false, scene, renderer, currentWeather, dt, false);
+        atmosphere.applyMapAtmospherePreset(
+          currentMapId,
+          false,
+          scene,
+          renderer,
+          currentWeather,
+          dt,
+          false,
+          currentTimeOfDay,
+          currentSeason
+        );
+      }
+      if (atmosphere.updateSunShadowFocus) {
+        atmosphere.updateSunShadowFocus(stHome.position, stHome.tangent);
       }
       if (ghostManager) ghostManager.ghostRoot.visible = false;
       weatherSystem.setVisible(true);
@@ -4100,7 +4247,7 @@ async function initApp() {
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) {
         activeWorldMap.rootGroup.visible = true;
-        activeWorldMap.update(elapsedTime);
+        activeWorldMap.update(elapsedTime, physics.state.position);
       }
       if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = true;
       if (rivalsController && rivalsController.rootGroup) {
@@ -4359,9 +4506,25 @@ async function initApp() {
       microKart.updateWheels(simDt, st.speed, st.steerAngle);
       microKart.updateKartVisuals(simDt, st);
 
-      // 3. Apply Active Real-World Map Outdoor Atmosphere, Storm Wetness, Weather Streaks & Rain Ambience
+      if (microKart.setHeadlightIntensity) {
+        microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), false);
+      }
+      // 3. Apply Active SlowRoads Outdoor Atmosphere, Storm Wetness, Weather Streaks & Rain Ambience
       if (atmosphere.applyMapAtmospherePreset) {
-        atmosphere.applyMapAtmospherePreset(currentMapId, false, scene, renderer, currentWeather, dt, false);
+        atmosphere.applyMapAtmospherePreset(
+          currentMapId,
+          false,
+          scene,
+          renderer,
+          currentWeather,
+          dt,
+          false,
+          currentTimeOfDay,
+          currentSeason
+        );
+      }
+      if (atmosphere.updateSunShadowFocus) {
+        atmosphere.updateSunShadowFocus(st.position, st.tangent);
       }
       // Anchor rain/weather tightly between camera & player car so fast slanted rain streaks whip past the lens
       _weatherAnchorVec.copy(st.position).lerp(camera.position, 0.42);
@@ -4551,6 +4714,8 @@ async function initApp() {
             autopilot: Boolean(st.autopilot),
             autoGas: Boolean(st.autoGas),
             weather: currentWeather,
+            season: currentSeason,
+            timeOfDay: currentTimeOfDay,
             audioEnabled: audioSynth.isEnabled ? audioSynth.isEnabled() : false,
             positionRank: currentRaceMode === 'time_attack' ? 1 : currentRank,
             rivals: projectedRivals,
@@ -4664,7 +4829,6 @@ async function initApp() {
           renderer.setPixelRatio(currentPixelRatio);
           if (currentPixelRatio <= 1.25 && !gpuLowPowerTier) {
             gpuLowPowerTier = true;
-            renderer.shadowMap.enabled = false;
             if (activeWorldMap && activeWorldMap.setDetailLevel) {
               activeWorldMap.setDetailLevel(true);
             }

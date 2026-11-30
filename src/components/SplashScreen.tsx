@@ -117,7 +117,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           THE RACE 3D
         </span>
         <span className="font-mono tabular-nums text-slate-400">
-          3 Circuits · 13 Cars
+          6 Circuits · 9 Cars
         </span>
       </div>
 

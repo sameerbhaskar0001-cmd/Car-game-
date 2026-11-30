@@ -149,15 +149,13 @@ export function createPowerupManager(initialSplineData, scene) {
     N = samples.length;
     totalLength = splineData.total_length_m || 3.8371;
 
-    const activeBoostConfigs =
-      Array.isArray(splineData.boostPadConfigs) && splineData.boostPadConfigs.length > 0
-        ? splineData.boostPadConfigs
-        : defaultBoostPadConfigs;
+    const activeBoostConfigs = Array.isArray(splineData.boostPadConfigs)
+      ? splineData.boostPadConfigs
+      : defaultBoostPadConfigs;
 
-    const activeRampConfigs =
-      Array.isArray(splineData.jumpRampConfigs) && splineData.jumpRampConfigs.length > 0
-        ? splineData.jumpRampConfigs
-        : defaultJumpRampConfigs;
+    const activeRampConfigs = Array.isArray(splineData.jumpRampConfigs)
+      ? splineData.jumpRampConfigs
+      : defaultJumpRampConfigs;
 
     // 1. Build 6 Neon Chevron Track Boost Pads (Flush with roadbed)
     boostPads = activeBoostConfigs.map((cfg, idx) => {

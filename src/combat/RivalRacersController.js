@@ -230,21 +230,31 @@ export function createRivalRacersController(splineData, scene) {
 
     const bodyMesh = new THREE.Mesh(fallbackChassisGeo, paintMat);
     bodyMesh.position.set(0, 0.0034, 0);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
     fallbackGroup.add(bodyMesh);
 
     if (cfg.bodyId === 'kit2') {
       // Widebody Muscle V8 Blower & GT Wing
       const blower = new THREE.Mesh(new THREE.BoxGeometry(0.0028, 0.0016, 0.0036), darkMat);
       blower.position.set(0, 0.0052, 0.0032);
+      blower.castShadow = true;
+      blower.receiveShadow = true;
       const wing = new THREE.Mesh(new THREE.BoxGeometry(0.0098, 0.0005, 0.0022), darkMat);
       wing.position.set(0, 0.0066, -0.0072);
+      wing.castShadow = true;
+      wing.receiveShadow = true;
       fallbackGroup.add(blower, wing);
     } else if (cfg.bodyId === 'kit3') {
       // Le Mans Hypercar Dorsal Shark-Fin & Dual Wing
       const fin = new THREE.Mesh(new THREE.BoxGeometry(0.0004, 0.0022, 0.0062), darkMat);
       fin.position.set(0, 0.0064, -0.0042);
+      fin.castShadow = true;
+      fin.receiveShadow = true;
       const wing = new THREE.Mesh(new THREE.BoxGeometry(0.0106, 0.0006, 0.0026), paintMat);
       wing.position.set(0, 0.0072, -0.0076);
+      wing.castShadow = true;
+      wing.receiveShadow = true;
       fallbackGroup.add(fin, wing);
     }
 
@@ -257,6 +267,8 @@ export function createRivalRacersController(splineData, scene) {
     ]) {
       const w = new THREE.Mesh(fallbackWheelGeo, fallbackTireMat);
       w.position.set(wx, 0.0021, wz);
+      w.castShadow = true;
+      w.receiveShadow = true;
       fallbackGroup.add(w);
       wheels.push(w);
     }
@@ -925,15 +937,16 @@ export function createRivalRacersController(splineData, scene) {
               }
             } else {
               const overlapLat = minDLat - absDLat + 0.0008;
+              const maxPushLat = Math.max(0.0055, (playerState.halfWidth || 0.022) - 0.0044);
               playerState.lateralOffset = THREE.MathUtils.clamp(
                 playerState.lateralOffset + pushDir * overlapLat * 0.42,
-                -0.0208,
-                0.0208
+                -maxPushLat,
+                maxPushLat
               );
               rival.lateralOffset = THREE.MathUtils.clamp(
                 rival.lateralOffset - pushDir * overlapLat * 0.58,
-                -0.0202,
-                0.0202
+                -maxPushLat,
+                maxPushLat
               );
               playerState.knockbackLateralVel = pushDir * 0.018;
               rival.lateralVel = -pushDir * 0.032;

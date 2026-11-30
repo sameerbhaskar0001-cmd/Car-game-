@@ -34,10 +34,99 @@ const pbrSetCache = new Map();
 const envModelCache = new Map();
 const envModelPromises = new Map();
 
-let maxAnisotropyCap = 8;
+let maxAnisotropyCap = 16;
+let microAsphaltCache = null;
 
 export function configurePbrAnisotropy(maxAniso) {
-  maxAnisotropyCap = Math.max(1, Math.min(8, Number(maxAniso) || 4));
+  maxAnisotropyCap = Math.max(1, Math.min(16, Number(maxAniso) || 16));
+}
+
+export function getMaxPbrAnisotropy() {
+  return maxAnisotropyCap;
+}
+
+/**
+ * Generates a cached, seamless 256x256 tileable high-frequency micro-asphalt aggregate
+ * normal + roughness map so close-up tarmac stays razor-sharp right in front of the chase camera.
+ */
+export function getMicroAsphaltDetailMaps() {
+  if (microAsphaltCache) return microAsphaltCache;
+  const size = 256;
+  const height = new Float32Array(size * size);
+
+  // Deterministic tileable aggregate heightfield (fine gravel + medium tar grain)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const h1 = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      const grain1 = h1 - Math.floor(h1);
+      const bx = x >> 1;
+      const by = y >> 1;
+      const h2 = Math.sin(bx * 39.3468 + by * 11.135) * 24634.6345;
+      const grain2 = h2 - Math.floor(h2);
+      const cx = x >> 2;
+      const cy = y >> 2;
+      const h3 = Math.sin(cx * 91.731 + cy * 53.197) * 19384.213;
+      const grain3 = h3 - Math.floor(h3);
+      height[idx] = grain1 * 0.45 + grain2 * 0.35 + grain3 * 0.20;
+    }
+  }
+
+  const normalData = new Uint8Array(size * size * 4);
+  const roughData = new Uint8Array(size * size * 4);
+  const strength = 2.4;
+
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size;
+    const yp = (y + 1) % size;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size;
+      const xp = (x + 1) % size;
+      const idx = y * size + x;
+      const dx = (height[y * size + xp] - height[y * size + xm]) * strength;
+      const dy = (height[yp * size + x] - height[ym * size + x]) * strength;
+      const invLen = 1.0 / Math.hypot(dx, dy, 1.0);
+      const nx = -dx * invLen;
+      const ny = -dy * invLen;
+      const nz = invLen;
+
+      const p = idx * 4;
+      normalData[p + 0] = Math.round((nx * 0.5 + 0.5) * 255);
+      normalData[p + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normalData[p + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      normalData[p + 3] = 255;
+
+      // Subtle micro-roughness variation around 0.72..0.94 (high gravel pits rougher, worn aggregate slightly glossier)
+      const rVal = Math.round(THREE.MathUtils.clamp(0.72 + height[idx] * 0.22, 0.65, 0.96) * 255);
+      roughData[p + 0] = rVal;
+      roughData[p + 1] = rVal;
+      roughData[p + 2] = rVal;
+      roughData[p + 3] = 255;
+    }
+  }
+
+  const normalMap = new THREE.DataTexture(normalData, size, size, THREE.RGBAFormat);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.colorSpace = THREE.NoColorSpace;
+  normalMap.generateMipmaps = true;
+  normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+  normalMap.magFilter = THREE.LinearFilter;
+  normalMap.anisotropy = maxAnisotropyCap;
+  normalMap.needsUpdate = true;
+
+  const roughnessMap = new THREE.DataTexture(roughData, size, size, THREE.RGBAFormat);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.generateMipmaps = true;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.magFilter = THREE.LinearFilter;
+  roughnessMap.anisotropy = maxAnisotropyCap;
+  roughnessMap.needsUpdate = true;
+
+  microAsphaltCache = { normalMap, roughnessMap };
+  return microAsphaltCache;
 }
 
 function loadTiledTexture(url, isColor, repeatX, repeatY) {
@@ -113,10 +202,15 @@ const sceneGlbPromises = new Map();
 
 function upgradeEnvMaterial(rawMat) {
   const mat = rawMat ? rawMat.clone() : new THREE.MeshStandardMaterial({ color: 0x7a808a });
-  mat.envMapIntensity = 0.9;
-  if (mat.map) {
-    mat.map.colorSpace = THREE.SRGBColorSpace;
-    mat.map.anisotropy = maxAnisotropyCap;
+  const texSlots = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'];
+  for (let i = 0; i < texSlots.length; i++) {
+    const tex = mat[texSlots[i]];
+    if (tex) {
+      if (texSlots[i] === 'map' || texSlots[i] === 'emissiveMap') {
+        tex.colorSpace = THREE.SRGBColorSpace;
+      }
+      tex.anisotropy = maxAnisotropyCap;
+    }
   }
   const mName = String(mat.name || '').toLowerCase();
   if (
@@ -126,7 +220,7 @@ function upgradeEnvMaterial(rawMat) {
     mName.includes('foliage') ||
     mat.transparent
   ) {
-    mat.alphaTest = Math.max(mat.alphaTest || 0, 0.32);
+    mat.alphaTest = Math.max(mat.alphaTest || 0, 0.35);
     mat.transparent = false;
     mat.depthWrite = true;
     mat.side = THREE.DoubleSide;
@@ -319,7 +413,9 @@ export function loadEnvironmentSceneGlb(sceneId) {
           if (obj.isMesh) {
             const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
             obj.material = upgradeEnvMaterial(rawMat);
-            obj.castShadow = false;
+            const nLow = (obj.name || '').toLowerCase();
+            const isGround = nLow.includes('ground') || nLow.includes('terrain') || nLow.includes('road') || nLow.includes('mountain');
+            obj.castShadow = !isGround;
             obj.receiveShadow = true;
           }
         });

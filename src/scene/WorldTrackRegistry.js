@@ -37,17 +37,401 @@ export function resolveTrackThemeKey(rawId = 'coast') {
   return 'coast';
 }
 
+export const DRIFT_TARGET_GLB_SCALE = 2.40;
+
+/**
+ * Generates a wide, C2-smooth, sweeping elevation closed racing circuit in raw meter coordinates.
+ * Designed for genuine slowroads.io sweeping hillside driving:
+ *  - ~2,350m–2,850m perimeter (~850m–1,120m across) so opposite track legs never crowd like a flat kart loop
+ *  - Smooth rolling climbs & dips (34m–64m vertical relief) with realistic corner banking (<= 8.5 deg)
+ *  - Flat, straight Start/Finish corridor so all 8 staggered grid slots sit cleanly on level asphalt
+ */
+function buildSweepingElevationCircuitJson(cfg) {
+  const {
+    surface = 'asphalt',
+    width = 16.4,
+    laps = 3,
+    lapTimeRacingLine = 78.0,
+    controlPoints,
+    sampleCount = 1080,
+    maxBankDeg = 7.2,
+  } = cfg;
+
+  const ctrlVecs = controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(ctrlVecs, true, 'centripetal', 0.5);
+  const spaced = curve.getSpacedPoints(sampleCount);
+  const N = sampleCount;
+
+  // Extract positions and apply cyclic Gaussian smoothing on elevation for silky-smooth hill crests/dips
+  const pts = new Array(N);
+  for (let i = 0; i < N; i++) {
+    pts[i] = spaced[i].clone();
+  }
+
+  for (let pass = 0; pass < 6; pass++) {
+    const nextY = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const yPrev = pts[(i - 1 + N) % N].y;
+      const yCur = pts[i].y;
+      const yNext = pts[(i + 1) % N].y;
+      nextY[i] = yPrev * 0.25 + yCur * 0.5 + yNext * 0.25;
+    }
+    for (let i = 0; i < N; i++) {
+      pts[i].y = nextY[i];
+    }
+  }
+
+  // Compute tangents, horizontal right vectors, and natural corner banking
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const tangents = new Array(N);
+  const rights = new Array(N);
+  const rawBanks = new Float32Array(N);
+
+  for (let i = 0; i < N; i++) {
+    const pPrev = pts[(i - 1 + N) % N];
+    const pNext = pts[(i + 1) % N];
+    tangents[i] = new THREE.Vector3().subVectors(pNext, pPrev).normalize();
+    rights[i] = new THREE.Vector3().crossVectors(tangents[i], worldUp).normalize();
+  }
+
+  const _tDiff = new THREE.Vector3();
+  for (let i = 0; i < N; i++) {
+    const tPrev = tangents[(i - 5 + N) % N];
+    const tNext = tangents[(i + 5) % N];
+    _tDiff.subVectors(tNext, tPrev);
+    // Positive when turning right (+right) -> bank tilts normal inward toward +right
+    const signedCurv = _tDiff.dot(rights[i]);
+    rawBanks[i] = THREE.MathUtils.clamp(signedCurv * 24.0, -maxBankDeg, maxBankDeg);
+  }
+
+  // Smooth banking and flatten around Start/Finish straight (indices near 0)
+  const banks = new Float32Array(rawBanks);
+  for (let pass = 0; pass < 7; pass++) {
+    const nextB = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      nextB[i] =
+        banks[(i - 1 + N) % N] * 0.25 +
+        banks[i] * 0.5 +
+        banks[(i + 1) % N] * 0.25;
+    }
+    banks.set(nextB);
+  }
+
+  for (let i = 0; i < N; i++) {
+    const distFromStart = Math.min(i, N - i);
+    if (distFromStart < 34) {
+      const fade = THREE.MathUtils.smoothstep(distFromStart, 12, 34);
+      banks[i] *= fade;
+    }
+  }
+
+  // Compute total perimeter length & build centerLine + AI racingLine
+  let totalLen = 0.0;
+  const centerLine = new Array(N);
+  const racingLine = new Array(N);
+
+  for (let i = 0; i < N; i++) {
+    const p = pts[i];
+    const pNext = pts[(i + 1) % N];
+    totalLen += p.distanceTo(pNext);
+    const t = tangents[i];
+    const horizLen = Math.max(1e-5, Math.hypot(t.x, t.z));
+    const dirX = t.x / horizLen;
+    const dirZ = t.z / horizLen;
+
+    centerLine[i] = {
+      x: Number(p.x.toFixed(3)),
+      y: Number(p.y.toFixed(3)),
+      z: Number(p.z.toFixed(3)),
+      width,
+      bank: Number(banks[i].toFixed(2)),
+      dirX: Number(dirX.toFixed(5)),
+      dirZ: Number(dirZ.toFixed(5)),
+    };
+
+    const absBank = Math.abs(banks[i]);
+    const apexOffset = THREE.MathUtils.clamp((banks[i] / Math.max(1.0, maxBankDeg)) * (width * 0.26), -width * 0.28, width * 0.28);
+    const rx = rights[i].x;
+    const rz = rights[i].z;
+    const targetSpeed = THREE.MathUtils.clamp(56.0 - absBank * 1.9, 32.0, 56.0);
+
+    racingLine[i] = {
+      x: Number((p.x + rx * apexOffset).toFixed(3)),
+      y: Number(p.y.toFixed(3)),
+      z: Number((p.z + rz * apexOffset).toFixed(3)),
+      speed: Number(targetSpeed.toFixed(2)),
+    };
+  }
+
+  // 8 evenly distributed sequential checkpoints around the loop
+  const checkpoints = [];
+  for (let c = 0; c < 8; c++) {
+    const idx = Math.floor((c / 8) * N);
+    const cl = centerLine[idx];
+    checkpoints.push({
+      index: c,
+      x: cl.x,
+      y: cl.y,
+      z: cl.z,
+      dirX: cl.dirX,
+      dirZ: cl.dirZ,
+      width,
+    });
+  }
+
+  // 8 staggered 2x4 starting grid slots cleanly behind StartLine (index 1)
+  const grid = [];
+  const stepDist = totalLen / N;
+  const latSlot = Math.min(4.0, width * 0.23);
+  for (let slot = 1; slot <= 8; slot++) {
+    const row = Math.floor((slot - 1) / 2);
+    const side = slot % 2 === 1 ? -1 : 1;
+    const metersBehind = 10.5 + row * 9.5 + (side > 0 ? 3.2 : 0.0);
+    const stepsBack = Math.round(metersBehind / Math.max(0.5, stepDist));
+    const idx = (1 - stepsBack + N * 4) % N;
+    const cl = centerLine[idx];
+    const r = rights[idx];
+    grid.push({
+      slot,
+      x: Number((cl.x + r.x * side * latSlot).toFixed(3)),
+      y: cl.y,
+      z: Number((cl.z + r.z * side * latSlot).toFixed(3)),
+      dirX: cl.dirX,
+      dirZ: cl.dirZ,
+    });
+  }
+
+  const startPt = centerLine[1];
+  return {
+    surface,
+    length: Number(totalLen.toFixed(2)),
+    width,
+    laps,
+    lapTimeRacingLine,
+    startLinePos: [startPt.x, startPt.y, startPt.z],
+    startLineDir: [startPt.dirX, 0, startPt.dirZ],
+    centerLine,
+    racingLine,
+    checkpoints,
+    grid,
+  };
+}
+
+// 6 distinct long flowing SlowRoads mountain highway loops (~4.1–4.6 km each, sweeping S-curves & rolling elevation)
+const SWEEPING_CIRCUIT_CONFIGS = {
+  // 1. Sunset Coast (Amalfi Riviera) — long sweeping coastal cliffside highway & scenic bay peninsulas
+  coast: {
+    surface: 'asphalt',
+    width: 16.8,
+    laps: 3,
+    lapTimeRacingLine: 78.0,
+    maxBankDeg: 6.8,
+    controlPoints: [
+      [560, 14, -140],
+      [560, 14, 0],
+      [560, 14, 155],
+      [515, 22, 330],
+      [385, 38, 495],
+      [215, 48, 570],
+      [40, 36, 485],
+      [-115, 28, 585],
+      [-310, 44, 560],
+      [-480, 32, 420],
+      [-580, 16, 235],
+      [-600, 8, 35],
+      [-545, 14, -170],
+      [-430, 30, -365],
+      [-265, 48, -515],
+      [-70, 52, -575],
+      [135, 38, -505],
+      [295, 28, -545],
+      [455, 22, -430],
+      [535, 16, -275],
+    ],
+  },
+  // 2. Green Highlands (Hakone Touge) — iconic long undulating slowroads.io highland mountain highway
+  forest: {
+    surface: 'asphalt',
+    width: 16.4,
+    laps: 3,
+    lapTimeRacingLine: 82.0,
+    maxBankDeg: 7.2,
+    controlPoints: [
+      [590, 12, -145],
+      [590, 12, 0],
+      [590, 12, 165],
+      [540, 26, 355],
+      [405, 46, 525],
+      [220, 58, 585],
+      [60, 42, 460],
+      [-95, 32, 560],
+      [-285, 52, 590],
+      [-475, 64, 465],
+      [-595, 50, 275],
+      [-610, 32, 65],
+      [-520, 18, -125],
+      [-565, 10, -325],
+      [-430, 6, -505],
+      [-235, 20, -590],
+      [-35, 38, -540],
+      [155, 48, -585],
+      [350, 34, -495],
+      [495, 20, -340],
+      [565, 14, -225],
+    ],
+  },
+  // 3. Alpine Snow (Chamonix Glacier) — dramatic high-altitude sweeping alpine summit highway
+  canyon: {
+    surface: 'snow',
+    width: 16.6,
+    laps: 3,
+    lapTimeRacingLine: 84.0,
+    maxBankDeg: 7.4,
+    controlPoints: [
+      [580, 16, -150],
+      [580, 16, 0],
+      [580, 16, 165],
+      [525, 32, 360],
+      [370, 54, 540],
+      [175, 72, 625],
+      [-35, 76, 595],
+      [-245, 62, 505],
+      [-445, 48, 395],
+      [-585, 32, 215],
+      [-625, 18, 15],
+      [-565, 10, -195],
+      [-435, 6, -395],
+      [-255, 18, -545],
+      [-55, 36, -610],
+      [155, 48, -565],
+      [345, 38, -465],
+      [495, 24, -325],
+      [560, 18, -225],
+    ],
+  },
+  // 4. Autumn Touge (Golden Ridge) — sweeping mountain ridge S-curves & flowing technical sweepers
+  drift: {
+    surface: 'asphalt',
+    width: 17.0,
+    laps: 3,
+    lapTimeRacingLine: 80.0,
+    maxBankDeg: 7.5,
+    controlPoints: [
+      [565, 10, -145],
+      [565, 10, 0],
+      [565, 10, 155],
+      [510, 22, 345],
+      [375, 38, 495],
+      [195, 50, 535],
+      [35, 36, 415],
+      [-125, 28, 515],
+      [-320, 46, 510],
+      [-505, 58, 365],
+      [-590, 46, 170],
+      [-505, 28, -20],
+      [-575, 18, -235],
+      [-460, 8, -445],
+      [-265, 14, -565],
+      [-65, 26, -525],
+      [135, 38, -575],
+      [335, 28, -475],
+      [485, 18, -325],
+      [545, 12, -220],
+    ],
+  },
+  // 5. Sunset Red Canyon (Mojave Gorge) — wide desert mesa rollers & sweeping gorge bends
+  desert: {
+    surface: 'canyon',
+    width: 17.2,
+    laps: 3,
+    lapTimeRacingLine: 79.0,
+    maxBankDeg: 7.0,
+    controlPoints: [
+      [605, 14, -150],
+      [605, 14, 0],
+      [605, 14, 170],
+      [545, 28, 375],
+      [395, 48, 545],
+      [190, 62, 615],
+      [-25, 54, 575],
+      [-235, 38, 505],
+      [-445, 26, 415],
+      [-605, 14, 235],
+      [-640, 8, 15],
+      [-580, 14, -205],
+      [-445, 28, -415],
+      [-255, 46, -555],
+      [-35, 54, -605],
+      [185, 44, -555],
+      [385, 30, -455],
+      [525, 20, -315],
+      [585, 16, -225],
+    ],
+  },
+  // 6. Midnight Neon Highway (Shibuya Expressway) — ultra-fast sweeping elevated midnight expressway
+  city: {
+    surface: 'neon',
+    width: 17.6,
+    laps: 3,
+    lapTimeRacingLine: 74.0,
+    maxBankDeg: 6.5,
+    controlPoints: [
+      [630, 12, -160],
+      [630, 12, 0],
+      [630, 12, 180],
+      [575, 20, 395],
+      [425, 34, 565],
+      [215, 44, 635],
+      [-15, 46, 615],
+      [-245, 36, 545],
+      [-455, 24, 425],
+      [-615, 14, 235],
+      [-645, 10, 10],
+      [-585, 16, -215],
+      [-445, 26, -425],
+      [-245, 36, -565],
+      [-15, 42, -625],
+      [215, 34, -585],
+      [425, 24, -475],
+      [565, 16, -325],
+    ],
+  },
+};
+
+const generatedCircuitJsonCache = new Map();
+
+function getSweepingCircuitJson(mapId) {
+  const key = SWEEPING_CIRCUIT_CONFIGS[mapId] ? mapId : 'coast';
+  if (!generatedCircuitJsonCache.has(key)) {
+    generatedCircuitJsonCache.set(key, buildSweepingElevationCircuitJson(SWEEPING_CIRCUIT_CONFIGS[key]));
+  }
+  return generatedCircuitJsonCache.get(key);
+}
+
+// Retain static JSON/GLB references so existing asset imports remain intact without breaking anything
+const _LEGACY_JSON_REFS = {
+  trackAsphaltJson,
+  trackNeonJson,
+  trackSnowJson,
+  trackDriftJson,
+  trackDesertJson,
+  trackForestJson,
+};
+void _LEGACY_JSON_REFS;
+
 export function getTrackAssetDescriptor(rawId = 'coast') {
   const mapId = resolveTrackThemeKey(rawId);
+  const sweepingJson = getSweepingCircuitJson(mapId);
+
   if (mapId === 'drift') {
     return {
       mapId: 'drift',
       trackKey: 'drift_race_track',
       surface: 'asphalt',
-      jsonData: trackDriftJson,
-      isCustomDriftGlb: true,
-      customGlbScale: DRIFT_GLB_SCALE_FACTOR * WORLD_TRACK_SCALE,
-      glbCandidateUrls: ['/models/env/drift_race_track.glb'],
+      jsonData: sweepingJson,
+      isCustomDriftGlb: false,
+      useProcedural3DTrackMesh: true,
+      glbCandidateUrls: [],
       jsonCandidateUrls: [],
     };
   }
@@ -56,7 +440,7 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
       mapId: 'desert',
       trackKey: 'track_desert',
       surface: 'canyon',
-      jsonData: trackDesertJson,
+      jsonData: sweepingJson,
       useProcedural3DTrackMesh: true,
       glbCandidateUrls: [],
       jsonCandidateUrls: [],
@@ -67,7 +451,7 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
       mapId: 'forest',
       trackKey: 'track_forest',
       surface: 'asphalt',
-      jsonData: trackForestJson,
+      jsonData: sweepingJson,
       useProcedural3DTrackMesh: true,
       glbCandidateUrls: [],
       jsonCandidateUrls: [],
@@ -78,19 +462,13 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
       mapId: 'city',
       trackKey: 'track_neon',
       surface: 'neon',
-      jsonData: trackNeonJson,
+      jsonData: sweepingJson,
+      useProcedural3DTrackMesh: true,
       glbCandidateUrls: [
         '/track_neon.glb',
         ASPHALT_GLB_BUNDLED_URL ? NEON_GLB_BUNDLED_URL : '/track_neon.glb',
-        '/public/track_neon.glb',
-        './track_neon.glb',
-        '/assets/models/track_neon.glb',
       ],
-      jsonCandidateUrls: [
-        '/track_neon.json',
-        '/public/track_neon.json',
-        './track_neon.json',
-      ],
+      jsonCandidateUrls: [],
     };
   }
   if (mapId === 'canyon') {
@@ -98,38 +476,20 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
       mapId: 'canyon',
       trackKey: 'track_snow',
       surface: 'snow',
-      jsonData: trackSnowJson,
-      glbCandidateUrls: [
-        '/track_snow.glb',
-        SNOW_GLB_BUNDLED_URL,
-        '/public/track_snow.glb',
-        './track_snow.glb',
-        '/assets/models/track_snow.glb',
-      ],
-      jsonCandidateUrls: [
-        '/track_snow.json',
-        '/public/track_snow.json',
-        './track_snow.json',
-      ],
+      jsonData: sweepingJson,
+      useProcedural3DTrackMesh: true,
+      glbCandidateUrls: ['/track_snow.glb', SNOW_GLB_BUNDLED_URL],
+      jsonCandidateUrls: [],
     };
   }
   return {
     mapId: 'coast',
     trackKey: 'track_asphalt',
     surface: 'asphalt',
-    jsonData: trackAsphaltJson,
-    glbCandidateUrls: [
-      '/track_asphalt.glb',
-      ASPHALT_GLB_BUNDLED_URL,
-      '/public/track_asphalt.glb',
-      './track_asphalt.glb',
-      '/assets/models/track_asphalt.glb',
-    ],
-    jsonCandidateUrls: [
-      '/track_asphalt.json',
-      '/public/track_asphalt.json',
-      './track_asphalt.json',
-    ],
+    jsonData: sweepingJson,
+    useProcedural3DTrackMesh: true,
+    glbCandidateUrls: ['/track_asphalt.glb', ASPHALT_GLB_BUNDLED_URL],
+    jsonCandidateUrls: [],
   };
 }
 
@@ -209,14 +569,7 @@ const BOOST_PAD_CONFIGS_BY_MAP = {
     { sFrac: 0.79, latOffset: -0.0042, color: 0x34d399 },
     { sFrac: 0.92, latOffset: 0.0, color: 0xfbbf24 },
   ],
-  drift: [
-    { sFrac: 0.10, latOffset: 0.0, color: 0xf43f5e },
-    { sFrac: 0.26, latOffset: -0.0035, color: 0xfbbf24 },
-    { sFrac: 0.45, latOffset: 0.0035, color: 0xf43f5e },
-    { sFrac: 0.64, latOffset: -0.0035, color: 0xfbbf24 },
-    { sFrac: 0.80, latOffset: 0.0035, color: 0xf43f5e },
-    { sFrac: 0.93, latOffset: 0.0, color: 0xfbbf24 },
-  ],
+  drift: [],
   desert: [
     { sFrac: 0.13, latOffset: -0.0045, color: 0xf59e0b },
     { sFrac: 0.29, latOffset: 0.0045, color: 0xef4444 },
@@ -248,10 +601,7 @@ const JUMP_RAMP_CONFIGS_BY_MAP = {
     { sFrac: 0.36, latOffset: 0.0 },
     { sFrac: 0.85, latOffset: 0.0 },
   ],
-  drift: [
-    { sFrac: 0.38, latOffset: 0.0 },
-    { sFrac: 0.86, latOffset: 0.0 },
-  ],
+  drift: [],
   desert: [
     { sFrac: 0.33, latOffset: 0.0 },
     { sFrac: 0.78, latOffset: 0.0 },
@@ -277,8 +627,12 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
   const rawGrid = Array.isArray(json.grid) ? json.grid : [];
 
   const N = centerLine.length;
-  const TRACK_WIDTH_MULTIPLIER = 1.4;
-  const baseWidthRaw = (typeof json.width === 'number' ? json.width : 15.5) * TRACK_WIDTH_MULTIPLIER;
+  const isDriftGlb = Boolean(descriptor.isCustomDriftGlb);
+  const coordMultiplier = isDriftGlb ? DRIFT_TARGET_GLB_SCALE / DRIFT_GLB_SCALE_FACTOR : 1.0;
+  const coordScale = WORLD_TRACK_SCALE * coordMultiplier;
+  const TRACK_WIDTH_MULTIPLIER = isDriftGlb ? 1.0 : 1.24;
+  const baseWidthRaw =
+    (typeof json.width === 'number' ? json.width : 16.5) * TRACK_WIDTH_MULTIPLIER * coordMultiplier;
   const baseWidthM = baseWidthRaw * WORLD_TRACK_SCALE;
   const worldUp = new THREE.Vector3(0, 1, 0);
 
@@ -290,13 +644,15 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
   for (let i = 0; i < N; i++) {
     const pt = centerLine[i];
     rawPositions[i] = new THREE.Vector3(
-      pt.x * WORLD_TRACK_SCALE,
-      BASE_GROUND_Y + pt.y * WORLD_TRACK_SCALE,
-      pt.z * WORLD_TRACK_SCALE
+      pt.x * coordScale,
+      BASE_GROUND_Y + pt.y * coordScale,
+      pt.z * coordScale
     );
-    rawWidths[i] =
-      (typeof pt.width === 'number' ? pt.width * TRACK_WIDTH_MULTIPLIER : baseWidthRaw) *
-      WORLD_TRACK_SCALE;
+    const ptWidthRaw =
+      typeof pt.width === 'number'
+        ? (isDriftGlb ? THREE.MathUtils.clamp(pt.width, 12.0, 14.0) : pt.width)
+        : 15.5;
+    rawWidths[i] = ptWidthRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
     rawBanks[i] = typeof pt.bank === 'number' ? pt.bank : 0.0;
   }
 
@@ -385,9 +741,9 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
   const rlWorldPts = rawRacingLine.map(
     (pt) =>
       new THREE.Vector3(
-        pt.x * WORLD_TRACK_SCALE,
-        BASE_GROUND_Y + pt.y * WORLD_TRACK_SCALE,
-        pt.z * WORLD_TRACK_SCALE
+        pt.x * coordScale,
+        BASE_GROUND_Y + pt.y * coordScale,
+        pt.z * coordScale
       )
   );
 
@@ -499,9 +855,9 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
   // 6. Project sequential checkpoints (Checkpoint_00 .. Checkpoint_07) onto spline
   const checkpoints = rawCheckpoints.map((cp, idx) => {
     const cpWorld = new THREE.Vector3(
-      cp.x * WORLD_TRACK_SCALE,
-      BASE_GROUND_Y + cp.y * WORLD_TRACK_SCALE,
-      cp.z * WORLD_TRACK_SCALE
+      cp.x * coordScale,
+      BASE_GROUND_Y + cp.y * coordScale,
+      cp.z * coordScale
     );
     let bestIdx = 0;
     let bestDistSq = Infinity;
@@ -522,7 +878,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
       position: [cpWorld.x, cpWorld.y, cpWorld.z],
       rawPosition: [cp.x, cp.y, cp.z],
       direction: [cp.dirX ?? smoothTangents[bestIdx].x, 0, cp.dirZ ?? smoothTangents[bestIdx].z],
-      width_m: (cp.width || baseWidthRaw) * WORLD_TRACK_SCALE,
+      width_m: (cp.width ? cp.width * coordScale : baseWidthM),
       rawWidth: cp.width || baseWidthRaw,
     };
   });
@@ -535,9 +891,9 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
   //    `lateralOffset` across the roadbed, `headingYaw`, and 3D world position/direction.
   const gridSlots = rawGrid.map((g, idx) => {
     const gWorld = new THREE.Vector3(
-      g.x * WORLD_TRACK_SCALE,
-      BASE_GROUND_Y + g.y * WORLD_TRACK_SCALE,
-      g.z * WORLD_TRACK_SCALE
+      g.x * coordScale,
+      BASE_GROUND_Y + g.y * coordScale,
+      g.z * coordScale
     );
     let bestIdx = 0;
     let bestDistSq = Infinity;
@@ -587,9 +943,9 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
     ? json.startLinePos
     : [235.649277, 0.04, 1.213858];
   const startLineWorldPos = [
-    rawStartPos[0] * WORLD_TRACK_SCALE,
-    BASE_GROUND_Y + (rawStartPos[1] || 0) * WORLD_TRACK_SCALE,
-    rawStartPos[2] * WORLD_TRACK_SCALE,
+    rawStartPos[0] * coordScale,
+    BASE_GROUND_Y + (rawStartPos[1] || 0) * coordScale,
+    rawStartPos[2] * coordScale,
   ];
   const startLineDir = Array.isArray(json.startLineDir)
     ? json.startLineDir
