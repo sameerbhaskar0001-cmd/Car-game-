@@ -480,8 +480,9 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
       mapId: 'canyon',
       trackKey: 'track_snow',
       surface: 'snow',
-      jsonData: sweepingJson,
-      useProcedural3DTrackMesh: true,
+      jsonData: trackSnowJson,
+      isCustomSnowGlb: true,
+      useProcedural3DTrackMesh: false,
       glbCandidateUrls: ['/track_snow.glb', SNOW_GLB_BUNDLED_URL],
       jsonCandidateUrls: [],
     };
@@ -632,9 +633,10 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
 
   const N = centerLine.length;
   const isDriftGlb = Boolean(descriptor.isCustomDriftGlb);
+  const isSnowGlb = Boolean(descriptor.isCustomSnowGlb);
   const coordMultiplier = isDriftGlb ? DRIFT_TARGET_GLB_SCALE / DRIFT_GLB_SCALE_FACTOR : 1.0;
   const coordScale = WORLD_TRACK_SCALE * coordMultiplier;
-  const TRACK_WIDTH_MULTIPLIER = isDriftGlb ? 1.0 : 1.48;
+  const TRACK_WIDTH_MULTIPLIER = isDriftGlb ? 1.0 : isSnowGlb ? 1.40 : 1.48;
   const baseWidthRaw =
     (typeof json.width === 'number' ? json.width : 16.5) * TRACK_WIDTH_MULTIPLIER * coordMultiplier;
   const baseWidthM = baseWidthRaw * WORLD_TRACK_SCALE;

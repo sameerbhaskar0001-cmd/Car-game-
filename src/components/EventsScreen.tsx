@@ -35,7 +35,8 @@ interface TrackTestEntry {
   accentHex: string;
 }
 
-const TEN_TRACKS: TrackTestEntry[] = [
+const EIGHTEEN_TRACKS: TrackTestEntry[] = [
+  // 01 & 02: Custom 3D GLB Circuits
   {
     id: 'drift-glb',
     num: '01',
@@ -43,7 +44,7 @@ const TEN_TRACKS: TrackTestEntry[] = [
     mapId: 'drift',
     season: 'summer',
     timeOfDay: 'day',
-    meta: 'GLB Model · Day · 3 Laps',
+    meta: '3D GLB Circuit · Day · 3 Laps',
     accentHex: '#f43f5e',
   },
   {
@@ -53,13 +54,15 @@ const TEN_TRACKS: TrackTestEntry[] = [
     mapId: 'canyon',
     season: 'winter',
     timeOfDay: 'day',
-    meta: 'Snow Pass · Winter · Day',
+    meta: '3D Snow GLB · Winter · Day',
     accentHex: '#38bdf8',
   },
+
+  // 03 - 06: Slow Roads — SPRING (4 Timings: Dawn, Day, Sunset, Night)
   {
-    id: 'spring-dawn',
+    id: 'sr-spring-dawn',
     num: '03',
-    name: 'Spring Morning',
+    name: 'Spring Dawn',
     mapId: 'forest',
     season: 'spring',
     timeOfDay: 'dawn',
@@ -67,9 +70,9 @@ const TEN_TRACKS: TrackTestEntry[] = [
     accentHex: '#4ade80',
   },
   {
-    id: 'spring-day',
+    id: 'sr-spring-day',
     num: '04',
-    name: 'Spring Highlands',
+    name: 'Spring Day',
     mapId: 'forest',
     season: 'spring',
     timeOfDay: 'day',
@@ -77,9 +80,41 @@ const TEN_TRACKS: TrackTestEntry[] = [
     accentHex: '#22c55e',
   },
   {
-    id: 'summer-day',
+    id: 'sr-spring-sunset',
     num: '05',
-    name: 'Summer Coast',
+    name: 'Spring Sunset',
+    mapId: 'coast',
+    season: 'spring',
+    timeOfDay: 'sunset',
+    meta: 'Riviera · Spring · Sunset',
+    accentHex: '#84cc16',
+  },
+  {
+    id: 'sr-spring-night',
+    num: '06',
+    name: 'Spring Night',
+    mapId: 'city',
+    season: 'spring',
+    timeOfDay: 'night',
+    meta: 'Expressway · Spring · Night',
+    accentHex: '#10b981',
+  },
+
+  // 07 - 10: Slow Roads — SUMMER (4 Timings: Dawn, Day, Sunset, Night)
+  {
+    id: 'sr-summer-dawn',
+    num: '07',
+    name: 'Summer Dawn',
+    mapId: 'coast',
+    season: 'summer',
+    timeOfDay: 'dawn',
+    meta: 'Coastline · Summer · Dawn',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'sr-summer-day',
+    num: '08',
+    name: 'Summer Day',
     mapId: 'coast',
     season: 'summer',
     timeOfDay: 'day',
@@ -87,8 +122,8 @@ const TEN_TRACKS: TrackTestEntry[] = [
     accentHex: '#0ea5e9',
   },
   {
-    id: 'summer-sunset',
-    num: '06',
+    id: 'sr-summer-sunset',
+    num: '09',
     name: 'Summer Sunset',
     mapId: 'coast',
     season: 'summer',
@@ -97,18 +132,20 @@ const TEN_TRACKS: TrackTestEntry[] = [
     accentHex: '#fb923c',
   },
   {
-    id: 'autumn-sunset',
-    num: '07',
-    name: 'Autumn Canyon',
-    mapId: 'desert',
-    season: 'autumn',
-    timeOfDay: 'sunset',
-    meta: 'Red Canyon · Autumn · Sunset',
-    accentHex: '#f59e0b',
+    id: 'sr-summer-night',
+    num: '10',
+    name: 'Summer Night',
+    mapId: 'city',
+    season: 'summer',
+    timeOfDay: 'night',
+    meta: 'Expressway · Summer · Night',
+    accentHex: '#06b6d4',
   },
+
+  // 11 - 14: Slow Roads — AUTUMN (4 Timings: Dawn, Day, Sunset, Night)
   {
-    id: 'autumn-dawn',
-    num: '08',
+    id: 'sr-autumn-dawn',
+    num: '11',
     name: 'Autumn Dawn',
     mapId: 'desert',
     season: 'autumn',
@@ -117,24 +154,76 @@ const TEN_TRACKS: TrackTestEntry[] = [
     accentHex: '#eab308',
   },
   {
-    id: 'winter-sunset',
-    num: '09',
-    name: 'Winter Summit',
-    mapId: 'canyon',
+    id: 'sr-autumn-day',
+    num: '12',
+    name: 'Autumn Day',
+    mapId: 'forest',
+    season: 'autumn',
+    timeOfDay: 'day',
+    meta: 'Highlands · Autumn · Day',
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'sr-autumn-sunset',
+    num: '13',
+    name: 'Autumn Sunset',
+    mapId: 'desert',
+    season: 'autumn',
+    timeOfDay: 'sunset',
+    meta: 'Red Canyon · Autumn · Sunset',
+    accentHex: '#f97316',
+  },
+  {
+    id: 'sr-autumn-night',
+    num: '14',
+    name: 'Autumn Night',
+    mapId: 'city',
+    season: 'autumn',
+    timeOfDay: 'night',
+    meta: 'Expressway · Autumn · Night',
+    accentHex: '#d97706',
+  },
+
+  // 15 - 18: Slow Roads — WINTER (4 Timings: Dawn, Day, Sunset, Night)
+  {
+    id: 'sr-winter-dawn',
+    num: '15',
+    name: 'Winter Dawn',
+    mapId: 'forest',
+    season: 'winter',
+    timeOfDay: 'dawn',
+    meta: 'Alpine Hills · Winter · Dawn',
+    accentHex: '#93c5fd',
+  },
+  {
+    id: 'sr-winter-day',
+    num: '16',
+    name: 'Winter Day',
+    mapId: 'forest',
+    season: 'winter',
+    timeOfDay: 'day',
+    meta: 'Alpine Hills · Winter · Day',
+    accentHex: '#60a5fa',
+  },
+  {
+    id: 'sr-winter-sunset',
+    num: '17',
+    name: 'Winter Sunset',
+    mapId: 'desert',
     season: 'winter',
     timeOfDay: 'sunset',
-    meta: 'Alpine Pass · Winter · Sunset',
+    meta: 'Frozen Mesa · Winter · Sunset',
     accentHex: '#818cf8',
   },
   {
-    id: 'midnight-highway',
-    num: '10',
-    name: 'Midnight Highway',
+    id: 'sr-winter-night',
+    num: '18',
+    name: 'Winter Night',
     mapId: 'city',
-    season: 'summer',
+    season: 'winter',
     timeOfDay: 'night',
-    meta: 'Expressway · Summer · Night',
-    accentHex: '#06b6d4',
+    meta: 'Icy Highway · Winter · Night',
+    accentHex: '#a5b4fc',
   },
 ];
 
@@ -147,18 +236,22 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
   onStartRace,
 }) => {
   const [selectedEntryId, setSelectedEntryId] = useState<string>(() => {
-    const match = TEN_TRACKS.find((t) => t.mapId === selectedMapId);
-    return match ? match.id : TEN_TRACKS[0].id;
+    const match = EIGHTEEN_TRACKS.find((t) => t.mapId === selectedMapId);
+    return match ? match.id : EIGHTEEN_TRACKS[0].id;
   });
 
   const activeEntry =
-    TEN_TRACKS.find((t) => t.id === selectedEntryId) || TEN_TRACKS[0];
+    EIGHTEEN_TRACKS.find((t) => t.id === selectedEntryId) || EIGHTEEN_TRACKS[0];
 
   const applyTrackEnv = (entry: TrackTestEntry) => {
-    const engine = window.__theRaceEngine;
-    if (!engine) return;
-    engine.setSeason?.(entry.season);
-    engine.setTimeOfDay?.(entry.timeOfDay);
+    const sync = () => {
+      const engine = window.__theRaceEngine;
+      if (!engine) return;
+      engine.setSeason?.(entry.season);
+      engine.setTimeOfDay?.(entry.timeOfDay);
+    };
+    sync();
+    window.requestAnimationFrame(sync);
   };
 
   const handleSelectTrack = (entry: TrackTestEntry) => {
@@ -185,7 +278,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
           paddingRight: 'max(1rem, env(safe-area-inset-right))',
         }}
       >
-        <div className="w-full max-w-5xl mx-auto flex items-center justify-between gap-4">
+        <div className="w-full max-w-6xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -203,25 +296,25 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
           </div>
 
           <span className="text-xs font-mono text-slate-400 tabular-nums whitespace-nowrap shrink-0">
-            10 Tracks · 3 Laps
+            18 Tracks · 3 Laps
           </span>
         </div>
       </header>
 
-      {/* CLEAN 10-TRACK TESTING GRID */}
+      {/* CLEAN 18-TRACK SELECTOR GRID */}
       <main
         className="w-full min-h-0 flex-1 overflow-y-auto overscroll-contain"
         style={{
           touchAction: 'pan-y',
           WebkitOverflowScrolling: 'touch',
-          paddingTop: '0.9rem',
-          paddingBottom: '1rem',
+          paddingTop: '0.75rem',
+          paddingBottom: '0.9rem',
           paddingLeft: 'max(1rem, env(safe-area-inset-left))',
           paddingRight: 'max(1rem, env(safe-area-inset-right))',
         }}
       >
-        <div className="w-full max-w-5xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-          {TEN_TRACKS.map((track) => {
+        <div className="w-full max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
+          {EIGHTEEN_TRACKS.map((track) => {
             const isSelected = track.id === activeEntry.id;
             const rec = trackRecords[track.mapId];
 
@@ -234,7 +327,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                   touchAction: 'manipulation',
                   borderColor: isSelected ? track.accentHex : undefined,
                 }}
-                className={`relative rounded-xl border p-3.5 text-left transition-all duration-150 cursor-pointer flex flex-col justify-between gap-3 active:scale-[0.98] ${
+                className={`relative rounded-xl border p-3 text-left transition-all duration-150 cursor-pointer flex flex-col justify-between gap-2.5 active:scale-[0.98] ${
                   isSelected
                     ? 'bg-[#10182b] text-white'
                     : 'bg-[#0b101d] border-white/10 text-slate-300 hover:border-white/25 hover:bg-[#0e1526]'
@@ -249,7 +342,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                   </span>
                   {isSelected && (
                     <span
-                      className="text-[11px] font-semibold whitespace-nowrap"
+                      className="text-[10px] font-semibold whitespace-nowrap"
                       style={{ color: track.accentHex }}
                     >
                       Active
@@ -258,15 +351,15 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 </div>
 
                 <div className="min-w-0">
-                  <div className="font-['Orbitron'] italic font-bold text-sm text-white leading-snug truncate">
+                  <div className="font-['Orbitron'] italic font-bold text-xs sm:text-sm text-white leading-snug truncate">
                     {track.name}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-1 leading-snug truncate">
+                  <div className="text-[10px] text-slate-400 mt-0.5 leading-snug truncate">
                     {track.meta}
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-white/8 flex items-center justify-between text-[11px] font-mono text-slate-400 tabular-nums">
+                <div className="pt-1.5 border-t border-white/8 flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
                   <span>Best Lap</span>
                   <span className="text-slate-200">
                     {rec?.bestLap ? formatRaceTime(rec.bestLap) : '--:--.--'}

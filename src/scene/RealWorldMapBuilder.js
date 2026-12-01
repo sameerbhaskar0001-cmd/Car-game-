@@ -683,7 +683,7 @@ function buildSculpted3DTerrainMesh(samples, safeMapId, trackGeo, trackMat) {
     safeMapId === 'city'
       ? 0x060b18
       : safeMapId === 'canyon'
-        ? 0x64748b
+        ? 0x8ea0b5
         : safeMapId === 'desert'
           ? 0x3b1d11
           : safeMapId === 'forest'
@@ -696,7 +696,7 @@ function buildSculpted3DTerrainMesh(samples, safeMapId, trackGeo, trackMat) {
     safeMapId === 'city'
       ? 0x0f172a
       : safeMapId === 'canyon'
-        ? 0x94a3b8
+        ? 0xcbd5e1
         : safeMapId === 'desert'
           ? 0x7c3419
           : safeMapId === 'forest'
@@ -709,7 +709,7 @@ function buildSculpted3DTerrainMesh(samples, safeMapId, trackGeo, trackMat) {
     safeMapId === 'city'
       ? 0x1e293b
       : safeMapId === 'canyon'
-        ? 0xe2e8f0
+        ? 0xf1f5f9
         : safeMapId === 'desert'
           ? 0xb45328
           : safeMapId === 'forest'
@@ -719,7 +719,7 @@ function buildSculpted3DTerrainMesh(samples, safeMapId, trackGeo, trackMat) {
               : 0x3b302a
   );
   const colTopCap = new THREE.Color(
-    safeMapId === 'desert' ? 0xd97742 : safeMapId === 'forest' ? 0x3f523a : 0xf8fafc
+    safeMapId === 'desert' ? 0xd97742 : safeMapId === 'forest' ? 0x3f523a : 0xffffff
   );
   const tmpCol = new THREE.Color();
 
@@ -875,7 +875,7 @@ function buildSculpted3DTerrainMesh(samples, safeMapId, trackGeo, trackMat) {
       roughness:
         safeMapId === 'city' ? 0.42 : safeMapId === 'canyon' ? 0.72 : safeMapId === 'desert' ? 0.88 : 0.84,
       metalness: safeMapId === 'city' ? 0.32 : 0.06,
-      flatShading: safeMapId === 'canyon' || safeMapId === 'desert',
+      flatShading: safeMapId === 'desert',
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: 6,
@@ -1260,11 +1260,14 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene, initialEnv
   if (safeMapId === 'drift') {
     return buildDriftGlbWorld(splineData, scene, initialEnv);
   }
+  if (safeMapId === 'canyon') {
+    return buildSnowGlbWorldScene(safeMapId, splineData, scene, initialEnv);
+  }
   return buildSlowRoadsWorld(safeMapId, splineData, scene, initialEnv);
 }
 
-// Legacy builder retained unused below for reference
-export function _buildLegacyRealWorldMapUnused(mapId = 'coast', splineData, scene) {
+// Dedicated 3D Snow Mountain GLB Circuit Builder ('canyon' -> track_snow.glb + snowy_mountain_scene.glb)
+export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, initialEnv = null) {
   const safeMapId = resolveTrackThemeKey(mapId);
   const descriptor = getTrackAssetDescriptor(safeMapId);
 
@@ -2587,11 +2590,14 @@ export function _buildLegacyRealWorldMapUnused(mapId = 'coast', splineData, scen
       if (isDisposed || !snowScene) return;
 
       let massifMesh = null;
+      let forestMesh = null;
       snowScene.traverse((child) => {
         if (!child.isMesh) return;
         const n = (child.name || '').toLowerCase();
         if (n.includes('mountainmassif') || n.includes('mountain_mountain')) {
           massifMesh = child;
+        } else if (n.includes('mountainforest') || n.includes('background_trees')) {
+          forestMesh = child;
         }
       });
 
@@ -2632,10 +2638,23 @@ export function _buildLegacyRealWorldMapUnused(mapId = 'coast', splineData, scen
         instMassifs.castShadow = false;
         instMassifs.receiveShadow = true;
 
+        let instForest = null;
+        if (safeMapId === 'canyon' && forestMesh && forestMesh.geometry) {
+          const forestMat = forestMesh.material ? forestMesh.material.clone() : new THREE.MeshStandardMaterial({ color: 0x1e3f2b, roughness: 0.82 });
+          forestMat.alphaTest = 0.35;
+          forestMat.transparent = false;
+          forestMat.depthWrite = true;
+          forestMat.side = THREE.DoubleSide;
+          trackMat(forestMat);
+          instForest = new THREE.InstancedMesh(forestMesh.geometry, forestMat, ringCount);
+          instForest.castShadow = false;
+          instForest.receiveShadow = true;
+        }
+
         for (let i = 0; i < ringCount; i++) {
           const ang = (i / ringCount) * Math.PI * 2.0 + 0.25;
-          const rad = 1.36 + (i % 2) * 0.14;
-          const sc = 0.0014 + (i % 3) * 0.00018;
+          const rad = (safeMapId === 'canyon' ? 1.18 : 1.36) + (i % 2) * 0.14;
+          const sc = (safeMapId === 'canyon' ? 0.00155 : 0.0014) + (i % 3) * 0.00018;
           // Grounded firmly below BASE_GROUND_Y so the mountain base sits in the ground, never floating in the sky
           heroDummy.position.set(
             Math.cos(ang) * rad,
@@ -2646,10 +2665,18 @@ export function _buildLegacyRealWorldMapUnused(mapId = 'coast', splineData, scen
           heroDummy.scale.set(sc, sc * (0.88 + (i % 2) * 0.16), sc);
           heroDummy.updateMatrix();
           instMassifs.setMatrixAt(i, heroDummy.matrix);
+          if (instForest) {
+            instForest.setMatrixAt(i, heroDummy.matrix);
+          }
         }
         instMassifs.instanceMatrix.needsUpdate = true;
         instMassifs.computeBoundingSphere();
         photogrammetryGroup.add(instMassifs);
+        if (instForest) {
+          instForest.instanceMatrix.needsUpdate = true;
+          instForest.computeBoundingSphere();
+          photogrammetryGroup.add(instForest);
+        }
       }
     });
   }
@@ -2937,6 +2964,50 @@ export function _buildLegacyRealWorldMapUnused(mapId = 'coast', splineData, scen
     }
   }
 
+  let currentSeason = initialEnv?.season || 'winter';
+  let currentTimeOfDay = initialEnv?.timeOfDay || 'day';
+
+  function setSeason(seasonMode = 'winter') {
+    currentSeason = String(seasonMode || 'winter').toLowerCase();
+    return currentSeason;
+  }
+
+  function setTimeOfDay(timeMode = 'day') {
+    currentTimeOfDay = String(timeMode || 'day').toLowerCase();
+    if (skyMat && skyMat.uniforms) {
+      if (currentTimeOfDay === 'night') {
+        skyMat.uniforms.uTopColor?.value.setHex(0x050b19);
+        skyMat.uniforms.uMidColor?.value.setHex(0x0b1933);
+        skyMat.uniforms.uBottomColor?.value.setHex(0x162c4d);
+        skyMat.uniforms.uSunColor?.value.setHex(0x7ca2d6);
+        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.9;
+      } else if (currentTimeOfDay === 'sunset') {
+        skyMat.uniforms.uTopColor?.value.setHex(0x2d2952);
+        skyMat.uniforms.uMidColor?.value.setHex(0x8e526b);
+        skyMat.uniforms.uBottomColor?.value.setHex(0xe8a06e);
+        skyMat.uniforms.uSunColor?.value.setHex(0xffca8a);
+        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.05;
+      } else if (currentTimeOfDay === 'dawn') {
+        skyMat.uniforms.uTopColor?.value.setHex(0x284369);
+        skyMat.uniforms.uMidColor?.value.setHex(0x6c8ca8);
+        skyMat.uniforms.uBottomColor?.value.setHex(0xd8b8a4);
+        skyMat.uniforms.uSunColor?.value.setHex(0xffd7b0);
+        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.12;
+      } else {
+        skyMat.uniforms.uTopColor?.value.setHex(skyCfg.top);
+        skyMat.uniforms.uMidColor?.value.setHex(skyCfg.mid);
+        skyMat.uniforms.uBottomColor?.value.setHex(skyCfg.bottom);
+        skyMat.uniforms.uSunColor?.value.setHex(skyCfg.sunColor);
+        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.0;
+      }
+    }
+    return currentTimeOfDay;
+  }
+
+  if (initialEnv?.timeOfDay) {
+    setTimeOfDay(initialEnv.timeOfDay);
+  }
+
   return {
     mapId: safeMapId,
     rootGroup,
@@ -2946,6 +3017,10 @@ export function _buildLegacyRealWorldMapUnused(mapId = 'coast', splineData, scen
     attachTrafficLightGlb,
     setWetness,
     setDetailLevel,
+    setSeason,
+    setTimeOfDay,
+    getSeason: () => currentSeason,
+    getTimeOfDay: () => currentTimeOfDay,
     update,
     dispose,
   };

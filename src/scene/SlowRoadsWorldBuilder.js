@@ -321,17 +321,35 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   }
   ctx.putImageData(img, 0, 0);
 
-  // 3. Soft longitudinal wheel-track polish along left & right carriageways
+  // 3. Soft longitudinal wheel-track polish + realistic rubber tire marks along left & right carriageways
   for (const laneCenter of [0.29, 0.71]) {
     const gx = laneCenter * w;
     const grad = ctx.createLinearGradient(gx - 125, 0, gx + 125, 0);
     grad.addColorStop(0.0, 'rgba(10, 12, 16, 0.0)');
-    grad.addColorStop(0.32, 'rgba(10, 12, 16, 0.14)');
-    grad.addColorStop(0.5, 'rgba(20, 24, 32, 0.04)');
-    grad.addColorStop(0.68, 'rgba(10, 12, 16, 0.14)');
+    grad.addColorStop(0.32, 'rgba(10, 12, 16, 0.18)');
+    grad.addColorStop(0.5, 'rgba(20, 24, 32, 0.05)');
+    grad.addColorStop(0.68, 'rgba(10, 12, 16, 0.18)');
     grad.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(gx - 125, 0, 250, h);
+
+    // Subtle rubber tire-groove streaks inside each wheel track
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.16)';
+    ctx.fillRect(Math.round(gx - 46), 0, 16, h);
+    ctx.fillRect(Math.round(gx + 30), 0, 16, h);
+  }
+
+  // Longitudinal tar seam repair lines & faint corner braking rubber streaks
+  ctx.fillStyle = 'rgba(12, 15, 20, 0.24)';
+  ctx.fillRect(Math.round(w * 0.5 - 16), 0, 3, h);
+  for (let s = 0; s < 14; s++) {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    const sx = Math.round(w * (0.18 + ((rng >>> 16) / 65535) * 0.64));
+    const sy = Math.round(((rng & 0xffff) / 65535) * (h - 220));
+    const sh = 110 + (s % 4) * 35;
+    ctx.fillStyle = 'rgba(9, 11, 16, 0.14)';
+    ctx.fillRect(sx, sy, 6, sh);
+    ctx.fillRect(sx + 54, sy + 8, 6, sh);
   }
 
   // 4. Clean beveled outer shoulder darkening outside the white edge lines (0..0.065 and 0.935..1.0)
@@ -350,22 +368,23 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   ctx.fillRect(w * 0.925, 0, w * 0.075, h);
 
   // 5. Crisp solid white outer edge boundary lines (slightly luminous cool white on midnight highway)
-  ctx.fillStyle = isNeonHighway ? 'rgba(165, 243, 252, 0.94)' : 'rgba(242, 246, 250, 0.90)';
-  ctx.fillRect(Math.round(w * 0.088), 0, 13, h);
-  ctx.fillRect(Math.round(w * 0.912) - 13, 0, 13, h);
+  ctx.fillStyle = isNeonHighway ? 'rgba(165, 243, 252, 0.95)' : 'rgba(242, 246, 250, 0.92)';
+  ctx.fillRect(Math.round(w * 0.088), 0, 14, h);
+  ctx.fillRect(Math.round(w * 0.912) - 14, 0, 14, h);
 
-  // 6. Subtle, crisp white dashed center line (slowroads.io iconic highway centerline)
-  ctx.fillStyle = isNeonHighway ? 'rgba(224, 242, 254, 0.88)' : 'rgba(238, 243, 248, 0.80)';
+  // 6. Crisp highway dashed double-centerline (slowroads.io iconic mountain highway centerline)
+  ctx.fillStyle = isNeonHighway ? 'rgba(224, 242, 254, 0.90)' : 'rgba(244, 247, 252, 0.86)';
   const dashCount = 4;
   const dashStep = h / dashCount;
-  const dashLen = dashStep * 0.44;
+  const dashLen = dashStep * 0.48;
   for (let i = 0; i < dashCount; i++) {
     const y0 = Math.round(i * dashStep + dashStep * 0.14);
-    ctx.fillRect(Math.round(w * 0.5) - 5, y0, 10, Math.round(dashLen));
+    ctx.fillRect(Math.round(w * 0.5) - 9, y0, 6, Math.round(dashLen));
+    ctx.fillRect(Math.round(w * 0.5) + 3, y0, 6, Math.round(dashLen));
   }
 
   // Faint secondary lane hints for wide overtaking reference
-  ctx.fillStyle = isNeonHighway ? 'rgba(125, 211, 252, 0.22)' : 'rgba(226, 232, 240, 0.16)';
+  ctx.fillStyle = isNeonHighway ? 'rgba(125, 211, 252, 0.24)' : 'rgba(226, 232, 240, 0.18)';
   for (let i = 0; i < dashCount; i++) {
     const y0 = Math.round(i * dashStep + dashStep * 0.18);
     ctx.fillRect(Math.round(w * 0.295) - 2, y0, 4, Math.round(dashLen * 0.68));
@@ -378,6 +397,31 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 16;
   tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a high-contrast Red-White FIA racing apex kerb texture for high-curvature corner shoulders.
+ */
+function createApexKerbTexture(isNeonHighway = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const segH = 64;
+  for (let y = 0; y < 256; y += segH) {
+    const isRed = ((y / segH) | 0) % 2 === 0;
+    ctx.fillStyle = isRed ? (isNeonHighway ? '#06b6d4' : '#dc2626') : '#f8fafc';
+    ctx.fillRect(0, y, 64, segH);
+    // Subtle inner bevel groove between kerb stones
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.fillRect(0, y, 64, 4);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -539,6 +583,69 @@ function createStylizedDeciduousCanopyGeometry() {
 
   const g = new THREE.LatheGeometry(profile, 12);
   return enrichStylizedFoliageGeometry(g, 0.0136, 0.0042, 0.0238, 0.0039, 0.58);
+}
+
+/**
+ * Type 3 Vegetation: Roadside Bush / Shrub Cluster (soft-shaded multi-lobe organic mound).
+ */
+function createStylizedBushGeometry() {
+  const parts = [];
+  const main = new THREE.SphereGeometry(0.0034, 10, 8);
+  main.scale(1.18, 0.76, 1.12);
+  main.translate(0, 0.0021, 0);
+  parts.push(main);
+
+  const sideA = new THREE.SphereGeometry(0.0025, 9, 7);
+  sideA.scale(1.12, 0.72, 1.05);
+  sideA.translate(0.0020, 0.0016, 0.0012);
+  parts.push(sideA);
+
+  const sideB = new THREE.SphereGeometry(0.0023, 9, 7);
+  sideB.scale(1.08, 0.68, 1.10);
+  sideB.translate(-0.0019, 0.0015, -0.0010);
+  parts.push(sideB);
+
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  return enrichStylizedFoliageGeometry(merged, 0.0020, 0.0, 0.0046, 0.0048, 0.64);
+}
+
+/**
+ * Type 4 Vegetation: Roadside Meadow Grass Tuft Cluster (5 fanned tapered blades).
+ */
+function createStylizedGrassTuftGeometry() {
+  const parts = [];
+  const bladeCount = 5;
+  for (let b = 0; b < bladeCount; b++) {
+    const ang = (b / bladeCount) * Math.PI * 2 + 0.3;
+    const blade = new THREE.ConeGeometry(0.00085, 0.0038, 4);
+    blade.scale(1.0, 1.0, 0.35);
+    blade.translate(0, 0.0018, 0);
+    blade.rotateX(0.26);
+    blade.rotateY(ang);
+    parts.push(blade);
+  }
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  return enrichStylizedFoliageGeometry(merged, 0.0018, 0.0, 0.0038, 0.0024, 0.55);
+}
+
+/**
+ * 3D Roadside Rock Outcrop / Boulder Geometry for steep hillside embankments.
+ */
+function createStylizedRockOutcropGeometry() {
+  const g = new THREE.DodecahedronGeometry(0.0058, 1);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const n = 0.84 + 0.28 * Math.sin(x * 620.0 + z * 510.0) * Math.cos(y * 540.0);
+    pos.setXYZ(i, x * 1.28 * n, Math.max(-0.0015, y * 0.74 * n) + 0.0018, z * 1.14 * n);
+  }
+  const out = g.index ? g.toNonIndexed() : g;
+  out.computeVertexNormals();
+  return out;
 }
 
 /**
@@ -1267,7 +1374,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       polygonOffsetUnits: -1,
     })
   );
-  roadMat.customProgramCacheKey = () => 'slowroads-asphalt-satin-v2';
+  roadMat.customProgramCacheKey = () => 'slowroads-asphalt-satin-v3';
   roadMat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowMix = roadUniforms.uSnowMix;
     shader.uniforms.uWetness = roadUniforms.uWetness;
@@ -1289,17 +1396,25 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        // Clean satin asphalt with winter frost dusting strictly on outer shoulders
+        // Clean satin asphalt with winter frost dusting on outer shoulders & center median
         if (uSnowMix > 0.01) {
-          float edgeBand = max(smoothstep(0.14, 0.02, vSrRoadUv.x), smoothstep(0.86, 0.98, vSrRoadUv.x));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.96), edgeBand * uSnowMix * 0.78);
+          float edgeBand = max(smoothstep(0.18, 0.02, vSrRoadUv.x), smoothstep(0.82, 0.98, vSrRoadUv.x));
+          float centerFrost = (1.0 - smoothstep(0.0, 0.09, abs(vSrRoadUv.x - 0.5))) * 0.42;
+          float wheelTrackClear = smoothstep(0.04, 0.14, min(abs(vSrRoadUv.x - 0.29), abs(vSrRoadUv.x - 0.71)));
+          float snowMask = clamp((edgeBand + centerFrost * wheelTrackClear) * uSnowMix, 0.0, 0.88);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), snowMask);
         }
-        diffuseColor.rgb *= (1.0 - uWetness * 0.22);`
+        diffuseColor.rgb *= (1.0 - uWetness * 0.24);`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.20, uWetness * 0.76);`
+        // Icy wheel-rut specular sheen in Winter + wet-road mirror reflection response
+        if (uSnowMix > 0.01) {
+          float rutIce = 1.0 - smoothstep(0.0, 0.11, min(abs(vSrRoadUv.x - 0.29), abs(vSrRoadUv.x - 0.71)));
+          roughnessFactor = mix(roughnessFactor, 0.26, rutIce * uSnowMix * 0.65);
+        }
+        roughnessFactor = mix(roughnessFactor, 0.18, uWetness * 0.78);`
       );
   };
 
@@ -1309,6 +1424,108 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   roadMesh.castShadow = false;
   roadMesh.renderOrder = 2;
   rootGroup.add(roadMesh);
+
+  // Red-White Painted Racing Kerbs (FIA Apex Rumble Curbs) along high-curvature corner shoulders
+  const kerbPos = [];
+  const kerbNorm = [];
+  const kerbUv = [];
+  const kerbIndices = [];
+  let kerbVertOffset = 0;
+
+  for (let i = 0; i < N; i++) {
+    const sPrev = samples[(i - 3 + N) % N];
+    const sCur = samples[i];
+    const sNext = samples[(i + 3) % N];
+    const crossY = sPrev.tangent[2] * sNext.tangent[0] - sPrev.tangent[0] * sNext.tangent[2];
+    const turnMag = Math.abs(crossY);
+    if (turnMag < 0.046) continue;
+
+    const sStep = samples[(i + 1) % N];
+    // Place apex kerb on both inner apex and outer exit shoulder of significant turns
+    const sides = turnMag > 0.078 ? [-1, 1] : [crossY > 0 ? 1 : -1];
+    for (let sIdx = 0; sIdx < sides.length; sIdx++) {
+      const side = sides[sIdx];
+      const hw0 = (sCur.half_width_m || 0.022) * 0.91;
+      const hw1 = (sStep.half_width_m || 0.022) * 0.91;
+      const kw = 0.0022;
+      const klift = 0.00028;
+
+      const p0In = [
+        sCur.position[0] + sCur.right[0] * side * hw0 + sCur.normal[0] * 0.00008,
+        sCur.position[1] + sCur.right[1] * side * hw0 + sCur.normal[1] * 0.00008,
+        sCur.position[2] + sCur.right[2] * side * hw0 + sCur.normal[2] * 0.00008,
+      ];
+      const p0Out = [
+        sCur.position[0] + sCur.right[0] * side * (hw0 + kw) + sCur.normal[0] * klift,
+        sCur.position[1] + sCur.right[1] * side * (hw0 + kw) + sCur.normal[1] * klift,
+        sCur.position[2] + sCur.right[2] * side * (hw0 + kw) + sCur.normal[2] * klift,
+      ];
+      const p1In = [
+        sStep.position[0] + sStep.right[0] * side * hw1 + sStep.normal[0] * 0.00008,
+        sStep.position[1] + sStep.right[1] * side * hw1 + sStep.normal[1] * 0.00008,
+        sStep.position[2] + sStep.right[2] * side * hw1 + sStep.normal[2] * 0.00008,
+      ];
+      const p1Out = [
+        sStep.position[0] + sStep.right[0] * side * (hw1 + kw) + sStep.normal[0] * klift,
+        sStep.position[1] + sStep.right[1] * side * (hw1 + kw) + sStep.normal[1] * klift,
+        sStep.position[2] + sStep.right[2] * side * (hw1 + kw) + sStep.normal[2] * klift,
+      ];
+
+      kerbPos.push(...p0In, ...p0Out, ...p1In, ...p1Out);
+      kerbNorm.push(...sCur.normal, ...sCur.normal, ...sStep.normal, ...sStep.normal);
+      const v0 = i * 0.45;
+      const v1 = (i + 1) * 0.45;
+      kerbUv.push(0, v0, 1, v0, 0, v1, 1, v1);
+
+      if (side === 1) {
+        kerbIndices.push(
+          kerbVertOffset + 0,
+          kerbVertOffset + 1,
+          kerbVertOffset + 2,
+          kerbVertOffset + 1,
+          kerbVertOffset + 3,
+          kerbVertOffset + 2
+        );
+      } else {
+        kerbIndices.push(
+          kerbVertOffset + 0,
+          kerbVertOffset + 2,
+          kerbVertOffset + 1,
+          kerbVertOffset + 1,
+          kerbVertOffset + 2,
+          kerbVertOffset + 3
+        );
+      }
+      kerbVertOffset += 4;
+    }
+  }
+
+  if (kerbIndices.length > 0) {
+    const kerbGeo = trackGeo(new THREE.BufferGeometry());
+    kerbGeo.setAttribute('position', new THREE.Float32BufferAttribute(kerbPos, 3));
+    kerbGeo.setAttribute('normal', new THREE.Float32BufferAttribute(kerbNorm, 3));
+    kerbGeo.setAttribute('uv', new THREE.Float32BufferAttribute(kerbUv, 2));
+    kerbGeo.setIndex(kerbIndices);
+    kerbGeo.computeBoundingSphere();
+
+    const kerbTex = trackTex(createApexKerbTexture(biome.hasHighwayLights));
+    const kerbMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: kerbTex,
+        roughness: 0.48,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    const kerbMesh = new THREE.Mesh(kerbGeo, kerbMat);
+    kerbMesh.name = 'SlowRoadsApexKerbs';
+    kerbMesh.receiveShadow = true;
+    kerbMesh.renderOrder = 3;
+    rootGroup.add(kerbMesh);
+  }
 
   // Crisp checkered Start/Finish strip painted flush on the satin asphalt
   const startIdx = Math.min(splineData?.startFinishIdx || 1, Math.max(0, N - 1));
@@ -1344,10 +1561,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   }
 
   // -------------------------------------------------------------------------
-  // 6. BIOME SPECIALTY LANDMARKS:
+  // 6. BIOME SPECIALTY LANDMARKS, VIADUCT BRIDGES & 3 ROADSIDE VARIETIES:
   //    - Sunset Coast: Shimmering animated Ocean Bay plane
-  //    - Midnight Neon Highway: Instanced sleek curved LED streetlights
-  //    - Outer Corner Low-Profile Highway Guardrails (only on tighter mountain bends)
+  //    - Concrete Viaduct Bridge Pillars & Parapet Caps under elevated crests
+  //    - Variety 1: Corrugated Steel W-Beam Outer Corner Guardrails
+  //    - Variety 2: Red & White Retro-Reflective Roadside Bollard Posts
+  //    - Variety 3: Curved Highway Streetlights (active at Night/Sunset) & Distance Milestone Signs
   // -------------------------------------------------------------------------
   const _dummy = new THREE.Object3D();
   const _pA = new THREE.Vector3();
@@ -1403,44 +1622,107 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     rootGroup.add(oceanMesh);
   }
 
-  // Sleek Instanced Highway LED Streetlights for Midnight Neon Highway ('city')
-  if (biome.hasHighwayLights) {
+  // 3D Concrete Viaduct Bridge Pillars & Cross-Beam Caps under elevated highway crests
+  const viaductSamples = [];
+  for (let i = 0; i < N; i += 8) {
+    const s = samples[i];
+    if (s.position[1] > BASE_GROUND_Y + 0.018) {
+      viaductSamples.push(s);
+    }
+  }
+  if (viaductSamples.length > 0) {
+    const vColGeo = trackGeo(new THREE.CylinderGeometry(0.0014, 0.0019, 1.0, 8));
+    vColGeo.translate(0, -0.5, 0);
+    const vCapGeo = trackGeo(new THREE.BoxGeometry(0.036, 0.0022, 0.0044));
+    vCapGeo.translate(0, -0.0014, 0);
+    const vPierMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: safeMapId === 'desert' ? 0x6b4c3b : 0x475569,
+        roughness: 0.72,
+        metalness: 0.18,
+      })
+    );
+    const vColsInst = new THREE.InstancedMesh(vColGeo, vPierMat, viaductSamples.length * 2);
+    const vCapsInst = new THREE.InstancedMesh(vCapGeo, vPierMat, viaductSamples.length);
+    vColsInst.name = 'SlowRoadsViaductPillars';
+    vCapsInst.name = 'SlowRoadsViaductCaps';
+
+    for (let idx = 0; idx < viaductSamples.length; idx++) {
+      const s = viaductSamples[idx];
+      const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
+      const pierH = Math.max(0.012, s.position[1] - (BASE_GROUND_Y - 0.012));
+
+      _dummy.position.set(s.position[0], s.position[1] - 0.0005, s.position[2]);
+      _dummy.rotation.set(0, yaw, 0);
+      _dummy.scale.set(1, 1, 1);
+      _dummy.updateMatrix();
+      vCapsInst.setMatrixAt(idx, _dummy.matrix);
+
+      const colOffset = (s.half_width_m || 0.022) * 0.62;
+      for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+        const side = sideIdx === 0 ? -1 : 1;
+        _dummy.position.set(
+          s.position[0] + s.right[0] * side * colOffset,
+          s.position[1] - 0.0015,
+          s.position[2] + s.right[2] * side * colOffset
+        );
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.set(1, pierH, 1);
+        _dummy.updateMatrix();
+        vColsInst.setMatrixAt(idx * 2 + sideIdx, _dummy.matrix);
+      }
+    }
+    vColsInst.instanceMatrix.needsUpdate = true;
+    vCapsInst.instanceMatrix.needsUpdate = true;
+    vColsInst.computeBoundingSphere();
+    vCapsInst.computeBoundingSphere();
+    vColsInst.castShadow = true;
+    vColsInst.receiveShadow = true;
+    rootGroup.add(vColsInst, vCapsInst);
+  }
+
+  // Roadside Variety 3A: Curved Highway Streetlights across all Slow Roads tracks
+  // (Dense on 'city', scenic spacing on mountain highways, glowing brightly at Night & Sunset!)
+  let lampMat = null;
+  {
     const poleParts = [];
-    const mast = new THREE.CylinderGeometry(0.00048, 0.00068, 0.022, 6);
+    const mast = new THREE.CylinderGeometry(0.00046, 0.00066, 0.022, 6);
     mast.translate(0, 0.011, 0);
     poleParts.push(mast);
-    const arm = new THREE.BoxGeometry(0.0058, 0.00055, 0.00065);
-    arm.translate(0.0026, 0.0218, 0);
+    const arm = new THREE.BoxGeometry(0.0056, 0.00052, 0.00062);
+    arm.translate(0.0025, 0.0218, 0);
     poleParts.push(arm);
     const mergedPoleGeo = trackGeo(mergeGeometries(poleParts, false));
     for (const p of poleParts) p.dispose();
 
-    const lampHeadGeo = trackGeo(new THREE.BoxGeometry(0.0036, 0.00042, 0.0010));
-    lampHeadGeo.translate(0.0042, 0.0214, 0);
+    const lampHeadGeo = trackGeo(new THREE.BoxGeometry(0.0034, 0.00042, 0.0010));
+    lampHeadGeo.translate(0.0041, 0.0214, 0);
 
     const poleMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.38,
-        metalness: 0.78,
+        color: 0x334155,
+        roughness: 0.42,
+        metalness: 0.74,
       })
     );
-    const lampMat = trackMat(
+    const isLitTod = currentTimeOfDay === 'night' || currentTimeOfDay === 'sunset' || currentTimeOfDay === 'dawn';
+    const lampGlowHex = biome.hasHighwayLights ? 0x38bdf8 : 0xffd584;
+    lampMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xe0f2fe,
-        emissive: new THREE.Color(0x38bdf8),
-        emissiveIntensity: 3.4,
-        roughness: 0.2,
+        color: 0xf8fafc,
+        emissive: new THREE.Color(lampGlowHex),
+        emissiveIntensity: currentTimeOfDay === 'night' ? 3.8 : isLitTod ? 1.8 : 0.15,
+        roughness: 0.22,
         toneMapped: false,
       })
     );
 
     const lampMatrices = [];
-    const stride = 14;
+    const stride = biome.hasHighwayLights ? 14 : 28;
     for (let i = 0; i < N; i += stride) {
       const s = samples[i];
-      const hw = (s.half_width_m || 0.022) + 0.0042;
-      const side = (i / stride) % 2 === 0 ? 1 : -1;
+      const hw = (s.half_width_m || 0.022) + 0.0044;
+      const side = ((i / stride) | 0) % 2 === 0 ? 1 : -1;
       const rx = s.right[0];
       const ry = s.right[1];
       const rz = s.right[2];
@@ -1448,7 +1730,6 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       const ly = s.position[1] + ry * side * hw - 0.0006;
       const lz = s.position[2] + rz * side * hw;
 
-      // Orient arm inward over the highway shoulder
       const inwardX = -rx * side;
       const inwardZ = -rz * side;
       const yaw = Math.atan2(-inwardZ, inwardX);
@@ -1472,12 +1753,123 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       headInst.instanceMatrix.needsUpdate = true;
       poleInst.computeBoundingSphere();
       headInst.computeBoundingSphere();
-      rootGroup.add(poleInst);
-      rootGroup.add(headInst);
+      rootGroup.add(poleInst, headInst);
     }
   }
 
-  // Low-profile outer-corner guardrails (only on tighter mountain bends so scenic views remain open!)
+  // Roadside Variety 2: Red & White Retro-Reflective Delineator Bollard Posts along both shoulders
+  let reflBandMat = null;
+  {
+    const bollardPostGeo = trackGeo(new THREE.BoxGeometry(0.00042, 0.0026, 0.00032));
+    bollardPostGeo.translate(0, 0.0013, 0);
+    const bollardBandGeo = trackGeo(new THREE.BoxGeometry(0.00048, 0.00068, 0.00038));
+    bollardBandGeo.translate(0, 0.0020, 0);
+
+    const bollardPostMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        roughness: 0.45,
+        metalness: 0.12,
+      })
+    );
+    reflBandMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: new THREE.Color(0xff3b30),
+        emissiveIntensity: currentTimeOfDay === 'night' ? 2.6 : currentTimeOfDay === 'sunset' ? 1.2 : 0.35,
+        roughness: 0.25,
+        toneMapped: false,
+      })
+    );
+
+    const bollardMatrices = [];
+    const bollardStride = 9;
+    for (let i = 3; i < N; i += bollardStride) {
+      const s = samples[i];
+      const hw = (s.half_width_m || 0.022) + 0.0025;
+      const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
+      for (const side of [-1, 1]) {
+        const bx = s.position[0] + s.right[0] * side * hw;
+        const by = s.position[1] + s.right[1] * side * hw - 0.0004;
+        const bz = s.position[2] + s.right[2] * side * hw;
+        _dummy.position.set(bx, by, bz);
+        _dummy.rotation.set(0, yaw, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        bollardMatrices.push(_dummy.matrix.clone());
+      }
+    }
+
+    if (bollardMatrices.length > 0) {
+      const bPostInst = new THREE.InstancedMesh(bollardPostGeo, bollardPostMat, bollardMatrices.length);
+      const bBandInst = new THREE.InstancedMesh(bollardBandGeo, reflBandMat, bollardMatrices.length);
+      bPostInst.name = 'SlowRoadsReflectorPosts';
+      bBandInst.name = 'SlowRoadsReflectorBands';
+      for (let i = 0; i < bollardMatrices.length; i++) {
+        bPostInst.setMatrixAt(i, bollardMatrices[i]);
+        bBandInst.setMatrixAt(i, bollardMatrices[i]);
+      }
+      bPostInst.instanceMatrix.needsUpdate = true;
+      bBandInst.instanceMatrix.needsUpdate = true;
+      bPostInst.computeBoundingSphere();
+      bBandInst.computeBoundingSphere();
+      rootGroup.add(bPostInst, bBandInst);
+    }
+  }
+
+  // Roadside Variety 3B: Green & White Highway Distance Milestone Signs every ~120m
+  {
+    const signPostGeo = trackGeo(new THREE.CylinderGeometry(0.00024, 0.00028, 0.0046, 6));
+    signPostGeo.translate(0, 0.0023, 0);
+    const signBoardGeo = trackGeo(new THREE.BoxGeometry(0.0032, 0.0020, 0.00024));
+    signBoardGeo.translate(0, 0.0046, 0);
+
+    const signPostMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4, metalness: 0.7 })
+    );
+    const signBoardMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: safeMapId === 'desert' ? 0xd97706 : 0x059669,
+        roughness: 0.36,
+        metalness: 0.15,
+      })
+    );
+
+    const signMatrices = [];
+    const signStride = 42;
+    for (let i = 16; i < N; i += signStride) {
+      const s = samples[i];
+      const side = ((i / signStride) | 0) % 2 === 0 ? 1 : -1;
+      const distOut = (s.half_width_m || 0.022) + 0.0056;
+      const sx = s.position[0] + s.right[0] * side * distOut;
+      const sy = s.position[1] + s.right[1] * side * distOut - 0.0005;
+      const sz = s.position[2] + s.right[2] * side * distOut;
+      const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
+      _dummy.position.set(sx, sy, sz);
+      _dummy.rotation.set(0, yaw, 0);
+      _dummy.scale.set(1, 1, 1);
+      _dummy.updateMatrix();
+      signMatrices.push(_dummy.matrix.clone());
+    }
+
+    if (signMatrices.length > 0) {
+      const sPostInst = new THREE.InstancedMesh(signPostGeo, signPostMat, signMatrices.length);
+      const sBoardInst = new THREE.InstancedMesh(signBoardGeo, signBoardMat, signMatrices.length);
+      sPostInst.name = 'SlowRoadsMilestonePosts';
+      sBoardInst.name = 'SlowRoadsMilestoneBoards';
+      for (let i = 0; i < signMatrices.length; i++) {
+        sPostInst.setMatrixAt(i, signMatrices[i]);
+        sBoardInst.setMatrixAt(i, signMatrices[i]);
+      }
+      sPostInst.instanceMatrix.needsUpdate = true;
+      sBoardInst.instanceMatrix.needsUpdate = true;
+      sPostInst.computeBoundingSphere();
+      sBoardInst.computeBoundingSphere();
+      rootGroup.add(sPostInst, sBoardInst);
+    }
+  }
+
+  // Roadside Variety 1: Low-profile outer-corner guardrails (on tighter mountain bends)
   const railPostGeo = trackGeo(new THREE.BoxGeometry(0.00048, 0.0028, 0.00048));
   const railMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1558,11 +1950,15 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   }
 
   // -------------------------------------------------------------------------
-  // 7. SOFT-SHADED STYLIZED TREES (Vertical-Gradient Clusters, Zero flatShading!)
-  //    Placed safely outside road shoulders (clearance >= halfW + 0.042)
+  // 7. 4-TYPE INSTANCED VEGETATION (Pine, Cypress/Broadleaf, Bushes, Grass Tufts)
+  //    + HILLSIDE 3D ROCK OUTCROPS (Placed safely outside road shoulders!)
   // -------------------------------------------------------------------------
   const pinePlacements = [];
   const decidPlacements = [];
+  const bushPlacements = [];
+  const grassTuftPlacements = [];
+  const rockOutcropPlacements = [];
+
   let rngState = Math.imul(Math.floor(seedCfg.sx * 1000), 2654435761) ^ 0x5f3759df;
   const rand = () => {
     rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
@@ -1577,6 +1973,74 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const hw = s.half_width_m || 0.022;
     for (const side of [-1, 1]) {
       const groveWave = Math.sin(i * 0.065 + side * 1.9 + seedCfg.sx);
+
+      // Type 3 (Bushes) & Type 4 (Grass Tufts) along the close outer verge
+      if (!isDesertSparse || rand() < 0.45) {
+        const bushDist = hw + 0.028 + rand() * 0.065;
+        const bJitter = (rand() - 0.5) * 0.028;
+        const bx = s.position[0] + s.right[0] * side * bushDist + s.tangent[0] * bJitter;
+        const bz = s.position[2] + s.right[2] * side * bushDist + s.tangent[2] * bJitter;
+        const qBush = queryNearestRoad(bx, bz, qLocal);
+        if (qBush.dist >= qBush.halfW + 0.025) {
+          const by = sampleVisibleGroundY(bx, bz, qLocal);
+          if (!biome.hasOcean || by >= COAST_WATER_Y + 0.006) {
+            bushPlacements.push({
+              x: bx,
+              y: by - 0.0006,
+              z: bz,
+              scale: 0.78 + rand() * 0.72,
+              yaw: rand() * Math.PI * 2,
+              tintIdx: Math.floor(rand() * 16),
+            });
+          }
+        }
+      }
+
+      if (!isDesertSparse || rand() < 0.35) {
+        for (let gt = 0; gt < 2; gt++) {
+          const tuftDist = hw + 0.016 + rand() * 0.036;
+          const tJitter = (rand() - 0.5) * 0.024;
+          const gx = s.position[0] + s.right[0] * side * tuftDist + s.tangent[0] * tJitter;
+          const gz = s.position[2] + s.right[2] * side * tuftDist + s.tangent[2] * tJitter;
+          const qTuft = queryNearestRoad(gx, gz, qLocal);
+          if (qTuft.dist >= qTuft.halfW + 0.014) {
+            const gy = sampleVisibleGroundY(gx, gz, qLocal);
+            if (!biome.hasOcean || gy >= COAST_WATER_Y + 0.005) {
+              grassTuftPlacements.push({
+                x: gx,
+                y: gy - 0.0003,
+                z: gz,
+                scale: 0.75 + rand() * 0.65,
+                yaw: rand() * Math.PI * 2,
+                tintIdx: Math.floor(rand() * 16),
+              });
+            }
+          }
+        }
+      }
+
+      // Hillside 3D Rock Outcrops on outer slopes
+      if (i % (roadTreeStride * 3) === 0 && rand() < (isDesertSparse ? 0.85 : 0.48)) {
+        const rockDist = hw + 0.044 + rand() * 0.14;
+        const rx = s.position[0] + s.right[0] * side * rockDist;
+        const rz = s.position[2] + s.right[2] * side * rockDist;
+        const qRock = queryNearestRoad(rx, rz, qLocal);
+        if (qRock.dist >= qRock.halfW + 0.040) {
+          const ry = sampleVisibleGroundY(rx, rz, qLocal);
+          if (!biome.hasOcean || ry >= COAST_WATER_Y + 0.004) {
+            rockOutcropPlacements.push({
+              x: rx,
+              y: ry - 0.0018,
+              z: rz,
+              scaleX: 0.85 + rand() * 1.15,
+              scaleY: 0.70 + rand() * 0.85,
+              scaleZ: 0.85 + rand() * 1.10,
+              yaw: rand() * Math.PI * 2,
+            });
+          }
+        }
+      }
+
       if (isDesertSparse && rand() < 0.65) continue;
       if (groveWave < -0.25 && rand() < 0.78) continue;
 
@@ -1671,10 +2135,47 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   );
   attachStylizedFoliageShader(decidCanopyMat, 'slowroads-foliage-decid-v2');
 
+  const bushGeo = trackGeo(createStylizedBushGeometry());
+  const bushMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.88,
+      metalness: 0.01,
+      flatShading: false,
+      envMapIntensity: 0.34,
+    })
+  );
+  attachStylizedFoliageShader(bushMat, 'slowroads-foliage-bush-v1');
+
+  const grassTuftGeo = trackGeo(createStylizedGrassTuftGeometry());
+  const grassTuftMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.90,
+      metalness: 0.01,
+      flatShading: false,
+      envMapIntensity: 0.30,
+    })
+  );
+  attachStylizedFoliageShader(grassTuftMat, 'slowroads-foliage-grasstuft-v1');
+
+  const rockOutcropGeo = trackGeo(createStylizedRockOutcropGeometry());
+  const rockOutcropMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: initTerrainPal.cliff.clone(),
+      roughness: 0.88,
+      metalness: 0.04,
+      flatShading: true,
+    })
+  );
+
   let pineTrunkInst = null;
   let pineCanopyInst = null;
   let decidTrunkInst = null;
   let decidCanopyInst = null;
+  let bushInst = null;
+  let grassTuftInst = null;
+  let rockOutcropInst = null;
 
   if (pinePlacements.length > 0) {
     pineTrunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, pinePlacements.length);
@@ -1726,6 +2227,59 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     rootGroup.add(decidCanopyInst);
   }
 
+  if (bushPlacements.length > 0) {
+    bushInst = new THREE.InstancedMesh(bushGeo, bushMat, bushPlacements.length);
+    bushInst.name = 'SlowRoadsRoadsideBushes';
+    for (let i = 0; i < bushPlacements.length; i++) {
+      const p = bushPlacements[i];
+      _dummy.position.set(p.x, p.y, p.z);
+      _dummy.rotation.set(0, p.yaw, 0);
+      _dummy.scale.set(p.scale, p.scale * (0.88 + (p.tintIdx % 4) * 0.06), p.scale);
+      _dummy.updateMatrix();
+      bushInst.setMatrixAt(i, _dummy.matrix);
+    }
+    bushInst.instanceMatrix.needsUpdate = true;
+    bushInst.computeBoundingSphere();
+    bushInst.castShadow = true;
+    bushInst.receiveShadow = true;
+    rootGroup.add(bushInst);
+  }
+
+  if (grassTuftPlacements.length > 0) {
+    grassTuftInst = new THREE.InstancedMesh(grassTuftGeo, grassTuftMat, grassTuftPlacements.length);
+    grassTuftInst.name = 'SlowRoadsGrassTufts';
+    for (let i = 0; i < grassTuftPlacements.length; i++) {
+      const p = grassTuftPlacements[i];
+      _dummy.position.set(p.x, p.y, p.z);
+      _dummy.rotation.set(0, p.yaw, 0);
+      _dummy.scale.setScalar(p.scale);
+      _dummy.updateMatrix();
+      grassTuftInst.setMatrixAt(i, _dummy.matrix);
+    }
+    grassTuftInst.instanceMatrix.needsUpdate = true;
+    grassTuftInst.computeBoundingSphere();
+    grassTuftInst.receiveShadow = true;
+    rootGroup.add(grassTuftInst);
+  }
+
+  if (rockOutcropPlacements.length > 0) {
+    rockOutcropInst = new THREE.InstancedMesh(rockOutcropGeo, rockOutcropMat, rockOutcropPlacements.length);
+    rockOutcropInst.name = 'SlowRoadsRockOutcrops';
+    for (let i = 0; i < rockOutcropPlacements.length; i++) {
+      const p = rockOutcropPlacements[i];
+      _dummy.position.set(p.x, p.y, p.z);
+      _dummy.rotation.set(0, p.yaw, 0);
+      _dummy.scale.set(p.scaleX, p.scaleY, p.scaleZ);
+      _dummy.updateMatrix();
+      rockOutcropInst.setMatrixAt(i, _dummy.matrix);
+    }
+    rockOutcropInst.instanceMatrix.needsUpdate = true;
+    rockOutcropInst.computeBoundingSphere();
+    rockOutcropInst.castShadow = true;
+    rockOutcropInst.receiveShadow = true;
+    rootGroup.add(rockOutcropInst);
+  }
+
   const _tmpCol = new THREE.Color();
   function applyForestSeasonColors(seasonKey) {
     const pal = SEASON_PALETTES[seasonKey] || SEASON_PALETTES.summer;
@@ -1748,6 +2302,29 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         decidCanopyInst.setColorAt(i, _tmpCol);
       }
       if (decidCanopyInst.instanceColor) decidCanopyInst.instanceColor.needsUpdate = true;
+    }
+    if (bushInst) {
+      for (let i = 0; i < bushPlacements.length; i++) {
+        const hex = pal.decidColors[bushPlacements[i].tintIdx % pal.decidColors.length];
+        _tmpCol.setHex(hex).lerp(pal.grassA, 0.35);
+        const shade = 0.86 + ((i * 41) % 100) * 0.0026;
+        _tmpCol.multiplyScalar(shade);
+        bushInst.setColorAt(i, _tmpCol);
+      }
+      if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
+    }
+    if (grassTuftInst) {
+      for (let i = 0; i < grassTuftPlacements.length; i++) {
+        _tmpCol.copy(pal.grassA).lerp(pal.grassB, (grassTuftPlacements[i].tintIdx % 8) / 7);
+        const shade = 0.88 + ((i * 29) % 100) * 0.0024;
+        _tmpCol.multiplyScalar(shade);
+        grassTuftInst.setColorAt(i, _tmpCol);
+      }
+      if (grassTuftInst.instanceColor) grassTuftInst.instanceColor.needsUpdate = true;
+    }
+    if (rockOutcropMat) {
+      const bPal = computeBiomeSeasonPalette(seasonKey);
+      rockOutcropMat.color.copy(bPal.cliff);
     }
   }
   applyForestSeasonColors(currentSeason);
@@ -2088,6 +2665,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const next = normalizeTimeOfDayMode(timeMode);
     currentTimeOfDay = next;
     syncSkyTargets();
+    if (lampMat) {
+      const isLit = next === 'night' || next === 'sunset' || next === 'dawn';
+      lampMat.emissiveIntensity = next === 'night' ? 3.8 : isLit ? 1.8 : 0.15;
+    }
+    if (reflBandMat) {
+      reflBandMat.emissiveIntensity = next === 'night' ? 2.6 : next === 'sunset' ? 1.2 : 0.35;
+    }
     if (snapImmediate) {
       skyUniforms.uZenithColor.value.copy(targetZenith);
       skyUniforms.uMidColor.value.copy(targetMid);
@@ -2119,6 +2703,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       const c = isLowPower ? Math.floor(decidPlacements.length * 0.55) : decidPlacements.length;
       decidTrunkInst.count = c;
       decidCanopyInst.count = c;
+    }
+    if (bushInst) {
+      bushInst.count = isLowPower ? Math.floor(bushPlacements.length * 0.5) : bushPlacements.length;
+    }
+    if (grassTuftInst) {
+      grassTuftInst.count = isLowPower ? Math.floor(grassTuftPlacements.length * 0.45) : grassTuftPlacements.length;
     }
   }
 

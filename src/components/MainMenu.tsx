@@ -62,18 +62,24 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         }}
       />
 
-      {/* TOP BAR: Clean Title (Left) | Coins & Settings (Right) */}
+      {/* TOP BAR: Chase Master Logo + Title (Left) | Coins & Settings (Right) */}
       <header className="pointer-events-auto flex items-center justify-between gap-3 w-full">
-        <div className="min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img
+            src="/logo.png"
+            alt="Chase Master Logo"
+            draggable={false}
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg object-cover border border-cyan-400/40 shadow-lg shrink-0"
+          />
           <h1
             className="font-['Orbitron'] italic font-black text-xl sm:text-3xl tracking-wider uppercase leading-none whitespace-nowrap"
             style={{
-              background: 'linear-gradient(95deg, #ffffff 0%, #fde68a 58%, #f59e0b 100%)',
+              background: 'linear-gradient(95deg, #e0f2fe 0%, #38bdf8 45%, #fb923c 78%, #ef4444 100%)',
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
             }}
           >
-            THE RACE 3D
+            CHASE MASTER
           </h1>
         </div>
 
@@ -134,7 +140,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 TRACKS
               </div>
               <div className="text-[11px] text-slate-400 whitespace-nowrap mt-0.5">
-                10 Tracks · {activeMap.shortName}
+                18 Tracks · {activeMap.shortName}
               </div>
             </div>
             <span className="text-cyan-400 text-sm shrink-0 group-hover:translate-x-0.5 transition-transform">

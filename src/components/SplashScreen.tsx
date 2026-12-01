@@ -4,10 +4,39 @@ interface SplashScreenProps {
   onComplete: () => void;
 }
 
+const SEGMENT_COLORS = [
+  '#b91c1c',
+  '#dc2626',
+  '#ef4444',
+  '#f43f5e',
+  '#fb7185',
+  '#f43f5e',
+  '#fb7185',
+  '#fda4af',
+  '#7dd3fc',
+  '#38bdf8',
+  '#06b6d4',
+  '#00f2fe',
+];
+
+const LIVE_SPARKS = [
+  { left: '14%', bottom: '18%', size: 5, delay: '0s', dur: '2.1s' },
+  { left: '24%', bottom: '26%', size: 4, delay: '0.4s', dur: '1.8s' },
+  { left: '33%', bottom: '22%', size: 6, delay: '0.9s', dur: '2.4s' },
+  { left: '46%', bottom: '28%', size: 4, delay: '0.2s', dur: '1.9s' },
+  { left: '54%', bottom: '24%', size: 5, delay: '1.1s', dur: '2.2s' },
+  { left: '68%', bottom: '20%', size: 6, delay: '0.6s', dur: '2.0s' },
+  { left: '77%', bottom: '30%', size: 4, delay: '1.3s', dur: '2.3s' },
+  { left: '84%', bottom: '16%', size: 5, delay: '0.7s', dur: '1.7s' },
+];
+
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   const [progress, setProgress] = useState(0);
   const [engineReady, setEngineReady] = useState<boolean>(() =>
-    Boolean((window as unknown as { __theRaceFirstFrameRendered?: boolean }).__theRaceFirstFrameRendered)
+    Boolean(
+      (window as unknown as { __theRaceFirstFrameRendered?: boolean })
+        .__theRaceFirstFrameRendered
+    )
   );
   const [fadingOut, setFadingOut] = useState(false);
   const completedRef = useRef(false);
@@ -50,15 +79,18 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     if (completedRef.current) return;
     const is3DReady =
       engineReady ||
-      Boolean((window as unknown as { __theRaceFirstFrameRendered?: boolean }).__theRaceFirstFrameRendered);
-    if (!is3DReady) return;
+      Boolean(
+        (window as unknown as { __theRaceFirstFrameRendered?: boolean })
+          .__theRaceFirstFrameRendered
+      );
+    if (!is3DReady && progress < 85) return;
     completedRef.current = true;
     triggerBassImpact();
     setProgress(100);
     setFadingOut(true);
     window.setTimeout(() => {
       onComplete();
-    }, 240);
+    }, 260);
   };
 
   useEffect(() => {
@@ -72,28 +104,33 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     window.addEventListener('the-race-first-frame-ready', onFirstFrame);
 
     const start = performance.now();
-    const minDuration = 1600;
+    const fillDuration = 2200;
+    const autoEnterDelayAfter100 = 1100;
     const hardTimeout = 9000;
 
     const interval = setInterval(() => {
       const elapsed = performance.now() - start;
       const is3DReady =
-        Boolean((window as unknown as { __theRaceFirstFrameRendered?: boolean }).__theRaceFirstFrameRendered) ||
-        elapsed >= hardTimeout;
+        Boolean(
+          (window as unknown as { __theRaceFirstFrameRendered?: boolean })
+            .__theRaceFirstFrameRendered
+        ) || elapsed >= hardTimeout;
+
       if (is3DReady) {
         setEngineReady(true);
       }
 
-      if (is3DReady && elapsed >= minDuration) {
+      if (is3DReady && elapsed >= fillDuration) {
         setProgress(100);
-        clearInterval(interval);
-        finishSplash();
+        if (elapsed >= fillDuration + autoEnterDelayAfter100) {
+          clearInterval(interval);
+          finishSplash();
+        }
       } else {
-        // Hold progress smoothly at 92% while the 3D world compiles & renders its first frame
-        const rawPct = Math.round((elapsed / minDuration) * 92);
-        setProgress(Math.min(is3DReady ? 100 : 92, rawPct));
+        const rawPct = Math.min(100, Math.round((elapsed / fillDuration) * 100));
+        setProgress(is3DReady ? rawPct : Math.min(94, rawPct));
       }
-    }, 40);
+    }, 32);
 
     return () => {
       clearTimeout(soundTimer);
@@ -101,6 +138,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       window.removeEventListener('the-race-first-frame-ready', onFirstFrame);
     };
   }, []);
+
+  const totalSegments = SEGMENT_COLORS.length;
+  const activeSegments = Math.round((progress / 100) * totalSegments);
 
   return (
     <div
@@ -111,94 +151,165 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') finishSplash();
       }}
-      aria-label="Splash Screen - Tap to enter Lobby"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden select-none cursor-pointer px-6 py-8 sm:py-10 font-['Plus_Jakarta_Sans'] transition-opacity duration-200 ${
+      aria-label="Chase Master Splash Screen - Tap to Ignite"
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden select-none cursor-pointer font-['Plus_Jakarta_Sans'] transition-opacity duration-250 bg-[#04070f] ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
-      style={{
-        background:
-          'radial-gradient(ellipse 80% 70% at 50% 46%, rgba(14, 22, 40, 0.90) 0%, rgba(5, 8, 16, 0.97) 64%, #03050a 100%)',
-      }}
     >
-      {/* Subtle angled motorsport light planes */}
+      {/* Inline Keyframes for Live Motion, Nitro Pulse, and Flying Ember Sparks */}
+      <style>{`
+        @keyframes cmHeroZoom {
+          0% { transform: scale(1.0); }
+          50% { transform: scale(1.038); }
+          100% { transform: scale(1.0); }
+        }
+        @keyframes cmNitroPulse {
+          0%, 100% { opacity: 0.35; transform: scale(0.96); }
+          50% { opacity: 0.78; transform: scale(1.08); }
+        }
+        @keyframes cmSparkFly {
+          0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0; }
+          20% { opacity: 0.95; }
+          100% { transform: translate3d(-110px, -64px, 0) scale(0.3); opacity: 0; }
+        }
+        @keyframes cmIgnitePulse {
+          0%, 100% { transform: scale(1); filter: drop-shadow(0 0 12px rgba(244, 63, 94, 0.85)); }
+          50% { transform: scale(1.045); filter: drop-shadow(0 0 22px rgba(6, 182, 212, 0.95)); }
+        }
+      `}</style>
+
+      {/* Cleaned 16:9 Chase Master Artwork with Live Breathing Camera Drift */}
+      <img
+        src="/splash_bg.jpg"
+        alt="Chase Master"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center"
+        style={{
+          animation: 'cmHeroZoom 7s ease-in-out infinite',
+        }}
+      />
+
+      {/* Live Animated Nitro Exhaust & Tail-Light Glow Overlay */}
+      <div
+        className="pointer-events-none absolute"
+        style={{
+          left: '16%',
+          bottom: '22%',
+          width: '34%',
+          height: '24%',
+          background:
+            'radial-gradient(ellipse at 55% 45%, rgba(56, 189, 248, 0.42) 0%, rgba(168, 85, 247, 0.28) 42%, transparent 75%)',
+          filter: 'blur(22px)',
+          mixBlendMode: 'screen',
+          animation: 'cmNitroPulse 1.3s ease-in-out infinite',
+        }}
+      />
+
+      {/* Live Floating Orange Drift Sparks */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div
-          className="absolute -top-1/3 -left-1/4 w-[150%] h-[38%] opacity-30"
-          style={{
-            background:
-              'linear-gradient(90deg, transparent 0%, rgba(245, 158, 11, 0.28) 45%, rgba(6, 182, 212, 0.32) 68%, transparent 100%)',
-            transform: 'rotate(-16deg)',
-            filter: 'blur(40px)',
-          }}
-        />
-        <div
-          className="absolute -bottom-1/3 -right-1/4 w-[150%] h-[36%] opacity-25"
-          style={{
-            background:
-              'linear-gradient(90deg, transparent 0%, rgba(6, 182, 212, 0.30) 40%, rgba(245, 158, 11, 0.22) 72%, transparent 100%)',
-            transform: 'rotate(-16deg)',
-            filter: 'blur(44px)',
-          }}
-        />
-      </div>
-
-      {/* Top Motorsport Hairline */}
-      <div className="relative z-10 w-full max-w-4xl flex items-center justify-between text-xs text-slate-400 tracking-wide">
-        <span className="font-['Orbitron'] italic font-bold text-slate-300 tracking-widest">
-          THE RACE 3D
-        </span>
-        <span className="font-mono tabular-nums text-slate-400">
-          6 Circuits · 9 Cars
-        </span>
-      </div>
-
-      {/* Center Hero Title Lockup */}
-      <div className="relative z-10 flex flex-col items-center text-center my-auto max-w-3xl px-4">
-        <div className="flex items-center gap-3 mb-3">
-          <span className="h-[2px] w-10 bg-amber-400" />
-          <span className="font-['Orbitron'] font-bold text-[11px] sm:text-xs tracking-[0.28em] text-amber-300 uppercase">
-            Arcade Motorsport
-          </span>
-          <span className="h-[2px] w-10 bg-cyan-400" />
-        </div>
-
-        <h1
-          className="font-['Orbitron'] italic font-black uppercase tracking-wider leading-[1.02] text-4xl sm:text-6xl md:text-7xl text-balance"
-          style={{
-            background:
-              'linear-gradient(180deg, #ffffff 0%, #f1f5f9 44%, #fcd34d 78%, #f59e0b 100%)',
-            WebkitBackgroundClip: 'text',
-            WebkitTextFillColor: 'transparent',
-            filter: 'drop-shadow(0 8px 24px rgba(0, 0, 0, 0.92))',
-          }}
-        >
-          THE RACE 3D
-        </h1>
-
-        <p className="mt-3 text-sm sm:text-base text-slate-300 max-w-md leading-relaxed">
-          High-speed coastal circuits, midnight city streets, and precision power drifting.
-        </p>
-      </div>
-
-      {/* Bottom Ignition Progress & Tap Prompt */}
-      <div className="relative z-10 w-full max-w-sm flex flex-col items-center gap-2.5">
-        <div className="w-full flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
-          <span>Preparing showroom &amp; circuits</span>
-          <span className="text-cyan-300 font-semibold">{progress}%</span>
-        </div>
-        <div className="w-full h-1.5 bg-slate-900/90 border border-white/10 rounded-full overflow-hidden">
-          <div
-            className="h-full transition-all duration-75"
+        {LIVE_SPARKS.map((sp, i) => (
+          <span
+            key={i}
+            className="absolute rounded-full"
             style={{
-              width: `${progress}%`,
-              background: 'linear-gradient(90deg, #f59e0b 0%, #f8fafc 52%, #06b6d4 100%)',
+              left: sp.left,
+              bottom: sp.bottom,
+              width: `${sp.size}px`,
+              height: `${sp.size}px`,
+              background:
+                'radial-gradient(circle, #fff7ed 0%, #fb923c 45%, #ef4444 100%)',
+              boxShadow: '0 0 10px 2px rgba(251, 146, 60, 0.9)',
+              animation: `cmSparkFly ${sp.dur} ease-out ${sp.delay} infinite`,
             }}
           />
+        ))}
+      </div>
+
+      {/* Bottom Vignette for Crisp Bar Contrast */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
+        style={{
+          background:
+            'linear-gradient(180deg, transparent 0%, rgba(3, 6, 14, 0.58) 48%, rgba(3, 6, 14, 0.90) 100%)',
+        }}
+      />
+
+      {/* LIVE 0–100% SEGMENTED NITRO PROGRESS BAR & << TAP TO IGNITE >> */}
+      <div
+        className="relative z-10 w-full max-w-md sm:max-w-lg px-6 flex flex-col items-center"
+        style={{
+          paddingBottom: 'max(1.15rem, env(safe-area-inset-bottom))',
+        }}
+      >
+        {/* Top-Right Percentage Readout (0% -> 100%) */}
+        <div className="w-full flex items-end justify-end mb-1 pr-2">
+          <span
+            className="font-['Orbitron'] italic font-black text-base sm:text-xl tracking-wider tabular-nums"
+            style={{
+              color: '#ffffff',
+              textShadow:
+                '0 0 10px rgba(244, 63, 94, 0.95), 0 0 20px rgba(239, 68, 68, 0.75)',
+            }}
+          >
+            {progress}%
+          </span>
         </div>
-        <span className="text-xs font-medium tracking-wider text-slate-400 pt-1">
-          Tap anywhere to continue
-        </span>
+
+        {/* Stepped Cyan/Red Outer Frame with 12 Slanted Nitro Segments */}
+        <div
+          className="relative w-full p-1.5 sm:p-2 rounded-lg bg-[#070b14]/90"
+          style={{
+            transform: 'skewX(-18deg)',
+            border: '2px solid #22d3ee',
+            boxShadow:
+              '0 0 18px rgba(34, 211, 238, 0.55), inset 0 0 14px rgba(239, 68, 68, 0.35)',
+          }}
+        >
+          <div className="grid grid-cols-12 gap-1 sm:gap-1.5 h-5 sm:h-6">
+            {SEGMENT_COLORS.map((segColor, idx) => {
+              const isLit = idx < activeSegments;
+              return (
+                <div
+                  key={idx}
+                  className="h-full rounded-[2px] transition-all duration-75"
+                  style={{
+                    backgroundColor: isLit ? segColor : 'rgba(15, 23, 42, 0.78)',
+                    boxShadow: isLit
+                      ? `0 0 12px ${segColor}, inset 0 1px 2px rgba(255,255,255,0.65)`
+                      : 'inset 0 1px 2px rgba(0,0,0,0.6)',
+                    opacity: isLit ? 1 : 0.35,
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Live Pulsing << TAP TO IGNITE >> Prompt */}
+        <div
+          className="mt-3 sm:mt-3.5 flex items-center justify-center gap-2.5"
+          style={{
+            animation: 'cmIgnitePulse 1.6s ease-in-out infinite',
+          }}
+        >
+          <span className="font-['Orbitron'] font-black text-base sm:text-xl tracking-tighter text-cyan-400">
+            «
+          </span>
+          <span
+            className="font-['Orbitron'] italic font-black text-base sm:text-xl tracking-[0.16em] uppercase text-white"
+            style={{
+              textShadow:
+                '0 0 10px rgba(244, 63, 94, 0.95), 0 0 22px rgba(225, 29, 72, 0.8)',
+            }}
+          >
+            TAP TO IGNITE
+          </span>
+          <span className="font-['Orbitron'] font-black text-base sm:text-xl tracking-tighter text-cyan-400">
+            »
+          </span>
+        </div>
       </div>
     </div>
   );
 };
+
