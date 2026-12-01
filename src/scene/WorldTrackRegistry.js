@@ -37,7 +37,7 @@ export function resolveTrackThemeKey(rawId = 'coast') {
   return 'coast';
 }
 
-export const DRIFT_TARGET_GLB_SCALE = 2.40;
+export const DRIFT_TARGET_GLB_SCALE = 1.65;
 
 /**
  * Generates a wide, C2-smooth, sweeping elevation closed racing circuit in raw meter coordinates.
@@ -51,13 +51,16 @@ function buildSweepingElevationCircuitJson(cfg) {
     surface = 'asphalt',
     width = 16.4,
     laps = 3,
-    lapTimeRacingLine = 78.0,
+    lapTimeRacingLine = 19.5,
     controlPoints,
-    sampleCount = 1080,
+    sampleCount = 840,
     maxBankDeg = 7.2,
+    circuitScale = 0.43,
   } = cfg;
 
-  const ctrlVecs = controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const ctrlVecs = controlPoints.map(
+    ([x, y, z]) => new THREE.Vector3(x * circuitScale, y * 0.65, z * circuitScale)
+  );
   const curve = new THREE.CatmullRomCurve3(ctrlVecs, true, 'centripetal', 0.5);
   const spaced = curve.getSpacedPoints(sampleCount);
   const N = sampleCount;
@@ -186,7 +189,7 @@ function buildSweepingElevationCircuitJson(cfg) {
   for (let slot = 1; slot <= 8; slot++) {
     const row = Math.floor((slot - 1) / 2);
     const side = slot % 2 === 1 ? -1 : 1;
-    const metersBehind = 10.5 + row * 9.5 + (side > 0 ? 3.2 : 0.0);
+    const metersBehind = 11.0 + row * 10.5 + (side > 0 ? 3.5 : 0.0);
     const stepsBack = Math.round(metersBehind / Math.max(0.5, stepDist));
     const idx = (1 - stepsBack + N * 4) % N;
     const cl = centerLine[idx];
@@ -224,7 +227,7 @@ const SWEEPING_CIRCUIT_CONFIGS = {
     surface: 'asphalt',
     width: 16.8,
     laps: 3,
-    lapTimeRacingLine: 78.0,
+    lapTimeRacingLine: 19.0,
     maxBankDeg: 6.8,
     controlPoints: [
       [560, 14, -140],
@@ -254,7 +257,7 @@ const SWEEPING_CIRCUIT_CONFIGS = {
     surface: 'asphalt',
     width: 16.4,
     laps: 3,
-    lapTimeRacingLine: 82.0,
+    lapTimeRacingLine: 20.0,
     maxBankDeg: 7.2,
     controlPoints: [
       [590, 12, -145],
@@ -285,7 +288,7 @@ const SWEEPING_CIRCUIT_CONFIGS = {
     surface: 'snow',
     width: 16.6,
     laps: 3,
-    lapTimeRacingLine: 84.0,
+    lapTimeRacingLine: 20.5,
     maxBankDeg: 7.4,
     controlPoints: [
       [580, 16, -150],
@@ -314,7 +317,7 @@ const SWEEPING_CIRCUIT_CONFIGS = {
     surface: 'asphalt',
     width: 17.0,
     laps: 3,
-    lapTimeRacingLine: 80.0,
+    lapTimeRacingLine: 19.5,
     maxBankDeg: 7.5,
     controlPoints: [
       [565, 10, -145],
@@ -344,7 +347,7 @@ const SWEEPING_CIRCUIT_CONFIGS = {
     surface: 'canyon',
     width: 17.2,
     laps: 3,
-    lapTimeRacingLine: 79.0,
+    lapTimeRacingLine: 19.5,
     maxBankDeg: 7.0,
     controlPoints: [
       [605, 14, -150],
@@ -373,7 +376,7 @@ const SWEEPING_CIRCUIT_CONFIGS = {
     surface: 'neon',
     width: 17.6,
     laps: 3,
-    lapTimeRacingLine: 74.0,
+    lapTimeRacingLine: 18.5,
     maxBankDeg: 6.5,
     controlPoints: [
       [630, 12, -160],
@@ -426,12 +429,13 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
   if (mapId === 'drift') {
     return {
       mapId: 'drift',
-      trackKey: 'drift_race_track',
+      trackKey: 'track_drift',
       surface: 'asphalt',
-      jsonData: sweepingJson,
-      isCustomDriftGlb: false,
-      useProcedural3DTrackMesh: true,
-      glbCandidateUrls: [],
+      jsonData: trackDriftJson,
+      isCustomDriftGlb: true,
+      useProcedural3DTrackMesh: false,
+      customGlbScale: WORLD_TRACK_SCALE * DRIFT_TARGET_GLB_SCALE,
+      glbCandidateUrls: ['/models/env/track_drift.glb'],
       jsonCandidateUrls: [],
     };
   }
@@ -630,7 +634,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
   const isDriftGlb = Boolean(descriptor.isCustomDriftGlb);
   const coordMultiplier = isDriftGlb ? DRIFT_TARGET_GLB_SCALE / DRIFT_GLB_SCALE_FACTOR : 1.0;
   const coordScale = WORLD_TRACK_SCALE * coordMultiplier;
-  const TRACK_WIDTH_MULTIPLIER = isDriftGlb ? 1.0 : 1.24;
+  const TRACK_WIDTH_MULTIPLIER = isDriftGlb ? 1.0 : 1.48;
   const baseWidthRaw =
     (typeof json.width === 'number' ? json.width : 16.5) * TRACK_WIDTH_MULTIPLIER * coordMultiplier;
   const baseWidthM = baseWidthRaw * WORLD_TRACK_SCALE;
@@ -639,6 +643,10 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
   // 1. Convert centerLine points to scaled 3D world coordinates
   const rawPositions = new Array(N);
   const rawWidths = new Float32Array(N);
+  const rawLeftWidths = new Float32Array(N);
+  const rawRightWidths = new Float32Array(N);
+  const rawRailL = new Uint8Array(N);
+  const rawRailR = new Uint8Array(N);
   const rawBanks = new Float32Array(N);
 
   for (let i = 0; i < N; i++) {
@@ -652,7 +660,17 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
       typeof pt.width === 'number'
         ? (isDriftGlb ? THREE.MathUtils.clamp(pt.width, 12.0, 14.0) : pt.width)
         : 15.5;
+    const baseHalfRaw = ptWidthRaw * 0.5;
+    const leftHalfRaw =
+      typeof pt.leftWidth === 'number' && pt.leftWidth > 4.0 ? pt.leftWidth : baseHalfRaw;
+    const rightHalfRaw =
+      typeof pt.rightWidth === 'number' && pt.rightWidth > 4.0 ? pt.rightWidth : baseHalfRaw;
+
     rawWidths[i] = ptWidthRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
+    rawLeftWidths[i] = leftHalfRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
+    rawRightWidths[i] = rightHalfRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
+    rawRailL[i] = typeof pt.railL === 'number' ? pt.railL : 1;
+    rawRailR[i] = typeof pt.railR === 'number' ? pt.railR : 1;
     rawBanks[i] = typeof pt.bank === 'number' ? pt.bank : 0.0;
   }
 
@@ -842,6 +860,11 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
       bank_deg: Number(banks[i].toFixed(2)),
       width_m: Number(widthM.toFixed(5)),
       half_width_m: Number((widthM * 0.5).toFixed(5)),
+      left_width_m: Number(rawLeftWidths[i].toFixed(5)),
+      right_width_m: Number(rawRightWidths[i].toFixed(5)),
+      has_rail_left: Boolean(rawRailL[i]),
+      has_rail_right: Boolean(rawRailR[i]),
+      is_drift_glb: isDriftGlb,
       racing_line_offset_m: Number(sampleRacingOffsets[i].toFixed(5)),
       racing_line_speed_mps: Number(sampleRacingSpeeds[i].toFixed(2)),
       racing_line_speed_factor: Number(sampleRacingFactors[i].toFixed(4)),
@@ -962,7 +985,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
     rawLengthM: json.length || 1492.04,
     rawWidthM: baseWidthRaw,
     laps: json.laps || 3,
-    lapTimeRacingLine: json.lapTimeRacingLine || 41.05,
+    lapTimeRacingLine: json.lapTimeRacingLine || 19.5,
     total_length_m: Number(totalLength.toFixed(4)),
     track_width_m: Number(baseWidthM.toFixed(5)),
     curb_width_m: 0.0028,

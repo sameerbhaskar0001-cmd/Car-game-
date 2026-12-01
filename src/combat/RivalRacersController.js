@@ -109,9 +109,9 @@ export function createRivalRacersController(splineData, scene) {
       paintHex: 0xef4444,
       carId: 'lemans_proto',
       bodyId: 'lemans_proto',
-      startGridOffset: 0.058, // Pole position fierce pack leader
-      laneOffset: -0.0042,
-      baseSpeed: 0.166,
+      startGridOffset: 0.092, // Pole position fierce pack leader (cleanly spaced ahead)
+      laneOffset: -0.0095,
+      baseSpeed: 0.174,
       personality: 'cornering',
     },
     {
@@ -121,9 +121,9 @@ export function createRivalRacersController(splineData, scene) {
       paintHex: 0x06b6d4,
       carId: 'apex_g82',
       bodyId: 'apex_g82',
-      startGridOffset: 0.038, // Fast aggressive mid-pack hunter
-      laneOffset: 0.0068,
-      baseSpeed: 0.161,
+      startGridOffset: 0.058, // Fast mid-pack apex hunter
+      laneOffset: 0.0095,
+      baseSpeed: 0.168,
       personality: 'speed',
     },
     {
@@ -133,12 +133,13 @@ export function createRivalRacersController(splineData, scene) {
       paintHex: 0x9333ea,
       carId: 'razor_f82',
       bodyId: 'razor_f82',
-      startGridOffset: 0.018, // Relentless close-quarters blocker
-      laneOffset: -0.0068,
-      baseSpeed: 0.157,
+      startGridOffset: 0.026, // Close-quarters technical racer
+      laneOffset: 0.0,
+      baseSpeed: 0.163,
       personality: 'aggressive',
     },
   ];
+  let globalCollisionAudioCooldown = 0.0;
 
   // Sculpted aerodynamic coupe profile (extruded side silhouette) as instant fallback until S64 FBX clones attach
   const coupeShape = new THREE.Shape();
@@ -511,6 +512,10 @@ export function createRivalRacersController(splineData, scene) {
     const playerDist = playerState.totalDistanceTraveled ?? 0.0;
     const tSec = performance.now() * 0.001;
 
+    if (globalCollisionAudioCooldown > 0) {
+      globalCollisionAudioCooldown = Math.max(0.0, globalCollisionAudioCooldown - dt);
+    }
+
     for (let idx = 0; idx < rivals.length; idx++) {
       const rival = rivals[idx];
       if (rival.eliminated) {
@@ -532,9 +537,10 @@ export function createRivalRacersController(splineData, scene) {
         rival.takedownSparkTimer = Math.max(0.0, rival.takedownSparkTimer - dt);
       }
 
+      // Keep rival strictly grounded on the asphalt (only ramps set hopHeight > 0; collisions NEVER launch cars into the air)
       if (rival.hopHeight > 0 || rival.hopVel !== 0) {
         rival.hopHeight += rival.hopVel * dt;
-        rival.hopVel -= 0.165 * dt;
+        rival.hopVel -= 0.185 * dt;
         if (rival.hopHeight <= 0) {
           rival.hopHeight = 0;
           rival.hopVel = 0;
@@ -543,68 +549,65 @@ export function createRivalRacersController(splineData, scene) {
 
       if (isRacing) {
         const currFrame = samplePoint(rival.s, _sampleFrame);
-        const lookAheadFrame = samplePoint(rival.s + 0.028, _lookAheadFrame);
-        const safeHalfW = Math.max(0.0125, (currFrame.halfWidth || 0.01705) - 0.0024);
+        const lookAheadFrame = samplePoint(rival.s + 0.032, _lookAheadFrame);
+        const safeHalfW = Math.max(0.0125, (currFrame.halfWidth || 0.01705) - 0.0028);
 
-        // Final-Lap Aggressive Push: on Lap 3, rivals push 7.5% harder with tighter rubber-band & catch-up nitro!
+        // Balanced Smart AI Pacing: competitive pack racing without unfair rubber-band slingshots
         const isFinalLap = (playerState.lapCount || 1) >= 3 || (rival.lapCount || 1) >= 3;
+        const raceElapsed = playerState.totalRaceTime || 0.0;
         const deltaS = playerDist - rival.totalDistanceTraveled;
         let rubberBandMultiplier = 1.0;
 
         if (deltaS > 0.0) {
-          // Rival is behind player: aggressive catch-up up to 1.48x (1.55x final lap)
-          const catchUpT = THREE.MathUtils.clamp(deltaS / (isFinalLap ? 0.15 : 0.19), 0.0, 1.0);
-          rubberBandMultiplier = THREE.MathUtils.lerp(1.04, isFinalLap ? 1.54 : 1.45, catchUpT);
-          const nitroTriggerDist = isFinalLap ? 0.10 : 0.15;
+          // Rival is behind player: smooth catch-up draft up to 1.28x (1.34x final lap)
+          const catchUpT = THREE.MathUtils.clamp(deltaS / (isFinalLap ? 0.18 : 0.22), 0.0, 1.0);
+          rubberBandMultiplier = THREE.MathUtils.lerp(1.02, isFinalLap ? 1.34 : 1.28, catchUpT);
+          const nitroTriggerDist = isFinalLap ? 0.12 : 0.16;
           if (deltaS > nitroTriggerDist && rival.boostTimer <= 0 && (rival.spinoutTimer || 0) <= 0) {
-            rival.boostTimer = isFinalLap ? 1.05 : 0.85;
+            rival.boostTimer = isFinalLap ? 0.95 : 0.75;
           }
-        } else if (deltaS < 0.0) {
-          // Rival is ahead of player: pace check down to 0.85x (0.90x final lap so player must earn the pass!)
-          const dragT = THREE.MathUtils.clamp(-deltaS / 0.15, 0.0, 1.0);
-          rubberBandMultiplier = THREE.MathUtils.lerp(1.0, isFinalLap ? 0.90 : 0.83, dragT);
+        } else if (deltaS < 0.0 && raceElapsed >= 3.5) {
+          // Rival is ahead of player (only after clean 3.5s start launch so grid pack never brakes in front of player)
+          const dragT = THREE.MathUtils.clamp(-deltaS / 0.18, 0.0, 1.0);
+          rubberBandMultiplier = THREE.MathUtils.lerp(1.0, isFinalLap ? 0.91 : 0.87, dragT);
         }
 
         const playerTierScale = THREE.MathUtils.lerp(
           1.0,
           playerState.topSpeedMultiplier || 1.0,
-          0.94
+          0.95
         );
         const racingLineSpeedScale = THREE.MathUtils.lerp(
           1.0,
           currFrame.racingLineSpeedFactor || 1.0,
-          0.45
+          0.42
         );
-        const finalLapMult = isFinalLap ? 1.075 : 1.0;
+        const finalLapMult = isFinalLap ? 1.045 : 1.0;
         let targetSpeed =
-          rival.baseSpeed * 1.06 * finalLapMult * playerTierScale * racingLineSpeedScale * rubberBandMultiplier;
+          rival.baseSpeed * 1.05 * finalLapMult * playerTierScale * racingLineSpeedScale * rubberBandMultiplier;
 
         if (rival.boostTimer > 0) {
-          targetSpeed *= 1.18;
+          targetSpeed *= 1.14;
         }
 
         if ((rival.spinoutTimer || 0) > 0) {
-          // Rival is violently spinning & tumbling sideways after a Player Takedown!
-          rival.speed = Math.max(0.018, rival.speed * Math.exp(-4.8 * dt));
-          rival.headingYaw += (rival.spinoutDir || 1) * 16.5 * dt;
-
-          // Emit continuous scraping sparks during takedown spinout
-          if (
-            (rival.takedownSparkTimer || 0) > 0 &&
-            playerState.pendingImpacts &&
-            playerState.pendingImpactCount < playerState.pendingImpacts.length
-          ) {
-            _contactPos
-              .copy(rival.position)
-              .addScaledVector(currFrame.normal, 0.0014);
-            _contactNorm.copy(currFrame.normal);
-            const slot = playerState.pendingImpacts[playerState.pendingImpactCount++];
-            slot.pos.copy(_contactPos);
-            slot.normal.copy(_contactNorm);
-            slot.severity = 0.85;
-          }
+          // Grounded High-Speed Fishtail Recovery (ZERO flying box or helicopter spin!):
+          // Rival loses momentum and fishtails on its tires before straightening back out.
+          rival.speed = Math.max(0.055, rival.speed * Math.exp(-2.8 * dt));
+          const fishtailPhase = rival.spinoutTimer * 11.0;
+          const targetFishtailYaw =
+            (rival.spinoutDir || 1) *
+            Math.sin(fishtailPhase) *
+            0.38 *
+            Math.min(1.0, rival.spinoutTimer);
+          rival.headingYaw = THREE.MathUtils.lerp(
+            rival.headingYaw,
+            targetFishtailYaw,
+            Math.min(1.0, dt * 14.0)
+          );
         } else {
-          const accelRate = rival.speed < rival.baseSpeed * 0.82 ? 1.45 : 2.85;
+          const accelRate =
+            raceElapsed < 2.5 ? 3.2 : rival.speed < rival.baseSpeed * 0.82 ? 1.85 : 2.85;
           rival.speed = THREE.MathUtils.lerp(
             rival.speed,
             targetSpeed,
@@ -622,60 +625,94 @@ export function createRivalRacersController(splineData, scene) {
           Math.floor(Math.max(0, rival.totalDistanceTraveled) / totalLength) + 1
         );
 
-        // Distinct per-rival lane weave + active lane defense when player closes in behind!
-        const laneWeave = Math.sin(tSec * (1.1 + idx * 0.35) + idx * 2.1) * 0.0020;
+        // Smart AI Racing Line + Proactive Overtaking & Anti-Clumping Lane Selection:
+        const laneWeave = Math.sin(tSec * (0.85 + idx * 0.28) + idx * 2.1) * 0.0014;
         const desiredRacingLane = THREE.MathUtils.clamp(
-          (lookAheadFrame.racingLineOffset || 0.0) * 0.65 + (rival.laneBias || 0.0) + laneWeave,
-          -safeHalfW * 0.82,
-          safeHalfW * 0.82
+          (lookAheadFrame.racingLineOffset || 0.0) * 0.55 + (rival.laneBias || 0.0) + laneWeave,
+          -safeHalfW * 0.78,
+          safeHalfW * 0.78
         );
 
         const aheadPlayerS = ((playerState.s - rival.s) % totalLength + totalLength) % totalLength;
         const behindPlayerS = ((rival.s - playerState.s) % totalLength + totalLength) % totalLength;
 
         if (
-          aheadPlayerS > 0.005 &&
-          aheadPlayerS < 0.055 &&
-          Math.abs(playerState.lateralOffset - rival.lateralOffset) < 0.0058
+          aheadPlayerS > 0.004 &&
+          aheadPlayerS < 0.068 &&
+          Math.abs(playerState.lateralOffset - rival.lateralOffset) < 0.0072
         ) {
-          // Player is directly ahead -> slip around cleanly to overtake
-          rival.targetLane = playerState.lateralOffset >= 0 ? -0.0092 : 0.0092;
+          // Player is ahead in the same lane -> smartly pick the wider open side of the road to overtake cleanly!
+          const passSide =
+            Math.abs(playerState.lateralOffset) > 0.0035
+              ? -Math.sign(playerState.lateralOffset)
+              : idx % 2 === 0
+                ? -1
+                : 1;
+          rival.targetLane = THREE.MathUtils.clamp(
+            playerState.lateralOffset + passSide * 0.0096,
+            -safeHalfW * 0.80,
+            safeHalfW * 0.80
+          );
         } else if (
-          behindPlayerS > 0.009 &&
-          behindPlayerS < 0.044 &&
-          Math.abs(playerState.lateralOffset - rival.lateralOffset) < 0.0095 &&
-          (isFinalLap || rival.rank === 1 || rival.personality === 'aggressive')
+          behindPlayerS > 0.012 &&
+          behindPlayerS < 0.042 &&
+          Math.abs(playerState.lateralOffset - rival.lateralOffset) < 0.0085 &&
+          (isFinalLap || rival.personality === 'aggressive')
         ) {
-          // Active Lane Defense: smoothly cover the inside/player passing line without swerving wildly
+          // Subtle, fair apex defense without erratic swerving into the player
           const defendLane = THREE.MathUtils.lerp(
             desiredRacingLane,
             playerState.lateralOffset,
-            isFinalLap ? 0.68 : 0.45
+            0.32
           );
-          rival.targetLane = THREE.MathUtils.clamp(defendLane, -safeHalfW * 0.78, safeHalfW * 0.78);
+          rival.targetLane = THREE.MathUtils.clamp(defendLane, -safeHalfW * 0.75, safeHalfW * 0.75);
         } else {
           rival.targetLane = desiredRacingLane;
+        }
+
+        // Also check if another AI rival is directly ahead in the same lane and pick an overtaking lane
+        for (let otherIdx = 0; otherIdx < rivals.length; otherIdx++) {
+          if (otherIdx === idx) continue;
+          const other = rivals[otherIdx];
+          if (other.eliminated) continue;
+          const aheadOtherS = other.totalDistanceTraveled - rival.totalDistanceTraveled;
+          if (
+            aheadOtherS > 0.004 &&
+            aheadOtherS < 0.052 &&
+            Math.abs(other.lateralOffset - rival.targetLane) < 0.0068
+          ) {
+            const altSide = other.lateralOffset >= 0 ? -1 : 1;
+            rival.targetLane = THREE.MathUtils.clamp(
+              other.lateralOffset + altSide * 0.0085,
+              -safeHalfW * 0.80,
+              safeHalfW * 0.80
+            );
+          }
         }
 
         const prevLat = rival.lateralOffset;
         if (Math.abs(rival.lateralVel || 0.0) > 0.0002) {
           rival.lateralOffset += rival.lateralVel * dt;
-          rival.lateralVel *= Math.exp(-5.8 * dt);
+          rival.lateralVel *= Math.exp(-7.5 * dt);
           rival.lateralOffset = THREE.MathUtils.clamp(rival.lateralOffset, -safeHalfW, safeHalfW);
         } else {
           rival.lateralVel = 0.0;
           rival.lateralOffset = THREE.MathUtils.lerp(
             rival.lateralOffset,
             rival.targetLane,
-            dt * 3.4
+            Math.min(1.0, dt * 3.8)
           );
           rival.lateralOffset = THREE.MathUtils.clamp(rival.lateralOffset, -safeHalfW, safeHalfW);
         }
 
         if ((rival.spinoutTimer || 0) <= 0) {
           const latSteerRate = (rival.lateralOffset - prevLat) / Math.max(1e-4, dt);
-          const targetHeadingYaw = THREE.MathUtils.clamp(-latSteerRate * 1.4, -0.18, 0.18);
-          rival.headingYaw = THREE.MathUtils.lerp(rival.headingYaw, targetHeadingYaw, dt * 8.5);
+          const targetHeadingYaw = THREE.MathUtils.clamp(-latSteerRate * 1.25, -0.15, 0.15);
+          rival.headingYaw = THREE.MathUtils.lerp(
+            rival.headingYaw,
+            targetHeadingYaw,
+            Math.min(1.0, dt * 9.5)
+          );
         }
       } else if (playerState.victoryCruise) {
         rival.speed = Math.max(0.0, rival.speed * Math.exp(-0.9 * dt));
@@ -785,7 +822,7 @@ export function createRivalRacersController(splineData, scene) {
         }
         rival.wasAheadOfPlayer = isAheadNow;
 
-        // 1. Aerodynamic Slipstream Draft (when tucked closely behind a rival at high speed)
+        // 1. Aerodynamic Slipstream Draft (when tucked closely behind a rival at high speed — silent nitro trickle, zero banner clutter)
         if (
           signedDS < -0.0135 &&
           signedDS > -0.068 &&
@@ -795,18 +832,13 @@ export function createRivalRacersController(splineData, scene) {
         ) {
           playerState.slipstreamTimer = 0.25;
           playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + dt * 0.28);
-          if (!playerState.actionBanner) {
-            playerState.actionBanner = '💨 SLIPSTREAM DRAFT +NITRO';
-            playerState.actionBannerColor = '#38bdf8';
-            playerState.actionBannerTimer = 0.35;
-          }
         }
 
-        // Solid car bounding box in spline space (~13.2mm length x ~5.4mm width)
-        const minDS = 0.0132;
-        const minDLat = 0.0054;
+        // Solid car bounding box in spline space (~12.4mm length x ~4.9mm width)
+        const minDS = 0.0124;
+        const minDLat = 0.0049;
 
-        // 1B. Close Near-Miss High-Speed Overtake Flyby Whoosh (`pass1`/`pass2` MP3)!
+        // 1B. Close Near-Miss High-Speed Overtake Flyby Whoosh (`pass1`/`pass2` MP3 — silent nitro reward, zero screen text spam)!
         if (
           absDS < 0.0145 &&
           absDLat >= minDLat &&
@@ -819,9 +851,6 @@ export function createRivalRacersController(splineData, scene) {
           rival.nearMissCooldown = 2.4;
           playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + 0.09);
           playerState.driftScore = Math.round((playerState.driftScore || 0) + 150);
-          playerState.actionBanner = `⚡ NEAR MISS! (${rival.name}) +NITRO`;
-          playerState.actionBannerColor = '#38bdf8';
-          playerState.actionBannerTimer = 1.15;
           if (audioSynth && audioSynth.playNearMissWhoosh) {
             audioSynth.playNearMissWhoosh(Math.sign(latDelta) || 1);
           }
@@ -842,138 +871,128 @@ export function createRivalRacersController(splineData, scene) {
             (playerState.boostActive || 0) > 0.05 ||
             (playerState.shockwaveTimer || 0) > 0.0 ||
             (playerState.isDrifting && playerState.speed > 0.13);
-          const isWallSlam = Math.abs(rival.lateralOffset) >= 0.0092;
+          const isWallSlam = Math.abs(rival.lateralOffset) >= 0.0115;
           const canTakedown = (isBoostAttack || isWallSlam) && (rival.spinoutTimer || 0) <= 0.0;
 
-          if (canTakedown) {
-            // REAL TAKEDOWN PHYSICS: Violently knock & spin rival sideways with hop, sparks, and 65% slowdown!
-            rival.spinoutTimer = 1.65;
+          if (canTakedown && rival.bumpCooldown <= 0) {
+            // GROUNDED HEAVY TAKEDOWN PHYSICS:
+            // Shoves rival sideways across the asphalt with sparks & fishtail skid — ZERO vertical flying box!
+            rival.spinoutTimer = 1.25;
             rival.spinoutDir = -pushDir || 1;
-            rival.takedownSparkTimer = 0.55;
-            rival.bumpCooldown = 0.85;
-            rival.hopVel = 0.011;
-            rival.lateralVel = -pushDir * 0.048;
-            rival.speed = Math.max(0.025, rival.speed * 0.34);
-            rival.totalDistanceTraveled -= 0.008;
+            rival.takedownSparkTimer = 0.35;
+            rival.bumpCooldown = 1.25;
+            rival.hopVel = 0.0;
+            rival.hopHeight = 0.0;
+            rival.lateralVel = -pushDir * 0.026;
+            const maxPushLat = Math.max(0.0065, (playerState.halfWidth || 0.026) - 0.0044);
+            rival.lateralOffset = THREE.MathUtils.clamp(
+              playerState.lateralOffset - pushDir * (minDLat + 0.0014),
+              -maxPushLat,
+              maxPushLat
+            );
+            rival.speed = Math.max(0.055, rival.speed * 0.58);
+            rival.totalDistanceTraveled -= 0.005;
             rival.s = ((gridStartBase + rival.totalDistanceTraveled) % totalLength + totalLength) % totalLength;
 
-            playerState.carImpactTimer = 0.35;
-            playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + 0.50);
-            playerState.boostActive = Math.max(playerState.boostActive || 0, 1.45);
-            playerState.speed = Math.max(
-              playerState.speed,
-              0.175 * (playerState.topSpeedMultiplier || 1.0)
-            );
+            playerState.carImpactTimer = 0.24;
+            playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + 0.45);
+            playerState.boostActive = Math.max(playerState.boostActive || 0, 1.35);
             playerState.driftScore = Math.round((playerState.driftScore || 0) + 500);
-            playerState.cameraShake = 0.95;
-            playerState.actionBanner = `💥 TAKEDOWN! (${rival.name}) +50% NITRO`;
-            playerState.actionBannerColor = '#f43f5e';
-            playerState.actionBannerTimer = 1.85;
+            playerState.cameraShake = 0.24;
 
-            if (playerState.pendingImpacts) {
+            if (
+              playerState.pendingImpacts &&
+              playerState.pendingImpactCount < playerState.pendingImpacts.length
+            ) {
               const contactFrame = samplePoint(rival.s);
-              for (let sIdx = 0; sIdx < 2; sIdx++) {
-                if (playerState.pendingImpactCount < playerState.pendingImpacts.length) {
-                  _contactPos
-                    .copy(rival.position)
-                    .addScaledVector(contactFrame.normal, 0.0020);
-                  _contactNorm
-                    .copy(contactFrame.right)
-                    .multiplyScalar(-pushDir)
-                    .addScaledVector(contactFrame.normal, 0.5)
-                    .normalize();
-                  const slot = playerState.pendingImpacts[playerState.pendingImpactCount++];
-                  slot.pos.copy(_contactPos);
-                  slot.normal.copy(_contactNorm);
-                  slot.severity = 1.25;
-                }
-              }
+              _contactPos
+                .copy(rival.position)
+                .addScaledVector(contactFrame.normal, 0.0018);
+              _contactNorm
+                .copy(contactFrame.right)
+                .multiplyScalar(-pushDir)
+                .addScaledVector(contactFrame.normal, 0.4)
+                .normalize();
+              const slot = playerState.pendingImpacts[playerState.pendingImpactCount++];
+              slot.pos.copy(_contactPos);
+              slot.normal.copy(_contactNorm);
+              slot.severity = 0.85;
             }
-            if (audioSynth) {
-              if (audioSynth.playExplosion) {
-                audioSynth.playExplosion();
-              } else if (audioSynth.playRailImpact) {
-                audioSynth.playRailImpact(1.2);
+            if (globalCollisionAudioCooldown <= 0 && audioSynth) {
+              globalCollisionAudioCooldown = 1.05;
+              if (audioSynth.playRailImpact) {
+                audioSynth.playRailImpact(0.85);
               }
             }
           } else {
-            const isLongitudinalRam = absDLat < 0.0034 && absDS > 0.0048;
+            const isLongitudinalRam = absDLat < 0.0030 && absDS > 0.0052;
+            const maxPushLat = Math.max(0.0065, (playerState.halfWidth || 0.026) - 0.0044);
 
             if (isLongitudinalRam) {
-              const overlapS = minDS - absDS + 0.0006;
+              const overlapS = Math.max(0.0, minDS - absDS);
+              const softResolve = Math.min(1.0, dt * 16.0);
               if (signedDS < 0) {
-                const pushRivalS = overlapS * 0.82;
-                const pushPlayerBackS = overlapS * 0.18;
+                // Player bumped rival from behind: smoothly push rival ahead & slide rival out of the lane (ZERO playerState.s jitter!)
+                const pushRivalS = overlapS * 1.0 * softResolve;
                 rival.totalDistanceTraveled += pushRivalS;
                 rival.s = ((gridStartBase + rival.totalDistanceTraveled) % totalLength + totalLength) % totalLength;
 
-                playerState.s = ((playerState.s - pushPlayerBackS) % totalLength + totalLength) % totalLength;
-                playerState.totalDistanceTraveled = Math.max(0.0, (playerState.totalDistanceTraveled || 0.0) - pushPlayerBackS);
-                playerState.lapDistanceTraveled = Math.max(0.0, (playerState.lapDistanceTraveled || 0.0) - pushPlayerBackS);
-
-                playerState.knockbackLateralVel = pushDir * 0.016;
-                rival.lateralVel = -pushDir * 0.028;
+                rival.lateralVel = THREE.MathUtils.lerp(rival.lateralVel || 0, -pushDir * 0.018, softResolve);
                 rival.targetLane = THREE.MathUtils.clamp(
-                  rival.lateralOffset - pushDir * 0.0072,
-                  -0.0096,
-                  0.0096
+                  rival.lateralOffset - pushDir * 0.009,
+                  -maxPushLat * 0.85,
+                  maxPushLat * 0.85
                 );
-                rival.speed = Math.max(rival.speed, playerState.speed * 1.04);
+                rival.speed = Math.max(rival.speed, playerState.speed * 1.03);
               } else {
-                const pushPlayerS = overlapS * 0.75;
-                const pushRivalBackS = overlapS * 0.25;
-                playerState.s = (playerState.s + pushPlayerS) % totalLength;
-                playerState.totalDistanceTraveled = (playerState.totalDistanceTraveled || 0.0) + pushPlayerS;
-                playerState.lapDistanceTraveled = (playerState.lapDistanceTraveled || 0.0) + pushPlayerS;
-
+                // Rival bumped player from behind: rival yields cleanly behind and opens an overtaking lane
+                const pushRivalBackS = overlapS * 1.0 * softResolve;
                 rival.totalDistanceTraveled -= pushRivalBackS;
                 rival.s = ((gridStartBase + rival.totalDistanceTraveled) % totalLength + totalLength) % totalLength;
-                playerState.knockbackLateralVel = pushDir * 0.012;
-                rival.lateralVel = -pushDir * 0.022;
-                rival.targetLane = -pushDir * 0.0088;
-
-                playerState.speed = Math.max(playerState.speed, rival.speed * 1.04);
-                rival.speed *= 0.94;
+                rival.lateralVel = THREE.MathUtils.lerp(rival.lateralVel || 0, -pushDir * 0.016, softResolve);
+                rival.targetLane = THREE.MathUtils.clamp(
+                  -pushDir * 0.0092,
+                  -maxPushLat * 0.85,
+                  maxPushLat * 0.85
+                );
+                rival.speed = Math.min(rival.speed, playerState.speed * 0.96);
               }
             } else {
-              const overlapLat = minDLat - absDLat + 0.0008;
-              const maxPushLat = Math.max(0.0055, (playerState.halfWidth || 0.022) - 0.0044);
-              playerState.lateralOffset = THREE.MathUtils.clamp(
-                playerState.lateralOffset + pushDir * overlapLat * 0.42,
-                -maxPushLat,
-                maxPushLat
-              );
+              // Smooth, rock-solid side-by-side separation:
+              // NEVER mutate playerState.lateralOffset directly after physics pose sync (prevents 1-frame car/camera jitter!).
+              // Instead, the AI rival yields 100% smoothly out of the player's lane.
+              const overlapLat = Math.max(0.0, minDLat - absDLat);
+              const dampStep = Math.min(1.0, dt * 16.0);
               rival.lateralOffset = THREE.MathUtils.clamp(
-                rival.lateralOffset - pushDir * overlapLat * 0.58,
+                rival.lateralOffset - pushDir * overlapLat * 1.0 * dampStep,
                 -maxPushLat,
                 maxPushLat
               );
-              playerState.knockbackLateralVel = pushDir * 0.018;
-              rival.lateralVel = -pushDir * 0.032;
+              rival.lateralVel = THREE.MathUtils.lerp(
+                rival.lateralVel || 0.0,
+                -pushDir * 0.018,
+                dampStep
+              );
               rival.targetLane = THREE.MathUtils.clamp(
-                rival.lateralOffset - pushDir * 0.0064,
-                -0.0135,
-                0.0135
+                rival.lateralOffset - pushDir * 0.0085,
+                -maxPushLat * 0.85,
+                maxPushLat * 0.85
               );
             }
 
-            playerState.carImpactTimer = 0.24;
-            if (rival.bumpCooldown <= 0) {
-              rival.bumpCooldown = 0.24;
-              playerState.headingYaw = THREE.MathUtils.clamp(
-                playerState.headingYaw - pushDir * 0.030,
-                -0.22,
-                0.22
-              );
+            const isStartLaunchGrace = (playerState.totalRaceTime || 0.0) < 2.0;
+            if (rival.bumpCooldown <= 0 && !isStartLaunchGrace) {
+              rival.bumpCooldown = 1.15;
+              playerState.carImpactTimer = 0.14;
+              playerState.knockbackLateralVel = pushDir * 0.0018;
               rival.headingYaw = THREE.MathUtils.clamp(
-                rival.headingYaw + pushDir * 0.12,
-                -0.28,
-                0.28
+                rival.headingYaw + pushDir * 0.04,
+                -0.16,
+                0.16
               );
-              playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, 0.58);
-              playerState.speed = Math.max(playerState.speed * 0.99, rival.speed * 0.95);
-              rival.speed *= 0.94;
+              playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, 0.08);
               if (
+                globalCollisionAudioCooldown <= 0 &&
                 playerState.pendingImpacts &&
                 playerState.pendingImpactCount < playerState.pendingImpacts.length
               ) {
@@ -986,25 +1005,23 @@ export function createRivalRacersController(splineData, scene) {
                 _contactNorm
                   .copy(contactFrame.right)
                   .multiplyScalar(pushDir)
-                  .addScaledVector(contactFrame.normal, 0.45)
+                  .addScaledVector(contactFrame.normal, 0.40)
                   .normalize();
                 const slot = playerState.pendingImpacts[playerState.pendingImpactCount++];
                 slot.pos.copy(_contactPos);
                 slot.normal.copy(_contactNorm);
-                slot.severity = isLongitudinalRam ? 0.95 : 0.82;
+                slot.severity = isLongitudinalRam ? 0.38 : 0.22;
               }
-              if (audioSynth && audioSynth.playRailImpact) {
-                audioSynth.playRailImpact(0.75);
-              }
-              if (isFinalLap && audioSynth && audioSynth.playEvilLaugh) {
-                audioSynth.playEvilLaugh();
+              if (globalCollisionAudioCooldown <= 0 && audioSynth && audioSynth.playRailImpact) {
+                globalCollisionAudioCooldown = 1.05;
+                audioSynth.playRailImpact(0.58);
               }
             }
           }
         }
       }
 
-      // Update 3D World Transform on the track spline (with 3D roll/pitch tumble during Takedowns!)
+      // Update 3D World Transform on the track spline (strictly grounded on 4 tires, zero box tumbling!)
       const frame = samplePoint(rival.s);
       rival.position
         .copy(frame.pos)
@@ -1020,10 +1037,10 @@ export function createRivalRacersController(splineData, scene) {
       rival.mesh.quaternion.copy(_yawQuat.multiply(_baseQuat));
 
       if ((rival.spinoutTimer || 0) > 0) {
-        const spinFrac = Math.min(1.0, rival.spinoutTimer / 1.2);
-        const tumbleRoll = Math.sin(tSec * 22.0 + idx) * 0.38 * spinFrac;
-        const tumblePitch = Math.cos(tSec * 18.0 + idx) * 0.22 * spinFrac;
-        _tumbleEuler.set(tumblePitch, 0, tumbleRoll, 'YXZ');
+        // Subtle grounded suspension body roll (~2 deg max) during fishtail skid — zero vertical pitch tumble!
+        const spinFrac = Math.min(1.0, rival.spinoutTimer / 1.25);
+        const skidBodyRoll = Math.sin(tSec * 14.0 + idx) * 0.036 * spinFrac;
+        _tumbleEuler.set(0, 0, skidBodyRoll, 'YXZ');
         _tumbleQuat.setFromEuler(_tumbleEuler);
         rival.mesh.quaternion.multiply(_tumbleQuat);
       }

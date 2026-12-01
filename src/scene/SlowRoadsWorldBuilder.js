@@ -29,7 +29,7 @@ export const DEFAULT_MAP_ENVIRONMENT = {
   coast: { season: 'summer', timeOfDay: 'sunset' },
   city: { season: 'summer', timeOfDay: 'night' },
   canyon: { season: 'winter', timeOfDay: 'day' },
-  drift: { season: 'autumn', timeOfDay: 'day' },
+  drift: { season: 'summer', timeOfDay: 'day' },
   desert: { season: 'autumn', timeOfDay: 'sunset' },
   forest: { season: 'spring', timeOfDay: 'day' },
 };
@@ -2084,7 +2084,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     return currentSeason;
   }
 
-  function setTimeOfDay(timeMode, snapImmediate = false) {
+  function setTimeOfDay(timeMode, snapImmediate = true) {
     const next = normalizeTimeOfDayMode(timeMode);
     currentTimeOfDay = next;
     syncSkyTargets();
@@ -2158,8 +2158,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       skyDome.position.set(anchorPos.x, BASE_GROUND_Y, anchorPos.z);
     }
 
+    // Hard-gate winter snowfall strictly to winter season
+    const isWinterNow = currentSeason === 'winter';
+    snowPoints.visible = isWinterNow;
+    snowMat.uniforms.uOpacity.value = isWinterNow ? 0.78 : 0.0;
+
     // Animate gentle winter snowfall around the player car
-    if (snowPoints.visible) {
+    if (isWinterNow) {
       const ax = anchorPos ? anchorPos.x : centerX;
       const ay = anchorPos ? anchorPos.y : BASE_GROUND_Y;
       const az = anchorPos ? anchorPos.z : centerZ;

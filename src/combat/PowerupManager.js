@@ -282,14 +282,25 @@ export function createPowerupManager(initialSplineData, scene) {
           ((playerState.s - pad.s + totalLength * 0.5) % totalLength) - totalLength * 0.5
         );
         const dLat = Math.abs(playerState.lateralOffset - pad.latOffset);
-        if (dS < 0.015 && dLat < 0.0052) {
+        if (dS < 0.015 && dLat < 0.0056) {
           pad.playerCooldown = 1.15;
-          playerState.boostActive = Math.max(playerState.boostActive || 0, 1.45);
+          playerState.boostActive = Math.max(playerState.boostActive || 0, 1.35);
           playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + 0.38);
-          playerState.speed = Math.max(
-            playerState.speed,
-            0.184 * (playerState.topSpeedMultiplier || 1.0)
-          );
+          // Option B (NFS-Style): if player hits an Accelerator Pad while drifting, stay in drift
+          // and give a smooth, controlled mid-drift speed push (capped by drift friction) instead of a 255 km/h snap!
+          const topMult = playerState.topSpeedMultiplier || 1.0;
+          if (playerState.isDrifting) {
+            const driftPadTarget = 0.172 * topMult;
+            playerState.speed = Math.min(
+              driftPadTarget,
+              Math.max(playerState.speed, playerState.speed + 0.014 * topMult)
+            );
+          } else {
+            playerState.speed = Math.max(
+              playerState.speed,
+              Math.min(playerState.speed + 0.020 * topMult, 0.196 * topMult)
+            );
+          }
           if (audioSynth && audioSynth.playNitroBoost) {
             audioSynth.playNitroBoost();
           }
@@ -332,26 +343,28 @@ export function createPowerupManager(initialSplineData, scene) {
           ((playerState.s - ramp.s + totalLength * 0.5) % totalLength) - totalLength * 0.5;
         const dLat = Math.abs(playerState.lateralOffset - ramp.latOffset);
 
-        if (signedDS >= -0.0085 && signedDS <= 0.0095 && dLat < 0.0064) {
+        if (signedDS >= -0.0085 && signedDS <= 0.0095 && dLat < 0.0068) {
           const u = THREE.MathUtils.clamp((signedDS + 0.0071) / 0.0142, 0.0, 1.0);
           const wedgeH = 0.00010 + u * 0.00185;
           playerState.onRampSurface = true;
           playerState.rampSurfaceHeight = Math.max(playerState.rampSurfaceHeight || 0.0, wedgeH);
           playerState.hopHeight = Math.max(playerState.hopHeight || 0.0, wedgeH);
-          playerState.rampPitch = -0.18 * u;
+          playerState.rampPitch = -0.16 * u;
 
-          const minLaunchSpeed = 0.185 * (playerState.topSpeedMultiplier || 1.0);
+          const minLaunchSpeed = 0.184 * (playerState.topSpeedMultiplier || 1.0);
           if (playerState.speed < minLaunchSpeed) {
             playerState.speed = minLaunchSpeed;
           }
-          playerState.boostActive = Math.max(playerState.boostActive || 0, 1.45);
+          playerState.boostActive = Math.max(playerState.boostActive || 0, 1.40);
 
           if (u >= 0.34 && ramp.playerCooldown <= 0) {
             ramp.playerCooldown = 1.15;
-            playerState.hopVel = Math.max(playerState.hopVel || 0.0, 0.074);
+            // Calibrated jump arc (hopVel = 0.049 -> peak hopHeight ~0.0092, ~0.72s airtime)
+            // so the entire car, 360° Barrel Roll / Flat Spin, and smooth touchdown stay 100% framed in camera!
+            playerState.hopVel = Math.max(playerState.hopVel || 0.0, 0.049);
             playerState.isAirborne = true;
             playerState.onRampSurface = false;
-            playerState.rampPitch = -0.22;
+            playerState.rampPitch = -0.18;
             playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + 0.52);
             playerState.stuntProgress = 0.01;
             if (
@@ -360,14 +373,8 @@ export function createPowerupManager(initialSplineData, scene) {
               Math.abs(playerState.driftAngle || 0) > 0.15
             ) {
               playerState.stuntType = 'flatspin';
-              playerState.actionBanner = '🌀 360° FLAT SPIN! +NITRO';
-              playerState.actionBannerColor = '#38bdf8';
-              playerState.actionBannerTimer = 1.65;
             } else {
               playerState.stuntType = 'barrel';
-              playerState.actionBanner = '✈️ BARREL ROLL! +NITRO';
-              playerState.actionBannerColor = '#fbbf24';
-              playerState.actionBannerTimer = 1.65;
             }
             // Bonus Drift Challenge points for mid-air stunts
             playerState.driftScore = Math.round((playerState.driftScore || 0) + 450);

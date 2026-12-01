@@ -19,7 +19,7 @@ const BASE_ENV_INTENSITY = {
   coast: 0.68,
   city: 0.72,
   canyon: 0.64,
-  drift: 0.62,
+  drift: 0.96,
   desert: 0.68,
   forest: 0.65,
 };

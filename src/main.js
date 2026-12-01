@@ -1417,6 +1417,9 @@ async function initApp() {
   const _camRoadAnchor = new THREE.Vector3();
   let camTurnLagLat = 0.0;
   let camTurnLagVel = 0.0;
+  let camCornerGForce = 0.0;
+  let camLiftSmooth = 0.0044;
+  let camBankRollSmooth = 0.0;
 
   // Initialize 1P room & curtain visibility for default Mode 1
   sync1PRoomAndCurtainVisibility(activeCameraMode);
@@ -1438,7 +1441,7 @@ async function initApp() {
     const targetNear = mode === 3 || mode === 8 ? 0.0004 :
         mode === 1 || mode === 2                ? 0.0012 :
                                                   0.025;
-    const targetFov = mode === 1 ? 70.0 : mode === 2 ? 48.0 : 46.0;
+    const targetFov = mode === 1 ? 55.0 : mode === 2 ? 48.0 : 46.0;
     if (
       Math.abs(camera.near - targetNear) > 1e-6 ||
       Math.abs(camera.fov - targetFov) > 1e-3
@@ -1669,16 +1672,20 @@ async function initApp() {
       return;
     }
 
-    // Compute kart-anchored forward unit vector from C2-smoothed st.tangent + 65% of st.headingYaw
-    // and smoothly damp camForward so steering and collisions never snap the camera!
+    // Compute kart-anchored forward unit vector from C2-smoothed st.tangent + 78% of st.headingYaw
+    // and 12% of st.driftAngle so during a 25° manual drift the camera stays slightly aligned with
+    // the travel vector, revealing the car's side profile & billowing rear-tire smoke like Asphalt 9.
     _camTargetForward
       .copy(st.tangent)
-      .applyAxisAngle(st.normal, (st.headingYaw || 0.0) * 0.65)
+      .applyAxisAngle(
+        st.normal,
+        (st.headingYaw || 0.0) * 0.78 + (st.driftAngle || 0.0) * 0.12
+      )
       .normalize();
     if (isScreenshotMode) {
       camForward.copy(_camTargetForward);
     } else {
-      camForward.lerp(_camTargetForward, 1.0 - Math.exp(-dt * 14.0)).normalize();
+      camForward.lerp(_camTargetForward, 1.0 - Math.exp(-dt * 16.5)).normalize();
     }
 
     const carViewMode = urlParams.get('carview');
@@ -1720,14 +1727,15 @@ async function initApp() {
       return;
     }
 
-    // Subtle 1P guardrail/rival impact camera shake (punchy 0.16s burst)
+    // Single unified event-driven impact camera shake (collisions / landing / off-road shoulder only).
+    // Continuous speedShake and roadVib are removed so the camera stays rock-solid on smooth asphalt.
     let shakeRight = 0.0;
     let shakeUp = 0.0;
     if (camShakeTimer > 0.0 && !isScreenshotMode) {
       camShakeTimer = Math.max(0.0, camShakeTimer - dt);
       const shakeDecay = (camShakeTimer / 0.16) * camShakeIntensity;
-      shakeRight = Math.sin(elapsedTime * 108.0) * 0.00105 * shakeDecay;
-      shakeUp = Math.cos(elapsedTime * 136.0) * 0.00095 * shakeDecay;
+      shakeRight = Math.sin(elapsedTime * 96.0) * 0.00016 * shakeDecay;
+      shakeUp = Math.cos(elapsedTime * 124.0) * 0.00018 * shakeDecay;
     }
 
     const isVictoryCameraActive =
@@ -1783,103 +1791,102 @@ async function initApp() {
       return;
     }
 
-    // Cinematic Ramp Stunt Low Side-Hero Camera (~0.9s slow-mo framing mid-air 360° Spin / Barrel Roll / Big Jump)
-    if (stuntCamState.active && activeCameraMode === 1 && !isScreenshotMode) {
-      const stuntT = THREE.MathUtils.clamp(
-        stuntCamState.elapsed / Math.max(0.1, stuntCamState.duration),
-        0.0,
-        1.0
-      );
-      const orbitAngle = THREE.MathUtils.lerp(-0.42, 0.36, stuntT) * stuntCamState.side;
-      const sideDist = 0.0102 * stuntCamState.side * Math.cos(orbitAngle * 0.45);
-      const backDist = -0.0056 + Math.sin(stuntT * Math.PI) * 0.0022;
-      const lowHeroHeight = 0.0024 + Math.sin(stuntT * Math.PI) * 0.0008;
-
-      _camDesiredPos
-        .copy(st.position)
-        .addScaledVector(camForward, backDist)
-        .addScaledVector(st.right, sideDist)
-        .addScaledVector(st.normal, lowHeroHeight);
-
-      _camDesiredLook
-        .copy(st.position)
-        .addScaledVector(camForward, 0.0022)
-        .addScaledVector(st.normal, 0.0014);
-
-      const stuntFov = THREE.MathUtils.lerp(camera.fov, 54.0, 1.0 - Math.exp(-dt * 8.0));
-      if (Math.abs(camera.fov - stuntFov) > 0.05) {
-        camera.fov = stuntFov;
-        camera.updateProjectionMatrix();
-      }
-
-      camCurrentPos.lerp(_camDesiredPos, 1.0 - Math.exp(-dt * 11.0));
-      camCurrentLookAt.lerp(_camDesiredLook, 1.0 - Math.exp(-dt * 15.0));
-      _camBlendedUp.set(0, 0.94, 0).addScaledVector(st.normal, 0.06).normalize();
-      camCurrentUp.lerp(_camBlendedUp, 1.0 - Math.exp(-dt * 10.0)).normalize();
-
-      camera.up.copy(camCurrentUp);
-      camera.position.copy(camCurrentPos);
-      camera.lookAt(camCurrentLookAt);
-      return;
-    }
-
     if (activeCameraMode === 1) {
-      // Speed-Reactive Grounded Chase Camera:
-      // Keeps the player car center-locked with subtle spring lag on sharp turns,
-      // road-surface micro-vibration at 200+ km/h, and smooth FOV pull-back during Nitro/Shockwave.
-      const maxRefSpeed = 0.142 * (st.topSpeedMultiplier || 1.0);
+      // Heavy Grounded In-Seat Supercar Chase Camera (Asphalt 8 / Asphalt 9 Framing):
+      // 1) Car-local direct anchor (ZERO world-space v/k longitudinal rubber-band lag -> ZERO forward/back pumping!).
+      // 2) Full Rear Bumper + Rear Tires + Asphalt Strip Framing: positioned slightly further back (0.0124 landscape / 0.0134 portrait)
+      //    and aimed lower (lookNormalLift 0.00088) so the entire rear diffuser, both rear wheels, contact shadow,
+      //    thick drift tire smoke, and twin Nitro exhaust flames sit cleanly above the bottom screen edge.
+      // 3) Synchronized Sharp-Turn Apex Immersion: smoothly leans horizon WITH the car into corners (up to ~3.6°),
+      //    tucks closer & lower toward the rear haunches on turns, and shifts lookAt into the inside apex!
+      // 4) In-Line Barrel Roll & Ramp Jump Framing: stays centered behind the car with a smooth airborne pull-back (no disorienting side-orbit cuts).
+      const maxRefSpeed = 0.184 * (st.topSpeedMultiplier || 1.0);
       const speedNorm = THREE.MathUtils.clamp(Math.abs(st.speed) / maxRefSpeed, 0.0, 1.35);
       const isBoostingNow = (st.boostActive || 0.0) > 0.0;
       const isBrakingNow = Boolean(st.isBraking);
-
-      // Subtle high-frequency micro camera shake that intensifies at top speed & nitro
-      let speedShakeRight = 0.0;
-      let speedShakeUp = 0.0;
-      if (!isScreenshotMode && speedNorm > 0.52) {
-        const highSpeedIntensity =
-          THREE.MathUtils.smoothstep(speedNorm, 0.52, 1.18) * (isBoostingNow ? 1.40 : 1.0);
-        const noiseX =
-          Math.sin(elapsedTime * 67.0) * 0.50 +
-          Math.sin(elapsedTime * 113.0 + 1.7) * 0.35 +
-          Math.cos(elapsedTime * 157.0) * 0.15;
-        const noiseY =
-          Math.cos(elapsedTime * 79.0 + 0.8) * 0.50 +
-          Math.sin(elapsedTime * 131.0 + 2.3) * 0.35 +
-          Math.sin(elapsedTime * 173.0) * 0.15;
-        speedShakeRight = noiseX * 0.00038 * highSpeedIntensity;
-        speedShakeUp = noiseY * 0.00032 * highSpeedIntensity;
-      }
-
-      const totalShakeRight = shakeRight + speedShakeRight;
-      const totalShakeUp = shakeUp + speedShakeUp;
+      const isShockwaveNow = (st.shockwaveTimer || 0.0) > 0.0;
+      // Match st.position's exact jumpLift clamp (0.0110) 1:1 so the camera never climbs higher than the car!
+      const hopH = Math.min(0.0110, Math.max(0.0, st.hopHeight || 0.0));
 
       const isPortraitCam = camera.aspect < 0.95;
-      const isShockwaveNow = (st.shockwaveTimer || 0.0) > 0.0;
-      const baseDist = isPortraitCam ? 0.0110 : 0.0098;
-      const portraitLift = isPortraitCam ? 0.0005 : 0.0;
-      const lookNormalLift = isPortraitCam ? 0.0020 : 0.0017;
+      const baseDist = isPortraitCam ? 0.0134 : 0.0124;
+      const portraitLift = isPortraitCam ? 0.00055 : 0.0;
+      const lookNormalLift = isPortraitCam ? 0.00110 : 0.00088;
 
-      // Clamped pull-back (<= +0.0020 ≈ +1.25m real scale) & gentle brake push-in (<= -0.0007 ≈ -0.4m)
-      const speedPull = THREE.MathUtils.clamp(speedNorm * 0.0008, 0.0, 0.0009);
-      const boostPull = isShockwaveNow ? 0.0011 : isBoostingNow ? 0.00075 : 0.0;
-      const brakePush = isBrakingNow && !isBoostingNow ? -0.00065 : 0.0;
-      const clampedOffset = THREE.MathUtils.clamp(speedPull + boostPull + brakePush, -0.0007, 0.0020);
+      // Smooth Cornering G-Force Signal (-1 = hard left turn, +1 = hard right turn):
+      // Combines player steering, controlled drift angle, and road curve so camera & car move as one body.
+      const curveTurnHint = THREE.MathUtils.clamp(
+        -(st.signedCurvature || 0.0) * 0.42,
+        -0.45,
+        0.45
+      );
+      const rawCornerG =
+        THREE.MathUtils.clamp(
+          (st.steerSmooth || 0.0) * 0.82 -
+            (st.driftAngle || 0.0) * 1.15 +
+            curveTurnHint * 0.48,
+          -1.0,
+          1.0
+        ) * THREE.MathUtils.smoothstep(speedNorm, 0.14, 0.72);
+      if (isScreenshotMode) {
+        camCornerGForce = rawCornerG;
+      } else {
+        const cornerGRate =
+          Math.abs(rawCornerG) > Math.abs(camCornerGForce) ? 6.2 : 4.6;
+        camCornerGForce = THREE.MathUtils.lerp(
+          camCornerGForce,
+          rawCornerG,
+          1.0 - Math.exp(-dt * cornerGRate)
+        );
+      }
+      const turnIntensity = Math.min(1.0, Math.abs(camCornerGForce));
+
+      // Distance & Height Dynamics (100% Intentional, Zero Elastic Yo-Yo!):
+      // - Sharp turns smoothly tuck the camera CLOSER & slightly lower so you feel seated inside the car hugging the apex.
+      // - Manual drift and mid-air Barrel Rolls pull gently back so billowing rear smoke and 360° rolls stay 100% framed.
+      const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00038, 0.0, 0.00045);
+      const boostPull = isShockwaveNow ? 0.00185 : isBoostingNow ? 0.00130 : 0.0;
+      const driftPull = st.isDrifting ? 0.00072 : 0.0;
+      const airPull = THREE.MathUtils.clamp(hopH * 0.18, 0.0, 0.00165);
+      const turnTuckIn = -turnIntensity * (isPortraitCam ? 0.00110 : 0.00100);
+      const brakePush = isBrakingNow && !isBoostingNow && !st.isDrifting ? -0.00045 : 0.0;
+      const clampedOffset = THREE.MathUtils.clamp(
+        speedPull + boostPull + driftPull + airPull + turnTuckIn + brakePush,
+        -0.00130,
+        0.00290
+      );
       const desiredFollowDist = baseDist + clampedOffset;
+      const distDampRate =
+        isBoostingNow || isShockwaveNow ? 7.2 : desiredFollowDist < chaseFollowDistSmooth ? 5.2 : 3.4;
       chaseFollowDistSmooth = THREE.MathUtils.lerp(
         chaseFollowDistSmooth,
         desiredFollowDist,
-        isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 9.5)
+        isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * distDampRate)
       );
       const followDist = chaseFollowDistSmooth;
-      const camLift = 0.0043 + portraitLift;
 
-      // Center-locked chase framing with tightly damped subtle turn lag (zero boat sway!)
-      const maxSwing = isPortraitCam ? 0.00024 : 0.00044;
-      const turnRateFactor = THREE.MathUtils.clamp(speedNorm, 0.20, 1.15);
+      // Option 1 Clean Airborne Ramp Framing:
+      // Since st.position ALREADY includes +hopH above the road, keeping camLift slightly lower (-hopH * 0.14)
+      // while airborne frames the entire jumping car, all 4 wheels, 360° spin/roll, and landing zone in the center!
+      const desiredCamLift =
+        0.0046 +
+        portraitLift -
+        turnIntensity * 0.00028 -
+        (isBoostingNow ? 0.00014 : 0.0) -
+        hopH * 0.14;
+      camLiftSmooth = THREE.MathUtils.lerp(
+        camLiftSmooth,
+        desiredCamLift,
+        isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 8.0)
+      );
+      const camLift = camLiftSmooth;
+
+      // Dynamic Outside-Shoulder Framing on Sharp Turns:
+      // Shifts camera subtly toward the outside rear fender while looking into the inside apex,
+      // locking your eyes into the turn while keeping the heavy supercar muscularly planted.
+      const maxSwing = isPortraitCam ? 0.00052 : 0.00078;
       const targetTurnLagLat = THREE.MathUtils.clamp(
-        ((st.driftAngle || 0.0) * 0.00075 -
-          (st.steerSmooth || 0.0) * 0.00032) *
-          turnRateFactor,
+        -camCornerGForce * maxSwing,
         -maxSwing,
         maxSwing
       );
@@ -1887,9 +1894,10 @@ async function initApp() {
         camTurnLagLat = targetTurnLagLat;
         camTurnLagVel = 0.0;
       } else {
-        const lagSpringK = 195.0;
-        const lagSpringD = 28.0;
-        const lagForce = (targetTurnLagLat - camTurnLagLat) * lagSpringK - camTurnLagVel * lagSpringD;
+        const lagSpringK = 140.0;
+        const lagSpringD = 24.0;
+        const lagForce =
+          (targetTurnLagLat - camTurnLagLat) * lagSpringK - camTurnLagVel * lagSpringD;
         camTurnLagVel += lagForce * Math.min(dt, 0.05);
         camTurnLagLat = THREE.MathUtils.clamp(
           camTurnLagLat + camTurnLagVel * Math.min(dt, 0.05),
@@ -1899,42 +1907,47 @@ async function initApp() {
       }
       const camSwingLat = camTurnLagLat;
 
-      // Slight road-surface vibration at 200+ km/h (speedNorm >= 0.66) for grounded high-speed feel
-      const highSpeed200Ratio = THREE.MathUtils.clamp((speedNorm - 0.66) / 0.34, 0.0, 1.0);
-      const vibAmp =
-        (highSpeed200Ratio * 0.00015 +
-          (isShockwaveNow ? 0.00018 : isBoostingNow ? 0.00010 : 0.0)) *
-        (st.hopHeight > 0.0006 ? 0.15 : 1.0);
-      const vibT = performance.now() * 0.048;
-      const roadVibRight = vibAmp > 0 ? Math.sin(vibT * 1.7) * vibAmp : 0.0;
-      const roadVibUp = vibAmp > 0 ? Math.cos(vibT * 2.4) * vibAmp * 0.80 : 0.0;
+      // Tactile shoulder rumble ONLY when riding road curbs/shoulders (zero vibration on smooth asphalt)
+      const curbRumbleIntensity = !isScreenshotMode
+        ? THREE.MathUtils.clamp(st.curbRumble || 0.0, 0.0, 1.0)
+        : 0.0;
+      const curbVibUp =
+        curbRumbleIntensity > 0.05
+          ? Math.sin(elapsedTime * 88.0) * 0.00009 * curbRumbleIntensity
+          : 0.0;
+
+      // Build camera right vector orthogonal to camForward & world-blended normal so lateral offsets stay crisp
+      const camRight = _camRoadAnchor.crossVectors(camForward, st.normal).normalize();
 
       _camDesiredPos
         .copy(st.position)
         .addScaledVector(camForward, -followDist)
-        .addScaledVector(st.right, camSwingLat + roadVibRight)
-        .addScaledVector(st.normal, camLift + roadVibUp);
-      if (totalShakeRight !== 0.0 || totalShakeUp !== 0.0) {
+        .addScaledVector(camRight, camSwingLat)
+        .addScaledVector(st.normal, camLift + curbVibUp);
+      if (shakeRight !== 0.0 || shakeUp !== 0.0) {
         _camDesiredPos
-          .addScaledVector(st.right, totalShakeRight * 0.35)
-          .addScaledVector(st.normal, totalShakeUp * 0.25);
+          .addScaledVector(camRight, shakeRight)
+          .addScaledVector(st.normal, shakeUp);
       }
 
       // Corridor safety clamp: prevent the chase camera from ever swinging outside the curved
-      // track guardrails (`Walls`) when the car hugs a wall on tight corners.
-      const hopH = Math.max(0.0, st.hopHeight || 0.0);
+      // track guardrails (`Walls`) when the car hugs a wall on tight corners, while allowing
+      // full wide-apron movement on asymmetric drift zones (`leftWidth` / `rightWidth`).
       if (physics.sampleTrackAtArcLength) {
         physics.sampleTrackAtArcLength(st.s - followDist, _camBehindSample);
-        const behindHalfW = _camBehindSample.halfWidth || 0.01705;
-        const safeCamMaxLat = Math.max(0.0065, behindHalfW - 0.0036);
+        const behindHalfW = _camBehindSample.halfWidth || 0.022;
+        const behindLeftW = _camBehindSample.leftWidth || behindHalfW;
+        const behindRightW = _camBehindSample.rightWidth || behindHalfW;
+        const safeCamMinLat = -Math.max(0.0065, behindLeftW - 0.0022);
+        const safeCamMaxLat = Math.max(0.0065, behindRightW - 0.0022);
         _camBehindDelta.subVectors(_camDesiredPos, _camBehindSample.position);
         const latProj = _camBehindDelta.dot(_camBehindSample.right);
-        if (Math.abs(latProj) > safeCamMaxLat) {
-          const clampedLat = THREE.MathUtils.clamp(latProj, -safeCamMaxLat, safeCamMaxLat);
+        if (latProj < safeCamMinLat || latProj > safeCamMaxLat) {
+          const clampedLat = THREE.MathUtils.clamp(latProj, safeCamMinLat, safeCamMaxLat);
           _camDesiredPos.addScaledVector(_camBehindSample.right, clampedLat - latProj);
         }
         const normalProj = _camBehindDelta.dot(_camBehindSample.normal);
-        const minCamHeightAboveBehind = 0.0038 + hopH;
+        const minCamHeightAboveBehind = 0.0036 + hopH * 0.65;
         if (normalProj < minCamHeightAboveBehind) {
           _camDesiredPos.addScaledVector(
             _camBehindSample.normal,
@@ -1943,69 +1956,74 @@ async function initApp() {
         }
       }
 
-      // Sample 18mm ahead on the track spline for smooth corner anticipation
-      const aheadSample = physics.sampleTrackAtArcLength
-        ? physics.sampleTrackAtArcLength(st.s + 0.018)
-        : null;
-      if (aheadSample && aheadSample.position) {
-        _camSplineAhead.copy(aheadSample.position).addScaledVector(st.normal, hopH);
-        _camDesiredLook
-          .copy(st.position)
-          .addScaledVector(camForward, 0.018)
-          .lerp(_camSplineAhead, isPortraitCam ? 0.12 : 0.18)
-          .addScaledVector(st.normal, lookNormalLift);
-      } else {
-        _camDesiredLook
-          .copy(st.position)
-          .addScaledVector(camForward, 0.018)
-          .addScaledVector(st.normal, lookNormalLift);
-      }
+      // 100% Car-Centric Apex & Airborne Look Target:
+      // Looks straight ahead along camForward and keeps the airborne car & landing zone centered during ramp jumps!
+      const apexLookShift = camCornerGForce * (isPortraitCam ? 0.00125 : 0.00165);
+      _camSplineAhead
+        .copy(st.position)
+        .addScaledVector(camForward, 0.0185)
+        .addScaledVector(camRight, apexLookShift)
+        .addScaledVector(st.normal, lookNormalLift - hopH * 0.10);
+      _camDesiredLook.copy(_camSplineAhead);
 
-      if (speedShakeRight !== 0.0 || speedShakeUp !== 0.0) {
-        _camDesiredLook
-          .addScaledVector(st.right, speedShakeRight)
-          .addScaledVector(st.normal, speedShakeUp);
-      }
-
-      // Smooth speed & Nitro/Shockwave camera FOV pull-back (55.5° base -> 65.5° speed -> 73°–75° Nitro/Shock)
-      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.12) * 10.2, 0.0, 10.6);
-      const boostFovBonus = isShockwaveNow ? 7.8 : isBoostingNow ? 5.6 : 0.0;
-      const driftFovBonus = st.isDrifting ? 1.4 : 0.0;
-      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -1.8 : 0.0;
+      // Grounded GT / Asphalt 9 Dynamic Camera FOV Envelope:
+      // 55.0° base -> 58.8° normal top speed -> 67.2° blazing Nitro -> 70.5° Shockwave warp!
+      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.15) * 3.8, 0.0, 4.2);
+      const boostFovBonus = isShockwaveNow ? 11.5 : isBoostingNow ? 8.2 : 0.0;
+      const turnFocusTrim = -turnIntensity * 0.85;
+      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -0.9 : 0.0;
       const targetArcadeFov = THREE.MathUtils.clamp(
-        55.5 + speedFovGain + boostFovBonus + driftFovBonus + brakeFovTrim,
-        53.5,
-        75.0
+        55.0 + speedFovGain + boostFovBonus + turnFocusTrim + brakeFovTrim,
+        53.2,
+        70.5
       );
-      if (Math.abs(camera.fov - targetArcadeFov) > 0.04) {
-        const fovRate = isShockwaveNow || isBoostingNow ? 10.5 : 8.0;
-        camera.fov = THREE.MathUtils.lerp(camera.fov, targetArcadeFov, 1.0 - Math.exp(-dt * fovRate));
+      if (Math.abs(camera.fov - targetArcadeFov) > 0.03) {
+        const fovRate = targetArcadeFov >= camera.fov ? 10.5 : 3.0;
+        camera.fov = THREE.MathUtils.lerp(
+          camera.fov,
+          targetArcadeFov,
+          1.0 - Math.exp(-dt * fovRate)
+        );
         camera.updateProjectionMatrix();
       }
 
-      // Rock-steady grounded horizon (near-zero roll so the car never feels like a wobbling boat!)
-      const camBankRoll = THREE.MathUtils.clamp(
-        -(st.steerSmooth || 0.0) * 0.006 + (st.driftAngle || 0.0) * 0.010,
-        -0.010,
-        0.010
+      // Synchronized In-Seat Cornering Bank/Lean (Driveclub / NFS / Forza feel):
+      // Tilts camera.up toward +camRight on right turns and -camRight on left turns so the camera
+      // leans INTO every sharp corner in 100% exact sync with the supercar's suspRoll (~3.6° max)!
+      const targetCamBankRoll = THREE.MathUtils.clamp(
+        camCornerGForce * 0.062,
+        -0.065,
+        0.065
       );
-      const smoothUp = isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 14.0);
+      if (isScreenshotMode) {
+        camBankRollSmooth = targetCamBankRoll;
+      } else {
+        const bankRate =
+          Math.abs(targetCamBankRoll) > Math.abs(camBankRollSmooth) ? 5.8 : 4.2;
+        camBankRollSmooth = THREE.MathUtils.lerp(
+          camBankRollSmooth,
+          targetCamBankRoll,
+          1.0 - Math.exp(-dt * bankRate)
+        );
+      }
       _camBlendedUp
-        .set(0, 0.94, 0)
-        .addScaledVector(st.normal, 0.06)
-        .addScaledVector(st.right, camBankRoll)
+        .set(0, 0.90, 0)
+        .addScaledVector(st.normal, 0.10)
+        .addScaledVector(camRight, camBankRollSmooth)
         .normalize();
-      camCurrentUp.lerp(_camBlendedUp, smoothUp).normalize();
+      camCurrentUp.copy(_camBlendedUp);
 
-      const smoothPos = isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 20.0);
-      const smoothLook = isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 24.0);
-      camCurrentPos.lerp(_camDesiredPos, smoothPos);
-      camCurrentLookAt.lerp(_camDesiredLook, smoothLook);
+      // Direct Car-Local Lock (ZERO world-space v/k rubber-band lag!):
+      // Because camForward, chaseFollowDistSmooth, camLiftSmooth, camTurnLagLat, and camCornerGForce
+      // are all individually critically-damped, locking directly onto _camDesiredPos eliminates
+      // 100% of the forward/backward elastic pumping when accelerating, boosting, or coasting!
+      camCurrentPos.copy(_camDesiredPos);
+      camCurrentLookAt.copy(_camDesiredLook);
 
-      // Hard Car-Exclusion Sphere: guarantee camera never clips into the car under braking
+      // Hard Car-Exclusion Sphere: guarantee camera never clips into the car while allowing smooth apex tuck-in
       _camBehindDelta.subVectors(camCurrentPos, st.position);
       const distToCar = _camBehindDelta.length();
-      const minCamCarDist = 0.0091;
+      const minCamCarDist = 0.0082;
       if (distToCar < minCamCarDist) {
         if (distToCar > 1e-5) {
           _camBehindDelta.divideScalar(distToCar);
@@ -3139,9 +3157,14 @@ async function initApp() {
     stuntCamState.elapsed = 0.0;
     stuntCamState.cooldown = 0.0;
     const isPortraitCam = camera.aspect < 0.95;
-    chaseFollowDistSmooth = isPortraitCam ? 0.0110 : 0.0098;
+    chaseFollowDistSmooth = isPortraitCam ? 0.0134 : 0.0124;
+    camLiftSmooth = 0.0046 + (isPortraitCam ? 0.00055 : 0.0);
+    camCornerGForce = 0.0;
+    camBankRollSmooth = 0.0;
+    camTurnLagLat = 0.0;
+    camTurnLagVel = 0.0;
     if (activeCameraMode === 1) {
-      camera.fov = 60.0;
+      camera.fov = 55.0;
       camera.updateProjectionMatrix();
     }
     camForward.copy(st.tangent).normalize();
@@ -3149,11 +3172,11 @@ async function initApp() {
     camCurrentPos
       .copy(st.position)
       .addScaledVector(st.tangent, -chaseFollowDistSmooth)
-      .addScaledVector(st.normal, isPortraitCam ? 0.0049 : 0.0044);
+      .addScaledVector(st.normal, camLiftSmooth);
     camCurrentLookAt
       .copy(st.position)
-      .addScaledVector(st.tangent, 0.018)
-      .addScaledVector(st.normal, isPortraitCam ? 0.0020 : 0.0017);
+      .addScaledVector(st.tangent, 0.0185)
+      .addScaledVector(st.normal, isPortraitCam ? 0.00110 : 0.00088);
     camera.up.copy(camCurrentUp);
     camera.position.copy(camCurrentPos);
     camera.lookAt(camCurrentLookAt);
@@ -3373,9 +3396,9 @@ async function initApp() {
     physics.state.raceFinished = true;
     physics.state.finishTotalTime = 64.28;
     physics.state.totalRaceTime = 64.28;
-    physics.state.bestLapTime = 20.84;
+    physics.state.bestLapTime = 18.84;
     physics.state.lapCount = 3;
-    showFinishOverlay(64.28, 20.84, false);
+    showFinishOverlay(58.28, 18.84, false);
   }
   if (urlParams.has('f1step')) {
     const f1Step = parseInt(urlParams.get('f1step'), 10);
@@ -3590,6 +3613,9 @@ async function initApp() {
     if (hdriManager) {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
       hdriManager.setShowroomBoost(isGarage);
+      if (currentTimeOfDay === 'night') {
+        scene.environment = fallbackStudioEnvTex;
+      }
     }
 
     // 3. Re-bind physics, AI rivals, boost pads/ramps & minimap radar
@@ -3607,6 +3633,22 @@ async function initApp() {
     }
     rebuildMinimapForSpline(splineData);
     buildHudMinimapData(splineData);
+
+    // Pre-warm shaders for the newly built map + race entities so pressing START RACE never stalls or flashes black
+    try {
+      const prevMapVis = activeWorldMap.rootGroup.visible;
+      const prevPowVis = powerupManager?.rootGroup ? powerupManager.rootGroup.visible : false;
+      const prevRivVis = rivalsController?.rootGroup ? rivalsController.rootGroup.visible : false;
+      activeWorldMap.rootGroup.visible = true;
+      if (powerupManager?.rootGroup) powerupManager.rootGroup.visible = true;
+      if (rivalsController?.rootGroup) rivalsController.rootGroup.visible = true;
+      renderer.compile(scene, camera);
+      activeWorldMap.rootGroup.visible = prevMapVis;
+      if (powerupManager?.rootGroup) powerupManager.rootGroup.visible = prevPowVis;
+      if (rivalsController?.rootGroup) rivalsController.rootGroup.visible = prevRivVis;
+    } catch (_err) {
+      // ignore shader compile warnings
+    }
 
     // 4. Hard-snap camera directly onto the new start grid (Home showcase or Race grid)
     if (
@@ -3643,7 +3685,24 @@ async function initApp() {
   function setActiveSeason(seasonMode) {
     currentSeason = normalizeSeasonMode(seasonMode);
     if (activeWorldMap && activeWorldMap.setSeason) {
-      activeWorldMap.setSeason(currentSeason, false);
+      activeWorldMap.setSeason(currentSeason, true);
+    }
+    // Keep non-winter seasons crystal clear so snow/rain precipitation particles never fall in Summer!
+    if (currentSeason !== 'winter' && currentWeather !== 'clear') {
+      setActiveWeather('clear');
+    }
+    if (atmosphere.applyMapAtmospherePreset) {
+      atmosphere.applyMapAtmospherePreset(
+        currentMapId,
+        currentAppScreen === 'GARAGE',
+        scene,
+        renderer,
+        currentWeather,
+        0.016,
+        true,
+        currentTimeOfDay,
+        currentSeason
+      );
     }
     return currentSeason;
   }
@@ -3651,10 +3710,29 @@ async function initApp() {
   function setActiveTimeOfDay(timeMode) {
     currentTimeOfDay = normalizeTimeOfDayMode(timeMode);
     if (activeWorldMap && activeWorldMap.setTimeOfDay) {
-      activeWorldMap.setTimeOfDay(currentTimeOfDay, false);
+      activeWorldMap.setTimeOfDay(currentTimeOfDay, true);
+    }
+    // In Night mode, use the neutral cool midnight studio environment map instead of warm sunset/day HDRIs
+    if (currentTimeOfDay === 'night') {
+      scene.environment = fallbackStudioEnvTex;
+    } else if (hdriManager) {
+      hdriManager.setMapAndWeather(currentMapId, currentWeather);
     }
     if (microKart.setHeadlightIntensity && currentAppScreen !== 'GARAGE') {
-      microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), false);
+      microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), true);
+    }
+    if (atmosphere.applyMapAtmospherePreset) {
+      atmosphere.applyMapAtmospherePreset(
+        currentMapId,
+        currentAppScreen === 'GARAGE',
+        scene,
+        renderer,
+        currentWeather,
+        0.016,
+        true,
+        currentTimeOfDay,
+        currentSeason
+      );
     }
     return currentTimeOfDay;
   }
@@ -3787,6 +3865,9 @@ async function initApp() {
     },
     getTimeOfDay() {
       return currentTimeOfDay;
+    },
+    isFirstFrameReady() {
+      return Boolean(window.__theRaceFirstFrameRendered);
     },
     setRaceMode(modeId) {
       return setActiveRaceMode(modeId);
@@ -4247,7 +4328,7 @@ async function initApp() {
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) {
         activeWorldMap.rootGroup.visible = true;
-        activeWorldMap.update(elapsedTime, physics.state.position);
+        activeWorldMap.update(elapsedTime, physics.state.position, physics.state, audioSynth);
       }
       if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = true;
       if (rivalsController && rivalsController.rootGroup) {
@@ -4456,10 +4537,11 @@ async function initApp() {
         }
       }
 
-      // 1D. Personal Best Ghost Car recording & holographic playback
-      const ghostResult = ghostManager
-        ? ghostManager.update(simDt, st, currentAppScreen === 'RACE', currentRaceMode)
-        : { active: false, position: null, deltaSec: null };
+      // 1D. Ghost Car completely removed (keep 3D hologram hidden at all times)
+      if (ghostManager && ghostManager.ghostRoot) {
+        ghostManager.ghostRoot.visible = false;
+      }
+      const ghostResult = { active: false, position: null, deltaSec: null };
 
       // Play distinct drift-exit turbo pop when auto-carve drift releases a boost tier
       if ((st.justFiredDriftBoostTier || 0) > 0) {
@@ -4479,20 +4561,20 @@ async function initApp() {
           if (vfxManager) {
             vfxManager.spawnCollisionSparks(imp.pos, imp.normal, 26, imp.severity);
           }
-          camShakeTimer = Math.max(camShakeTimer, 0.16);
+          camShakeTimer = Math.max(camShakeTimer, 0.14);
           camShakeIntensity = Math.max(
             camShakeIntensity,
-            THREE.MathUtils.clamp(imp.severity, 0.42, 1.0)
+            THREE.MathUtils.clamp((imp.severity || 0.0) * 0.48, 0.0, 0.72)
           );
         }
         st.pendingImpactCount = 0;
       }
 
       if ((st.cameraShake || 0) > 0) {
-        camShakeTimer = Math.max(camShakeTimer, 0.16);
+        camShakeTimer = Math.max(camShakeTimer, 0.14);
         camShakeIntensity = Math.max(
           camShakeIntensity,
-          THREE.MathUtils.clamp(st.cameraShake, 0.35, 1.0)
+          THREE.MathUtils.clamp(st.cameraShake, 0.0, 0.72)
         );
         st.cameraShake = 0.0;
       }
@@ -4845,6 +4927,11 @@ async function initApp() {
       geometries: renderer.info.memory.geometries,
       textures: renderer.info.memory.textures,
     };
+
+    if (!window.__theRaceFirstFrameRendered) {
+      window.__theRaceFirstFrameRendered = true;
+      window.dispatchEvent(new CustomEvent('the-race-first-frame-ready'));
+    }
 
     requestAnimationFrame(animate);
   }

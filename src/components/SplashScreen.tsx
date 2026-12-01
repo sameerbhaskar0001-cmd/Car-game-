@@ -6,6 +6,10 @@ interface SplashScreenProps {
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   const [progress, setProgress] = useState(0);
+  const [engineReady, setEngineReady] = useState<boolean>(() =>
+    Boolean((window as unknown as { __theRaceFirstFrameRendered?: boolean }).__theRaceFirstFrameRendered)
+  );
+  const [fadingOut, setFadingOut] = useState(false);
   const completedRef = useRef(false);
   const audioFiredRef = useRef(false);
 
@@ -44,9 +48,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
 
   const finishSplash = () => {
     if (completedRef.current) return;
+    const is3DReady =
+      engineReady ||
+      Boolean((window as unknown as { __theRaceFirstFrameRendered?: boolean }).__theRaceFirstFrameRendered);
+    if (!is3DReady) return;
     completedRef.current = true;
     triggerBassImpact();
-    onComplete();
+    setProgress(100);
+    setFadingOut(true);
+    window.setTimeout(() => {
+      onComplete();
+    }, 240);
   };
 
   useEffect(() => {
@@ -54,22 +66,39 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       triggerBassImpact();
     }, 180);
 
+    const onFirstFrame = () => {
+      setEngineReady(true);
+    };
+    window.addEventListener('the-race-first-frame-ready', onFirstFrame);
+
     const start = performance.now();
-    const duration = 2200;
+    const minDuration = 1600;
+    const hardTimeout = 9000;
 
     const interval = setInterval(() => {
       const elapsed = performance.now() - start;
-      const pct = Math.min(100, Math.round((elapsed / duration) * 100));
-      setProgress(pct);
-      if (elapsed >= duration) {
+      const is3DReady =
+        Boolean((window as unknown as { __theRaceFirstFrameRendered?: boolean }).__theRaceFirstFrameRendered) ||
+        elapsed >= hardTimeout;
+      if (is3DReady) {
+        setEngineReady(true);
+      }
+
+      if (is3DReady && elapsed >= minDuration) {
+        setProgress(100);
         clearInterval(interval);
         finishSplash();
+      } else {
+        // Hold progress smoothly at 92% while the 3D world compiles & renders its first frame
+        const rawPct = Math.round((elapsed / minDuration) * 92);
+        setProgress(Math.min(is3DReady ? 100 : 92, rawPct));
       }
-    }, 35);
+    }, 40);
 
     return () => {
       clearTimeout(soundTimer);
       clearInterval(interval);
+      window.removeEventListener('the-race-first-frame-ready', onFirstFrame);
     };
   }, []);
 
@@ -83,7 +112,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         if (e.key === 'Enter' || e.key === ' ') finishSplash();
       }}
       aria-label="Splash Screen - Tap to enter Lobby"
-      className="fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden select-none cursor-pointer px-6 py-8 sm:py-10 font-['Plus_Jakarta_Sans']"
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden select-none cursor-pointer px-6 py-8 sm:py-10 font-['Plus_Jakarta_Sans'] transition-opacity duration-200 ${
+        fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
+      }`}
       style={{
         background:
           'radial-gradient(ellipse 80% 70% at 50% 46%, rgba(14, 22, 40, 0.90) 0%, rgba(5, 8, 16, 0.97) 64%, #03050a 100%)',

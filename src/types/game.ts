@@ -34,7 +34,7 @@ export const RACE_MODES: RaceModeSpec[] = [
     name: 'Circuit Race',
     shortName: 'Circuit',
     ruleSummary: '3 Laps · 4-Car Grid',
-    description: 'Classic high-speed pack battle across 3 laps for the podium.',
+    description: 'Classic high-speed pack battle across 3 intense laps for the podium.',
     rewardMultiplier: 1.0,
     accentHex: '#06b6d4',
   },
@@ -95,7 +95,7 @@ export const MAP_SPECS: MapSpec[] = [
     shortName: 'RIVIERA',
     subtitle: 'Mediterranean Cliff & Bay Circuit',
     environmentTag: 'Coastal Tarmac · 3D Cliffs · Harbor',
-    lengthLabel: '1.49 KM',
+    lengthLabel: '1.82 KM',
     laps: 3,
     goldTargetSec: 58,
     accentHex: '#fb923c',
@@ -113,7 +113,7 @@ export const MAP_SPECS: MapSpec[] = [
     shortName: 'SHIBUYA',
     subtitle: 'Midnight Cyber Expressway',
     environmentTag: 'Wet Asphalt · 3D Skyline · Night',
-    lengthLabel: '1.49 KM',
+    lengthLabel: '1.90 KM',
     laps: 3,
     goldTargetSec: 56,
     accentHex: '#00e5ff',
@@ -131,7 +131,7 @@ export const MAP_SPECS: MapSpec[] = [
     shortName: 'GLACIER',
     subtitle: '3D Snowy Mountain Pass',
     environmentTag: 'Snowy Massif · 3D Pines · Cliffs',
-    lengthLabel: '1.49 KM',
+    lengthLabel: '1.85 KM',
     laps: 3,
     goldTargetSec: 60,
     accentHex: '#38bdf8',
@@ -145,21 +145,21 @@ export const MAP_SPECS: MapSpec[] = [
   },
   {
     id: 'drift',
-    name: 'AUTODROME ARENA',
-    shortName: 'AUTODROME',
-    subtitle: 'Pro Drift Stadium Circuit',
-    environmentTag: '3D Drift Track · Guardrails · Flags',
-    lengthLabel: '1.67 KM',
+    name: 'DRIFT CIRCUIT',
+    shortName: 'DRIFT',
+    subtitle: 'Full 3D GLB Drift Track',
+    environmentTag: 'GLB Model · Asphalt · Guardrails',
+    lengthLabel: '1.90 KM',
     laps: 3,
-    goldTargetSec: 62,
+    goldTargetSec: 60,
     accentHex: '#f43f5e',
     secondaryHex: '#fbbf24',
-    skyTopHex: '#0f172a',
-    skyHorizonHex: '#f97316',
-    fogHex: '#1e1b2e',
-    fogDensity: 0.28,
+    skyTopHex: '#1f5db8',
+    skyHorizonHex: '#dbe9f6',
+    fogHex: '#dbe9f6',
+    fogDensity: 0.14,
     previewImage: circuitSunsetCoastImg,
-    description: 'Dedicated 3D drift stadium circuit featuring technical hairpin combos, W-beam steel guardrails, racing flags, and sponsor arches.',
+    description: 'Full-detail 3D Drift Circuit GLB with original PBR asphalt, barriers, flags, banners, and roadside trees.',
   },
   {
     id: 'desert',
@@ -167,7 +167,7 @@ export const MAP_SPECS: MapSpec[] = [
     shortName: 'MOJAVE',
     subtitle: 'Sandstone Gorge & Mesa Run',
     environmentTag: '3D Canyon Cliffs · Boulders · Mesa',
-    lengthLabel: '1.60 KM',
+    lengthLabel: '1.88 KM',
     laps: 3,
     goldTargetSec: 59,
     accentHex: '#f59e0b',
@@ -185,7 +185,7 @@ export const MAP_SPECS: MapSpec[] = [
     shortName: 'HAKONE',
     subtitle: 'Emerald Forest Mountain Touge',
     environmentTag: '3D Forest Grove · Viaducts · Touge',
-    lengthLabel: '1.65 KM',
+    lengthLabel: '1.86 KM',
     laps: 3,
     goldTargetSec: 61,
     accentHex: '#10b981',
@@ -669,16 +669,31 @@ export function getNextWeatherMode(current: WeatherMode): WeatherMode {
  * Automatically selects a natural, dynamic track atmosphere for each circuit
  * so environments evolve seamlessly without manual UI toggles.
  */
-export function pickAutoWeatherForMap(mapId: MapId, seed = 0): WeatherMode {
-  const mapPools: Record<MapId, WeatherMode[]> = {
-    coast: ['dust', 'clear', 'drizzle'],
-    city: ['drizzle', 'clear'],
-    canyon: ['mist', 'clear', 'drizzle'],
-    drift: ['clear', 'dust', 'drizzle'],
-    desert: ['dust', 'clear'],
-    forest: ['mist', 'clear', 'drizzle'],
+export function pickAutoWeatherForMap(
+  mapId: MapId,
+  seed = 0,
+  season?: SeasonMode
+): WeatherMode {
+  // Keep non-winter seasons crystal clear so snow/rain precipitation particles never fall in Summer!
+  const effectiveSeason =
+    season ||
+    (mapId === 'canyon'
+      ? 'winter'
+      : mapId === 'drift'
+        ? 'autumn'
+        : 'summer');
+  if (effectiveSeason !== 'winter') {
+    return 'clear';
+  }
+  const winterPools: Record<MapId, WeatherMode[]> = {
+    coast: ['clear', 'mist'],
+    city: ['clear'],
+    canyon: ['clear', 'mist'],
+    drift: ['clear'],
+    desert: ['clear'],
+    forest: ['clear', 'mist'],
   };
-  const pool = mapPools[mapId] || mapPools.coast;
+  const pool = winterPools[mapId] || winterPools.coast;
   const idx = Math.abs(Math.floor(seed)) % pool.length;
   return pool[idx];
 }
@@ -1010,6 +1025,7 @@ export interface TheRaceEngineBridge {
   getSeason?: () => SeasonMode;
   setTimeOfDay?: (timeOfDay: TimeOfDayMode) => TimeOfDayMode;
   getTimeOfDay?: () => TimeOfDayMode;
+  isFirstFrameReady?: () => boolean;
   setBodyKit: (
     kitId: BodyKitId,
     stats?: {

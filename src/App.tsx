@@ -899,14 +899,21 @@ export default function App() {
       const normalized = normalizeMapId(mapId);
       setSelectedMapId(normalized);
       weatherSeedRef.current += 1;
-      const autoWeather = pickAutoWeatherForMap(normalized, weatherSeedRef.current);
-      setWeatherMode(autoWeather);
       const engine = getEngine();
       if (engine) {
         engine.playUiClick('click');
         if (engine.getMap?.() !== normalized) {
           engine.setMap?.(normalized);
         }
+      }
+      const activeSeason = engine?.getSeason?.();
+      const autoWeather = pickAutoWeatherForMap(
+        normalized,
+        weatherSeedRef.current,
+        activeSeason
+      );
+      setWeatherMode(autoWeather);
+      if (engine) {
         engine.setWeather?.(autoWeather);
       }
     },
@@ -938,13 +945,18 @@ export default function App() {
       if (targetMapId !== selectedMapId) {
         setSelectedMapId(targetMapId);
       }
+      if (engine && engine.getMap?.() !== targetMapId) {
+        engine.setMap?.(targetMapId);
+      }
       weatherSeedRef.current += 1;
-      const autoWeather = pickAutoWeatherForMap(targetMapId, weatherSeedRef.current);
+      const activeSeason = engine?.getSeason?.();
+      const autoWeather = pickAutoWeatherForMap(
+        targetMapId,
+        weatherSeedRef.current,
+        activeSeason
+      );
       setWeatherMode(autoWeather);
       if (engine) {
-        if (engine.getMap?.() !== targetMapId) {
-          engine.setMap?.(targetMapId);
-        }
         engine.setWeather?.(autoWeather);
         engine.setRaceMode?.(selectedModeId);
         engine.startRace(selectedModeId);

@@ -16,6 +16,7 @@ import {
   loadEnvironmentSceneGlb,
 } from './PbrAssetManager.js';
 import { buildSlowRoadsWorld } from './SlowRoadsWorldBuilder.js';
+import { buildDriftGlbWorld } from './DriftGlbWorldBuilder.js';
 
 /**
  * Custom 3D Track & AAA Multi-Layered 3D Environment Builder (6 Distinct World Circuits)
@@ -1256,6 +1257,9 @@ function buildSynchronousFallbackTrack(
 
 export function buildRealWorldMap(mapId = 'coast', splineData, scene, initialEnv = null) {
   const safeMapId = resolveTrackThemeKey(mapId);
+  if (safeMapId === 'drift') {
+    return buildDriftGlbWorld(splineData, scene, initialEnv);
+  }
   return buildSlowRoadsWorld(safeMapId, splineData, scene, initialEnv);
 }
 

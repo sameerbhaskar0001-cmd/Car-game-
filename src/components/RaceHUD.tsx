@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { Ghost, Sun, Volume2, VolumeX } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Sun, Volume2, VolumeX } from 'lucide-react';
 import {
   BodyKitSpec,
   MapSpec,
@@ -44,8 +44,28 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     nitro: false,
   });
   const [stylePanelOpen, setStylePanelOpen] = useState(false);
+  const styleContainerRef = useRef<HTMLDivElement | null>(null);
   const activeSeason: SeasonMode = telemetry.season || 'summer';
   const activeTimeOfDay: TimeOfDayMode = telemetry.timeOfDay || 'day';
+
+  // Close STYLE popup automatically when tapping anywhere outside its container
+  useEffect(() => {
+    if (!stylePanelOpen) return;
+    const handleOutsidePointerDown = (e: PointerEvent | MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (
+        styleContainerRef.current &&
+        target &&
+        !styleContainerRef.current.contains(target)
+      ) {
+        setStylePanelOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutsidePointerDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+    };
+  }, [stylePanelOpen]);
 
   // Clear all touch controls when unmounting
   useEffect(() => {
@@ -128,7 +148,52 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
       }}
     >
-      {/* FLOATING 3D-PROJECTED RIVAL NAME & DISTANCE TAGS (VIPER, KIRA, REAPER) */}
+      {/* EDGE-ONLY NITRO / SHOCKWAVE SPEED-WARP STREAKS (Pure visual adrenaline rush, zero center clutter!) */}
+      {(isBoosting || isShockwave) && (
+        <div
+          className="fixed inset-0 pointer-events-none z-0 overflow-hidden transition-opacity duration-150"
+          style={{
+            background: isShockwave
+              ? 'radial-gradient(circle at 50% 54%, transparent 56%, rgba(217, 70, 239, 0.22) 86%, rgba(168, 85, 247, 0.42) 100%)'
+              : 'radial-gradient(circle at 50% 54%, transparent 60%, rgba(14, 165, 233, 0.16) 88%, rgba(251, 146, 60, 0.28) 100%)',
+          }}
+        >
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="w-full h-full opacity-75 animate-pulse"
+          >
+            {[
+              [4, 8, 22, 26],
+              [96, 8, 78, 26],
+              [2, 30, 18, 38],
+              [98, 30, 82, 38],
+              [1, 55, 16, 54],
+              [99, 55, 84, 54],
+              [3, 82, 20, 72],
+              [97, 82, 80, 72],
+              [16, 2, 28, 16],
+              [84, 2, 72, 16],
+              [14, 96, 26, 82],
+              [86, 96, 74, 82],
+            ].map(([x1, y1, x2, y2], idx) => (
+              <line
+                key={idx}
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={isShockwave ? '#f0abfc' : idx % 2 === 0 ? '#38bdf8' : '#fdba74'}
+                strokeWidth={isShockwave ? '0.42' : '0.32'}
+                strokeLinecap="round"
+                strokeOpacity={isShockwave ? '0.68' : '0.52'}
+              />
+            ))}
+          </svg>
+        </div>
+      )}
+
+      {/* MINIMAL 3D-PROJECTED RIVAL CHEVRON MARKERS (Zero text clutter over cars during close racing!) */}
       {activeModeId !== 'time_attack' &&
         telemetry.countdownStep === 0 &&
         Array.isArray(telemetry.rivals) &&
@@ -136,8 +201,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
             {telemetry.rivals.map((rival) => {
               if (!rival.onScreen || rival.eliminated) return null;
-              const dist = rival.distMeters ?? 0;
-              const distText = dist >= 0 ? `+${dist}m` : `${dist}m`;
+              const dist = Math.abs(rival.distMeters ?? 0);
+              // Hide marker when right next to the player (< 3m) or very far (> 45m) so close racing stays 100% clean
+              if (dist < 3 || dist > 45) return null;
               return (
                 <div
                   key={rival.id}
@@ -146,32 +212,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     top: `${rival.screenY}%`,
                     transform: 'translate(-50%, -100%)',
                   }}
-                  className="absolute flex flex-col items-center transition-[left,top] duration-75 ease-out"
+                  className="absolute flex flex-col items-center transition-[left,top] duration-75 ease-out opacity-80"
                 >
                   <div
-                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950/80 border text-[9px] leading-none shadow-md ${
-                      rival.isLeader
-                        ? 'border-rose-400/90 text-rose-100'
-                        : 'border-white/25 text-slate-100'
-                    }`}
-                  >
-                    {rival.isLeader && (
-                      <span className="px-1 py-[1px] rounded-sm bg-rose-500 text-white font-['Orbitron'] font-black text-[7px] tracking-wider">
-                        1ST
-                      </span>
-                    )}
-                    <span
-                      className="font-['Orbitron'] italic font-black tracking-wider"
-                      style={{ color: rival.isLeader ? '#fda4af' : rival.color }}
-                    >
-                      {rival.name}
-                    </span>
-                    <span className="font-mono font-bold text-[9px] text-slate-300 tabular-nums">
-                      {distText}
-                    </span>
-                  </div>
-                  <div
-                    className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[4px] border-l-transparent border-r-transparent"
+                    className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[6px] border-l-transparent border-r-transparent drop-shadow"
                     style={{
                       borderTopColor: rival.isLeader ? '#fb7185' : rival.color,
                     }}
@@ -184,8 +228,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* TOP BAR: Single-Line Sleek Asphalt HUD (Fits cleanly on 360px portrait mobile without clipping!) */}
       <header className="flex items-center justify-between gap-1 sm:gap-2 w-full min-w-0">
-        {/* Top-Left: Compact Menu, Settings, Audio, Auto-Gas Toggle & Position Rank */}
-        <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 shrink-0">
+        {/* Top-Left: Clean 3-Item Layout -> [ ← Back ] [ ⚙ Quick Controls Popover ] [ 1ST Rank ] */}
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={(e) => {
@@ -194,65 +238,15 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               onOpenMenu();
             }}
             style={{ touchAction: 'manipulation' }}
-            aria-label="Menu"
-            className="w-7 h-7 sm:w-auto sm:h-8 sm:px-2.5 rounded-lg sm:rounded-xl bg-slate-950/75 border border-white/20 active:border-cyan-400 font-['Orbitron'] italic font-bold text-[10px] sm:text-[11px] text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95"
+            aria-label="Back to Lobby"
+            title="Back to Lobby"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-950/80 border border-white/20 active:border-cyan-400 font-['Orbitron'] font-bold text-xs sm:text-sm text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95 backdrop-blur-sm"
           >
-            <span>←</span>
-            <span className="hidden sm:inline ml-1">MENU</span>
+            ←
           </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenSettings();
-            }}
-            style={{ touchAction: 'manipulation' }}
-            aria-label="Settings"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-slate-950/75 border border-white/20 active:border-cyan-400 text-slate-200 flex items-center justify-center cursor-pointer shadow-lg active:scale-95 text-xs sm:text-sm"
-          >
-            ⚙
-          </button>
-
-          {/* Audio Mute / Unmute Toggle */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.__theRaceEngine?.toggleAudio();
-            }}
-            style={{ touchAction: 'manipulation' }}
-            aria-label={audioOn ? 'Mute Audio' : 'Unmute Audio'}
-            title={audioOn ? 'Audio On (Tap to Mute)' : 'Audio Muted (Tap to Unmute)'}
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl border flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors ${
-              audioOn
-                ? 'bg-slate-950/80 border-cyan-400/60 text-cyan-300'
-                : 'bg-slate-950/80 border-rose-400/50 text-rose-300'
-            }`}
-          >
-            {audioOn ? <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
-          </button>
-
-          {/* Compact Auto-Gas / Manual Pedal Toggle */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.__theRaceEngine?.setAutoGas(!autoGasEnabled);
-            }}
-            style={{ touchAction: 'manipulation' }}
-            title="Switch between Asphalt Auto-Gas & Manual Gas Pedal"
-            className={`h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg sm:rounded-xl border font-['Orbitron'] italic font-extrabold text-[8px] sm:text-[9px] tracking-wider uppercase cursor-pointer shadow-lg active:scale-95 transition-colors whitespace-nowrap ${
-              autoGasEnabled
-                ? 'bg-emerald-950/80 border-emerald-400/70 text-emerald-300'
-                : 'bg-slate-950/80 border-amber-400/60 text-amber-300'
-            }`}
-          >
-            {autoGasEnabled ? 'AUTO' : 'PEDAL'}
-          </button>
-
-          {/* SlowRoads Live Season & Time-of-Day Style Toggle */}
-          <div className="relative">
+          {/* Unified Quick Controls & Atmosphere Drawer (Audio Mute, Auto/Pedal, Season/Time, Full Settings) */}
+          <div ref={styleContainerRef} className="relative">
             <button
               type="button"
               onClick={(e) => {
@@ -260,33 +254,69 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 setStylePanelOpen((v) => !v);
               }}
               style={{ touchAction: 'manipulation' }}
-              title="Switch Season & Time of Day"
-              aria-label="Switch Season and Time of Day"
-              className={`h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg sm:rounded-xl border flex items-center gap-1 font-['Orbitron'] italic font-extrabold text-[8px] sm:text-[9px] tracking-wider uppercase cursor-pointer shadow-lg active:scale-95 transition-colors whitespace-nowrap ${
+              title="Quick Controls & Environment"
+              aria-label="Quick Controls and Environment"
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm text-sm sm:text-base ${
                 stylePanelOpen
                   ? 'bg-cyan-950/90 border-cyan-400 text-cyan-200'
-                  : 'bg-slate-950/80 border-white/25 text-slate-100'
+                  : 'bg-slate-950/80 border-white/20 text-slate-200'
               }`}
             >
-              <Sun className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
-              <span>STYLE</span>
+              ⚙
             </button>
 
             {stylePanelOpen && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute left-0 top-9 sm:top-10 z-50 w-56 sm:w-64 rounded-xl bg-slate-950/95 border border-white/20 p-2.5 shadow-2xl flex flex-col gap-2"
+                className="absolute left-0 top-10 sm:top-11 z-50 w-60 sm:w-64 rounded-2xl bg-slate-950/95 border border-white/20 p-3 shadow-2xl flex flex-col gap-2.5 backdrop-blur-md"
               >
+                {/* Row 1: Quick Audio & Drive Mode Toggles */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.__theRaceEngine?.toggleAudio();
+                    }}
+                    className={`h-8 px-2 rounded-lg border flex items-center justify-center gap-1.5 font-['Orbitron'] font-bold text-[9px] tracking-wider uppercase cursor-pointer transition-colors ${
+                      audioOn
+                        ? 'bg-cyan-950/70 border-cyan-400/70 text-cyan-200'
+                        : 'bg-rose-950/70 border-rose-400/60 text-rose-200'
+                    }`}
+                  >
+                    {audioOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                    <span>{audioOn ? 'SOUND ON' : 'MUTED'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.__theRaceEngine?.setAutoGas(!autoGasEnabled);
+                    }}
+                    className={`h-8 px-2 rounded-lg border flex items-center justify-center font-['Orbitron'] font-bold text-[9px] tracking-wider uppercase cursor-pointer transition-colors ${
+                      autoGasEnabled
+                        ? 'bg-emerald-950/75 border-emerald-400/70 text-emerald-200'
+                        : 'bg-amber-950/75 border-amber-400/70 text-amber-200'
+                    }`}
+                  >
+                    {autoGasEnabled ? 'AUTO GAS' : 'MANUAL PEDAL'}
+                  </button>
+                </div>
+
+                {/* Row 2: Season */}
                 <div>
-                  <div className="text-[8px] font-['Orbitron'] tracking-widest text-slate-400 uppercase mb-1">
-                    Season
+                  <div className="text-[8px] font-['Orbitron'] tracking-widest text-slate-400 uppercase mb-1 flex items-center gap-1">
+                    <Sun className="w-2.5 h-2.5 text-amber-300" />
+                    <span>Season</span>
                   </div>
                   <div className="grid grid-cols-4 gap-1">
                     {(['spring', 'summer', 'autumn', 'winter'] as SeasonMode[]).map((s) => (
                       <button
                         key={s}
                         type="button"
-                        onClick={() => window.__theRaceEngine?.setSeason?.(s)}
+                        onClick={() => {
+                          window.__theRaceEngine?.setSeason?.(s);
+                          setStylePanelOpen(false);
+                        }}
                         className={`py-1 rounded-md text-[8px] sm:text-[9px] font-['Orbitron'] font-bold uppercase cursor-pointer border transition-colors ${
                           activeSeason === s
                             ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
@@ -298,6 +328,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {/* Row 3: Time of Day */}
                 <div>
                   <div className="text-[8px] font-['Orbitron'] tracking-widest text-slate-400 uppercase mb-1">
                     Time of Day
@@ -307,7 +339,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                       <button
                         key={t}
                         type="button"
-                        onClick={() => window.__theRaceEngine?.setTimeOfDay?.(t)}
+                        onClick={() => {
+                          window.__theRaceEngine?.setTimeOfDay?.(t);
+                          setStylePanelOpen(false);
+                        }}
                         className={`py-1 rounded-md text-[8px] sm:text-[9px] font-['Orbitron'] font-bold uppercase cursor-pointer border transition-colors ${
                           activeTimeOfDay === t
                             ? 'bg-amber-500/25 border-amber-400 text-amber-200'
@@ -319,42 +354,30 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                     ))}
                   </div>
                 </div>
+
+                {/* Row 4: Full Settings Modal Link */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStylePanelOpen(false);
+                    onOpenSettings();
+                  }}
+                  className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/15 font-['Orbitron'] font-bold text-[9px] tracking-wider uppercase text-slate-200 cursor-pointer transition-colors"
+                >
+                  All Settings & Controls
+                </button>
               </div>
             )}
           </div>
 
-          {/* Optional Personal Best Ghost Car Toggle in Circuit Mode */}
-          {activeModeId === 'circuit' && telemetry.hasGhostPb && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                window.__theRaceEngine?.setGhostEnabled?.(!telemetry.ghostEnabled);
-              }}
-              style={{ touchAction: 'manipulation' }}
-              title="Toggle Personal Best Ghost Car"
-              aria-label="Toggle Personal Best Ghost Car"
-              className={`w-7 h-7 sm:w-auto sm:h-8 sm:px-2 rounded-lg sm:rounded-xl border flex items-center justify-center gap-1 cursor-pointer shadow-lg active:scale-95 transition-colors whitespace-nowrap ${
-                telemetry.ghostEnabled
-                  ? 'bg-cyan-950/80 border-cyan-400/70 text-cyan-200'
-                  : 'bg-slate-950/75 border-white/20 text-slate-400'
-              }`}
-            >
-              <Ghost className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline font-['Orbitron'] italic font-extrabold text-[9px] tracking-wider">
-                GHOST
-              </span>
-            </button>
-          )}
-
           {/* DYNAMIC POSITION RANK BADGE (or SOLO badge in Time Attack) */}
           {activeModeId === 'time_attack' ? (
-            <div className="flex items-center h-7 sm:h-8 px-1.5 sm:px-2.5 rounded-lg sm:rounded-xl bg-sky-950/85 border border-sky-400/70 font-['Orbitron'] italic font-black text-[9px] sm:text-xs text-sky-200 tracking-wider shadow-lg">
+            <div className="flex items-center h-8 sm:h-9 px-2.5 rounded-xl bg-sky-950/85 border border-sky-400/70 font-['Orbitron'] italic font-black text-[10px] sm:text-xs text-sky-200 tracking-wider shadow-lg">
               SOLO
             </div>
           ) : (
             <div
-              className={`flex items-baseline gap-0.5 px-1.5 sm:px-2.5 py-1 rounded-lg sm:rounded-xl bg-gradient-to-r border font-['Orbitron'] italic font-black shadow-lg ${rankBadgeColor}`}
+              className={`flex items-baseline gap-0.5 px-2.5 py-1 rounded-xl bg-gradient-to-r border font-['Orbitron'] italic font-black shadow-lg ${rankBadgeColor}`}
             >
               <span className="text-sm sm:text-lg leading-none">{rank}</span>
               <span className="text-[7px] sm:text-[9px] font-black tracking-wider">
@@ -489,18 +512,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 strokeWidth="2.5"
                 strokeLinejoin="round"
               />
-              {/* Personal Best Ghost Car Dot (Cyan) */}
-              {telemetry.ghostMapPos && (
-                <circle
-                  cx={telemetry.ghostMapPos[0]}
-                  cy={telemetry.ghostMapPos[1]}
-                  r="4.2"
-                  fill="#22d3ee"
-                  fillOpacity="0.72"
-                  stroke="#cffafe"
-                  strokeWidth="1.2"
-                />
-              )}
               {/* Active AI Rival Dots */}
               {activeModeId !== 'time_attack' &&
                 telemetry.rivals.map((rival) => {
@@ -536,27 +547,20 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               )}
             </svg>
           </div>
-          {telemetry.ghostMapPos && typeof telemetry.ghostDeltaSec === 'number' && (
-            <div className="px-2 py-0.5 rounded bg-slate-950/75 border border-cyan-400/40 font-mono font-bold text-[9px] tabular-nums text-cyan-200 leading-none">
-              PB {telemetry.ghostDeltaSec <= 0 ? '' : '+'}
-              {telemetry.ghostDeltaSec.toFixed(2)}s
-            </div>
-          )}
         </div>
       )}
 
-      {/* SLEEK ASPHALT KINETIC ACTION CALLOUT (No overlapping bounce) */}
-      {(telemetry.actionBanner || isSlipstreaming) && telemetry.countdownStep === 0 && (
+      {/* ELIMINATION ROUND STATUS ALERT ONLY (Zero distracting NEAR MISS / TAKEDOWN / DRIFT BOOST text banners!) */}
+      {activeModeId === 'elimination' && telemetry.actionBanner && telemetry.countdownStep === 0 && (
         <div className="fixed top-12 sm:top-14 inset-x-0 pointer-events-none flex justify-center z-40 px-4">
           <div
-            className="px-3.5 py-0.5 rounded-lg bg-slate-950/80 border font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-widest uppercase shadow-xl backdrop-blur-sm"
+            className="px-3 py-0.5 rounded-lg bg-slate-950/85 border font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-widest uppercase shadow-xl backdrop-blur-sm"
             style={{
-              borderColor: telemetry.actionBannerColor || '#00f0ff',
-              color: telemetry.actionBannerColor || '#00f0ff',
-              boxShadow: `0 0 16px ${telemetry.actionBannerColor || '#00f0ff'}55`,
+              borderColor: telemetry.actionBannerColor || '#f97316',
+              color: telemetry.actionBannerColor || '#f97316',
             }}
           >
-            {telemetry.actionBanner || '💨 SLIPSTREAM DRAFT'}
+            {telemetry.actionBanner}
           </div>
         </div>
       )}
@@ -671,29 +675,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </button>
         </div>
 
-        {/* BOTTOM-CENTER: COMPACT 3-TIER LIVE AUTO-DRIFT TURBO METER (Hidden immediately when not drifting) */}
+        {/* BOTTOM-CENTER: ULTRA-CLEAN SLIM DRIFT CHARGE BAR (Zero flashing text clutter) */}
         {telemetry.isDrifting && (
-          <div className="pointer-events-none flex flex-col items-center mb-1">
-            <div
-              className={`px-2.5 py-0.5 rounded-full border font-['Orbitron'] italic font-black text-[9px] tracking-wider uppercase shadow-lg ${
-                driftBoostTier >= 3
-                  ? 'bg-fuchsia-500/40 border-fuchsia-300 text-fuchsia-100 shadow-[0_0_14px_rgba(232,121,249,0.7)]'
-                  : driftBoostTier === 2
-                    ? 'bg-amber-500/40 border-amber-300 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.65)]'
-                    : driftBoostTier === 1
-                      ? 'bg-cyan-500/35 border-cyan-300 text-cyan-100 shadow-[0_0_10px_rgba(34,211,238,0.6)]'
-                      : 'bg-slate-950/75 border-white/30 text-slate-200'
-              }`}
-            >
-              {driftBoostTier >= 3
-                ? 'ULTRA DRIFT!'
-                : driftBoostTier === 2
-                  ? 'SUPER DRIFT!'
-                  : driftBoostTier === 1
-                    ? 'DRIFT BOOST'
-                    : 'DRIFTING'}
-            </div>
-            <div className="w-20 sm:w-28 h-1.5 rounded-full bg-slate-950/85 border border-white/20 overflow-hidden mt-0.5">
+          <div className="pointer-events-none flex flex-col items-center mb-1.5">
+            <div className="w-20 sm:w-24 h-1.5 rounded-full bg-slate-950/80 border border-white/20 overflow-hidden shadow-md">
               <div
                 className={`h-full transition-all duration-75 ${
                   driftBoostTier >= 3

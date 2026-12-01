@@ -156,6 +156,7 @@ export function buildMicroKart() {
         uIntensity: {value: 1.0},
         uPhase: {value: pipePhase},
         uBoostMix: {value: 0.0},
+        uShockwaveMix: {value: 0.0},
       },
       transparent: true,
       depthWrite: false,
@@ -171,17 +172,17 @@ export function buildMicroKart() {
         varying vec3 vViewNormal;
         varying vec3 vViewPos;
         void main() {
-          // Local coordinates: nozzle exit is at z = 0, jet extends backward along -Z to z = -0.0052
-          float u = clamp(-position.z / 0.0052, 0.0, 1.0);
+          // Local coordinates: nozzle root embedded inside exhaust at z = 0, blazing jet extends backward to z = -0.0112
+          float u = clamp(-position.z / 0.0112, 0.0, 1.0);
           vPlumeU = u;
-          vRadialR = clamp(length(position.xy) / 0.00078, 0.0, 1.0);
+          vRadialR = clamp(length(position.xy) / 0.00092, 0.0, 1.0);
           vLocalPos = position;
 
-          // High-frequency turbulent jet flutter along the tail (zero displacement at nozzle u=0)
-          float flutter = u * u * 0.00024;
+          // Fierce supersonic turbulent flutter growing toward the flame tip (locked tightly at nozzle u=0)
+          float flutter = pow(u, 1.65) * 0.00052;
           vec3 displaced = position;
-          displaced.x += sin(u * 18.0 - uTime * 48.0 + uPhase) * flutter;
-          displaced.y += cos(u * 15.0 - uTime * 42.0 + uPhase * 1.7) * flutter * 0.85;
+          displaced.x += sin(u * 22.0 - uTime * 64.0 + uPhase) * flutter;
+          displaced.y += cos(u * 19.0 - uTime * 56.0 + uPhase * 1.7) * flutter * 0.85;
 
           vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
           vViewPos = -mvPos.xyz;
@@ -194,6 +195,7 @@ export function buildMicroKart() {
         uniform float uIntensity;
         uniform float uPhase;
         uniform float uBoostMix;
+        uniform float uShockwaveMix;
         varying float vPlumeU;
         varying float vRadialR;
         varying vec3 vLocalPos;
@@ -204,99 +206,107 @@ export function buildMicroKart() {
 
           vec3 viewDir = normalize(vViewPos);
           float ndotv = abs(dot(normalize(vViewNormal), viewDir));
-          float viewWeight = 0.58 + 0.42 * sqrt(clamp(ndotv, 0.0, 1.0));
-          float radialCore = exp(-vRadialR * vRadialR * (2.1 + u * 2.4));
+          float viewWeight = 0.65 + 0.35 * sqrt(clamp(ndotv, 0.0, 1.0));
+          float radialCore = exp(-vRadialR * vRadialR * (1.8 + u * 2.8));
           float radialMask = radialCore * viewWeight;
 
+          // Fast scrolling supersonic plasma & jagged flame licks
           float angle = atan(vLocalPos.y, vLocalPos.x);
-          float turb1 = sin(u * 22.0 - uTime * 56.0 + angle * 2.0 + uPhase);
-          float turb2 = cos(u * 35.0 - uTime * 74.0 - angle * 3.0 + uPhase * 1.3);
-          float turbulence = 0.80 + 0.20 * (turb1 * 0.6 + turb2 * 0.4);
+          float turb1 = sin(u * 28.0 - uTime * 72.0 + angle * 2.0 + uPhase);
+          float turb2 = cos(u * 44.0 - uTime * 96.0 - angle * 3.0 + uPhase * 1.3);
+          float turb3 = sin(u * 62.0 - uTime * 118.0 + angle * 5.0 - uPhase * 0.7);
+          float turbulence = 0.74 + 0.26 * (turb1 * 0.50 + turb2 * 0.32 + turb3 * 0.18);
 
-          float machWave = max(0.0, cos(u * 15.5 - uTime * 34.0 + uPhase * 0.5));
-          float machDiamond = pow(machWave, 3.2) * smoothstep(0.85, 0.04, u) * exp(-vRadialR * vRadialR * 3.6);
+          // Crisp supersonic Mach shock diamonds pulsing inside the jet core
+          float machWave = max(0.0, cos(u * 20.0 - uTime * 46.0 + uPhase * 0.5));
+          float machDiamond = pow(machWave, 3.6) * smoothstep(0.90, 0.02, u) * exp(-vRadialR * vRadialR * 4.2);
 
-          float tipCut = clamp(1.0 - u + (turb1 * 0.11 + turb2 * 0.07) * u, 0.0, 1.0);
-          float axialEnv = (0.35 + 0.65 * smoothstep(0.0, 0.08, u)) * pow(tipCut, 1.45);
+          // Solid blazing root right at exhaust exit (u=0), tapering sharply into jagged licking flame tips
+          float tipLick = (turb1 * 0.14 + turb2 * 0.09 + turb3 * 0.06) * pow(u, 0.8);
+          float tipCut = clamp(1.0 - u + tipLick, 0.0, 1.0);
+          float axialEnv = (0.85 + 0.15 * smoothstep(0.0, 0.04, u)) * pow(tipCut, 1.15);
 
-          // Nitro Boost Cyan/Orange afterburner palette + normal golden-orange flame
-          vec3 nitroCyan = vec3(0.12, 1.15, 1.65);
-          vec3 butaneBlue = vec3(0.32, 0.76, 1.35);
-          vec3 whiteHot = vec3(1.55, 1.45, 1.10);
-          vec3 goldenAmber = vec3(1.55, 0.72, 0.12);
-          vec3 fieryCrimson = vec3(1.30, 0.26, 0.03);
+          // Standard Nitro: White-hot nozzle -> Electric Cyan-Blue supersonic inner -> Blazing Orange/Amber flame tips
+          vec3 whiteHot = vec3(1.85, 1.92, 2.0);
+          vec3 nitroCyan = vec3(0.10, 1.35, 2.10);
+          vec3 flameOrange = vec3(2.05, 0.78, 0.10);
+          vec3 flameCrimson = vec3(1.65, 0.22, 0.02);
 
-          vec3 nozzleCol = mix(butaneBlue, nitroCyan, uBoostMix);
-          vec3 outerTailCol = mix(fieryCrimson, goldenAmber, uBoostMix * 0.65);
-          vec3 baseCol = mix(nozzleCol, goldenAmber, smoothstep(0.04, mix(0.34, 0.54, uBoostMix), u));
-          baseCol = mix(baseCol, outerTailCol, smoothstep(0.42, 0.88, u));
-          float coreHotness = clamp(radialCore * (1.0 - u * 0.52) + machDiamond * 0.90, 0.0, 1.0);
-          vec3 flameRgb = mix(baseCol, mix(whiteHot, nitroCyan * 1.15, uBoostMix * 0.45), pow(coreHotness, 1.35));
+          // Shockwave Nitro: White-pink core -> Electric Neon Magenta-Violet supersonic plasma roar
+          vec3 shockMagenta = vec3(1.95, 0.24, 2.15);
+          vec3 shockViolet = vec3(1.15, 0.15, 2.05);
 
-          float alpha = clamp(axialEnv * radialMask * turbulence * uIntensity * 1.45, 0.0, 1.0);
+          vec3 innerJetCol = mix(nitroCyan, shockMagenta, uShockwaveMix);
+          vec3 midFlameCol = mix(flameOrange, shockMagenta * 1.08, uShockwaveMix);
+          vec3 tailTipCol = mix(flameCrimson, shockViolet, uShockwaveMix);
+
+          vec3 baseCol = mix(innerJetCol, midFlameCol, smoothstep(0.16, 0.56, u));
+          baseCol = mix(baseCol, tailTipCol, smoothstep(0.52, 0.92, u));
+
+          float coreHotness = clamp(
+            radialCore * (1.0 - u * 0.45) + machDiamond * 1.15 + smoothstep(0.18, 0.0, u) * 0.65,
+            0.0,
+            1.0
+          );
+          vec3 hotCoreCol = mix(whiteHot, mix(nitroCyan, whiteHot, 0.65), uBoostMix * 0.35);
+          vec3 flameRgb = mix(baseCol, hotCoreCol, pow(coreHotness, 1.25));
+
+          float alpha = clamp(axialEnv * radialMask * turbulence * uIntensity * 1.75, 0.0, 1.0);
           if (alpha < 0.01) discard;
-          gl_FragColor = vec4(flameRgb * alpha * 1.4, alpha);
+          gl_FragColor = vec4(flameRgb * alpha * 1.55, alpha);
         }
       `,
     });
   }
 
-  // Build multi-layered open-ended jet cone + crossed axial flame fins + nozzle
-  // bore glow disc
+  // Build multi-layered blazing supersonic jet cone + 4 crossed axial flame fins (flush inside tailpipes)
   function buildExhaustJetGeometry() {
-    // 1. Outer tapered open-ended cone from z = 0 (r = 0.72mm) to z = -5.2mm (r
-    // = 0.22mm)
+    // 1. Outer roaring flame sheath from z = 0 (r = 0.86mm) to z = -11.2mm (r = 0.08mm sharp tip)
     const outerCone =
-        new THREE.CylinderGeometry(0.00072, 0.00022, 0.0052, 16, 8, true);
+        new THREE.CylinderGeometry(0.00086, 0.00008, 0.0112, 18, 12, true);
     outerCone.rotateX(Math.PI / 2);
-    outerCone.translate(0, 0, -0.0026);
+    outerCone.translate(0, 0, -0.0056);
 
-    // 2. Inner high-velocity Mach core tube from z = 0 (r = 0.46mm) to z =
-    // -4.0mm (r = 0.12mm)
+    // 2. Inner high-velocity supersonic Mach core tube from z = 0 (r = 0.52mm) to z = -8.6mm
     const innerCore =
-        new THREE.CylinderGeometry(0.00046, 0.00012, 0.0040, 14, 6, true);
+        new THREE.CylinderGeometry(0.00052, 0.00006, 0.0086, 14, 10, true);
     innerCore.rotateX(Math.PI / 2);
-    innerCore.translate(0, 0, -0.0020);
+    innerCore.translate(0, 0, -0.0043);
 
-    // 3. Crossed longitudinal flame fins (+38 deg and -38 deg) so the jet is
-    // lush from every angle
-    const finA = new THREE.PlaneGeometry(0.00145, 0.0050, 1, 6);
-    finA.rotateX(Math.PI / 2);
-    finA.rotateZ(0.66);
-    finA.translate(0, 0, -0.0025);
+    // 3. Four crossed longitudinal flame fins (0, 45, 90, 135 deg) so blazing flames look thick & volumetric from chase cam
+    const makeFin = (rotZ) => {
+      const fin = new THREE.PlaneGeometry(0.00175, 0.0108, 1, 10);
+      fin.rotateX(Math.PI / 2);
+      fin.rotateZ(rotZ);
+      fin.translate(0, 0, -0.0054);
+      return fin;
+    };
+    const finA = makeFin(0.0);
+    const finB = makeFin(Math.PI * 0.25);
+    const finC = makeFin(Math.PI * 0.50);
+    const finD = makeFin(Math.PI * 0.75);
 
-    const finB = new THREE.PlaneGeometry(0.00145, 0.0050, 1, 6);
-    finB.rotateX(Math.PI / 2);
-    finB.rotateZ(-0.66);
-    finB.translate(0, 0, -0.0025);
-
-    // 4. Head-on nozzle bore glow disc at z = -0.00025 facing -Z (directly
-    // toward 1P Chase Cam!)
-    const nozzleDisc = new THREE.CircleGeometry(0.00074, 16);
-    nozzleDisc.rotateY(Math.PI);
-    nozzleDisc.translate(0, 0, -0.00025);
-
-    return {outerCone, innerCore, finA, finB, nozzleDisc};
+    return {outerCone, innerCore, finA, finB, finC, finD};
   }
   const sharedJetGeos = buildExhaustJetGeometry();
 
   const flameCones = [];
   const exhaustPipes = [];
   for (let i = 0; i < 2; i++) {
-    const ex = i === 0 ? -0.0022 : 0.0022;
+    const ex = i === 0 ? -0.00168 : 0.00168;
     const pipe = new THREE.Mesh(
       new THREE.CylinderGeometry(0.00056, 0.00062, 0.0032, 16),
       chromeMat
     );
-    pipe.rotation.x = Math.PI / 2 + 0.12;
-    pipe.position.set(ex, 0.00175, -0.0094);
+    pipe.rotation.x = Math.PI / 2 + 0.04;
+    pipe.position.set(ex, 0.00142, -0.0088);
     chassisGroup.add(pipe);
     exhaustPipes.push(pipe);
 
     const plumeGroup = new THREE.Group();
-    // Anchor cleanly at the rear bumper exhaust outlets so twin cyan/orange afterburner jets shoot back visibly
-    plumeGroup.position.set(ex, 0.00168, -0.0102);
-    plumeGroup.rotation.x = 0.14;
+    // Embedded FLUSH inside the rear diffuser exhaust outlets (zero floating gap!) shooting straight back
+    plumeGroup.position.set(ex, 0.00142, -0.0086);
+    plumeGroup.rotation.x = 0.02;
     plumeGroup.visible = false;
 
     const jetMat = createExhaustFlameMaterial(i * 2.15);
@@ -305,7 +315,8 @@ export function buildMicroKart() {
                  sharedJetGeos.innerCore,
                  sharedJetGeos.finA,
                  sharedJetGeos.finB,
-                 sharedJetGeos.nozzleDisc,
+                 sharedJetGeos.finC,
+                 sharedJetGeos.finD,
     ]) {
       const m = new THREE.Mesh(geo, jetMat);
       m.frustumCulled = false;
@@ -334,11 +345,11 @@ export function buildMicroKart() {
   tgCtx.fillRect(0, 0, 128, 128);
   const tailGlowTex = new THREE.CanvasTexture(tailGlowCanvas);
 
-  const tailGlowGeo = new THREE.PlaneGeometry(0.0036, 0.0022);
+  const tailGlowGeo = new THREE.PlaneGeometry(0.0026, 0.00095);
   const tailGlowMat = new THREE.MeshBasicMaterial({
     map: tailGlowTex,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
@@ -348,11 +359,11 @@ export function buildMicroKart() {
     polygonOffsetUnits: -4,
   });
 
-  const tailLampGeo = new THREE.BoxGeometry(0.0018, 0.00065, 0.00045);
+  const tailLampGeo = new THREE.BoxGeometry(0.0016, 0.00038, 0.00035);
   const tailLampMat = new THREE.MeshStandardMaterial({
     color: 0xff0a18,
     emissive: new THREE.Color(0xff0018),
-    emissiveIntensity: 1.4,
+    emissiveIntensity: 1.0,
     roughness: 0.12,
     metalness: 0.1,
     toneMapped: false,
@@ -360,16 +371,17 @@ export function buildMicroKart() {
 
   const tailLightGlowPlanes = [];
   const tailLampMeshes = [];
-  for (const tx of [-0.0031, 0.0031]) {
+  for (const tx of [-0.00335, 0.00335]) {
     const lampMesh = new THREE.Mesh(tailLampGeo, tailLampMat);
-    lampMesh.position.set(tx, 0.00285, -0.0096);
+    lampMesh.position.set(tx, 0.00385, -0.00925);
     lampMesh.castShadow = false;
     lampMesh.receiveShadow = false;
+    lampMesh.visible = false;
     chassisGroup.add(lampMesh);
     tailLampMeshes.push(lampMesh);
 
     const tailGlowPlane = new THREE.Mesh(tailGlowGeo, tailGlowMat);
-    tailGlowPlane.position.set(tx, 0.00285, -0.0099);
+    tailGlowPlane.position.set(tx, 0.00385, -0.00945);
     tailGlowPlane.rotation.y = Math.PI;
     tailGlowPlane.castShadow = false;
     tailGlowPlane.receiveShadow = false;
@@ -734,26 +746,6 @@ export function buildMicroKart() {
 
     updateWheels(dt, state.speed, steerAngle);
 
-    // Dynamic Braking Taillight Emissive & Rear Brake PointLight Response
-    const isBraking = Boolean(state.isBraking);
-    brakeVisualLerp = THREE.MathUtils.lerp(
-      brakeVisualLerp,
-      isBraking ? 1.0 : 0.0,
-      Math.min(1.0, dt * 18.0)
-    );
-    tailLampMat.emissiveIntensity = THREE.MathUtils.lerp(1.2, 3.6, brakeVisualLerp);
-    tailGlowMat.opacity = THREE.MathUtils.lerp(0.32, 0.85, brakeVisualLerp);
-    const haloScale = THREE.MathUtils.lerp(1.0, 1.32, brakeVisualLerp);
-    for (let i = 0; i < tailLightGlowPlanes.length; i++) {
-      tailLightGlowPlanes[i].scale.set(haloScale, haloScale, 1.0);
-    }
-    brakeTailLight.intensity = cockpitRoadOnly
-      ? 0.0
-      : THREE.MathUtils.lerp(0.0, 0.06, brakeVisualLerp);
-    if (attachedCosmoCar && attachedCosmoCar.setBraking) {
-      attachedCosmoCar.setBraking(isBraking);
-    }
-
     // Smoothly ramp twin forward headlight beams for Dawn, Sunset & Night driving
     currentHeadlightLevel = THREE.MathUtils.lerp(
       currentHeadlightLevel,
@@ -761,6 +753,40 @@ export function buildMicroKart() {
       Math.min(1.0, dt * 6.0)
     );
     applyHeadlightVisualState();
+
+    // Dynamic Day vs Night Braking Taillight Emissive & Rear Asphalt Red Reflection:
+    // - Daytime (currentHeadlightLevel < 0.25): running glow is 0.0 (off); braking/drifting triggers crisp upper brake strip glow (0.36) with minimal ground reflection.
+    // - Dawn/Sunset/Night (currentHeadlightLevel >= 0.25): running taillights stay on (0.28), and braking/drifting illuminates full bright (0.72) + rich red asphalt reflection!
+    const isBraking = Boolean(state.isBraking || state.isDrifting);
+    brakeVisualLerp = THREE.MathUtils.lerp(
+      brakeVisualLerp,
+      isBraking ? 1.0 : 0.0,
+      Math.min(1.0, dt * 18.0)
+    );
+    const nightFactor = THREE.MathUtils.clamp(currentHeadlightLevel, 0.0, 1.0);
+    const baseTailOpacity = nightFactor * 0.28;
+    const activeBrakeOpacity = THREE.MathUtils.lerp(0.36, 0.72, nightFactor);
+    tailLampMat.emissiveIntensity = THREE.MathUtils.lerp(
+      0.6 + nightFactor * 1.1,
+      2.4 + nightFactor * 1.4,
+      brakeVisualLerp
+    );
+    tailGlowMat.opacity = cockpitRoadOnly
+      ? 0.0
+      : THREE.MathUtils.lerp(baseTailOpacity, activeBrakeOpacity, brakeVisualLerp);
+    const haloScale = THREE.MathUtils.lerp(1.0, 1.18, brakeVisualLerp);
+    for (let i = 0; i < tailLightGlowPlanes.length; i++) {
+      tailLightGlowPlanes[i].visible = tailGlowMat.opacity > 0.02;
+      tailLightGlowPlanes[i].scale.set(haloScale, haloScale, 1.0);
+    }
+    const baseRoadRedLight = nightFactor * 0.022;
+    const activeRoadRedLight = THREE.MathUtils.lerp(0.014, 0.082, nightFactor);
+    brakeTailLight.intensity = cockpitRoadOnly
+      ? 0.0
+      : THREE.MathUtils.lerp(baseRoadRedLight, activeRoadRedLight, brakeVisualLerp);
+    if (attachedCosmoCar && attachedCosmoCar.setBraking) {
+      attachedCosmoCar.setBraking(isBraking);
+    }
 
     // 3. Apply drift slip-angle yaw + suspension roll/hop + terrain pitch + 360° Mid-Air Stunt Rotations to chassisGroup
     const spinT = state.spinoutTimer || 0.0;
@@ -826,13 +852,9 @@ export function buildMicroKart() {
     chassisGroup.rotation.z = smoothBodyRoll + stuntRoll;
     chassisGroup.rotation.x = smoothChassisPitch;
 
-    const idleBob =
-      !isIdleShowroom && Math.abs(state.speed) > 0.005
-        ? Math.sin(performance.now() * 0.055) * 0.00010
-        : 0.0;
     const landingSquashY = Math.sin(landingComp * Math.PI) * 0.00095;
     const springHeaveY = hasSpringSusp ? (state.suspHeave || 0.0) : (state.rumbleLift || 0.0);
-    chassisGroup.position.y = idleBob + springHeaveY - landingSquashY;
+    chassisGroup.position.y = springHeaveY - landingSquashY;
     const squashFactor = Math.sin(landingComp * Math.PI);
     chassisGroup.scale.set(
       1.0 + squashFactor * 0.055,
@@ -851,14 +873,24 @@ export function buildMicroKart() {
     }
 
     // 4. Volumetric Twin Nitro Exhaust Flames:
-    // Ignite dynamically with cyan/orange flickering afterburners ONLY while actively moving in RACE (never at 0 KM/H or idle showroom!)
+    // Ignite blazing supersonic cyan-amber (Nitro) or neon-magenta (Shockwave) afterburners
+    // directly out of the rear diffuser pipes ONLY while Nitro/Shockwave is firing!
     const absSpeed = Math.abs(state.speed || 0);
     const isMoving = absSpeed > 0.015 && !state.countdownLocked;
-    const isBoosting = !isIdleShowroom && isMoving && state.boostActive > 0;
     const isShockwave = !isIdleShowroom && isMoving && (state.shockwaveTimer || 0) > 0;
-    const isHighSpeed = !isIdleShowroom && absSpeed > 0.115 && !state.countdownLocked;
-    const showFlames = !isIdleShowroom && isMoving && (isBoosting || isHighSpeed);
+    const isBoosting = !isIdleShowroom && isMoving && ((state.boostActive || 0) > 0 || isShockwave);
+    const showFlames = !isIdleShowroom && isMoving && isBoosting;
     const tSec = performance.now() * 0.001;
+
+    // Detect fresh Nitro ignition edge for explosive afterburner shock-kick & backfire sparks
+    const wasBoostingPrev = Boolean(kartRoot.userData._wasBoostingPrev);
+    if (showFlames && !wasBoostingPrev) {
+      kartRoot.userData._nitroKickTimer = 0.24;
+    }
+    kartRoot.userData._wasBoostingPrev = showFlames;
+    const nitroKickTimer = Math.max(0.0, (kartRoot.userData._nitroKickTimer || 0.0) - dt);
+    kartRoot.userData._nitroKickTimer = nitroKickTimer;
+    const kickPop = nitroKickTimer > 0 ? (nitroKickTimer / 0.24) * 0.48 : 0.0;
 
     for (const pGroup of flameCones) {
       pGroup.visible = showFlames && !cockpitRoadOnly;
@@ -866,47 +898,57 @@ export function buildMicroKart() {
       const pIdx = pGroup.userData.pipeIndex || 0;
       const phase = pIdx * 1.85;
       const crackle =
-        0.82 +
-        0.18 * Math.sin(tSec * 58.0 + phase) +
-        0.12 * Math.cos(tSec * 93.0 - phase * 1.4);
+        0.88 +
+        0.24 * Math.sin(tSec * 74.0 + phase) +
+        0.16 * Math.cos(tSec * 118.0 - phase * 1.4);
       const rScale =
-        (isShockwave ? 1.24 : isBoosting ? 1.08 : 0.62) + 0.08 * Math.sin(tSec * 44.0 + phase);
+        (isShockwave ? 1.56 : 1.32) + kickPop * 0.45 + 0.14 * Math.sin(tSec * 58.0 + phase);
       const zScale = isShockwave
-        ? Math.max(1.05, 1.32 + 0.30 * crackle)
-        : isBoosting
-          ? Math.max(0.85, 1.12 + 0.28 * crackle)
-          : Math.max(0.28, 0.38 + 0.14 * crackle);
+        ? Math.max(1.42, 1.65 + kickPop * 0.65 + 0.38 * crackle)
+        : Math.max(1.18, 1.38 + kickPop * 0.55 + 0.34 * crackle);
       pGroup.scale.set(rScale, rScale, zScale);
       if (pGroup.userData.jetMat) {
         pGroup.userData.jetMat.uniforms.uTime.value = tSec;
-        pGroup.userData.jetMat.uniforms.uBoostMix.value = isBoosting ? 1.0 : 0.12;
+        pGroup.userData.jetMat.uniforms.uBoostMix.value = 1.0;
+        if (pGroup.userData.jetMat.uniforms.uShockwaveMix) {
+          pGroup.userData.jetMat.uniforms.uShockwaveMix.value = isShockwave ? 1.0 : 0.0;
+        }
         pGroup.userData.jetMat.uniforms.uIntensity.value = isShockwave
-          ? Math.min(1.55, 1.28 * crackle)
-          : isBoosting
-            ? Math.min(1.38, 1.10 * crackle)
-            : Math.min(0.60, 0.40 * crackle);
+          ? Math.min(1.95, (1.55 + kickPop * 0.5) * crackle)
+          : Math.min(1.75, (1.38 + kickPop * 0.45) * crackle);
       }
     }
 
-    // 5. Emit & step subtle hot-metal sparks ONLY on genuine car/wall impacts
-    // (No floating cartoon particles during Nitro boosts — exhaust uses volumetric tailpipe flames only)
+    // 5. Emit & step hot-metal sparks on genuine car/wall impacts AND fresh Nitro afterburner ignition
     const kScale = kartRoot.scale.x || 0.58;
     sparkMat.uniforms.uSparkScale.value = kScale;
 
     const isSpinOrImpact = !isIdleShowroom && (state.carImpactTimer || 0) > 0;
-    const isEmitting = !isIdleShowroom && !state.countdownLocked && isSpinOrImpact;
-    const emitCount = isEmitting ? 5 : 0;
+    const isNitroBackfire = showFlames && nitroKickTimer > 0.12;
+    const isEmitting = !isIdleShowroom && !state.countdownLocked && (isSpinOrImpact || isNitroBackfire);
+    const emitCount = isSpinOrImpact ? 5 : isNitroBackfire ? 4 : 0;
 
     if (driftSmokeMesh.visible) {
       driftSmokeMesh.visible = false;
     }
 
-    // Flicker warm orange firelight onto the roadbed when impact sparks or exhaust boost are active
+    // Dynamic Nitro/Shockwave road reflection glow beneath the roaring exhaust flames
     if (fireLightPreviewTimer > 0) {
       fireLightPreviewTimer = Math.max(0.0, fireLightPreviewTimer - dt);
     }
     const showFireLight = isEmitting || isBoosting || fireLightPreviewTimer > 0;
-    const baseFireIntensity = 0.05 + Math.random() * 0.03;
+    if (isShockwave) {
+      sparkFireLight.color.setHex(0xe879f9);
+    } else if (isBoosting) {
+      sparkFireLight.color.setHex(0x38bdf8);
+    } else {
+      sparkFireLight.color.setHex(0xff7a18);
+    }
+    const baseFireIntensity = isShockwave
+      ? 0.34 + kickPop * 0.25 + Math.random() * 0.10
+      : isBoosting
+        ? 0.26 + kickPop * 0.22 + Math.random() * 0.08
+        : 0.05 + Math.random() * 0.03;
     sparkFireLight.intensity = showFireLight
       ? baseFireIntensity * fireLightMultiplier
       : THREE.MathUtils.lerp(sparkFireLight.intensity, 0.0, Math.min(1, dt * 12));

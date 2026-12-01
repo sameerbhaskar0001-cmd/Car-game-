@@ -28,8 +28,9 @@ export function buildGoldenHourAtmosphere(scene) {
   atmosphereGroup.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xfffdf8, 0.85 * defaultSunScale);
-  // Dynamic car-following sun shadow frustum (~44m x 44m bounds at 2048px PCFSoftShadowMap)
-  const SUN_SHADOW_HALF_EXTENT = 0.048;
+  const DEFAULT_SUN_SHADOW_HALF_EXTENT = 0.048;
+  const DRIFT_SUN_SHADOW_HALF_EXTENT = 0.165;
+  let _activeShadowHalfExtent = DEFAULT_SUN_SHADOW_HALF_EXTENT;
   const SUN_SHADOW_MAP_SIZE = 2048;
   sunLight.position.set(0.32, 0.78, -0.44);
   sunLight.castShadow = true;
@@ -37,16 +38,45 @@ export function buildGoldenHourAtmosphere(scene) {
   sunLight.shadow.mapSize.height = SUN_SHADOW_MAP_SIZE;
   sunLight.shadow.camera.near = 0.05;
   sunLight.shadow.camera.far = 0.95;
-  sunLight.shadow.camera.left = -SUN_SHADOW_HALF_EXTENT;
-  sunLight.shadow.camera.right = SUN_SHADOW_HALF_EXTENT;
-  sunLight.shadow.camera.top = SUN_SHADOW_HALF_EXTENT;
-  sunLight.shadow.camera.bottom = -SUN_SHADOW_HALF_EXTENT;
+  sunLight.shadow.camera.left = -_activeShadowHalfExtent;
+  sunLight.shadow.camera.right = _activeShadowHalfExtent;
+  sunLight.shadow.camera.top = _activeShadowHalfExtent;
+  sunLight.shadow.camera.bottom = -_activeShadowHalfExtent;
   sunLight.shadow.bias = -0.00018;
   sunLight.shadow.normalBias = 0.00055;
   sunLight.shadow.radius = 2.0;
   sunLight.shadow.autoUpdate = true;
   sunLight.shadow.needsUpdate = true;
   sunLight.visible = defaultSunScale > 0.005;
+
+  function setSunShadowExtent(
+    halfExtent,
+    bias = -0.00018,
+    normalBias = 0.00055,
+    near = 0.05,
+    far = 0.95,
+    radius = 2.0
+  ) {
+    if (
+      Math.abs(_activeShadowHalfExtent - halfExtent) < 1e-6 &&
+      Math.abs(sunLight.shadow.bias - bias) < 1e-7 &&
+      Math.abs(sunLight.shadow.normalBias - normalBias) < 1e-7
+    ) {
+      return;
+    }
+    _activeShadowHalfExtent = halfExtent;
+    sunLight.shadow.camera.near = near;
+    sunLight.shadow.camera.far = far;
+    sunLight.shadow.camera.left = -halfExtent;
+    sunLight.shadow.camera.right = halfExtent;
+    sunLight.shadow.camera.top = halfExtent;
+    sunLight.shadow.camera.bottom = -halfExtent;
+    sunLight.shadow.camera.updateProjectionMatrix();
+    sunLight.shadow.bias = bias;
+    sunLight.shadow.normalBias = normalBias;
+    sunLight.shadow.radius = radius;
+    sunLight.shadow.needsUpdate = true;
+  }
   atmosphereGroup.add(sunLight);
   atmosphereGroup.add(sunLight.target);
 
@@ -612,6 +642,8 @@ export function buildGoldenHourAtmosphere(scene) {
   const _worldUp = new THREE.Vector3(0, 1, 0);
   let _lastAppliedMapId = null;
   let _lastAppliedShowroom = null;
+  let _lastAppliedTod = null;
+  let _lastAppliedSeason = null;
   let _hasSnappedOutdoor = false;
 
   /**
@@ -623,8 +655,9 @@ export function buildGoldenHourAtmosphere(scene) {
 
     _shadowAnchor.copy(focusPos);
     if (forwardDir) {
-      // Shift ~7m ahead of the car so upcoming road, barriers, and trees stay inside the tight shadow box
-      _shadowAnchor.addScaledVector(forwardDir, 0.015);
+      // Shift ahead of the car so upcoming road, guardrails, banners, flags, and trees stay inside the shadow box
+      const forwardLead = _lastAppliedMapId === 'drift' ? 0.036 : 0.015;
+      _shadowAnchor.addScaledVector(forwardDir, forwardLead);
     }
 
     // Build stable orthonormal light basis and snap anchor to exact shadow texel grid
@@ -636,7 +669,7 @@ export function buildGoldenHourAtmosphere(scene) {
     }
     _shadowLightUp.crossVectors(_sunDirection, _shadowLightRight).normalize();
 
-    const texelWorldSize = (SUN_SHADOW_HALF_EXTENT * 2.0) / SUN_SHADOW_MAP_SIZE;
+    const texelWorldSize = (_activeShadowHalfExtent * 2.0) / SUN_SHADOW_MAP_SIZE;
     const rx = _shadowAnchor.dot(_shadowLightRight);
     const ry = _shadowAnchor.dot(_shadowLightUp);
     const rz = _shadowAnchor.dot(_sunDirection);
@@ -651,7 +684,7 @@ export function buildGoldenHourAtmosphere(scene) {
       .addScaledVector(_sunDirection, rz);
 
     sunLight.target.position.copy(_shadowAnchor);
-    sunLight.position.copy(_shadowAnchor).addScaledVector(_sunDirection, 0.42);
+    sunLight.position.copy(_shadowAnchor).addScaledVector(_sunDirection, 0.52);
     sunLight.target.updateMatrixWorld();
     sunLight.updateMatrixWorld();
   }
@@ -734,96 +767,123 @@ export function buildGoldenHourAtmosphere(scene) {
       snapImmediate ||
       !_hasSnappedOutdoor ||
       _lastAppliedShowroom === true ||
-      _lastAppliedMapId !== mapId;
+      _lastAppliedMapId !== mapId ||
+      _lastAppliedTod !== safeTod ||
+      _lastAppliedSeason !== safeSeason;
     _lastAppliedShowroom = false;
     _lastAppliedMapId = mapId;
+    _lastAppliedTod = safeTod;
+    _lastAppliedSeason = safeSeason;
     _hasSnappedOutdoor = true;
 
     const blendT = shouldSnap ? 1.0 : 1.0 - Math.exp(-Math.min(Math.max(dt, 0.001), 0.1) * 4.4);
 
+    const isDriftGlb = mapId === 'drift';
+    setSunShadowExtent(
+      isDriftGlb ? DRIFT_SUN_SHADOW_HALF_EXTENT : DEFAULT_SUN_SHADOW_HALF_EXTENT,
+      isDriftGlb ? -0.00010 : -0.00018,
+      isDriftGlb ? 0.00022 : 0.00055,
+      isDriftGlb ? 0.12 : 0.05,
+      isDriftGlb ? 0.96 : 0.95,
+      isDriftGlb ? 1.6 : 2.0
+    );
+
     let baseSunInt = 2.15;
     let baseHemiInt = 0.54;
-    // Calibrated strictly for 0.0022 micro-scale (1.55 density) so distant rolling hills dissolve seamlessly into horizon mist
-    let baseFogDensity = 1.55;
-    let baseExposure = 0.96;
-    let baseEnvInt = 0.66;
+    // Calibrated strictly for 0.0022 micro-scale (1.55 density) on procedural worlds,
+    // and ultra-clear (0.08 density) on drift GLB for crisp Sketchfab Model-Previewer PBR realism!
+    let baseFogDensity = isDriftGlb ? 0.08 : 1.55;
+    let baseExposure = isDriftGlb ? 0.96 : 0.96;
+    let baseEnvInt = isDriftGlb ? 0.54 : 0.66;
 
     if (safeTod === 'dawn') {
       _targetSunCol.setHex(0xffd29e);
-      baseSunInt = 1.42;
-      _sunDirection.set(-0.78, 0.20, -0.59).normalize();
-      _targetHemiSky.setHex(0x88aac7);
-      _targetHemiGround.setHex(0x2d3a46);
-      baseHemiInt = 0.50;
-      baseFogDensity = 1.62;
-      baseExposure = 0.92;
-      baseEnvInt = 0.52;
+      baseSunInt = isDriftGlb ? 1.95 : 1.42;
+      _sunDirection.set(-0.78, 0.24, -0.58).normalize();
+      _targetHemiSky.setHex(isDriftGlb ? 0x9ab8d4 : 0x88aac7);
+      _targetHemiGround.setHex(isDriftGlb ? 0x353f32 : 0x2d3a46);
+      baseHemiInt = isDriftGlb ? 0.42 : 0.50;
+      baseFogDensity = isDriftGlb ? 0.11 : 1.62;
+      baseExposure = isDriftGlb ? 0.94 : 0.92;
+      baseEnvInt = isDriftGlb ? 0.48 : 0.52;
     } else if (safeTod === 'sunset') {
       _targetSunCol.setHex(0xffb470);
-      baseSunInt = 1.92;
-      _sunDirection.set(-0.84, 0.16, 0.52).normalize();
-      _targetHemiSky.setHex(0xc97b8e);
-      _targetHemiGround.setHex(0x362822);
-      baseHemiInt = 0.48;
-      baseFogDensity = 1.58;
-      baseExposure = 0.94;
-      baseEnvInt = 0.58;
+      baseSunInt = isDriftGlb ? 2.25 : 1.92;
+      _sunDirection.set(-0.82, 0.22, 0.53).normalize();
+      _targetHemiSky.setHex(isDriftGlb ? 0xca8b98 : 0xc97b8e);
+      _targetHemiGround.setHex(isDriftGlb ? 0x3d3227 : 0x362822);
+      baseHemiInt = isDriftGlb ? 0.42 : 0.48;
+      baseFogDensity = isDriftGlb ? 0.11 : 1.58;
+      baseExposure = isDriftGlb ? 0.95 : 0.94;
+      baseEnvInt = isDriftGlb ? 0.50 : 0.58;
     } else if (safeTod === 'night') {
-      _targetSunCol.setHex(0x7ca0e0);
-      baseSunInt = 0.34;
+      _targetSunCol.setHex(0x8bb0ee);
+      baseSunInt = isDriftGlb ? 0.52 : 0.34;
       _sunDirection.set(0.35, 0.52, -0.78).normalize();
-      _targetHemiSky.setHex(0x1a335e);
-      _targetHemiGround.setHex(0x070d1a);
-      baseHemiInt = 0.26;
-      baseFogDensity = 1.68;
-      baseExposure = 0.90;
-      baseEnvInt = 0.28;
+      _targetHemiSky.setHex(isDriftGlb ? 0x223c6b : 0x1a335e);
+      _targetHemiGround.setHex(isDriftGlb ? 0x0e1520 : 0x070d1a);
+      baseHemiInt = isDriftGlb ? 0.32 : 0.26;
+      baseFogDensity = isDriftGlb ? 0.18 : 1.68;
+      baseExposure = isDriftGlb ? 0.92 : 0.90;
+      baseEnvInt = isDriftGlb ? 0.32 : 0.22;
     } else {
-      // 'day': Crisp slowroads.io natural daylight with 1.55 FogExp2 atmospheric horizon mist
-      _targetSunCol.setHex(0xfffaf0);
-      baseSunInt = 2.18;
-      _sunDirection.set(0.42, 0.76, -0.48).normalize();
-      _targetHemiSky.setHex(0xafd2ec);
-      _targetHemiGround.setHex(0x3e4c36);
-      baseHemiInt = 0.56;
-      baseFogDensity = 1.55;
-      baseExposure = 0.96;
-      baseEnvInt = 0.68;
+      // 'day': Sketchfab Model-Previewer angled afternoon sunlight on drift GLB casting long tree & guardrail shadows!
+      _targetSunCol.setHex(isDriftGlb ? 0xfff5e4 : 0xfffaf0);
+      baseSunInt = isDriftGlb ? 2.42 : 2.18;
+      _sunDirection.set(
+        isDriftGlb ? -0.62 : 0.42,
+        isDriftGlb ? 0.46 : 0.76,
+        isDriftGlb ? 0.63 : -0.48
+      ).normalize();
+      _targetHemiSky.setHex(isDriftGlb ? 0x95bee4 : 0xafd2ec);
+      _targetHemiGround.setHex(isDriftGlb ? 0x313928 : 0x3e4c36);
+      baseHemiInt = isDriftGlb ? 0.42 : 0.56;
+      baseFogDensity = isDriftGlb ? 0.08 : 1.55;
+      baseExposure = isDriftGlb ? 0.96 : 0.96;
+      baseEnvInt = isDriftGlb ? 0.54 : 0.68;
     }
 
-    // Lock FogExp2 & scene background 1:1 to SlowRoadsSkyDome uHorizonColor (pixel-exact horizon dissolution!)
-    computeSlowRoadsHorizonColor(safeTod, safeSeason, _targetFogCol);
+    // Lock FogExp2 & scene background to the active sky horizon color
+    if (isDriftGlb) {
+      if (safeTod === 'dawn') _targetFogCol.setHex(0xf4c89b);
+      else if (safeTod === 'sunset') _targetFogCol.setHex(0xf4a66a);
+      else if (safeTod === 'night') _targetFogCol.setHex(0x13223d);
+      else _targetFogCol.setHex(0xd4e6f5);
+    } else {
+      computeSlowRoadsHorizonColor(safeTod, safeSeason, _targetFogCol);
+    }
     _targetBgCol.copy(_targetFogCol);
 
-    if (safeTod !== 'night' && safeSeason === 'winter') {
+    if (!isDriftGlb && safeTod !== 'night' && safeSeason === 'winter') {
       _targetHemiGround.setHex(0x8fa0b0);
       baseFogDensity = Math.min(1.74, baseFogDensity + 0.08);
     }
 
     if (shouldSnap) {
-      sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.42);
+      sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.52);
     }
 
-    // Apply optional rain/mist weather modifiers on top of Time-of-Day + Season
-    if (wMod.sunTintMix > 0) {
+    // Apply optional rain/mist weather modifiers on top of Time-of-Day + Season (skip warm dust tints at night!)
+    if (wMod.sunTintMix > 0 && safeTod !== 'night') {
       _tintScratch.setHex(wMod.sunTint);
       _targetSunCol.lerp(_tintScratch, wMod.sunTintMix);
     }
-    if (wMod.fogMix > 0) {
+    if (wMod.fogMix > 0 && safeTod !== 'night') {
       _tintScratch.setHex(wMod.fogTint);
-      const nightScale = safeTod === 'night' ? 0.35 : 0.72;
-      _targetFogCol.lerp(_tintScratch, wMod.fogMix * nightScale);
-      _targetBgCol.lerp(_tintScratch, wMod.fogMix * nightScale);
+      _targetFogCol.lerp(_tintScratch, wMod.fogMix * (isDriftGlb ? 0.40 : 0.72));
+      _targetBgCol.lerp(_tintScratch, wMod.fogMix * (isDriftGlb ? 0.40 : 0.72));
     }
 
     const targetSunInt = baseSunInt * wMod.sunIntensityMult;
-    const targetFogDensity = THREE.MathUtils.clamp(
-      baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 1.4,
-      1.35,
-      2.35
-    );
+    const targetFogDensity = isDriftGlb
+      ? THREE.MathUtils.clamp(baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 0.25, 0.06, 0.45)
+      : THREE.MathUtils.clamp(baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 1.4, 1.35, 2.35);
     const targetEnvInt = baseEnvInt * wMod.envIntensityMult;
-    const targetExposure = THREE.MathUtils.clamp(baseExposure + wMod.exposureOffset, 0.78, 1.05);
+    const targetExposure = THREE.MathUtils.clamp(
+      baseExposure + wMod.exposureOffset,
+      0.78,
+      isDriftGlb ? 1.04 : 1.05
+    );
 
     sunLight.color.lerp(_targetSunCol, blendT);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunInt, blendT);

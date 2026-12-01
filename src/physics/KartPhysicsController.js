@@ -19,6 +19,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
   let smoothRights = [];
   let smoothBanks = [];
   let smoothHalfWidths = [];
+  let smoothLeftWidths = [];
+  let smoothRightWidths = [];
+  let sampleHasRailLeft = [];
+  let sampleHasRailRight = [];
+  let isCustomDriftGlbTrack = false;
   let smoothRacingOffsets = [];
   let smoothRacingFactors = [];
   let rawCurvatures = new Float32Array(0);
@@ -49,6 +54,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     smoothRights = samples.map((s) => new THREE.Vector3().fromArray(s.right).normalize());
     smoothBanks = samples.map((s) => s.bank_deg || 0);
     smoothHalfWidths = samples.map((s) => s.half_width_m || 0.01705);
+    smoothLeftWidths = samples.map((s) => s.left_width_m || s.half_width_m || 0.01705);
+    smoothRightWidths = samples.map((s) => s.right_width_m || s.half_width_m || 0.01705);
+    sampleHasRailLeft = samples.map((s) => s.has_rail_left !== false);
+    sampleHasRailRight = samples.map((s) => s.has_rail_right !== false);
+    isCustomDriftGlbTrack = Boolean(samples[0] && samples[0].is_drift_glb);
     smoothRacingOffsets = samples.map((s) => s.racing_line_offset_m || 0.0);
     smoothRacingFactors = samples.map((s) => s.racing_line_speed_factor || 1.0);
 
@@ -129,6 +139,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     normal: new THREE.Vector3(),
     bankDeg: 0,
     halfWidth: 0.01705,
+    leftWidth: 0.01705,
+    rightWidth: 0.01705,
+    hasRailLeft: true,
+    hasRailRight: true,
     racingLineOffset: 0.0,
     racingLineSpeedFactor: 1.0,
     signedCurvature: 0,
@@ -143,6 +157,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     normal: new THREE.Vector3(),
     bankDeg: 0,
     halfWidth: 0.01705,
+    leftWidth: 0.01705,
+    rightWidth: 0.01705,
+    hasRailLeft: true,
+    hasRailRight: true,
     racingLineOffset: 0.0,
     racingLineSpeedFactor: 1.0,
     signedCurvature: 0,
@@ -157,6 +175,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     normal: new THREE.Vector3(),
     bankDeg: 0,
     halfWidth: 0.01705,
+    leftWidth: 0.01705,
+    rightWidth: 0.01705,
+    hasRailLeft: true,
+    hasRailRight: true,
     racingLineOffset: 0.0,
     racingLineSpeedFactor: 1.0,
     signedCurvature: 0,
@@ -204,6 +226,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     );
     const bankDeg = THREE.MathUtils.lerp(smoothBanks[i0], smoothBanks[i1], alpha);
     const halfWidth = THREE.MathUtils.lerp(smoothHalfWidths[i0], smoothHalfWidths[i1], alpha);
+    const leftWidth = THREE.MathUtils.lerp(smoothLeftWidths[i0], smoothLeftWidths[i1], alpha);
+    const rightWidth = THREE.MathUtils.lerp(smoothRightWidths[i0], smoothRightWidths[i1], alpha);
     const racingLineOffset = THREE.MathUtils.lerp(
       smoothRacingOffsets[i0],
       smoothRacingOffsets[i1],
@@ -219,6 +243,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     out.sector = s0.sector;
     out.bankDeg = bankDeg;
     out.halfWidth = halfWidth;
+    out.leftWidth = leftWidth;
+    out.rightWidth = rightWidth;
+    out.hasRailLeft = sampleHasRailLeft[i0];
+    out.hasRailRight = sampleHasRailRight[i0];
     out.racingLineOffset = racingLineOffset;
     out.racingLineSpeedFactor = racingLineSpeedFactor;
     out.signedCurvature = signedCurvature;
@@ -379,10 +407,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     );
   }
 
-  function computeRailZone(latOffset, halfW = 0.02387) {
-    // Inset rail limit by the car body half-width (~0.0044) so outer fenders never cross 3D guardrails
-    const railLim = Math.max(0.0055, halfW - 0.0044);
-    const curbLim = Math.max(0.0040, halfW - 0.0058);
+  function computeRailZone(latOffset, leftW = 0.02387, rightW = 0.02387) {
+    const sideW = latOffset >= 0 ? rightW : leftW;
+    const railInset = isCustomDriftGlbTrack ? 0.0011 : 0.0044;
+    const curbInset = isCustomDriftGlbTrack ? 0.0024 : 0.0058;
+    const railLim = Math.max(0.0055, sideW - railInset);
+    const curbLim = Math.max(0.0040, sideW - curbInset);
     if (latOffset <= -railLim) return 'L-RAIL';
     if (latOffset >= railLim) return 'R-RAIL';
     if (latOffset <= -curbLim) return 'L-CURB';
@@ -400,15 +430,19 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     const aheadFrame = sampleTrackAtArcLength(state.s + wheelBaseHalf, _nextSampleOut);
     const rearFrame = sampleTrackAtArcLength(state.s - wheelBaseHalf, _rearSampleOut);
     const halfW = newFrame.halfWidth || 0.02387;
+    const leftW = newFrame.leftWidth || halfW;
+    const rightW = newFrame.rightWidth || halfW;
     state.sector = newFrame.sector;
     state.bankDeg = newFrame.bankDeg;
     state.halfWidth = halfW;
+    state.leftWidth = leftW;
+    state.rightWidth = rightW;
     state.slope = newFrame.slope;
     state.curvature = Math.abs(newFrame.signedCurvature);
     state.signedCurvature = newFrame.signedCurvature;
-    state.distToLeftRailMm = (state.lateralOffset - -halfW) * 1000;
-    state.distToRightRailMm = (halfW - state.lateralOffset) * 1000;
-    state.railZone = computeRailZone(state.lateralOffset, halfW);
+    state.distToLeftRailMm = (state.lateralOffset - -leftW) * 1000;
+    state.distToRightRailMm = (rightW - state.lateralOffset) * 1000;
+    state.railZone = computeRailZone(state.lateralOffset, leftW, rightW);
     state.activeKeysStr = computeActiveKeysStr();
 
     // Sample exact 3D road surface contact plane across front and rear axles at current lateralOffset
@@ -458,7 +492,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.curbRumble > 0
         ? Math.abs(Math.sin(state.s * 620.0)) * 0.00024 * state.curbRumble
         : 0.0;
-    const jumpLift = Math.min(0.0068, Math.max(0.0, state.hopHeight || 0.0));
+    const jumpLift = Math.min(0.0110, Math.max(0.0, state.hopHeight || 0.0));
 
     // 0.00015 matches the beveled asphalt road crown (0.00016) with slight tire contact patch compression
     // so all 4 tires sit grounded directly on the road surface with zero floating gap
@@ -669,16 +703,15 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.shockwaveTimer = 2.35;
         state.boostActive = Math.max(state.boostActive, 2.35);
         state.boostCharge = Math.max(0.0, state.boostCharge - 0.55);
-        state.speed = Math.max(state.speed, 0.228 * state.topSpeedMultiplier);
-        state.cameraShake = Math.max(state.cameraShake || 0.0, 0.85);
-        setActionBanner('⚡ SHOCKWAVE NITRO!', '#e879f9', 1.5);
+        // Smooth turbo surge instead of instant velocity teleport (prevents forward/back lunge!)
+        const nitroCap = (state.isDrifting ? 0.182 : 0.210) * state.topSpeedMultiplier;
+        state.speed = Math.max(state.speed, Math.min(state.speed + 0.018, nitroCap));
+        state.cameraShake = Math.max(state.cameraShake || 0.0, 0.28);
       } else {
-        const boostDur = Math.max(1.15, state.boostCharge * 1.75);
+        const boostDur = Math.max(1.25, state.boostCharge * 1.85);
         state.boostActive = Math.max(state.boostActive, boostDur);
         state.boostCharge = Math.max(0.0, state.boostCharge - 0.30);
-        if (state.speed < 0.15) {
-          state.speed = 0.188 * state.topSpeedMultiplier;
-        }
+        state.speed = Math.max(state.speed, Math.min(state.speed + 0.015, 0.195 * state.topSpeedMultiplier));
       }
       return true;
     }
@@ -751,12 +784,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.activeKeysStr = computeActiveKeysStr();
     state.signedCurvature = frame.signedCurvature;
 
-    // Calibrated Asphalt-style high-velocity pacing (145-230+ KM/H feel)
-    const manualMaxSpeed = 0.165 * state.topSpeedMultiplier;
-    const boostMaxSpeed = 0.228 * state.topSpeedMultiplier;
-    const autopilotCruiseSpeed = 0.145 * state.topSpeedMultiplier;
-    // Punchy arcade launch & corner-exit acceleration
-    const manualAccel = 0.138 * (state.accelMultiplier || 1.0);
+    // Calibrated Heavy Supercar Pacing:
+    // Commanding normal cruise (~215 km/h) + smooth twin-turbo Nitro surge (~268 km/h) with zero elastic yo-yo!
+    const manualMaxSpeed = 0.184 * state.topSpeedMultiplier;
+    const boostMaxSpeed = 0.232 * state.topSpeedMultiplier;
+    const autopilotCruiseSpeed = 0.152 * state.topSpeedMultiplier;
+    // Heavy torque-rich launch & progressive high-gear pull
+    const manualAccel = 0.132 * (state.accelMultiplier || 1.0);
 
     if (state.railHitCooldown > 0) {
       state.railHitCooldown = Math.max(0.0, state.railHitCooldown - clampedDt);
@@ -943,22 +977,30 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.speed += (autoAccel + gravitySlopeAccel) * clampedDt;
       state.speed = THREE.MathUtils.clamp(state.speed, 0.0, boostMaxSpeed);
     } else {
-      // Manual mode: Punchy Arcade Acceleration, Shockwave Surge & Slipstream Pull
+      // Manual mode: Punchy Arcade Acceleration, Realistic Drift Tire-Scrub Slowdown & Option B Mid-Drift Boost Cap
       const dynamicManualTopFactor = THREE.MathUtils.clamp(
         1.0 + slopeSpeedDelta * 0.35,
         0.92,
         1.10
       );
-      const shockwaveBonus = state.shockwaveTimer > 0 ? 1.16 : 1.05;
-      const slipstreamBonus = state.slipstreamTimer > 0 ? 1.07 : 1.0;
-      const driftSpeedFactor = state.isDrifting ? 0.96 : 1.0;
+      const shockwaveBonus = state.shockwaveTimer > 0 ? 1.12 : 1.03;
+      const slipstreamBonus = state.slipstreamTimer > 0 ? 1.06 : 1.0;
+      // Option B (NFS-Style):
+      // - Normal drift scrubs ~17.5% speed via lateral tire friction (e.g. 188 km/h -> ~154 km/h) so corners carve cleanly.
+      // - Hitting an Accelerator Pad or Nitro while drifting keeps the car in the drift with a controlled mid-drift cap (~206 km/h),
+      //   and unleashes full 245-254 km/h speed as soon as you straighten out on corner exit!
+      const driftSpeedFactor = state.isDrifting
+        ? state.boostActive > 0
+          ? 0.805
+          : 0.825
+        : 1.0;
       const currentManualMaxSpeed =
         (state.boostActive > 0 ? boostMaxSpeed * shockwaveBonus : manualMaxSpeed * slipstreamBonus) *
         dynamicManualTopFactor *
         driftSpeedFactor;
       if (throttle === 0 && state.boostActive <= 0.0) {
-        // Gentle coasting friction so lifting thumb briefly to tap Powerup/Nitro preserves momentum
-        const coastDecel = (0.09 + Math.abs(state.speed) * 0.38) * clampedDt;
+        // Heavy momentum coasting friction (feels like 1,500 kg rolling mass, not an instant brake!)
+        const coastDecel = (0.065 + Math.abs(state.speed) * 0.28) * clampedDt;
         if (Math.abs(state.speed) <= coastDecel) {
           state.speed = 0.0;
         } else {
@@ -976,23 +1018,33 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
           const lowToMidRamp = THREE.MathUtils.smoothstep(normSpeed, 0.0, 0.45);
           const highEndTaper = THREE.MathUtils.smoothstep(normSpeed, 0.82, 1.08);
-          const progressiveCurveFactor = 0.96 + 0.18 * lowToMidRamp - 0.12 * highEndTaper;
+          const progressiveCurveFactor = 0.94 + 0.16 * lowToMidRamp - 0.14 * highEndTaper;
 
           let baseEngine =
-            (state.boostActive > 0 ? 0.26 : manualAccel * progressiveCurveFactor) * effThrottle;
+            (state.boostActive > 0
+              ? state.isDrifting
+                ? 0.145
+                : 0.215
+              : manualAccel * progressiveCurveFactor) * effThrottle;
 
           // Strong hill-assist torque on inclines so the car climbs hills effortlessly
           if (frame.slope > 0) {
-            baseEngine = Math.max(baseEngine, Math.abs(gravitySlopeAccel) + 0.11);
+            baseEngine = Math.max(baseEngine, Math.abs(gravitySlopeAccel) + 0.10);
           }
 
-          engineAccel = state.speed < -0.008 ? 0.95 * effThrottle : baseEngine;
-          state.speed += (engineAccel + gravitySlopeAccel) * clampedDt;
           if (state.speed > currentManualMaxSpeed) {
+            // Smooth tire-scrub deceleration when entering a drift (rate 2.25) or aerodynamic post-boost bleed-off (rate 1.15)
+            const bleedRate = state.isDrifting ? 2.25 : 1.15;
             state.speed = THREE.MathUtils.lerp(
               state.speed,
               currentManualMaxSpeed,
-              1.0 - Math.exp(-7.5 * clampedDt)
+              1.0 - Math.exp(-bleedRate * clampedDt)
+            );
+          } else {
+            engineAccel = state.speed < -0.008 ? 0.90 * effThrottle : baseEngine;
+            state.speed = Math.min(
+              currentManualMaxSpeed,
+              state.speed + (engineAccel + gravitySlopeAccel) * clampedDt
             );
           }
         } else if (throttle < 0) {
@@ -1037,12 +1089,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       const speedRatio = THREE.MathUtils.clamp(Math.abs(state.speed) / manualMaxSpeed, 0.0, 1.35);
       const isOnStraightaway = Math.abs(frame.signedCurvature) < 0.16;
 
-      const highSpeedFactor = THREE.MathUtils.smoothstep(speedRatio, 0.50, 1.05);
-      // Heavy progressive steering weight: smooth turn-in bite without twitchy jitter
+      const highSpeedFactor = THREE.MathUtils.smoothstep(speedRatio, 0.45, 1.05);
+      // Heavy hydraulic supercar steering rack: progressive front-axle bite, zero twitchy RC snap!
       const steerInputRate =
         turnRight !== 0
-          ? THREE.MathUtils.lerp(9.8, isOnStraightaway ? 7.6 : 8.6, highSpeedFactor)
-          : 11.5;
+          ? THREE.MathUtils.lerp(7.6, isOnStraightaway ? 5.8 : 6.8, highSpeedFactor)
+          : 9.2;
 
       state.steerSmooth = THREE.MathUtils.lerp(
         state.steerSmooth,
@@ -1050,22 +1102,23 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         1.0 - Math.exp(-steerInputRate * clampedDt)
       );
 
-      const steerSpeedFactor = THREE.MathUtils.clamp(Math.abs(state.speed) / 0.075, 0.38, 1.0);
+      const steerSpeedFactor = THREE.MathUtils.clamp(Math.abs(state.speed) / 0.080, 0.35, 1.0);
       const handlingBoost = state.handlingMultiplier || 1.0;
 
-      // High lateral tire grip during normal cornering (planted heavy supercar, zero ice-slide!)
+      // High lateral tire grip during normal cornering (1,500 kg planted supercar, zero ice-slide!)
       const curveInertiaYaw =
-        frame.signedCurvature * Math.abs(state.speed) * (state.isDrifting ? 0.22 : 0.09);
-      const maxYawLimit = state.isDrifting ? 0.36 : 0.14;
-      const steerYawAuthority = state.isDrifting ? 0.26 : 0.13;
+        frame.signedCurvature * Math.abs(state.speed) * (state.isDrifting ? 0.20 : 0.075);
+      const maxYawLimit = state.isDrifting ? 0.34 : 0.145;
+      const steerYawAuthority = state.isDrifting ? 0.25 : 0.135;
 
       let targetYaw =
         -state.steerSmooth * steerYawAuthority * steerSpeedFactor * handlingBoost +
         curveInertiaYaw;
       targetYaw = THREE.MathUtils.clamp(targetYaw, -maxYawLimit, maxYawLimit);
 
+      // Weighted chassis yaw inertia (feels like real 1,500 kg rotational mass)
       const yawResponseRate =
-        (turnRight !== 0 ? 14.5 : 15.5) * handlingBoost;
+        (turnRight !== 0 ? 9.6 : 10.8) * handlingBoost;
       const nextYaw = THREE.MathUtils.lerp(
         prevYaw,
         targetYaw,
@@ -1113,22 +1166,23 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.steerHoldDir = 0;
       }
 
-      const steerAutoTrigger =
-        state.speed > manualMaxSpeed * 0.58 &&
-        turnRight !== 0 &&
-        inSharpCurve &&
-        state.steerHoldTimer >= 0.56;
+      // Manual Grip-to-Drift Discipline:
+      // Normal steering NEVER auto-snaps into a drift — tires stay 100% glued in grip!
+      // Drifting engages strictly on player-initiated Brake/Drift while steering.
+      const steerAutoTrigger = false;
 
-      // Immediately release drift on straightaways when steering returns to center (never get stuck DRIFTING on straights!)
+      // Immediately release drift on straightaways ONLY when BOTH Brake/Drift AND steering are released
+      const holdingDriftButton = Boolean(keys.drift || keys.backward);
       const onStraightawayCentered =
-        !inCurve && turnRight === 0 && !keys.drift && !keys.backward;
+        !inCurve && turnRight === 0 && !holdingDriftButton;
 
       const continueExistingDrift =
         state.isDrifting &&
-        speedFastEnough &&
+        state.speed > manualMaxSpeed * 0.36 &&
         !onStraightawayCentered &&
         (turnRight === state.driftDir ||
           manualBrakeToDrift ||
+          (holdingDriftButton && turnRight !== -state.driftDir) ||
           (inCurve && turnRight === 0 && (state.driftReleaseGrace || 0.0) > 0.0) ||
           (turnRight === -state.driftDir && (state.driftReleaseGrace || 0.0) > 0.06));
 
@@ -1155,18 +1209,22 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
             Math.sign(frame.signedCurvature) ||
             Math.sign(state.steerInput) ||
             1;
-          state.driftReleaseGrace = inCurve ? 0.14 : 0.04;
+          state.driftReleaseGrace = inCurve ? 0.22 : 0.12;
           if ((state.driftChainTimer || 0.0) > 0.0) {
             state.driftCombo = Math.min(5, (state.driftCombo || 1) + 1);
           } else {
             state.driftCombo = 1;
           }
           state.currentDriftPoints = 0;
-        } else if (turnRight === state.driftDir || manualBrakeToDrift) {
-          state.driftReleaseGrace = inCurve ? 0.14 : 0.04;
+        } else if (
+          turnRight === state.driftDir ||
+          manualBrakeToDrift ||
+          (holdingDriftButton && turnRight === 0)
+        ) {
+          state.driftReleaseGrace = inCurve ? 0.22 : 0.14;
         } else {
-          // Drain grace rapidly when centered or counter-steering
-          const drainRate = turnRight === -state.driftDir ? 2.4 : inCurve ? 1.25 : 3.5;
+          // Drain grace rapidly when centered without Brake button or when counter-steering opposite
+          const drainRate = turnRight === -state.driftDir ? 2.4 : inCurve ? 1.25 : 3.2;
           state.driftReleaseGrace = Math.max(
             0.0,
             (state.driftReleaseGrace || 0.0) - clampedDt * drainRate
@@ -1177,7 +1235,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         // Smooth 3-tier Drift Charge + juicy Nitro generation
         const pushingIntoDrift = turnRight === state.driftDir || manualBrakeToDrift;
         const counterFeather = turnRight === -state.driftDir;
-        const chargeRate = pushingIntoDrift ? 0.92 : 0.58;
+        const chargeRate = pushingIntoDrift ? 0.88 : 0.52;
         state.driftChargeTimer = Math.min(
           1.0,
           (state.driftChargeTimer || 0.0) + clampedDt * chargeRate
@@ -1190,24 +1248,24 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               : state.driftChargeTimer >= 0.25
                 ? 1
                 : 0;
-        state.boostCharge = Math.min(1.0, state.boostCharge + clampedDt * 0.62);
+        state.boostCharge = Math.min(1.0, state.boostCharge + clampedDt * 0.58);
 
-        // Controlled realistic rear slip angle (18–25 deg instead of cartoonish instant 43 deg ice snap!)
+        // Bold Asphalt 9 rear slip angle (23–28.5 deg so the side profile & smoking rear tires are clearly visible!)
         const tierAngleBonus =
-          state.driftBoostTier === 3 ? 0.08 : state.driftBoostTier === 2 ? 0.05 : 0.02;
+          state.driftBoostTier === 3 ? 0.09 : state.driftBoostTier === 2 ? 0.06 : 0.03;
         const baseMagnitude = manualBrakeToDrift
-          ? 0.35
+          ? 0.41
           : pushingIntoDrift
-            ? 0.31
+            ? 0.37
             : counterFeather
-              ? 0.16
-              : 0.24;
-        const targetMagnitude = Math.min(0.43, baseMagnitude + tierAngleBonus);
+              ? 0.20
+              : 0.29;
+        const targetMagnitude = Math.min(0.50, baseMagnitude + tierAngleBonus);
         const targetSlipAngle = -state.driftDir * targetMagnitude;
         state.driftAngle = THREE.MathUtils.lerp(
           state.driftAngle,
           targetSlipAngle,
-          1.0 - Math.exp(-7.8 * clampedDt)
+          1.0 - Math.exp(-9.2 * clampedDt)
         );
 
         // Live Drift Score Accrual (scaled by speed, slip angle, drift tier, and chain combo)
@@ -1222,32 +1280,29 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           const charge = state.driftChargeTimer || 0.0;
           const comboMult = state.driftCombo || 1;
           if (charge >= 0.92) {
-            // Tier 3 — ULTRA DRIFT SURGE!
-            state.boostActive = Math.max(state.boostActive, 1.65);
-            state.shockwaveTimer = Math.max(state.shockwaveTimer || 0.0, 0.72);
-            state.speed = Math.max(state.speed, manualMaxSpeed * 1.26);
+            // Tier 3 — ULTRA DRIFT SURGE on corner exit (smooth progressive acceleration, zero banner spam)
+            state.boostActive = Math.max(state.boostActive, 1.45);
+            state.shockwaveTimer = Math.max(state.shockwaveTimer || 0.0, 0.55);
+            state.speed = Math.max(state.speed, Math.min(state.speed + 0.022, manualMaxSpeed * 1.14));
             state.boostCharge = Math.min(1.0, state.boostCharge + 0.24);
-            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.65);
+            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.22);
             state.justFiredDriftBoostTier = 3;
             state.driftScore = Math.round((state.driftScore || 0) + 350 * comboMult);
-            setActionBanner('💥 ULTRA DRIFT BOOST!', '#e879f9', 1.45);
           } else if (charge >= 0.58) {
-            // Tier 2 — SUPER DRIFT BOOST!
-            state.boostActive = Math.max(state.boostActive, 1.22);
-            state.speed = Math.max(state.speed, manualMaxSpeed * 1.20);
+            // Tier 2 — SUPER DRIFT BOOST on corner exit
+            state.boostActive = Math.max(state.boostActive, 1.10);
+            state.speed = Math.max(state.speed, Math.min(state.speed + 0.017, manualMaxSpeed * 1.09));
             state.boostCharge = Math.min(1.0, state.boostCharge + 0.14);
-            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.48);
+            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.16);
             state.justFiredDriftBoostTier = 2;
             state.driftScore = Math.round((state.driftScore || 0) + 200 * comboMult);
-            setActionBanner('🔥 SUPER DRIFT!', '#fbbf24', 1.35);
           } else if (charge >= 0.25) {
-            // Tier 1 — MINI DRIFT BOOST!
-            state.boostActive = Math.max(state.boostActive, 0.85);
-            state.speed = Math.max(state.speed, manualMaxSpeed * 1.13);
-            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.30);
+            // Tier 1 — MINI DRIFT BOOST on corner exit
+            state.boostActive = Math.max(state.boostActive, 0.78);
+            state.speed = Math.max(state.speed, Math.min(state.speed + 0.012, manualMaxSpeed * 1.04));
+            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.10);
             state.justFiredDriftBoostTier = 1;
             state.driftScore = Math.round((state.driftScore || 0) + 100 * comboMult);
-            setActionBanner('⚡ DRIFT BOOST!', '#22d3ee', 1.15);
           }
         }
         state.isDrifting = false;
@@ -1272,7 +1327,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         }
       }
 
-      // Clean Apex Exit Surge: reward carving a curve cleanly without hitting the guardrail
+      // Clean Apex Reward: smoothly feeds Nitro charge on clean corner exits WITHOUT hijacking speed!
+      // (Removing silent boostActive=0.65 completely eliminates the surprise 180 <-> 260 km/h speed yo-yo!)
       const cleanHalfW = frame.halfWidth || 0.02387;
       if (
         state.railImpactActive ||
@@ -1289,7 +1345,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.cornerCleanTimer += clampedDt;
       } else if (Math.abs(frame.signedCurvature) < 0.18) {
         if (state.cornerCleanTimer >= 0.35 && throttle > 0) {
-          state.boostActive = Math.max(state.boostActive, 0.65);
+          state.boostCharge = Math.min(1.0, (state.boostCharge || 0.0) + 0.10);
           state.cornerCleanTimer = 0.0;
         } else {
           state.cornerCleanTimer = Math.max(0.0, state.cornerCleanTimer - clampedDt * 2.0);
@@ -1300,8 +1356,19 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     // 2. Direct Nose + Smart Corner-Tracking Drift Vector (Wider, Effortless Sweeping Control!)
     let lateralDot = 0.0;
     const halfW = frame.halfWidth || 0.02387;
-    const curbStartLat = Math.max(0.0040, halfW - 0.0058);
-    const railLimitLat = Math.max(0.0055, halfW - 0.0044);
+    const rawSideLimit =
+      state.lateralOffset >= 0
+        ? (frame.rightWidth || halfW)
+        : (frame.leftWidth || halfW);
+    const sideHasPhysicalRail =
+      state.lateralOffset >= 0
+        ? frame.hasRailRight !== false
+        : frame.hasRailLeft !== false;
+    // On custom Drift GLB tracks, leftWidth/rightWidth is ALREADY measured to the exact outer asphalt edge / guardrail minus car half-width!
+    const railInset = isCustomDriftGlbTrack ? 0.0011 : 0.0044;
+    const curbInset = isCustomDriftGlbTrack ? 0.0024 : 0.0058;
+    const curbStartLat = Math.max(0.0040, rawSideLimit - curbInset);
+    const railLimitLat = Math.max(0.0055, rawSideLimit - railInset);
 
     if ((state.postLandingGraceTimer || 0) > 0) {
       state.postLandingGraceTimer = Math.max(0.0, state.postLandingGraceTimer - clampedDt);
@@ -1370,8 +1437,15 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       );
     }
 
-    state.lateralVel = lateralDot;
-    state.lateralOffset += lateralDot * clampedDt;
+    // Weighted Lateral Tire Grip Inertia (1,500 kg supercar mass builds lateral bite progressively
+    // instead of darting sideways like a weightless toy!)
+    const lateralInertiaRate = isAiCruise ? 14.0 : state.isDrifting ? 5.6 : 10.5;
+    state.lateralVel = THREE.MathUtils.lerp(
+      state.lateralVel || 0.0,
+      lateralDot,
+      1.0 - Math.exp(-lateralInertiaRate * clampedDt)
+    );
+    state.lateralOffset += state.lateralVel * clampedDt;
 
     if (state.isAirborne || (state.hopHeight || 0) > 0.00025) {
       const maxAirLat = halfW * 0.58;
@@ -1400,7 +1474,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       (state.postLandingGraceTimer || 0) > 0;
 
     if (absLat >= curbStartLat && absLat < railLimitLat) {
-      // Stage 1 — Red/White FIA Curbs: tactile rumble feedback with ZERO speed penalty!
+      // Stage 1 — Red/White FIA Curbs / Shoulder: tactile rumble feedback with ZERO speed penalty!
       state.curbRumble = inLandingGrace
         ? 0.0
         : THREE.MathUtils.clamp(
@@ -1423,20 +1497,27 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           1.0 - Math.exp(-16.0 * clampedDt)
         );
       } else {
-        // Stage 2 — Guardrail Wall Gliding: smooth deflection keeping ~99% speed & active boost!
+        // Stage 2 — Guardrail Wall Gliding or Grass Shoulder Boundary
         state.curbRumble = 1.0;
 
         if (!isAiCruise) {
           const steeringAway =
             (signLat > 0 && turnRight < 0) || (signLat < 0 && turnRight > 0);
+          // Only trigger loud metallic rail impact if there is an actual physical guardrail on this side
+          // AND the car hits it with genuine outward lateral speed / angle (never on parallel road driving!)
+          const outwardAngle = signLat > 0 ? -state.headingYaw : state.headingYaw;
+          const genuineRailHit =
+            sideHasPhysicalRail &&
+            (outwardAngle > 0.095 || Math.abs(state.lateralVel || 0) > 0.0085) &&
+            Math.abs(state.speed) > 0.045;
 
-          if (!state.railImpactActive && state.railHitCooldown <= 0.0) {
+          if (!state.railImpactActive && state.railHitCooldown <= 0.0 && genuineRailHit) {
             state.railImpactActive = true;
-            state.railHitCooldown = 0.48;
+            state.railHitCooldown = 0.85;
 
             // Ultra-forgiving guardrail graze: sparks & scrapes while preserving 98.8% forward speed!
-            state.lateralOffset = signLat * (railLimitLat - 0.0006);
-            state.lateralVel = -signLat * 0.006;
+            state.lateralOffset = signLat * (railLimitLat - 0.0005);
+            state.lateralVel = -signLat * 0.005;
             state.speed *= 0.988;
             state.headingYaw *= 0.35;
 
@@ -1449,7 +1530,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               .multiplyScalar(-signLat)
               .addScaledVector(frame.normal, 0.35)
               .normalize();
-            const hitSeverity = THREE.MathUtils.clamp(Math.abs(state.speed) / 0.145, 0.35, 1.0);
+            const hitSeverity = THREE.MathUtils.clamp(
+              (Math.abs(state.speed) / 0.165) * THREE.MathUtils.clamp(outwardAngle * 2.8, 0.4, 1.0),
+              0.32,
+              0.92
+            );
             if (state.pendingImpactCount < state.pendingImpacts.length) {
               const slot = state.pendingImpacts[state.pendingImpactCount++];
               slot.pos.copy(_impactPos);
@@ -1460,7 +1545,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               onRailImpactCallback(hitSeverity, _impactPos, _impactNormal);
             }
           } else {
-            state.lateralOffset = signLat * (railLimitLat - 0.0005);
+            state.lateralOffset = signLat * (railLimitLat - 0.0004);
+            if (state.lateralVel * signLat > 0) {
+              state.lateralVel = 0.0;
+            }
           }
 
           if (steeringAway) {
@@ -1569,7 +1657,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               );
             }
           } else {
-            // 3 Laps Completed -> Trigger Cinematic Victory Finish Roll-Out!
+            // 3 Laps Completed (~45-70s full match) -> Trigger Cinematic Victory Finish Roll-Out!
             state.finishTotalTime = state.totalRaceTime;
             state.raceFinished = true;
             state.raceClockActive = false;
@@ -1620,24 +1708,30 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.maxAirborneHeight = Math.max(state.maxAirborneHeight || 0.0, state.hopHeight);
       }
 
-      // Smoothly pitch chassis nose upward during ascent (hopVel > 0 -> negative X pitch)
-      // and downward during descent (hopVel < 0 -> positive X pitch)
+      // Smoothly pitch chassis nose upward during ascent and level out cleanly before touchdown
       const targetAirPitch = state.onRampSurface
-        ? -0.18
+        ? -0.15
         : state.hopVel >= 0
-          ? THREE.MathUtils.clamp(-state.hopVel * 4.5, -0.24, -0.04)
-          : THREE.MathUtils.clamp(-state.hopVel * 3.0, 0.02, 0.14);
+          ? THREE.MathUtils.clamp(-state.hopVel * 3.2, -0.18, -0.02)
+          : state.hopHeight < 0.0012
+            ? 0.0
+            : THREE.MathUtils.clamp(-state.hopVel * 1.6, 0.0, 0.07);
       state.rampPitch = THREE.MathUtils.lerp(
         state.rampPitch || 0.0,
         targetAirPitch,
-        Math.min(1, clampedDt * 14)
+        Math.min(1, clampedDt * 15)
       );
 
       if (state.stuntType) {
-        state.stuntProgress = Math.min(1.0, (state.stuntProgress || 0.0) + clampedDt * 1.42);
-        // Smooth ease-in-out S-curve for full 360° (2*PI) rotation around Y (flatspin) or Z (barrel)
+        // Complete the full 360° rotation by ~82% of flight time so the final descent & touchdown are 100% flat & level!
+        state.stuntProgress = Math.min(1.0, (state.stuntProgress || 0.0) + clampedDt * 1.38);
         const p = state.stuntProgress;
-        const easedStunt = p < 0.5 ? 2.0 * p * p : 1.0 - Math.pow(-2.0 * p + 2.0, 2.0) / 2.0;
+        const easedStunt =
+          p >= 0.995
+            ? 0.0
+            : p < 0.5
+              ? 2.0 * p * p
+              : 1.0 - Math.pow(-2.0 * p + 2.0, 2.0) / 2.0;
         if (state.stuntType === 'barrel') {
           state.stuntRollAngle = easedStunt * Math.PI * 2.0;
           state.stuntSpinAngle = 0.0;
@@ -1737,61 +1831,57 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         : 0.0;
     const slopeBumpPitch = THREE.MathUtils.clamp(-deltaSlopeRate * 0.007, -0.014, 0.014);
 
-    // Stiff sports-suspension longitudinal pitch (~1.5–1.8 deg max squat/dive)
+    // Stiff sports-suspension longitudinal pitch (~1.8–2.2 deg weighty squat/dive)
     const targetSuspPitch = THREE.MathUtils.clamp(
       throttleSquatTarget + boostSquatBonus + brakeDiveBonus + slopeBumpPitch,
-      -0.028,
-      0.032
+      -0.032,
+      0.038
     );
 
-    // Critically damped stiff sports pitch spring (zero boat oscillation)
-    const pitchK = 250.0;
-    const pitchD = 30.0;
+    // Critically damped heavy GT pitch spring (zero oscillation)
+    const pitchK = 240.0;
+    const pitchD = 32.0;
     const pitchForce = (targetSuspPitch - (state.suspPitch || 0.0)) * pitchK - (state.suspPitchVel || 0.0) * pitchD;
     state.suspPitchVel = (state.suspPitchVel || 0.0) + pitchForce * clampedDt;
     state.suspPitch = THREE.MathUtils.clamp(
       (state.suspPitch || 0.0) + state.suspPitchVel * clampedDt,
-      -0.036,
-      0.038
+      -0.040,
+      0.042
     );
     state.terrainPitch = state.suspPitch;
 
-    // Stiff supercar lateral body roll strictly capped to 1.8–2.5 degrees (0.031–0.043 rad)
+    // Planted GT lateral body roll (~2.4°–3.0° / 0.042–0.052 rad max — weighty & synchronized with camera bank!)
     const corneringLatG =
-      (state.steerSmooth || 0.0) * (0.35 + 0.65 * speedNorm) * 0.028 +
-      (state.driftAngle || 0.0) * 0.032 -
-      THREE.MathUtils.clamp(frame.signedCurvature * speedNorm * 0.010, -0.012, 0.012);
+      (state.steerSmooth || 0.0) * (0.35 + 0.65 * speedNorm) * 0.038 +
+      (state.driftAngle || 0.0) * 0.036 -
+      THREE.MathUtils.clamp(frame.signedCurvature * speedNorm * 0.014, -0.016, 0.016);
     state.lateralG = corneringLatG;
-    const targetSuspRoll = THREE.MathUtils.clamp(corneringLatG, -0.036, 0.036);
+    const targetSuspRoll = THREE.MathUtils.clamp(corneringLatG, -0.048, 0.048);
 
-    const rollK = 260.0;
-    const rollD = 31.0;
+    const rollK = 250.0;
+    const rollD = 32.0;
     const rollForce = (targetSuspRoll - (state.suspRoll || 0.0)) * rollK - (state.suspRollVel || 0.0) * rollD;
     state.suspRollVel = (state.suspRollVel || 0.0) + rollForce * clampedDt;
     state.suspRoll = THREE.MathUtils.clamp(
       (state.suspRoll || 0.0) + state.suspRollVel * clampedDt,
-      -0.043,
-      0.043
+      -0.052,
+      0.052
     );
 
-    // Tight, grounded vertical suspension heave (zero floaty vertical bob)
-    const roadMicroWave =
-      speedNorm > 0.12
-        ? (Math.sin(state.s * 185.0) * 0.000045 + Math.cos(state.s * 410.0) * 0.000025) *
-          Math.min(1.0, speedNorm)
-        : 0.0;
-    const gradeCompressionY = THREE.MathUtils.clamp(-deltaSlopeRate * 0.00010, -0.00022, 0.00022);
-    const targetSuspHeave = roadMicroWave + gradeCompressionY + (state.rumbleLift || 0.0) * 0.65;
+    // Dead-solid vertical suspension heave (removed artificial sinusoidal roadMicroWave bobbing!
+    // Responds strictly to real elevation crests/dips and curb shoulder rumble)
+    const gradeCompressionY = THREE.MathUtils.clamp(-deltaSlopeRate * 0.00012, -0.00024, 0.00024);
+    const targetSuspHeave = gradeCompressionY + (state.rumbleLift || 0.0) * 0.65;
 
     const heaveK = 290.0;
-    const heaveD = 33.0;
+    const heaveD = 34.0;
     const heaveForce =
       (targetSuspHeave - (state.suspHeave || 0.0)) * heaveK - (state.suspHeaveVel || 0.0) * heaveD;
     state.suspHeaveVel = (state.suspHeaveVel || 0.0) + heaveForce * clampedDt;
     state.suspHeave = THREE.MathUtils.clamp(
       (state.suspHeave || 0.0) + state.suspHeaveVel * clampedDt,
-      -0.00038,
-      0.00038
+      -0.00036,
+      0.00036
     );
 
     return state;

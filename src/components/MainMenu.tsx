@@ -131,10 +131,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="min-w-0">
               <div className="font-['Orbitron'] italic font-extrabold text-xs sm:text-sm text-white tracking-wider uppercase whitespace-nowrap">
-                EVENTS
+                TRACKS
               </div>
               <div className="text-[11px] text-slate-400 whitespace-nowrap mt-0.5">
-                {activeMode.shortName} · {activeMap.shortName}
+                10 Tracks · {activeMap.shortName}
               </div>
             </div>
             <span className="text-cyan-400 text-sm shrink-0 group-hover:translate-x-0.5 transition-transform">
