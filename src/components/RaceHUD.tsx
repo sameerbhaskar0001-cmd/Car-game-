@@ -148,34 +148,66 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
       }}
     >
-      {/* EDGE-ONLY NITRO / SHOCKWAVE SPEED-WARP STREAKS (Pure visual adrenaline rush, zero center clutter!) */}
+      {/* NITRO / SHOCKWAVE ONLY: SCREEN-EDGE SPEED LINES & SUBTLE PERIPHERAL MOTION BLUR */}
       {(isBoosting || isShockwave) && (
-        <div
-          className="fixed inset-0 pointer-events-none z-0 overflow-hidden transition-opacity duration-150"
-          style={{
-            background: isShockwave
-              ? 'radial-gradient(circle at 50% 54%, transparent 56%, rgba(217, 70, 239, 0.22) 86%, rgba(168, 85, 247, 0.42) 100%)'
-              : 'radial-gradient(circle at 50% 54%, transparent 60%, rgba(14, 165, 233, 0.16) 88%, rgba(251, 146, 60, 0.28) 100%)',
-          }}
-        >
+        <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+          {/* 1. Subtle edge-only peripheral motion blur (center 60% remains 100% razor-sharp) */}
+          <div
+            className="absolute inset-0 transition-opacity duration-150"
+            style={{
+              backdropFilter: isShockwave ? 'blur(2.8px)' : 'blur(2.0px)',
+              WebkitBackdropFilter: isShockwave ? 'blur(2.8px)' : 'blur(2.0px)',
+              maskImage:
+                'radial-gradient(ellipse 66% 62% at 50% 52%, transparent 56%, rgba(0, 0, 0, 0.45) 82%, black 100%)',
+              WebkitMaskImage:
+                'radial-gradient(ellipse 66% 62% at 50% 52%, transparent 56%, rgba(0, 0, 0, 0.45) 82%, black 100%)',
+              background: isShockwave
+                ? 'radial-gradient(ellipse 72% 68% at 50% 52%, transparent 60%, rgba(192, 38, 211, 0.16) 88%, rgba(56, 189, 248, 0.28) 100%)'
+                : 'radial-gradient(ellipse 72% 68% at 50% 52%, transparent 62%, rgba(14, 165, 233, 0.14) 88%, rgba(249, 115, 22, 0.22) 100%)',
+            }}
+          />
+
+          {/* 2. Crisp radial edge-only speed lines streaming along outer screen borders */}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
-            className="w-full h-full opacity-75 animate-pulse"
+            className="absolute inset-0 w-full h-full opacity-85"
           >
+            <defs>
+              <linearGradient id="nitroLineL" x1="0%" y1="50%" x2="100%" y2="50%">
+                <stop offset="0%" stopColor={isShockwave ? '#e879f9' : '#38bdf8'} stopOpacity="0.88" />
+                <stop offset="100%" stopColor={isShockwave ? '#38bdf8' : '#fb923c'} stopOpacity="0" />
+              </linearGradient>
+              <linearGradient id="nitroLineR" x1="100%" y1="50%" x2="0%" y2="50%">
+                <stop offset="0%" stopColor={isShockwave ? '#e879f9' : '#38bdf8'} stopOpacity="0.88" />
+                <stop offset="100%" stopColor={isShockwave ? '#38bdf8' : '#fb923c'} stopOpacity="0" />
+              </linearGradient>
+            </defs>
             {[
-              [4, 8, 22, 26],
-              [96, 8, 78, 26],
-              [2, 30, 18, 38],
-              [98, 30, 82, 38],
-              [1, 55, 16, 54],
-              [99, 55, 84, 54],
-              [3, 82, 20, 72],
-              [97, 82, 80, 72],
-              [16, 2, 28, 16],
-              [84, 2, 72, 16],
-              [14, 96, 26, 82],
-              [86, 96, 74, 82],
+              [0, 6, 18, 20],
+              [0, 16, 15, 27],
+              [0, 28, 17, 35],
+              [0, 41, 14, 44],
+              [0, 53, 16, 53],
+              [0, 66, 15, 62],
+              [0, 78, 18, 70],
+              [0, 91, 20, 78],
+              [100, 6, 82, 20],
+              [100, 16, 85, 27],
+              [100, 28, 83, 35],
+              [100, 41, 86, 44],
+              [100, 53, 84, 53],
+              [100, 66, 85, 62],
+              [100, 78, 82, 70],
+              [100, 91, 80, 78],
+              [14, 0, 25, 13],
+              [30, 0, 36, 10],
+              [70, 0, 64, 10],
+              [86, 0, 75, 13],
+              [16, 100, 26, 86],
+              [34, 100, 39, 89],
+              [66, 100, 61, 89],
+              [84, 100, 74, 86],
             ].map(([x1, y1, x2, y2], idx) => (
               <line
                 key={idx}
@@ -183,10 +215,22 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 y1={y1}
                 x2={x2}
                 y2={y2}
-                stroke={isShockwave ? '#f0abfc' : idx % 2 === 0 ? '#38bdf8' : '#fdba74'}
-                strokeWidth={isShockwave ? '0.42' : '0.32'}
+                stroke={
+                  idx < 8
+                    ? 'url(#nitroLineL)'
+                    : idx < 16
+                      ? 'url(#nitroLineR)'
+                      : isShockwave
+                        ? idx % 2 === 0
+                          ? '#f0abfc'
+                          : '#38bdf8'
+                        : idx % 2 === 0
+                          ? '#38bdf8'
+                          : '#fdba74'
+                }
+                strokeWidth={isShockwave ? (idx % 3 === 0 ? '0.46' : '0.28') : idx % 3 === 0 ? '0.36' : '0.22'}
                 strokeLinecap="round"
-                strokeOpacity={isShockwave ? '0.68' : '0.52'}
+                strokeOpacity={isShockwave ? '0.78' : '0.62'}
               />
             ))}
           </svg>

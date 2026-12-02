@@ -165,19 +165,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </div>
 
-        {/* Top-Right: Skewed Frosted Glass Coins Pill + Settings Gear Button aligned on the same row */}
+        {/* Top-Right: Skewed Dark Glass Coins Pill + Settings Gear Button aligned on the same row */}
         <div className="pointer-events-auto flex items-center gap-2 shrink-0 pr-0.5">
-          {/* Frosted Glass Coins Pill */}
+          {/* Dark Glass Coins Pill */}
           <div
-            className="h-7 sm:h-8 px-2.5 sm:px-3.5 rounded flex items-center gap-1.5 border border-white/20 shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
+            className="h-7 sm:h-7.5 px-2.5 sm:px-3 rounded flex items-center gap-1.5 border border-white/20"
             style={{
               transform: 'skewX(-10deg)',
               background:
-                'linear-gradient(135deg, rgba(22, 28, 38, 0.78) 0%, rgba(10, 14, 22, 0.88) 100%)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
+                'linear-gradient(135deg, rgba(16, 22, 32, 0.82) 0%, rgba(8, 11, 18, 0.90) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 16px rgba(0, 0, 0, 0.65)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.72)',
             }}
             title="Coins Balance"
           >
@@ -186,10 +184,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               style={{ transform: 'skewX(10deg)' }}
             >
               {/* Metallic Coin Emblem */}
-              <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-gradient-to-b from-slate-200 via-slate-400 to-slate-600 border border-white/60 flex items-center justify-center shadow-inner shrink-0">
-                <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full border border-slate-800/60 bg-amber-300/85" />
+              <span className="w-3.5 h-3.5 rounded-full bg-gradient-to-b from-slate-200 via-slate-400 to-slate-600 border border-white/60 flex items-center justify-center shadow-inner shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full border border-slate-800/60 bg-amber-300/85" />
               </span>
-              <span className="text-[11px] sm:text-xs font-semibold text-slate-200 tracking-wide whitespace-nowrap">
+              <span className="text-[10px] sm:text-[11px] font-semibold text-slate-200 tracking-wide whitespace-nowrap">
                 Coins:{' '}
                 <strong className="font-['Orbitron'] font-extrabold text-white tabular-nums">
                   {coins.toLocaleString()}
@@ -198,7 +196,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
           </div>
 
-          {/* Frosted Glass Settings Button */}
+          {/* Dark Glass Settings Button */}
           <button
             type="button"
             onClick={onOpenSettings}
@@ -206,15 +204,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               touchAction: 'manipulation',
               transform: 'skewX(-10deg)',
               background:
-                'linear-gradient(135deg, rgba(22, 28, 38, 0.78) 0%, rgba(10, 14, 22, 0.88) 100%)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
+                'linear-gradient(135deg, rgba(16, 22, 32, 0.82) 0%, rgba(8, 11, 18, 0.90) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 16px rgba(0, 0, 0, 0.65)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.72)',
             }}
             aria-label="Settings"
             title="Settings"
-            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded border border-white/20 hover:border-cyan-400/60 text-slate-200 hover:text-white flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+            className="h-7 sm:h-7.5 px-2.5 sm:px-3 rounded border border-white/20 hover:border-cyan-400/60 text-slate-200 hover:text-white flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
           >
             <div
               className="flex items-center gap-1.5"
@@ -232,7 +228,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <circle cx="12" cy="12" r="3" />
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
-              <span className="text-[11px] sm:text-xs font-semibold tracking-wide">
+              <span className="text-[10px] sm:text-[11px] font-semibold tracking-wide">
                 Settings
               </span>
             </div>
@@ -240,11 +236,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       </header>
 
-      {/* MIDDLE ROW: Left Stack of 3 Skewed Frosted Glass Cards (Compactly sized so all 3 fit with zero clipping) */}
+      {/* MIDDLE ROW: Compact Left Stack of 3 Skewed Translucent Dark Glass Cards matching reference 24338 */}
       <div className="relative z-10 flex-1 min-h-0 flex items-center justify-start py-1">
         <nav
           aria-label="Lobby Navigation"
-          className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[188px] sm:w-[218px] pl-1"
+          className="pointer-events-auto flex flex-col gap-2 w-[178px] sm:w-[202px] pl-0.5"
         >
           {/* CARD 1: 1) CAREER / LEVELS (Cyan Strip) */}
           <button
@@ -252,26 +248,24 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             onClick={onOpenEvents}
             style={{
               touchAction: 'manipulation',
-              transform: 'skewX(-8deg)',
+              transform: 'skewX(-10deg)',
               background:
-                'linear-gradient(135deg, rgba(16, 24, 38, 0.76) 0%, rgba(8, 12, 20, 0.86) 100%)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
+                'linear-gradient(180deg, rgba(20, 32, 46, 0.78) 0%, rgba(8, 12, 20, 0.88) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 20px rgba(0, 0, 0, 0.65)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 18px rgba(0, 0, 0, 0.72)',
             }}
-            className="group relative w-full rounded border border-white/15 hover:border-cyan-400/60 px-2.5 py-1.5 sm:px-3 sm:py-2 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
+            className="group relative w-full rounded border border-white/15 hover:border-cyan-400/60 px-2.5 py-1.5 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
           >
-            {/* 4px Glowing Cyan Left Accent Bar */}
+            {/* Glowing Cyan Left Accent Bar */}
             <span
               className="absolute left-0 top-0 bottom-0 w-[3.5px] bg-[#00f2fe]"
               style={{
-                boxShadow: '0 0 10px #00f2fe, 0 0 18px rgba(0, 242, 254, 0.72)',
+                boxShadow: '0 0 10px #00f2fe, 0 0 16px rgba(0, 242, 254, 0.75)',
               }}
             />
 
-            <div style={{ transform: 'skewX(8deg)' }} className="pl-1">
-              <div className="font-['Orbitron'] font-extrabold text-[10px] sm:text-xs text-white tracking-wider uppercase leading-tight whitespace-nowrap">
+            <div style={{ transform: 'skewX(10deg)' }} className="pl-1">
+              <div className="font-['Orbitron'] font-extrabold text-[9.5px] sm:text-[11px] text-white tracking-wider uppercase leading-tight whitespace-nowrap">
                 1) CAREER / LEVELS
               </div>
 
@@ -286,138 +280,132 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono font-bold text-slate-300">
+              <div className="flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono font-bold text-cyan-300">
                 <span>LVL {levelFormatted} / 50</span>
-                <span className="flex items-center gap-1 text-amber-300 tracking-tight">
+                <span className="flex items-center gap-1 text-cyan-300 tracking-tight">
                   <span>
                     {'★'.repeat(starRating)}
                     <span className="text-slate-600">
                       {'★'.repeat(Math.max(0, 5 - starRating))}
                     </span>
                   </span>
-                  <span className="text-slate-300">{starRating} / 5</span>
+                  <span className="text-slate-200">{starRating} / 5</span>
                 </span>
               </div>
             </div>
           </button>
 
-          {/* CARD 2: 2) GARAGE & TUNE (Red-Orange Strip) */}
+          {/* CARD 2: 2) GARAGE & TUNE (Red-Orange Top Band + Full Car Name + Bottom Engine/Nitrous Row) */}
           <button
             type="button"
             onClick={onOpenGarage}
             style={{
               touchAction: 'manipulation',
-              transform: 'skewX(-8deg)',
+              transform: 'skewX(-10deg)',
               background:
-                'linear-gradient(135deg, rgba(20, 22, 34, 0.76) 0%, rgba(10, 12, 20, 0.86) 100%)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
+                'linear-gradient(180deg, rgba(110, 32, 26, 0.72) 0%, rgba(18, 16, 24, 0.86) 44%, rgba(8, 10, 16, 0.90) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 20px rgba(0, 0, 0, 0.65)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 18px rgba(0, 0, 0, 0.72)',
             }}
-            className="group relative w-full rounded border border-white/15 hover:border-red-400/60 px-2.5 py-1.5 sm:px-3 sm:py-2 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
+            className="group relative w-full rounded border border-white/15 hover:border-red-400/60 px-2.5 py-1.5 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
           >
-            {/* 4px Glowing Red-Orange Left Accent Bar */}
+            {/* Glowing Red-Orange Left Accent Bar */}
             <span
               className="absolute left-0 top-0 bottom-0 w-[3.5px] bg-[#ff3b1f]"
               style={{
-                boxShadow: '0 0 10px #ff3b1f, 0 0 18px rgba(255, 59, 31, 0.72)',
+                boxShadow: '0 0 10px #ff3b1f, 0 0 16px rgba(255, 59, 31, 0.75)',
               }}
             />
 
-            <div style={{ transform: 'skewX(8deg)' }} className="pl-1">
-              <div className="font-['Orbitron'] font-extrabold text-[10px] sm:text-xs text-white tracking-wider uppercase leading-tight whitespace-nowrap">
+            <div style={{ transform: 'skewX(10deg)' }} className="pl-1">
+              <div className="font-['Orbitron'] font-extrabold text-[9.5px] sm:text-[11px] text-white tracking-wider uppercase leading-tight whitespace-nowrap">
                 2) GARAGE &amp; TUNE
               </div>
 
-              <div className="flex items-center justify-between gap-1.5 mt-1">
-                <div className="min-w-0">
-                  <div className="text-[10px] sm:text-[11px] font-bold text-slate-100 truncate">
-                    {carDisplayName}
-                  </div>
-                  <div className="text-[9px] sm:text-[10px] font-semibold text-slate-400">
-                    {unlockedCount}/{BODY_KITS.length} Cars
-                  </div>
+              <div className="mt-1">
+                <div className="text-[9.5px] sm:text-[10.5px] font-extrabold text-white tracking-wide whitespace-nowrap">
+                  {carDisplayName}
                 </div>
+                <div className="text-[8.5px] sm:text-[9.5px] font-semibold text-slate-300 leading-tight">
+                  {unlockedCount}/{BODY_KITS.length} Cars
+                </div>
+              </div>
 
-                {/* Compact Engine & Nitrous Icons */}
-                <div className="flex items-center gap-1.5 shrink-0 text-slate-300">
-                  <div className="flex items-center gap-0.5">
-                    <svg
-                      className="w-3.5 h-3.5 text-slate-300"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M7 10h10l2 3v5H5v-5l2-3z" />
-                      <path d="M10 7h4v3h-4z" />
-                    </svg>
-                    <span className="text-[8px] text-slate-300 font-semibold">
-                      Engine
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-0.5">
-                    <svg
-                      className="w-3.5 h-3.5 text-cyan-300"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <rect x="8" y="6" width="8" height="14" rx="2" />
-                      <path d="M10 3h4v3h-4z" />
-                    </svg>
-                    <span className="text-[8px] text-slate-300 font-semibold">
-                      Nitrous
-                    </span>
-                  </div>
+              {/* Engine & Nitrous Row below Car Title (matching reference 24338) */}
+              <div className="flex items-center gap-3 mt-1 text-slate-200">
+                <div className="flex items-center gap-1">
+                  <svg
+                    className="w-3.5 h-3.5 text-slate-200"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M7 10h10l2 3v5H5v-5l2-3z" />
+                    <path d="M10 7h4v3h-4z" />
+                  </svg>
+                  <span className="text-[8.5px] sm:text-[9px] text-slate-200 font-semibold">
+                    Engine
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <svg
+                    className="w-3.5 h-3.5 text-cyan-300"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="8" y="6" width="8" height="14" rx="2" />
+                    <path d="M10 3h4v3h-4z" />
+                  </svg>
+                  <span className="text-[8.5px] sm:text-[9px] text-slate-200 font-semibold">
+                    Nitrous
+                  </span>
                 </div>
               </div>
             </div>
           </button>
 
-          {/* CARD 3: 3) MISSIONS & MODES (Emerald Strip + Glowing PULSE Badge) */}
+          {/* CARD 3: 3) MISSIONS & MODES (Emerald Top Band + Glowing PULSE Badge) */}
           <button
             type="button"
             onClick={handleMissionsClick}
             style={{
               touchAction: 'manipulation',
-              transform: 'skewX(-8deg)',
+              transform: 'skewX(-10deg)',
               background:
-                'linear-gradient(135deg, rgba(16, 26, 34, 0.76) 0%, rgba(8, 14, 20, 0.86) 100%)',
-              backdropFilter: 'blur(14px)',
-              WebkitBackdropFilter: 'blur(14px)',
+                'linear-gradient(180deg, rgba(16, 82, 68, 0.70) 0%, rgba(12, 22, 26, 0.86) 44%, rgba(7, 11, 16, 0.90) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 20px rgba(0, 0, 0, 0.65)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 18px rgba(0, 0, 0, 0.72)',
             }}
-            className="group relative w-full rounded border border-white/15 hover:border-emerald-400/60 px-2.5 py-1.5 sm:px-3 sm:py-2 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
+            className="group relative w-full rounded border border-white/15 hover:border-emerald-400/60 px-2.5 py-1.5 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
           >
-            {/* 4px Glowing Emerald Left Accent Bar */}
+            {/* Glowing Emerald Left Accent Bar */}
             <span
               className="absolute left-0 top-0 bottom-0 w-[3.5px] bg-[#10b981]"
               style={{
-                boxShadow: '0 0 10px #10b981, 0 0 18px rgba(16, 185, 129, 0.72)',
+                boxShadow: '0 0 10px #10b981, 0 0 16px rgba(16, 185, 129, 0.75)',
               }}
             />
 
             <div
-              style={{ transform: 'skewX(8deg)' }}
-              className="pl-1 flex items-center justify-between gap-1.5"
+              style={{ transform: 'skewX(10deg)' }}
+              className="pl-1 flex items-center justify-between gap-1"
             >
               <div className="min-w-0">
-                <div className="font-['Orbitron'] font-extrabold text-[10px] sm:text-xs text-white tracking-wider uppercase leading-tight whitespace-nowrap">
+                <div className="font-['Orbitron'] font-extrabold text-[9.5px] sm:text-[11px] text-white tracking-wider uppercase leading-tight whitespace-nowrap">
                   3) MISSIONS &amp; MODES
                 </div>
-                <div className="text-[9px] sm:text-[10px] font-bold text-slate-300 uppercase tracking-wider mt-0.5">
+                <div className="text-[8.5px] sm:text-[9.5px] font-bold text-slate-200 uppercase tracking-wider mt-1">
                   DAILY CHALLENGES
                 </div>
                 <div
-                  className="text-[9px] sm:text-[10px] font-extrabold text-emerald-400 uppercase tracking-wide mt-0.5"
+                  className="text-[8.5px] sm:text-[9.5px] font-extrabold text-emerald-400 uppercase tracking-wide mt-0.5"
                   style={{
                     textShadow: '0 0 8px rgba(16, 185, 129, 0.65)',
                   }}
@@ -428,13 +416,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
               {/* Glowing Circular Emerald PULSE Badge */}
               <div
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-emerald-400/80 bg-emerald-950/70 flex items-center justify-center shrink-0 animate-pulse"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-emerald-400/80 bg-emerald-950/75 flex items-center justify-center shrink-0"
                 style={{
                   boxShadow:
-                    '0 0 12px rgba(16, 185, 129, 0.60), inset 0 0 6px rgba(16, 185, 129, 0.40)',
+                    '0 0 12px rgba(16, 185, 129, 0.58), inset 0 0 6px rgba(16, 185, 129, 0.38)',
                 }}
               >
-                <span className="font-['Orbitron'] font-black text-[7px] tracking-wider text-emerald-200 uppercase">
+                <span className="font-['Orbitron'] font-black text-[6.5px] tracking-wider text-emerald-200 uppercase">
                   PULSE
                 </span>
               </div>
@@ -443,38 +431,36 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </nav>
       </div>
 
-      {/* BOTTOM BAR: Center Skewed Glass Stat Bar (SPEED / NITRO / DRIFT) + Bottom-Right Skewed RACE NOW >>> Button */}
+      {/* BOTTOM BAR: Center Skewed Glass Stat Bar (SPEED / NITRO / DRIFT) + Bottom-Right Track Preview Card & RACE NOW >>> Button */}
       <footer className="relative z-10 pointer-events-none flex items-end justify-between gap-2 w-full shrink-0 pb-0.5">
         {/* Left spacer to keep the stats bar centered under the car */}
-        <div className="hidden md:block w-[160px] lg:w-[190px] shrink-0" />
+        <div className="hidden md:block w-[150px] lg:w-[175px] shrink-0" />
 
-        {/* Bottom-Center: Sleek Frosted Glass Stat Bar (SPEED | NITRO | DRIFT) */}
+        {/* Bottom-Center: Compact Skewed Dark Glass Stat Bar (SPEED | NITRO | DRIFT) */}
         <div
-          className="pointer-events-auto px-3 py-1.5 sm:px-5 sm:py-2 rounded border border-white/20 flex items-center gap-3.5 sm:gap-6 mx-auto"
+          className="pointer-events-auto px-3 py-1 sm:px-4 sm:py-1.5 rounded border border-white/20 flex items-center gap-3 sm:gap-5 mx-auto"
           style={{
             transform: 'skewX(-10deg)',
             background:
-              'linear-gradient(135deg, rgba(18, 24, 36, 0.76) 0%, rgba(8, 11, 18, 0.88) 100%)',
-            backdropFilter: 'blur(14px)',
-            WebkitBackdropFilter: 'blur(14px)',
+              'linear-gradient(135deg, rgba(15, 20, 30, 0.78) 0%, rgba(7, 10, 16, 0.90) 100%)',
             boxShadow:
-              'inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 22px rgba(0, 0, 0, 0.72)',
+              'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.76)',
           }}
         >
           {/* SPEED */}
           <div
             style={{ transform: 'skewX(10deg)' }}
-            className="flex flex-col min-w-[64px] sm:min-w-[88px]"
+            className="flex flex-col min-w-[58px] sm:min-w-[78px]"
           >
             <div className="flex items-baseline justify-between gap-1">
-              <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] text-slate-300 tracking-wider">
+              <span className="font-['Orbitron'] font-bold text-[8.5px] sm:text-[9.5px] text-slate-300 tracking-wider">
                 SPEED:
               </span>
-              <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs text-white tabular-nums">
+              <span className="font-['Orbitron'] font-black text-[9.5px] sm:text-[11px] text-white tabular-nums">
                 {equippedStats.speed}
               </span>
             </div>
-            <div className="w-full h-1 rounded-full bg-slate-800/95 overflow-hidden mt-1">
+            <div className="w-full h-1 rounded-full bg-slate-800/95 overflow-hidden mt-0.5">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-slate-200 to-cyan-300"
                 style={{ width: `${Math.min(100, equippedStats.speed)}%` }}
@@ -485,17 +471,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           {/* NITRO */}
           <div
             style={{ transform: 'skewX(10deg)' }}
-            className="flex flex-col min-w-[64px] sm:min-w-[88px]"
+            className="flex flex-col min-w-[58px] sm:min-w-[78px]"
           >
             <div className="flex items-baseline justify-between gap-1">
-              <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] text-slate-300 tracking-wider">
+              <span className="font-['Orbitron'] font-bold text-[8.5px] sm:text-[9.5px] text-slate-300 tracking-wider">
                 NITRO:
               </span>
-              <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs text-white tabular-nums">
+              <span className="font-['Orbitron'] font-black text-[9.5px] sm:text-[11px] text-white tabular-nums">
                 {equippedStats.acceleration}
               </span>
             </div>
-            <div className="w-full h-1 rounded-full bg-slate-800/95 overflow-hidden mt-1">
+            <div className="w-full h-1 rounded-full bg-slate-800/95 overflow-hidden mt-0.5">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-300"
                 style={{
@@ -509,17 +495,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           {/* DRIFT */}
           <div
             style={{ transform: 'skewX(10deg)' }}
-            className="flex flex-col min-w-[64px] sm:min-w-[88px]"
+            className="flex flex-col min-w-[58px] sm:min-w-[78px]"
           >
             <div className="flex items-baseline justify-between gap-1">
-              <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] text-slate-300 tracking-wider">
+              <span className="font-['Orbitron'] font-bold text-[8.5px] sm:text-[9.5px] text-slate-300 tracking-wider">
                 DRIFT:
               </span>
-              <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs text-white tabular-nums">
+              <span className="font-['Orbitron'] font-black text-[9.5px] sm:text-[11px] text-white tabular-nums">
                 {equippedStats.drift}
               </span>
             </div>
-            <div className="w-full h-1 rounded-full bg-slate-800/95 overflow-hidden mt-1">
+            <div className="w-full h-1 rounded-full bg-slate-800/95 overflow-hidden mt-0.5">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-cyan-300 to-emerald-300"
                 style={{
@@ -531,16 +517,42 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </div>
 
-        {/* Bottom-Right: Clean layout with ONLY minimal track text label + skewed glowing red-dark RACE NOW >>> button (NO map thumbnail card) */}
-        <div className="pointer-events-auto flex flex-col items-end gap-1 shrink-0 pr-1">
+        {/* Bottom-Right: Skewed Track Preview Card + Skewed Glowing Red-Dark RACE NOW >>> Button matching reference 24338 */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0 pr-1">
+          {/* Compact Skewed Track Thumbnail Card */}
           <button
             type="button"
             onClick={onOpenEvents}
-            style={{ touchAction: 'manipulation' }}
-            className="text-[9px] sm:text-[10px] font-['Orbitron'] font-bold tracking-wider uppercase text-slate-300/90 hover:text-cyan-300 transition-colors pr-1.5 cursor-pointer"
-            title="Change Active Track"
+            style={{
+              touchAction: 'manipulation',
+              transform: 'skewX(-10deg)',
+              boxShadow:
+                'inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 20px rgba(0, 0, 0, 0.85)',
+            }}
+            className="group relative w-[134px] sm:w-[158px] h-[52px] sm:h-[62px] rounded border border-white/20 hover:border-cyan-400/70 overflow-hidden transition-all duration-150 hover:-translate-y-0.5 cursor-pointer bg-slate-950"
+            title="Select Track & Mode"
           >
-            {activeMap.name} · {activeMode.shortName}
+            <img
+              src={activeMap.previewImage}
+              alt={activeMap.name}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-300"
+            />
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(4, 6, 12, 0.10) 0%, rgba(4, 6, 12, 0.88) 100%)',
+              }}
+            />
+            <div
+              style={{ transform: 'skewX(10deg)' }}
+              className="relative z-10 w-full h-full flex flex-col justify-end px-2 pb-1 text-left"
+            >
+              <span className="font-['Orbitron'] italic font-extrabold text-[8.5px] sm:text-[9.5px] tracking-wider uppercase text-white drop-shadow truncate">
+                {activeMap.name}
+              </span>
+            </div>
           </button>
 
           <button
@@ -550,17 +562,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               touchAction: 'manipulation',
               transform: 'skewX(-12deg)',
               background:
-                'linear-gradient(95deg, rgba(165, 22, 28, 0.94) 0%, rgba(110, 14, 20, 0.92) 55%, rgba(45, 10, 14, 0.95) 100%)',
+                'linear-gradient(95deg, rgba(155, 22, 30, 0.94) 0%, rgba(95, 14, 20, 0.92) 55%, rgba(35, 8, 12, 0.96) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 180, 180, 0.38), 0 0 20px rgba(239, 68, 68, 0.40), 0 8px 22px rgba(0, 0, 0, 0.8)',
+                'inset 0 1px 0 rgba(255, 180, 180, 0.40), 0 0 20px rgba(239, 68, 68, 0.42), 0 8px 22px rgba(0, 0, 0, 0.82)',
             }}
-            className="group relative px-5 py-2 sm:px-7 sm:py-2.5 rounded border border-red-400/60 hover:border-red-300 text-white transition-all duration-150 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
+            className="group relative px-4 py-1.5 sm:px-6 sm:py-2 rounded border border-red-400/65 hover:border-red-300 text-white transition-all duration-150 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
           >
             <div
               style={{ transform: 'skewX(12deg)' }}
               className="flex items-center gap-2 whitespace-nowrap"
             >
-              <span className="font-['Orbitron'] italic font-black text-sm sm:text-base tracking-wider uppercase text-white drop-shadow">
+              <span className="font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-wider uppercase text-white drop-shadow">
                 RACE NOW
               </span>
               <span className="font-['Orbitron'] font-black text-xs sm:text-sm tracking-tighter text-red-200 group-hover:translate-x-1 transition-transform">
@@ -570,7 +582,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
             {/* Small glowing diamond accent on the bottom border matching the reference */}
             <span
-              className="absolute -bottom-1 right-7 w-2 h-2 rotate-45 bg-slate-200 border border-white shadow-[0_0_6px_#ffffff]"
+              className="absolute -bottom-1 right-6 w-2 h-2 rotate-45 bg-slate-200 border border-white shadow-[0_0_6px_#ffffff]"
               aria-hidden="true"
             />
           </button>

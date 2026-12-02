@@ -723,67 +723,74 @@ export function createRivalRacersController(splineData, scene) {
     }
 
     // -----------------------------------------------------------------------
-    // PAIRWISE RIVAL-TO-RIVAL ANTI-STACKING SEPARATION PASS (Lateral + Longitudinal!)
-    // Ensures AI cars NEVER stack inside each other even when squeezed against outer walls
+    // PAIRWISE RIVAL-TO-RIVAL ANTI-STACKING SEPARATION PASS (Spline-Wrapped!)
+    // Ensures AI cars NEVER clip or merge inside each other even after player bumps
+    // or when lapped / squeezed near guardrails.
     // -----------------------------------------------------------------------
-    if (isRacing) {
-      const minRivalDS = 0.0175;
-      const minRivalDLat = 0.0070;
-      for (let pass = 0; pass < 2; pass++) {
+    function resolveRivalToRivalSeparation(iterations = 3) {
+      const minRivalDS = 0.0185;
+      const minRivalDLat = 0.0078;
+      for (let pass = 0; pass < iterations; pass++) {
         for (let i = 0; i < rivals.length; i++) {
           const rA = rivals[i];
           if (rA.eliminated) continue;
           const frameA = samplePoint(rA.s, _sampleFrame);
-          const safeHalfW = Math.max(0.0122, (frameA.halfWidth || 0.01705) - 0.0024);
+          const safeHalfW = Math.max(0.0115, (frameA.halfWidth || 0.01705) - 0.0024);
 
           for (let j = i + 1; j < rivals.length; j++) {
             const rB = rivals[j];
             if (rB.eliminated) continue;
 
-            const signedDS = rA.totalDistanceTraveled - rB.totalDistanceTraveled;
+            // Use wrapped spline arc distance so even lapped cars never overlap in 3D space
+            const signedDS =
+              ((rA.s - rB.s + totalLength * 0.5) % totalLength) - totalLength * 0.5;
             const absDS = Math.abs(signedDS);
             const dLat = rA.lateralOffset - rB.lateralOffset;
             const absDLat = Math.abs(dLat);
 
             if (absDS < minRivalDS && absDLat < minRivalDLat) {
-              // 1. Push apart laterally first
+              // 1. Push apart laterally cleanly outside car fender width
               const latSign =
-                absDLat > 0.0003
+                absDLat > 0.00025
                   ? Math.sign(dLat)
                   : rA.lateralOffset <= 0
                     ? 1
                     : -1;
               const latOverlap = minRivalDLat - absDLat;
               rA.lateralOffset = THREE.MathUtils.clamp(
-                rA.lateralOffset + latSign * latOverlap * 0.58,
+                rA.lateralOffset + latSign * (latOverlap * 0.56 + 0.0002),
                 -safeHalfW,
                 safeHalfW
               );
               rB.lateralOffset = THREE.MathUtils.clamp(
-                rB.lateralOffset - latSign * latOverlap * 0.58,
+                rB.lateralOffset - latSign * (latOverlap * 0.56 + 0.0002),
                 -safeHalfW,
                 safeHalfW
               );
 
-              // 2. If still overlapping laterally (e.g. both near track wall), separate longitudinally!
+              // 2. If still overlapping laterally (e.g. pinned against guardrail), enforce clean longitudinal gap
               const newAbsDLat = Math.abs(rA.lateralOffset - rB.lateralOffset);
-              if (newAbsDLat < minRivalDLat * 0.85) {
+              if (newAbsDLat < minRivalDLat * 0.90) {
                 const sSign = signedDS >= 0 ? 1 : -1;
-                const sOverlap = (minRivalDS - absDS) * 0.55;
+                const sOverlap = (minRivalDS - absDS) * 0.56 + 0.0003;
                 rA.totalDistanceTraveled += sSign * sOverlap;
                 rB.totalDistanceTraveled -= sSign * sOverlap;
                 rA.s = ((gridStartBase + rA.totalDistanceTraveled) % totalLength + totalLength) % totalLength;
                 rB.s = ((gridStartBase + rB.totalDistanceTraveled) % totalLength + totalLength) % totalLength;
                 if (sSign > 0) {
-                  rB.speed = Math.min(rB.speed, rA.speed * 0.96);
+                  rB.speed = Math.min(rB.speed, rA.speed * 0.95);
                 } else {
-                  rA.speed = Math.min(rA.speed, rB.speed * 0.96);
+                  rA.speed = Math.min(rA.speed, rB.speed * 0.95);
                 }
               }
             }
           }
         }
       }
+    }
+
+    if (isRacing) {
+      resolveRivalToRivalSeparation(2);
     }
 
     // -----------------------------------------------------------------------
@@ -1043,8 +1050,19 @@ export function createRivalRacersController(splineData, scene) {
           }
         }
       }
+    }
 
-      // Update 3D World Transform on the track spline (strictly grounded on 4 tires, zero box tumbling!)
+    // Post-collision Rival-vs-Rival separation pass: guarantees player shoves/takedowns
+    // NEVER push one rival car inside another rival car!
+    if (isRacing) {
+      resolveRivalToRivalSeparation(3);
+    }
+
+    // Update 3D World Transforms on the track spline (strictly grounded on 4 tires, zero merging!)
+    for (let idx = 0; idx < rivals.length; idx++) {
+      const rival = rivals[idx];
+      if (rival.eliminated) continue;
+
       const frame = samplePoint(rival.s);
       rival.position
         .copy(frame.pos)

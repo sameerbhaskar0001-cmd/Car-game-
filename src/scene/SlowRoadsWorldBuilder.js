@@ -1622,19 +1622,23 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     rootGroup.add(oceanMesh);
   }
 
-  // 3D Concrete Viaduct Bridge Pillars & Cross-Beam Caps under elevated highway crests
+  // 3D Concrete Viaduct Bridge Pillars & Cross-Beam Caps strictly UNDERNEATH genuinely suspended highway spans
+  // (Aligned to the exact banked/pitched road frame and offset cleanly below the underside of the road deck so
+  //  ZERO rectangular concrete slabs can ever poke up through the asphalt or float beside banked corners!)
   const viaductSamples = [];
   for (let i = 0; i < N; i += 8) {
     const s = samples[i];
-    if (s.position[1] > BASE_GROUND_Y + 0.018) {
-      viaductSamples.push(s);
+    const groundUnder = sampleNaturalHillY(s.position[0], s.position[2], BASE_GROUND_Y);
+    const clearanceAboveGround = s.position[1] - groundUnder;
+    if (s.position[1] > BASE_GROUND_Y + 0.022 && clearanceAboveGround > 0.016) {
+      viaductSamples.push({ sample: s, groundY: groundUnder });
     }
   }
   if (viaductSamples.length > 0) {
-    const vColGeo = trackGeo(new THREE.CylinderGeometry(0.0014, 0.0019, 1.0, 8));
+    const vColGeo = trackGeo(new THREE.CylinderGeometry(0.0013, 0.0018, 1.0, 8));
     vColGeo.translate(0, -0.5, 0);
-    const vCapGeo = trackGeo(new THREE.BoxGeometry(0.036, 0.0022, 0.0044));
-    vCapGeo.translate(0, -0.0014, 0);
+    const vCapGeo = trackGeo(new THREE.BoxGeometry(0.026, 0.0018, 0.0038));
+    vCapGeo.translate(0, -0.0009, 0);
     const vPierMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: safeMapId === 'desert' ? 0x6b4c3b : 0x475569,
@@ -1647,26 +1651,40 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     vColsInst.name = 'SlowRoadsViaductPillars';
     vCapsInst.name = 'SlowRoadsViaductCaps';
 
-    for (let idx = 0; idx < viaductSamples.length; idx++) {
-      const s = viaductSamples[idx];
-      const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
-      const pierH = Math.max(0.012, s.position[1] - (BASE_GROUND_Y - 0.012));
+    const _vTang = new THREE.Vector3();
+    const _vNorm = new THREE.Vector3();
+    const _vLeft = new THREE.Vector3();
+    const _vRot = new THREE.Matrix4();
 
-      _dummy.position.set(s.position[0], s.position[1] - 0.0005, s.position[2]);
-      _dummy.rotation.set(0, yaw, 0);
-      _dummy.scale.set(1, 1, 1);
+    for (let idx = 0; idx < viaductSamples.length; idx++) {
+      const { sample: s, groundY } = viaductSamples[idx];
+      _vTang.set(s.tangent[0], s.tangent[1], s.tangent[2]).normalize();
+      _vNorm.set(s.normal[0], s.normal[1], s.normal[2]).normalize();
+      _vLeft.crossVectors(_vNorm, _vTang).normalize();
+      _vRot.makeBasis(_vLeft, _vNorm, _vTang);
+
+      // Push cap strictly below road deck underside along -normal so it NEVER clips upward on banked/pitched curves
+      const deckDrop = 0.0042;
+      _dummy.position.set(
+        s.position[0] - _vNorm.x * deckDrop,
+        s.position[1] - _vNorm.y * deckDrop,
+        s.position[2] - _vNorm.z * deckDrop
+      );
+      _dummy.quaternion.setFromRotationMatrix(_vRot);
+      const capWidthScale = Math.min(1.0, ((s.half_width_m || 0.022) * 1.24) / 0.026);
+      _dummy.scale.set(capWidthScale, 1, 1);
       _dummy.updateMatrix();
       vCapsInst.setMatrixAt(idx, _dummy.matrix);
 
-      const colOffset = (s.half_width_m || 0.022) * 0.62;
+      const colOffset = (s.half_width_m || 0.022) * 0.56;
       for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
         const side = sideIdx === 0 ? -1 : 1;
-        _dummy.position.set(
-          s.position[0] + s.right[0] * side * colOffset,
-          s.position[1] - 0.0015,
-          s.position[2] + s.right[2] * side * colOffset
-        );
-        _dummy.rotation.set(0, 0, 0);
+        const cx = s.position[0] + s.right[0] * side * colOffset - _vNorm.x * (deckDrop + 0.0008);
+        const cy = s.position[1] + s.right[1] * side * colOffset - _vNorm.y * (deckDrop + 0.0008);
+        const cz = s.position[2] + s.right[2] * side * colOffset - _vNorm.z * (deckDrop + 0.0008);
+        const pierH = Math.max(0.008, cy - (groundY - 0.010));
+        _dummy.position.set(cx, cy, cz);
+        _dummy.quaternion.identity();
         _dummy.scale.set(1, pierH, 1);
         _dummy.updateMatrix();
         vColsInst.setMatrixAt(idx * 2 + sideIdx, _dummy.matrix);
@@ -1729,6 +1747,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       const lx = s.position[0] + rx * side * hw;
       const ly = s.position[1] + ry * side * hw - 0.0006;
       const lz = s.position[2] + rz * side * hw;
+      const qLamp = queryNearestRoad(lx, lz, qLocal);
+      if (qLamp.dist < qLamp.halfW + 0.0020) continue;
 
       const inwardX = -rx * side;
       const inwardZ = -rz * side;
@@ -1844,6 +1864,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       const sx = s.position[0] + s.right[0] * side * distOut;
       const sy = s.position[1] + s.right[1] * side * distOut - 0.0005;
       const sz = s.position[2] + s.right[2] * side * distOut;
+      const qSign = queryNearestRoad(sx, sz, qLocal);
+      if (qSign.dist < qSign.halfW + 0.0024) continue;
       const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
       _dummy.position.set(sx, sy, sz);
       _dummy.rotation.set(0, yaw, 0);

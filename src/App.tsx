@@ -963,6 +963,25 @@ export default function App() {
         activeSeason
       );
       setWeatherMode(autoWeather);
+      setTelemetry((prev) => ({
+        ...prev,
+        speedKmh: 0,
+        lapCount: 1,
+        currentLapTime: 0,
+        totalRaceTime: 0,
+        boostActive: 0,
+        shockwaveActive: false,
+        slipstreamActive: false,
+        isDrifting: false,
+        driftCharge: 0,
+        driftBoostTier: 0,
+        driftScore: 0,
+        currentDriftPoints: 0,
+        driftCombo: 1,
+        countdownStep: 5,
+        modeId: selectedModeId,
+        actionBanner: null,
+      }));
       if (engine) {
         engine.setWeather?.(autoWeather);
         engine.setRaceMode?.(selectedModeId);

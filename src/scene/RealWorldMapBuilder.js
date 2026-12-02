@@ -1977,10 +1977,10 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
   }
 
   if (viaductPlacements.length > 0) {
-    const pierColGeo = trackGeo(new THREE.CylinderGeometry(0.0018, 0.0024, 1.0, 8));
+    const pierColGeo = trackGeo(new THREE.CylinderGeometry(0.0016, 0.0022, 1.0, 8));
     pierColGeo.translate(0, -0.5, 0);
-    const pierCapGeo = trackGeo(new THREE.BoxGeometry(0.032, 0.0024, 0.0048));
-    pierCapGeo.translate(0, -0.0014, 0);
+    const pierCapGeo = trackGeo(new THREE.BoxGeometry(0.026, 0.0020, 0.0040));
+    pierCapGeo.translate(0, -0.0010, 0);
     const pierMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: safeMapId === 'city' ? 0x0f172a : safeMapId === 'desert' ? 0x573b26 : 0x334155,
@@ -2004,8 +2004,9 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
       _left.crossVectors(_norm, _tang).normalize();
       _rotMat.makeBasis(_left, _norm, _tang);
 
-      const pierHeight = Math.max(0.008, s.position[1] - (BASE_GROUND_Y - 0.006));
-      dummy.position.copy(_pos);
+      const deckDrop = 0.0044;
+      const pierHeight = Math.max(0.008, s.position[1] - deckDrop - (BASE_GROUND_Y - 0.008));
+      dummy.position.copy(_pos).addScaledVector(_norm, -deckDrop);
       dummy.quaternion.setFromRotationMatrix(_rotMat);
       dummy.scale.setScalar(1.0);
       dummy.updateMatrix();
@@ -2013,7 +2014,10 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
 
       for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
         const side = sideIdx === 0 ? -1 : 1;
-        dummy.position.copy(_pos).addScaledVector(_right, side * 0.011);
+        dummy.position
+          .copy(_pos)
+          .addScaledVector(_right, side * 0.0105)
+          .addScaledVector(_norm, -(deckDrop + 0.0008));
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1.0, pierHeight, 1.0);
         dummy.updateMatrix();

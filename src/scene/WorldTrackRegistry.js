@@ -663,18 +663,10 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
         ? (isDriftGlb ? THREE.MathUtils.clamp(pt.width, 12.0, 14.0) : pt.width)
         : 15.5;
     const baseHalfRaw = ptWidthRaw * 0.5;
-    const driftLeftApronRaw = isDriftGlb ? 11.2 : baseHalfRaw;
-    const driftRightApronRaw = isDriftGlb
-      ? (i >= 210 && i <= 395 ? 16.8 : 11.6)
-      : baseHalfRaw;
     const leftHalfRaw =
-      typeof pt.leftWidth === 'number' && pt.leftWidth > 4.0
-        ? Math.max(pt.leftWidth, driftLeftApronRaw)
-        : driftLeftApronRaw;
+      typeof pt.leftWidth === 'number' && pt.leftWidth > 4.0 ? pt.leftWidth : baseHalfRaw;
     const rightHalfRaw =
-      typeof pt.rightWidth === 'number' && pt.rightWidth > 4.0
-        ? Math.max(pt.rightWidth, driftRightApronRaw)
-        : driftRightApronRaw;
+      typeof pt.rightWidth === 'number' && pt.rightWidth > 4.0 ? pt.rightWidth : baseHalfRaw;
 
     rawWidths[i] = ptWidthRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
     rawLeftWidths[i] = leftHalfRaw * TRACK_WIDTH_MULTIPLIER * coordScale;

@@ -409,8 +409,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
   function computeRailZone(latOffset, leftW = 0.02387, rightW = 0.02387) {
     const sideW = latOffset >= 0 ? rightW : leftW;
-    const railInset = isCustomDriftGlbTrack ? 0.0011 : 0.0044;
-    const curbInset = isCustomDriftGlbTrack ? 0.0024 : 0.0058;
+    const railInset = isCustomDriftGlbTrack ? 0.0024 : 0.0044;
+    const curbInset = isCustomDriftGlbTrack ? 0.0036 : 0.0058;
     const railLim = Math.max(0.0055, sideW - railInset);
     const curbLim = Math.max(0.0040, sideW - curbInset);
     if (latOffset <= -railLim) return 'L-RAIL';
@@ -880,44 +880,39 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       }
 
       if (keys.backward) {
-        // If steering (or entering/exiting a turn) at speed while tapping Brake, initiate high-momentum Brake-to-Drift
-        // instead of slamming speed down to ~110 KMH!
-        const inOrNearCorner =
+        // Initiate Brake-to-Drift ONLY when actually steering or carving a genuine curve (never crab-walk sideways on a straightaway!)
+        const inRealCorner =
           turnRight !== 0 ||
-          (state.recentSteerTimer || 0) > 0 ||
-          Math.abs(frame.signedCurvature) > 0.09 ||
-          state.isDrifting;
-        if (Math.abs(state.speed) > 0.055 && inOrNearCorner) {
-          throttle = 0.90;
+          (Math.abs(frame.signedCurvature) > 0.18 && ((state.recentSteerTimer || 0) > 0 || state.isDrifting));
+        if (Math.abs(state.speed) > 0.055 && inRealCorner) {
+          throttle = 0.94;
         } else {
           throttle -= 1.0;
         }
       }
     }
 
+    const inCurvedSection = Math.abs(frame.signedCurvature) > 0.18;
+    const hasCornerSteerIntent =
+      turnRight !== 0 ||
+      (inCurvedSection && ((state.recentSteerTimer || 0) > 0 || Math.abs(state.steerSmooth) > 0.14));
     const manualBrakeToDrift = Boolean(
       !isAiCruise &&
         !state.countdownLocked &&
         Math.abs(state.speed) > 0.055 &&
-        ((keys.drift &&
-          (turnRight !== 0 ||
-            (state.recentSteerTimer || 0) > 0 ||
-            Math.abs(frame.signedCurvature) > 0.09)) ||
-          (keys.backward &&
-            (turnRight !== 0 ||
-              (state.recentSteerTimer || 0) > 0 ||
-              Math.abs(frame.signedCurvature) > 0.09 ||
-              state.isDrifting)))
+        (keys.drift || keys.backward) &&
+        hasCornerSteerIntent
     );
     state.isBraking = Boolean(
       !isAiCruise &&
-        (keys.backward || (keys.drift && turnRight === 0 && Math.abs(frame.signedCurvature) <= 0.09)) &&
+        (keys.backward || keys.drift) &&
         !manualBrakeToDrift &&
-        !state.countdownLocked
+        !state.countdownLocked &&
+        state.speed > 0.015
     );
     if (state.isBraking && !keys.backward) {
-      // Holding DRIFT on a dead-straight section performs a gentle speed trim until steering is pressed
-      throttle = -0.35;
+      // Holding BRAKE/DRIFT on a dead-straight road with zero steering cleanly brakes straight (zero fake sideways crab-walk)
+      throttle = -0.58;
     }
 
     if (state.carImpactTimer > 0) {
@@ -1011,11 +1006,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       const exitSurgeBonus = (state.cornerExitSurgeTimer || 0) > 0 ? 1.045 : 1.0;
 
       // High-Momentum Drift Speed Retention:
-      // Holds ~91.5%–93.5% of speed through corners (e.g. 208 km/h -> ~188–194 km/h instead of dropping to 111 km/h!)
+      // Carries strong momentum through sweeping turns (~195–218+ KMH instead of bogging down to 162 KMH)
       const driftSpeedFactor = state.isDrifting
         ? state.boostActive > 0
-          ? 0.935
-          : 0.915
+          ? 0.975
+          : 0.955
         : 1.0;
       const currentManualMaxSpeed =
         (state.boostActive > 0
@@ -1067,7 +1062,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               1.0
             );
             const postBoostBleedRate = 0.36 + 0.18 * excessRatio;
-            const bleedRate = state.isDrifting ? 0.88 : postBoostBleedRate;
+            const bleedRate = state.isDrifting ? 0.56 : postBoostBleedRate;
             state.speed = THREE.MathUtils.lerp(
               state.speed,
               currentManualMaxSpeed,
@@ -1082,8 +1077,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           }
         } else if (throttle < 0) {
           if (state.speed > 0.012) {
-            // Progressive carbon-ceramic braking: controlled speed trim at high speed without crashing to 110 km/h on a quick tap
-            const highSpeedBrakeSoftener = state.speed > manualMaxSpeed * 0.62 ? 0.62 : 0.92;
+            // Progressive carbon-ceramic braking: controlled speed trim at high speed without harsh bog-down
+            const highSpeedBrakeSoftener = state.speed > manualMaxSpeed * 0.62 ? 0.52 : 0.88;
             engineAccel = 1.05 * highSpeedBrakeSoftener * throttle;
             state.speed = Math.max(0.0, state.speed + (engineAccel + gravitySlopeAccel) * clampedDt);
           } else {
@@ -1202,10 +1197,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
       const steerAutoTrigger = false;
 
-      // Immediately release drift on straightaways ONLY when BOTH Brake/Drift AND steering are released
+      // Immediately exit drift on straightaways whenever steering is released (even if holding Brake!)
+      // so the car NEVER slides sideways down a straight road without turning force.
       const holdingDriftButton = Boolean(keys.drift || keys.backward);
-      const onStraightawayCentered =
-        !inCurve && turnRight === 0 && !holdingDriftButton;
+      const onStraightawayCentered = !inCurve && turnRight === 0;
 
       const continueExistingDrift =
         state.isDrifting &&
@@ -1213,7 +1208,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         !onStraightawayCentered &&
         (turnRight === state.driftDir ||
           manualBrakeToDrift ||
-          (holdingDriftButton && turnRight !== -state.driftDir) ||
+          (inCurve && holdingDriftButton && turnRight !== -state.driftDir) ||
           (inCurve && turnRight === 0 && (state.driftReleaseGrace || 0.0) > 0.0) ||
           (turnRight === -state.driftDir && (state.driftReleaseGrace || 0.0) > 0.05));
 
@@ -1402,9 +1397,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.lateralOffset >= 0
         ? frame.hasRailRight !== false
         : frame.hasRailLeft !== false;
-    // On custom Drift GLB tracks, allow driving all the way out to the visual road shoulder/apron where cones & rods sit!
-    const railInset = isCustomDriftGlbTrack ? 0.0004 : 0.0044;
-    const curbInset = isCustomDriftGlbTrack ? 0.0018 : 0.0058;
+    // Lock supercar body width strictly inside the 3D metal guardrails on Drift Circuit
+    const railInset = isCustomDriftGlbTrack ? 0.0024 : 0.0044;
+    const curbInset = isCustomDriftGlbTrack ? 0.0036 : 0.0058;
     const curbStartLat = Math.max(0.0040, rawSideLimit - curbInset);
     const railLimitLat = Math.max(0.0055, rawSideLimit - railInset);
 

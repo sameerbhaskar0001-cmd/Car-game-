@@ -600,7 +600,7 @@ async function initApp() {
   showroomGroup.add(showroomLightTarget);
 
   // 1. Focused Overhead Studio Softbox Spotlight + Crisp Contact Shadow Mapping
-  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf1f5f9, 0.86);
+  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf1f5f9, 0.44);
   showroomOverheadDirLight.position.set(0.002, 0.095, 0.010);
   showroomOverheadDirLight.target = showroomLightTarget;
   showroomOverheadDirLight.castShadow = true;
@@ -615,30 +615,30 @@ async function initApp() {
   showroomOverheadDirLight.shadow.normalBias = 0.0008;
   showroomGroup.add(showroomOverheadDirLight);
 
-  // 2. Front-Left Sculpting Key Light (highlights hood creases & front-left fender cleanly without overexposure)
-  const showroomKeyLight = new THREE.DirectionalLight(0xe2e8f0, 0.72);
+  // 2. Front-Left Sculpting Key Light (highlights hood creases & front-left fender cleanly while keeping panels deep black)
+  const showroomKeyLight = new THREE.DirectionalLight(0xe2e8f0, 0.30);
   showroomKeyLight.position.set(-0.020, 0.032, 0.036);
   showroomKeyLight.target = showroomLightTarget;
   showroomGroup.add(showroomKeyLight);
 
-  // 3. Left Crimson-Red Neon Rim/Fill Light (subtle crimson rim along left bumper edge)
-  const showroomFillLight = new THREE.DirectionalLight(0xff2438, 0.36);
-  showroomFillLight.position.set(-0.034, 0.018, -0.016);
+  // 3. Left Crimson-Red Neon Rim/Fill Light (vivid crimson rim along left bumper & hood edge)
+  const showroomFillLight = new THREE.DirectionalLight(0xff2034, 0.48);
+  showroomFillLight.position.set(-0.034, 0.018, -0.014);
   showroomFillLight.target = showroomLightTarget;
   showroomGroup.add(showroomFillLight);
 
-  // 4. Right Electric-Cyan Neon Rim/Backlight (controlled cyan rim so side doors stay dark gunmetal)
-  const showroomRimLight = new THREE.DirectionalLight(0x00f2fe, 0.42);
-  showroomRimLight.position.set(0.034, 0.022, -0.024);
+  // 4. Right Electric-Cyan Neon Rim/Backlight (crisp cyan rim along rear spoiler & right shoulder)
+  const showroomRimLight = new THREE.DirectionalLight(0x00f2fe, 0.50);
+  showroomRimLight.position.set(0.034, 0.022, -0.022);
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
 
   // 5. Subtle Front Bumper Bounce Light
-  const showroomUnderFill = new THREE.PointLight(0xdbeafe, 0.035, 0.058, 1.4);
+  const showroomUnderFill = new THREE.PointLight(0xdbeafe, 0.018, 0.058, 1.4);
   showroomUnderFill.position.set(-0.002, 0.0038, 0.022);
   showroomGroup.add(showroomUnderFill);
 
-  const HERO_LOBBY_TURNTABLE_ANGLE = -1.30; // Aligns car to clean 3/4 front-left hero stance
+  const HERO_LOBBY_TURNTABLE_ANGLE = -1.28; // Aligns car to clean 3/4 front-left hero stance
   let currentAppScreen = 'SPLASH';
   let turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
   let manualTurntableCooldown = 0.0;
@@ -1795,7 +1795,8 @@ async function initApp() {
       // - Grip turns smoothly tuck the camera slightly closer so you feel seated inside the car hugging the apex.
       // - Drifts dynamically pull slightly back & offset laterally so the angled car side profile & rear slide feel cinematic.
       const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00038, 0.0, 0.00045);
-      const boostPull = isShockwaveNow ? 0.00190 : isBoostingNow ? 0.00135 : 0.0;
+      // Controlled single-step camera pullback during Nitro / SHOCK (pulls slightly back without jarring jump)
+      const boostPull = isShockwaveNow ? 0.00122 : isBoostingNow ? 0.00105 : 0.0;
       const driftPull = st.isDrifting ? 0.00095 + driftSlideNorm * 0.00045 : 0.0;
       const airPull = THREE.MathUtils.clamp(hopH * 0.18, 0.0, 0.00165);
       const turnTuckIn = st.isDrifting
@@ -1805,11 +1806,11 @@ async function initApp() {
       const clampedOffset = THREE.MathUtils.clamp(
         speedPull + boostPull + driftPull + airPull + turnTuckIn + brakePush,
         -0.00120,
-        0.00310
+        0.00265
       );
       const desiredFollowDist = baseDist + clampedOffset;
       const distDampRate =
-        isBoostingNow || isShockwaveNow ? 6.8 : desiredFollowDist < chaseFollowDistSmooth ? 4.8 : 3.2;
+        isBoostingNow || isShockwaveNow ? 4.6 : desiredFollowDist < chaseFollowDistSmooth ? 4.4 : 3.2;
       chaseFollowDistSmooth = THREE.MathUtils.lerp(
         chaseFollowDistSmooth,
         desiredFollowDist,
@@ -1920,19 +1921,19 @@ async function initApp() {
         .addScaledVector(st.normal, lookNormalLift - hopH * 0.10);
       _camDesiredLook.copy(_camSplineAhead);
 
-      // Grounded GT / Asphalt 9 Dynamic Camera FOV Envelope:
-      // 55.0° base -> 58.8° normal top speed -> 67.2° blazing Nitro -> 70.5° Shockwave warp!
-      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.15) * 3.8, 0.0, 4.2);
-      const boostFovBonus = isShockwaveNow ? 11.5 : isBoostingNow ? 8.2 : 0.0;
-      const turnFocusTrim = -turnIntensity * 0.85;
-      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -0.9 : 0.0;
+      // Smooth Single-Step Nitro / SHOCK Camera FOV Envelope (slightly wider & further back, no jarring jump):
+      // 55.0° base -> ~58.5° top speed -> ~64.3° Nitro -> ~65.3° Shockwave
+      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.15) * 3.5, 0.0, 3.8);
+      const boostFovBonus = isShockwaveNow ? 6.8 : isBoostingNow ? 5.8 : 0.0;
+      const turnFocusTrim = -turnIntensity * 0.75;
+      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -0.8 : 0.0;
       const targetArcadeFov = THREE.MathUtils.clamp(
         55.0 + speedFovGain + boostFovBonus + turnFocusTrim + brakeFovTrim,
-        53.2,
-        70.5
+        53.5,
+        65.8
       );
       if (Math.abs(camera.fov - targetArcadeFov) > 0.03) {
-        const fovRate = targetArcadeFov >= camera.fov ? 10.5 : 2.4;
+        const fovRate = targetArcadeFov >= camera.fov ? 5.2 : 2.8;
         camera.fov = THREE.MathUtils.lerp(
           camera.fov,
           targetArcadeFov,
@@ -2789,8 +2790,13 @@ async function initApp() {
     const btnAutoText = document.getElementById('autopilot-btn-text');
     if (btnAutoText) btnAutoText.textContent = 'Manual WASD Racing';
     physics.resetToStart();
+    physics.state.speed = 0.0;
+    physics.state.currentLapTime = 0.0;
+    physics.state.totalRaceTime = 0.0;
     physics.state.countdownLocked = true;
     physics.state.raceClockActive = false;
+    lastTelemetryEmitMs = 0;
+    lastEmittedCountdownStep = -1;
 
     f1CountdownState.active = true;
     f1CountdownState.elapsed = 0.0;
@@ -4077,9 +4083,9 @@ async function initApp() {
         currentPixelRatio = garageHdPixelRatio;
         renderer.setPixelRatio(currentPixelRatio);
       }
-      scene.environmentIntensity = 0.44;
-      bloomPass.threshold = 1.15;
-      bloomPass.strength = Math.min(settings.bloomStrength ?? 0.03, 0.035);
+      scene.environmentIntensity = 0.16;
+      bloomPass.threshold = 1.08;
+      bloomPass.strength = Math.min(settings.bloomStrength ?? 0.035, 0.04);
       showroomGroup.visible = true;
       pitGarage.rootGroup.visible = true;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
@@ -4114,8 +4120,8 @@ async function initApp() {
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(true, true);
       microKart.setCockpitRoadOnly(false);
       microKart.kartRoot.scale.setScalar(0.98);
-      // Position car in the center-right open showroom space so the 3 left glass cards never cover its nose
-      const carOffsetX = isHomeOutdoorMode ? 0.0024 : 0.0;
+      // Position car in the center-right open showroom space so the 3 left glass cards & left red neon bar never overlap its nose
+      const carOffsetX = isHomeOutdoorMode ? 0.0028 : 0.0;
       showroomCarShadowDisc.position.set(carOffsetX, 0.00003, 0.0);
       microKart.kartRoot.position.set(carOffsetX, 0.08802 + bounceOffset, 0.22);
       microKart.kartRoot.rotation.set(0, turntableAngle + Math.PI * 0.22, 0);
@@ -4136,13 +4142,12 @@ async function initApp() {
       if (isPortraitScreen) {
         const portraitPull = THREE.MathUtils.clamp((0.95 - camera.aspect) / 0.55, 0.0, 1.0);
         _showroomCamTarget.set(0.0, 0.0914, 0.253 + portraitPull * 0.015);
-        _showroomLookTarget.set(0.0012, 0.0912, 0.220);
+        _showroomLookTarget.set(0.0010, 0.0912, 0.220);
       } else if (isHomeOutdoorMode) {
-        // Low 3/4 hero angle pulled slightly back (z = 0.2528) and aimed slightly left of the car's center
-        // so the full car sits in the center-right open space with zero overlap from the 3 left HUD cards
+        // Low 3/4 hero angle framing both the left Crimson-Red neon tube and right Electric-Cyan neon tube around the car
         const breatheX = Math.sin(elapsedTime * 0.45) * 0.00014;
-        _showroomCamTarget.set(-0.0012 + breatheX, 0.0910, 0.2528);
-        _showroomLookTarget.set(-0.0002, 0.0911, 0.220);
+        _showroomCamTarget.set(-0.0014 + breatheX, 0.0909, 0.2532);
+        _showroomLookTarget.set(-0.0004, 0.0910, 0.220);
       } else {
         _showroomCamTarget.set(0.0, 0.0928, 0.250);
         _showroomLookTarget.set(0.0, 0.0898, 0.220);
@@ -4498,7 +4503,7 @@ async function initApp() {
             rainWeight
           );
         }
-        vfxManager.update(vfxDt, st, microKart.kartRoot, true);
+        vfxManager.update(vfxDt, st, microKart.kartRoot, true, currentTimeOfDay);
       }
 
       // 4. Update Camera (always uses real `dt` so slow-motion hero sweep glides smoothly at 60 FPS)
@@ -4585,8 +4590,9 @@ async function initApp() {
           lastEmittedCountdownStep = countdownStep;
           lastEmittedLap = lapNow;
 
-          const absSpeed = Math.abs(st.speed);
-          const speedKmh = Math.round(absSpeed * 240.0 * 3.6);
+          const isGridLocked = Boolean(st.countdownLocked || f1CountdownState.active);
+          const absSpeed = isGridLocked ? 0.0 : Math.abs(st.speed);
+          const speedKmh = isGridLocked ? 0 : Math.round(absSpeed * 240.0 * 3.6);
 
           // Project active rivals to screen-space floating tag coordinates + minimap dots
           camera.updateMatrixWorld();
@@ -4632,8 +4638,8 @@ async function initApp() {
           const payload = {
             speedKmh,
             lapCount: lapNow,
-            currentLapTime: st.currentLapTime || 0,
-            totalRaceTime: st.totalRaceTime || 0,
+            currentLapTime: isGridLocked ? 0 : (st.currentLapTime || 0),
+            totalRaceTime: isGridLocked ? 0 : (st.totalRaceTime || 0),
             bestLapTime: st.bestLapTime,
             boostCharge: st.boostCharge ?? 1.0,
             boostActive: st.boostActive ?? 0.0,

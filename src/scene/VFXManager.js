@@ -91,9 +91,13 @@ export function createVFXManager(scene) {
 
   const smokeUniforms = {
     uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2.0) },
-    uSmokeColor: { value: new THREE.Color(0x7c8594) },
+    uSmokeColor: { value: new THREE.Color(0xe6ebf2) },
+    uSmokeShadow: { value: new THREE.Color(0x9aa4b2) },
+    uLightFactor: { value: 1.0 },
     uCloudTex: { value: smokeCloudTex },
   };
+  const _targetSmokeColor = new THREE.Color(0xe6ebf2);
+  const _targetSmokeShadow = new THREE.Color(0x9aa4b2);
 
   const smokeMat = new THREE.ShaderMaterial({
     uniforms: smokeUniforms,
@@ -121,14 +125,17 @@ export function createVFXManager(scene) {
         }
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         float viewDist = max(0.0012, -mvPosition.z);
-        float nearFade = smoothstep(0.0075, 0.0145, viewDist);
+        // Smoothly fade smoke before it ever reaches the camera lens so visibility stays clean
+        float nearFade = smoothstep(0.0082, 0.0158, viewDist);
         vAlpha = aAlpha * nearFade;
         gl_Position = projectionMatrix * mvPosition;
-        gl_PointSize = clamp((aSize * 0.92 * uPixelRatio) / max(0.0050, viewDist), 6.0, 56.0 * uPixelRatio);
+        gl_PointSize = clamp((aSize * 1.18 * uPixelRatio) / max(0.0048, viewDist), 6.0, 74.0 * uPixelRatio);
       }
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uSmokeColor;
+      uniform vec3 uSmokeShadow;
+      uniform float uLightFactor;
       uniform sampler2D uCloudTex;
       varying float vAlpha;
       varying float vPhase;
@@ -140,32 +147,31 @@ export function createVFXManager(scene) {
         float r2 = dot(centered, centered);
         if (r2 > 0.25) discard;
 
-        // Dual counter-rotating cloud texture samples for swirling turbulent smoke detail
-        float a1 = vPhase + vAgeNorm * 1.15;
+        // Fast counter-rotating multi-lobe puffs so smoke visibly churns and swirls as it billows upward
+        float a1 = vPhase + vAgeNorm * 3.85;
         float c1 = cos(a1);
         float s1 = sin(a1);
         vec2 uv1 = vec2(centered.x * c1 - centered.y * s1, centered.x * s1 + centered.y * c1) + vec2(0.5);
 
-        float a2 = -vPhase * 0.7 - vAgeNorm * 0.85 + 1.4;
+        float a2 = -vPhase * 0.85 - vAgeNorm * 3.15 + 1.4;
         float c2 = cos(a2);
         float s2 = sin(a2);
-        vec2 uv2 = (vec2(centered.x * c2 - centered.y * s2, centered.x * s2 + centered.y * c2) * 0.88) + vec2(0.5);
+        vec2 uv2 = (vec2(centered.x * c2 - centered.y * s2, centered.x * s2 + centered.y * c2) * 0.84) + vec2(0.5);
 
         float tex1 = texture2D(uCloudTex, clamp(uv1, 0.0, 1.0)).a;
         float tex2 = texture2D(uCloudTex, clamp(uv2, 0.0, 1.0)).a;
-        float cloudDensity = clamp((tex1 * 0.64 + tex2 * 0.54) * 1.28, 0.0, 1.0);
-        float edgeMask = smoothstep(0.25, 0.05, r2);
+        float cloudDensity = clamp((tex1 * 0.62 + tex2 * 0.58) * 1.32, 0.0, 1.0);
+        float edgeMask = smoothstep(0.25, 0.035, r2);
         float shape = cloudDensity * edgeMask;
 
-        float alpha = clamp(shape * vAlpha, 0.0, 0.38);
+        float alpha = clamp(shape * vAlpha, 0.0, 0.56);
         if (alpha < 0.006) discard;
 
-        // Low-lying asphalt burning-rubber ash tone (never bright white clouds or snow)
-        float topLit = smoothstep(-0.38, 0.42, -centered.y);
-        float coreBright = smoothstep(0.18, 0.88, cloudDensity);
-        vec3 shadowTone = uSmokeColor * 0.45;
-        vec3 highlightTone = vec3(0.64, 0.68, 0.74);
-        vec3 col = mix(shadowTone, highlightTone, clamp(topLit * 0.52 + coreBright * 0.35, 0.0, 1.0));
+        // Soft white / light-grey billowing cloud shaded by top/bottom lighting & matched to time of day
+        float topLit = smoothstep(-0.42, 0.44, -centered.y);
+        float coreBright = smoothstep(0.14, 0.86, cloudDensity);
+        vec3 col = mix(uSmokeShadow, uSmokeColor, clamp(topLit * 0.58 + coreBright * 0.42, 0.0, 1.0));
+        col *= uLightFactor;
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -334,6 +340,116 @@ export function createVFXManager(scene) {
   }
 
   // =========================================================================
+  // 2B. WORLD-SPACE GLOWING NITRO / SHOCK ROAD TRAIL RING BUFFER (240 segments)
+  //     Paints smooth additive heat/light streaks flush on the asphalt behind
+  //     the car during Nitro / SHOCK that follow corners naturally and fade out.
+  // =========================================================================
+  const MAX_TRAILS = 240;
+  const trailCanvas = document.createElement('canvas');
+  trailCanvas.width = 64;
+  trailCanvas.height = 128;
+  const tCtx = trailCanvas.getContext('2d');
+  tCtx.clearRect(0, 0, 64, 128);
+  const tGradX = tCtx.createLinearGradient(0, 0, 64, 0);
+  tGradX.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  tGradX.addColorStop(0.22, 'rgba(255, 255, 255, 0.45)');
+  tGradX.addColorStop(0.50, 'rgba(255, 255, 255, 1.0)');
+  tGradX.addColorStop(0.78, 'rgba(255, 255, 255, 0.45)');
+  tGradX.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  tCtx.fillStyle = tGradX;
+  tCtx.fillRect(0, 0, 64, 128);
+  const trailStreakTex = new THREE.CanvasTexture(trailCanvas);
+  trailStreakTex.needsUpdate = true;
+
+  const trailGeo = new THREE.PlaneGeometry(0.00175, 1.0);
+  trailGeo.rotateX(-Math.PI / 2);
+
+  const trailAlphaArr = new Float32Array(MAX_TRAILS);
+  const trailAlphaAttr = new THREE.InstancedBufferAttribute(trailAlphaArr, 1);
+  trailAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+  trailGeo.setAttribute('aInstanceAlpha', trailAlphaAttr);
+
+  const trailMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    map: trailStreakTex,
+    transparent: true,
+    opacity: 1.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+  trailMat.onBeforeCompile = applyInstancedAlphaShader;
+  trailMat.customProgramCacheKey = () => 'vfx-instanced-alpha-v1';
+
+  const trailMesh = new THREE.InstancedMesh(trailGeo, trailMat, MAX_TRAILS);
+  trailMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  trailMesh.frustumCulled = false;
+  trailMesh.renderOrder = 4;
+  trailMesh.name = 'VFXNitroRoadTrailRingBuffer';
+  rootGroup.add(trailMesh);
+
+  const trailAge = new Float32Array(MAX_TRAILS);
+  const trailActive = new Uint8Array(MAX_TRAILS);
+  const trailInitAlpha = new Float32Array(MAX_TRAILS);
+  const TRAIL_MAX_LIFETIME = 0.46;
+  let trailCursor = 0;
+
+  let hasPrevTrail = false;
+  const prevLeftTrailPos = new THREE.Vector3();
+  const prevRightTrailPos = new THREE.Vector3();
+  const currLeftTrailPos = new THREE.Vector3();
+  const currRightTrailPos = new THREE.Vector3();
+
+  for (let i = 0; i < MAX_TRAILS; i++) {
+    trailAge[i] = TRAIL_MAX_LIFETIME + 1.0;
+    trailActive[i] = 0;
+    trailAlphaArr[i] = 0.0;
+    trailInitAlpha[i] = 0.0;
+    _color.setRGB(0.15, 0.95, 1.5);
+    trailMesh.setColorAt(i, _color);
+    _dummy.position.set(0, -20, 0);
+    _dummy.scale.setScalar(0.0001);
+    _dummy.updateMatrix();
+    trailMesh.setMatrixAt(i, _dummy.matrix);
+  }
+  trailMesh.instanceMatrix.needsUpdate = true;
+  if (trailMesh.instanceColor) trailMesh.instanceColor.needsUpdate = true;
+  trailAlphaAttr.needsUpdate = true;
+
+  function stampRoadTrailSegment(pA, pB, trackNormal, widthScale, r, g, b, startAlpha) {
+    _dir.subVectors(pB, pA);
+    const segLen = _dir.length();
+    if (segLen < 0.00035 || segLen > 0.014) return;
+    _dir.divideScalar(segLen);
+
+    const idx = trailCursor;
+    trailCursor = (trailCursor + 1) % MAX_TRAILS;
+
+    _v3.crossVectors(trackNormal, _dir);
+    if (_v3.lengthSq() < 1e-8) return;
+    _v3.normalize();
+    _rotMat.makeBasis(_v3, trackNormal, _dir);
+
+    _v2.copy(pA).add(pB).multiplyScalar(0.5);
+    _dummy.position.copy(_v2);
+    _dummy.quaternion.setFromRotationMatrix(_rotMat);
+    _dummy.scale.set(widthScale, 1.0, segLen * 1.18);
+    _dummy.updateMatrix();
+
+    trailMesh.setMatrixAt(idx, _dummy.matrix);
+    _color.setRGB(r, g, b);
+    trailMesh.setColorAt(idx, _color);
+    trailAge[idx] = 0.0;
+    trailActive[idx] = 1;
+    trailInitAlpha[idx] = startAlpha;
+    trailAlphaArr[idx] = startAlpha;
+  }
+
+  // =========================================================================
   // 3. POOLED SPARK & NITRO EXHAUST PARTICLES (InstancedMesh, 160 instances)
   // =========================================================================
   const MAX_SPARKS = 160;
@@ -493,38 +609,76 @@ export function createVFXManager(scene) {
 
 
   /**
-   * Advances all pooled VFX systems cleanly at 60 FPS (scaled by `dt`).
+   * Advances all pooled VFX systems cleanly at 60-120 FPS (scaled by `dt`).
    */
-  function update(dt, state, kartRoot, isRaceScreen = true) {
+  function update(dt, state, kartRoot, isRaceScreen = true, timeOfDay = 'day') {
     if (!isRaceScreen || !state || !kartRoot) {
       hasPrevSkid = false;
+      hasPrevTrail = false;
       return;
     }
 
     const clampedDt = Math.min(Math.max(dt, 0.0), 0.05);
     const kScale = kartRoot.scale.x || 0.56;
     const speedMag = Math.abs(state.speed || 0);
+    const speedNorm = THREE.MathUtils.clamp(speedMag / 0.185, 0.0, 1.3);
     const isAirborne = (state.hopHeight || 0) > 0.0005;
-    const isDriftingActive =
-      Boolean(state.isDrifting) && speedMag > 0.035 && !state.countdownLocked && !isAirborne;
 
-    const isHardBrakingSlip =
-      Boolean(state.isBraking) && speedMag > 0.095 && !state.countdownLocked && !isAirborne;
-    const isSlippingOnAsphalt = isDriftingActive || isHardBrakingSlip;
+    // Match smoke brightness & tint to active time-of-day lighting (brighter in Day, dimmer at Night)
+    let targetLight = 1.0;
+    if (timeOfDay === 'night') {
+      targetLight = 0.36;
+      _targetSmokeColor.setHex(0xb8c4d6);
+      _targetSmokeShadow.setHex(0x505a6b);
+    } else if (timeOfDay === 'sunset') {
+      targetLight = 0.78;
+      _targetSmokeColor.setHex(0xf6dfd0);
+      _targetSmokeShadow.setHex(0x9e8478);
+    } else if (timeOfDay === 'dawn') {
+      targetLight = 0.74;
+      _targetSmokeColor.setHex(0xece4ec);
+      _targetSmokeShadow.setHex(0x8a879c);
+    } else {
+      targetLight = 1.0;
+      _targetSmokeColor.setHex(0xf2f5f9);
+      _targetSmokeShadow.setHex(0xa8b2bf);
+    }
+    const lightDamp = 1.0 - Math.exp(-5.0 * clampedDt);
+    smokeUniforms.uLightFactor.value = THREE.MathUtils.lerp(
+      smokeUniforms.uLightFactor.value,
+      targetLight,
+      lightDamp
+    );
+    smokeUniforms.uSmokeColor.value.lerp(_targetSmokeColor, lightDamp);
+    smokeUniforms.uSmokeShadow.value.lerp(_targetSmokeShadow, lightDamp);
+
+    // Align rear axle with true car body orientation (headingYaw + visual driftAngle around road normal)
+    const totalBodyYaw = (state.headingYaw || 0.0) + (state.driftAngle || 0.0);
+    _bodyFwd.copy(state.tangent).applyAxisAngle(state.normal, totalBodyYaw).normalize();
+    _bodyRight.crossVectors(_bodyFwd, state.normal).normalize();
+
+    const absDriftSlip = Math.abs(state.driftAngle || 0.0);
+    const isDriftingActive =
+      Boolean(state.isDrifting) &&
+      absDriftSlip > 0.13 &&
+      speedMag > 0.028 &&
+      !state.countdownLocked &&
+      !isAirborne;
+    const isBrakingSmokeActive =
+      Boolean(state.isBraking) &&
+      speedMag > 0.042 &&
+      !state.countdownLocked &&
+      !isAirborne;
+    const isSlippingOnAsphalt = isDriftingActive || isBrakingSmokeActive;
 
     // ---------------------------------------------------------------------
     // A. Compute Rear Tire Ground Contact Points & Stamp Skid Marks + Smoke
     // ---------------------------------------------------------------------
     if (isSlippingOnAsphalt) {
-      // Exact rear tire contact patch coordinates for scaled supercar chassis (length ~0.0212, width ~0.0093)
+      // Exact rear tire contact patch coordinates on road surface
       const tireHalfW = 0.00405 * kScale;
       const rearWheelZ = 0.0066 * kScale;
-      const tireRadiusY = 0.00014;
-
-      // Align rear axle with the true car body orientation (headingYaw + visual driftAngle around road normal)
-      const totalBodyYaw = (state.headingYaw || 0.0) + (state.driftAngle || 0.0);
-      _bodyFwd.copy(state.tangent).applyAxisAngle(state.normal, totalBodyYaw).normalize();
-      _bodyRight.crossVectors(_bodyFwd, state.normal).normalize();
+      const tireRadiusY = 0.00010;
 
       _v0
         .copy(state.position)
@@ -539,63 +693,71 @@ export function createVFXManager(scene) {
         stampSkidSegment(prevRightTirePos, currRightTirePos, state.normal, kScale * 0.98);
       }
 
-      // Emit low-lying, asphalt-hugging dark-ash burning-rubber wisps strictly when drift slip or hard braking occurs
-      const absDriftSlip = Math.abs(state.driftAngle || 0.0);
-      const shouldEmitSmoke = (isDriftingActive && absDriftSlip > 0.10) || isHardBrakingSlip;
+      // Realistic Drift & Brake Tire Smoke:
+      // - Emits strictly from underneath both rear tires on road surface
+      // - Lower speed => MORE smoke (dense billowing clouds); Higher speed => LESS smoke (wind-dispersed)
+      // - Light smoke on braking; rich swirling white/light-grey clouds on high slip angle drifts
+      // - Fades smoothly over 1.0 - 2.0 seconds while rising gently upward & outward
+      const lowSpeedMult = THREE.MathUtils.clamp(1.38 - speedNorm * 0.78, 0.42, 1.38);
+      const emitInterval = isDriftingActive
+        ? THREE.MathUtils.lerp(0.032, 0.015, THREE.MathUtils.clamp((lowSpeedMult - 0.42) / 0.96, 0.0, 1.0))
+        : 0.036;
       smokeEmitAccum += clampedDt;
-      if (shouldEmitSmoke && smokeEmitAccum >= 0.016) {
+      if (smokeEmitAccum >= emitInterval) {
         smokeEmitAccum = 0;
-        const carrySpeed = speedMag * 0.42;
-        const rearPeel = 0.024 + speedMag * 0.068;
+        const carrySpeed = speedMag * 0.24;
+        const rearPeel = 0.010 + speedMag * 0.028;
         const wakeVx = state.tangent.x * carrySpeed - _bodyFwd.x * rearPeel;
-        const wakeVy = state.tangent.y * carrySpeed + 0.0012;
+        const wakeVy = state.tangent.y * carrySpeed + (isDriftingActive ? 0.0030 : 0.0020);
         const wakeVz = state.tangent.z * carrySpeed - _bodyFwd.z * rearPeel;
         const driftSign = Math.sign(state.driftAngle || 0.0);
-        const slideOut = 0.022 + speedMag * 0.085;
+        const slideOut = isDriftingActive ? (0.010 + absDriftSlip * 0.022) : 0.004;
         const sideSprayX = _bodyRight.x * driftSign * slideOut;
         const sideSprayZ = _bodyRight.z * driftSign * slideOut;
-        const slipIntensity = isDriftingActive
-          ? THREE.MathUtils.clamp(0.28 + absDriftSlip * 0.34, 0.28, 0.46)
-          : 0.22;
 
-        const subSteps = 2;
+        const basePeakAlpha = isDriftingActive
+          ? THREE.MathUtils.clamp((0.26 + absDriftSlip * 0.42) * lowSpeedMult, 0.20, 0.52)
+          : THREE.MathUtils.clamp(0.18 * lowSpeedMult, 0.11, 0.24);
+
+        const subSteps = isDriftingActive && lowSpeedMult > 0.85 ? 2 : 1;
         for (let step = 0; step < subSteps; step++) {
           const frac = hasPrevSkid ? (step + 1) / subSteps : 1.0;
-          const layerScale = kScale * (0.64 + step * 0.16);
-          const layerAlpha = slipIntensity * (0.86 - step * 0.14);
-          const backLag = (0.0014 + step * 0.0012) * kScale;
-          const upLift = 0.00010 + step * 0.00010;
-          const puffLife = isDriftingActive ? 0.48 + step * 0.08 : 0.36;
+          const layerScale = kScale * (isDriftingActive ? (0.76 + step * 0.16) * (0.85 + lowSpeedMult * 0.25) : 0.62);
+          const layerAlpha = basePeakAlpha * (1.0 - step * 0.14);
+          const backLag = (0.0008 + step * 0.0009) * kScale;
+          const upLift = 0.00008 + step * 0.00008;
+          // 1.15 - 1.85s smooth fade lifetime for drifting, 0.95 - 1.25s for light brake smoke
+          const puffLife = isDriftingActive
+            ? 1.25 + (lowSpeedMult * 0.36) + Math.random() * 0.22
+            : 1.0 + Math.random() * 0.25;
 
-          // Interpolated Left Rear Tire Tread Position
           const lx = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.x, currLeftTirePos.x, frac) : currLeftTirePos.x;
           const ly = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.y, currLeftTirePos.y, frac) : currLeftTirePos.y;
           const lz = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.z, currLeftTirePos.z, frac) : currLeftTirePos.z;
 
           spawnSmokePuff(
-            lx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00038,
+            lx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00045,
             ly + upLift,
-            lz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00038,
-            wakeVx + sideSprayX - _bodyRight.x * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
-            wakeVy + step * 0.0008 + Math.random() * 0.0018,
-            wakeVz + sideSprayZ - _bodyRight.z * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
+            lz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00045,
+            wakeVx + sideSprayX - _bodyRight.x * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
+            wakeVy + Math.random() * 0.0024,
+            wakeVz + sideSprayZ - _bodyRight.z * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
             layerScale,
             layerAlpha,
             puffLife
           );
 
-          // Interpolated Right Rear Tire Tread Position
           const rx = hasPrevSkid ? THREE.MathUtils.lerp(prevRightTirePos.x, currRightTirePos.x, frac) : currRightTirePos.x;
           const ry = hasPrevSkid ? THREE.MathUtils.lerp(prevRightTirePos.y, currRightTirePos.y, frac) : currRightTirePos.y;
           const rz = hasPrevSkid ? THREE.MathUtils.lerp(prevRightTirePos.z, currRightTirePos.z, frac) : currRightTirePos.z;
 
           spawnSmokePuff(
-            rx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00038,
+            rx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00045,
             ry + upLift,
-            rz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00038,
-            wakeVx + sideSprayX + _bodyRight.x * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
-            wakeVy + step * 0.0008 + Math.random() * 0.0018,
-            wakeVz + sideSprayZ + _bodyRight.z * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
+            rz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00045,
+            wakeVx + sideSprayX + _bodyRight.x * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
+            wakeVy + Math.random() * 0.0024,
+            wakeVz + sideSprayZ + _bodyRight.z * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
             layerScale,
             layerAlpha,
             puffLife
@@ -607,7 +769,47 @@ export function createVFXManager(scene) {
       hasPrevSkid = true;
     } else {
       hasPrevSkid = false;
-      smokeEmitAccum = 0.016;
+      smokeEmitAccum = 0.04;
+    }
+
+    // ---------------------------------------------------------------------
+    // A2. World-Space Glowing Nitro / SHOCK Road Trail Streaks
+    // ---------------------------------------------------------------------
+    const isShockActive = (state.shockwaveTimer || 0) > 0.04;
+    const isNitroTrailActive =
+      ((state.boostActive || 0) > 0.04 || isShockActive) &&
+      speedMag > 0.032 &&
+      !state.countdownLocked &&
+      !isAirborne;
+
+    if (isNitroTrailActive) {
+      const trailHalfW = 0.0026 * kScale;
+      const rearTrailZ = 0.0086 * kScale;
+      const roadLiftY = 0.00024;
+      _v0
+        .copy(state.position)
+        .addScaledVector(_bodyFwd, -rearTrailZ)
+        .addScaledVector(state.normal, roadLiftY);
+      currLeftTrailPos.copy(_v0).addScaledVector(_bodyRight, -trailHalfW);
+      currRightTrailPos.copy(_v0).addScaledVector(_bodyRight, trailHalfW);
+
+      if (hasPrevTrail) {
+        const wScale = kScale * (isShockActive ? 1.18 : 0.96);
+        const startA = isShockActive ? 0.78 : 0.64;
+        if (isShockActive) {
+          stampRoadTrailSegment(prevLeftTrailPos, currLeftTrailPos, state.normal, wScale, 1.35, 0.25, 1.65, startA);
+          stampRoadTrailSegment(prevRightTrailPos, currRightTrailPos, state.normal, wScale, 0.22, 1.18, 1.65, startA);
+        } else {
+          // Electric cyan-blue + subtle warm orange heat streaks behind twin tailpipes
+          stampRoadTrailSegment(prevLeftTrailPos, currLeftTrailPos, state.normal, wScale, 0.16, 0.95, 1.65, startA);
+          stampRoadTrailSegment(prevRightTrailPos, currRightTrailPos, state.normal, wScale, 1.55, 0.58, 0.14, startA * 0.92);
+        }
+      }
+      prevLeftTrailPos.copy(currLeftTrailPos);
+      prevRightTrailPos.copy(currRightTrailPos);
+      hasPrevTrail = true;
+    } else {
+      hasPrevTrail = false;
     }
 
     // ---------------------------------------------------------------------
@@ -653,16 +855,16 @@ export function createVFXManager(scene) {
         smokePosY[i] += smokeVelY[i] * clampedDt;
         smokePosZ[i] += smokeVelZ[i] * clampedDt;
 
-        // Aerodynamic drag + low asphalt-hugging wake so wisps stay near road level behind the tires
-        const damp = Math.exp(-2.15 * clampedDt);
+        // Gentle aerodynamic drag + warm buoyant upward rise off road surface
+        const damp = Math.exp(-1.85 * clampedDt);
         smokeVelX[i] *= damp;
-        smokeVelY[i] = smokeVelY[i] * damp + 0.0018 * clampedDt;
+        smokeVelY[i] = smokeVelY[i] * damp + 0.0026 * clampedDt;
         smokeVelZ[i] *= damp;
 
-        // Compact, realistic burning-rubber wisp expansion (never giant snow clouds)
-        const scaleNow = smokeStartScale[i] * (0.72 + Math.pow(t, 0.75) * 1.35);
-        const fadeIn = Math.min(1.0, 0.52 + t * 8.5);
-        const fadeOut = (1.0 - t) * (1.0 - t * 0.25);
+        // Smooth expansion from tight tire-contact puffs into soft larger billowing clouds over 1-2s
+        const scaleNow = smokeStartScale[i] * (0.68 + Math.pow(t, 0.72) * 1.55);
+        const fadeIn = Math.min(1.0, 0.45 + t * 7.5);
+        const fadeOut = Math.pow(1.0 - t, 1.35);
         smokeAlphaArr[i] = smokePeakAlpha[i] * fadeIn * fadeOut;
         smokeSizeArr[i] = scaleNow;
         smokeAgeNormArr[i] = t;
@@ -712,6 +914,34 @@ export function createVFXManager(scene) {
     if (anySkidDirty) {
       skidMesh.instanceMatrix.needsUpdate = true;
       skidAlphaAttr.needsUpdate = true;
+    }
+
+    // ---------------------------------------------------------------------
+    // D2. Fade Glowing Nitro Road Trail Segments Smoothly
+    // ---------------------------------------------------------------------
+    let anyTrailDirty = hasPrevTrail;
+    for (let i = 0; i < MAX_TRAILS; i++) {
+      if (trailActive[i]) {
+        anyTrailDirty = true;
+        trailAge[i] += clampedDt;
+        if (trailAge[i] >= TRAIL_MAX_LIFETIME) {
+          trailActive[i] = 0;
+          trailAlphaArr[i] = 0.0;
+          _dummy.position.set(0, -20, 0);
+          _dummy.scale.setScalar(0.0001);
+          _dummy.updateMatrix();
+          trailMesh.setMatrixAt(i, _dummy.matrix);
+        } else {
+          const lifeFrac = trailAge[i] / TRAIL_MAX_LIFETIME;
+          const fade = Math.pow(1.0 - lifeFrac, 1.45);
+          trailAlphaArr[i] = trailInitAlpha[i] * fade;
+        }
+      }
+    }
+    if (anyTrailDirty) {
+      trailMesh.instanceMatrix.needsUpdate = true;
+      if (trailMesh.instanceColor) trailMesh.instanceColor.needsUpdate = true;
+      trailAlphaAttr.needsUpdate = true;
     }
 
     // ---------------------------------------------------------------------
@@ -871,6 +1101,7 @@ export function createVFXManager(scene) {
 
   function reset() {
     hasPrevSkid = false;
+    hasPrevTrail = false;
     smokeEmitAccum = 0;
     rainSprayAccum = 0;
 
@@ -898,6 +1129,19 @@ export function createVFXManager(scene) {
     skidMesh.instanceMatrix.needsUpdate = true;
     skidAlphaAttr.needsUpdate = true;
 
+    for (let i = 0; i < MAX_TRAILS; i++) {
+      trailActive[i] = 0;
+      trailAge[i] = TRAIL_MAX_LIFETIME + 1.0;
+      trailAlphaArr[i] = 0.0;
+      trailInitAlpha[i] = 0.0;
+      _dummy.position.set(0, -20, 0);
+      _dummy.scale.setScalar(0.0001);
+      _dummy.updateMatrix();
+      trailMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    trailMesh.instanceMatrix.needsUpdate = true;
+    trailAlphaAttr.needsUpdate = true;
+
     for (let i = 0; i < MAX_SPARKS; i++) {
       sparkAge[i] = 999.0;
       sparkAlphaArr[i] = 0.0;
@@ -921,6 +1165,9 @@ export function createVFXManager(scene) {
     smokeMat.dispose();
     skidGeo.dispose();
     skidMat.dispose();
+    trailStreakTex.dispose();
+    trailGeo.dispose();
+    trailMat.dispose();
     sparkGeo.dispose();
     sparkMat.dispose();
   }

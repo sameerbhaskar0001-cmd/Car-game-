@@ -141,12 +141,14 @@ export function createDeskRacerHybridAudio(options = {}) {
   let smoothRpmNorm = 0.0;
   let smoothAccelRate = 0.0;
   let smoothBoostBlend = 0.0;
+  let smoothShockBlend = 0.0;
   let smoothHillLoad = 0.0;
   let prevSpeed = 0.0;
   let prevTimeMs = performance.now();
   let lastGearIndex = 1;
   let gearShiftDipTimer = 0.0;
   let wasDrifting = false;
+  let wasBoostActive = false;
   let driftLeadIndex = 0;
   let passAltIndex = 0;
   let nextSputterTime = 0;
@@ -447,7 +449,7 @@ export function createDeskRacerHybridAudio(options = {}) {
     lfoLope.connect(lfoDepth);
     lfoDepth.connect(cyl1Gain.gain);
 
-    // 5. Subtle Turbocharger Turbine Whistle on High Load / Nitro Boost
+    // 5. Turbocharger Turbine Whistle on High Load / Nitro Boost
     const oscTurbo = ctx.createOscillator();
     oscTurbo.type = 'sine';
     oscTurbo.frequency.value = 1450;
@@ -455,6 +457,40 @@ export function createDeskRacerHybridAudio(options = {}) {
     turboGain.gain.value = 0.0001;
     oscTurbo.connect(turboGain);
     turboGain.connect(synthMasterGain);
+
+    // 6. Continuous Filtered Air-Jet Nitro Whoosh Layer (smooth turbine roar while Nitro/SHOCK is active)
+    const noiseLen = Math.floor(ctx.sampleRate * 2.0);
+    const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+    const noiseData = noiseBuf.getChannelData(0);
+    let pinkB0 = 0, pinkB1 = 0, pinkB2 = 0;
+    for (let i = 0; i < noiseLen; i++) {
+      const white = Math.random() * 2.0 - 1.0;
+      pinkB0 = 0.997 * pinkB0 + white * 0.029;
+      pinkB1 = 0.985 * pinkB1 + white * 0.032;
+      pinkB2 = 0.950 * pinkB2 + white * 0.048;
+      noiseData[i] = Math.max(-1.0, Math.min(1.0, (pinkB0 + pinkB1 + pinkB2 + white * 0.18) * 1.4));
+    }
+    const nitroNoiseSrc = ctx.createBufferSource();
+    nitroNoiseSrc.buffer = noiseBuf;
+    nitroNoiseSrc.loop = true;
+
+    const nitroWhooshFilter = ctx.createBiquadFilter();
+    nitroWhooshFilter.type = 'bandpass';
+    nitroWhooshFilter.frequency.value = 540;
+    nitroWhooshFilter.Q.value = 1.15;
+
+    const nitroWhooshShelf = ctx.createBiquadFilter();
+    nitroWhooshShelf.type = 'highshelf';
+    nitroWhooshShelf.frequency.value = 1600;
+    nitroWhooshShelf.gain.value = 3.5;
+
+    const nitroWhooshGain = ctx.createGain();
+    nitroWhooshGain.gain.value = 0.0001;
+
+    nitroNoiseSrc.connect(nitroWhooshFilter);
+    nitroWhooshFilter.connect(nitroWhooshShelf);
+    nitroWhooshShelf.connect(nitroWhooshGain);
+    nitroWhooshGain.connect(destination);
 
     const now = ctx.currentTime;
     oscSub.start(now);
@@ -464,6 +500,7 @@ export function createDeskRacerHybridAudio(options = {}) {
     oscOctave.start(now);
     lfoLope.start(now);
     oscTurbo.start(now);
+    nitroNoiseSrc.start(now);
 
     return {
       masterGain: synthMasterGain,
@@ -483,6 +520,8 @@ export function createDeskRacerHybridAudio(options = {}) {
       lfoDepth,
       oscTurbo,
       turboGain,
+      nitroWhooshFilter,
+      nitroWhooshGain,
     };
   }
 
@@ -830,9 +869,11 @@ export function createDeskRacerHybridAudio(options = {}) {
     smoothRpmNorm = 0.0;
     smoothAccelRate = 0.0;
     smoothBoostBlend = 0.0;
+    smoothShockBlend = 0.0;
     smoothHillLoad = 0.0;
     prevSpeed = 0.0;
     wasDrifting = false;
+    wasBoostActive = false;
     lastGearIndex = 1;
     gearShiftDipTimer = 0.0;
 
@@ -843,6 +884,10 @@ export function createDeskRacerHybridAudio(options = {}) {
     if (engineSynth && engineSynth.masterGain) {
       engineSynth.masterGain.gain.cancelScheduledValues(now);
       engineSynth.masterGain.gain.setTargetAtTime(0.0001, now, 0.025);
+    }
+    if (engineSynth && engineSynth.nitroWhooshGain) {
+      engineSynth.nitroWhooshGain.gain.cancelScheduledValues(now);
+      engineSynth.nitroWhooshGain.gain.setTargetAtTime(0.0001, now, 0.025);
     }
 
     for (const key of ['engineThrottle', 'drift1', 'drift2', 'turnTire', 'curb']) {
@@ -880,8 +925,15 @@ export function createDeskRacerHybridAudio(options = {}) {
     smoothNormSpeed += (targetNormSpeed - smoothNormSpeed) * speedAlpha;
     smoothAccelRate += (rawAccel - smoothAccelRate) * accelAlpha;
 
-    const isBoostActive = (state.boostActive || 0) > 0 || rawSpeed > 0.245;
+    const isShockActive = !state.countdownLocked && (state.shockwaveTimer || 0) > 0.05;
+    const isBoostActive =
+      !state.countdownLocked && ((state.boostActive || 0) > 0.05 || isShockActive);
+    if (isBoostActive && !wasBoostActive && rawSpeed > 0.02) {
+      playNitroBoost();
+    }
+    wasBoostActive = isBoostActive;
     smoothBoostBlend += ((isBoostActive ? 1.0 : 0.0) - smoothBoostBlend) * boostAlpha;
+    smoothShockBlend += ((isShockActive ? 1.0 : 0.0) - smoothShockBlend) * boostAlpha;
 
     const slope =
       typeof state.slope === 'number'
@@ -941,13 +993,16 @@ export function createDeskRacerHybridAudio(options = {}) {
 
     // 1. PROCEDURAL MULTI-HARMONIC V8/V10 SUPERCAR EXHAUST SYNTHESIZER
     const carPitchBias = 0.92 + ((carProfile.stemPitchMult || 1.0) - 1.0) * 0.35;
-    // Fundamental cylinder firing frequency: 46 Hz idle burble -> 176 Hz redline -> 202 Hz Nitro scream
+    // Noticeable Nitro / SHOCK engine pitch rise (+19% Nitro, +25% SHOCK) so boost feels visceral
+    const nitroPitchLift = 1.0 + 0.19 * smoothBoostBlend + 0.06 * smoothShockBlend;
+    // Fundamental cylinder firing frequency: 46 Hz idle burble -> 178 Hz redline -> ~235 Hz Nitro/SHOCK scream
     const f0 = Math.max(
       42.0,
       Math.min(
-        212.0,
+        248.0,
         (46.0 + 132.0 * Math.pow(Math.max(0.0, smoothRpmNorm), 0.94) - smoothHillLoad * 14.0) *
-          carPitchBias
+          carPitchBias *
+          nitroPitchLift
       )
     );
     const targetThrottleRate = Number((0.75 + 0.78 * Math.min(1.15, smoothRpmNorm)).toFixed(2));
@@ -968,36 +1023,47 @@ export function createDeskRacerHybridAudio(options = {}) {
       // Dynamic harmonic balance: deep sub + 1.5x V8 growl at low-mid RPM, 2x V10 scream at top end
       const subLevel = 0.44 - 0.12 * Math.min(1.0, smoothRpmNorm);
       const fifthLevel = 0.18 + 0.12 * Math.sin(Math.min(1.0, smoothRpmNorm) * Math.PI);
-      const octaveLevel = 0.12 + 0.24 * Math.pow(Math.min(1.0, smoothRpmNorm), 1.3);
+      const octaveLevel = 0.12 + 0.26 * Math.pow(Math.min(1.0, smoothRpmNorm), 1.25) + 0.07 * smoothBoostBlend;
       engineSynth.subGain.gain.setTargetAtTime(subLevel, now, 0.04);
       engineSynth.fifthGain.gain.setTargetAtTime(fifthLevel, now, 0.04);
       engineSynth.octaveGain.gain.setTargetAtTime(octaveLevel, now, 0.04);
 
-      // Open exhaust manifold cutoff & header formant as throttle & RPM climb
+      // Open exhaust manifold cutoff & header formant as throttle, RPM & Nitro climb
       const loadBoost = throttleActive ? 1.0 : 0.68;
       const manifoldCutoff = Math.min(
-        2350,
-        (290 + 1380 * Math.pow(Math.min(1.1, smoothRpmNorm), 1.12) + 340 * smoothBoostBlend) *
+        2850,
+        (290 + 1380 * Math.pow(Math.min(1.1, smoothRpmNorm), 1.12) + 520 * smoothBoostBlend) *
           loadBoost
       );
       engineSynth.manifoldFilter.frequency.setTargetAtTime(manifoldCutoff, now, 0.04);
       engineSynth.headerFormant.frequency.setTargetAtTime(
-        260 + 340 * Math.min(1.0, smoothRpmNorm),
+        260 + 360 * Math.min(1.0, smoothRpmNorm) + 140 * smoothBoostBlend,
         now,
         0.05
       );
 
-      // Subtle turbocharger spool whistle under heavy acceleration & Nitro
+      // Turbocharger spool whistle under heavy acceleration & Nitro
       const turboLoad = Math.max(
         0.0,
-        Math.min(1.0, smoothRpmNorm * 0.55 + smoothBoostBlend * 0.65 + Math.max(0, smoothAccelRate) * 0.25 - 0.35)
+        Math.min(1.0, smoothRpmNorm * 0.50 + smoothBoostBlend * 0.78 + Math.max(0, smoothAccelRate) * 0.25 - 0.30)
       );
       engineSynth.oscTurbo.frequency.setTargetAtTime(
-        1350 + 1650 * Math.min(1.1, smoothRpmNorm) + 420 * smoothBoostBlend,
+        1380 + 1750 * Math.min(1.1, smoothRpmNorm) + 640 * smoothBoostBlend,
         now,
-        0.06
+        0.05
       );
-      engineSynth.turboGain.gain.setTargetAtTime(0.026 * turboLoad, now, 0.05);
+      engineSynth.turboGain.gain.setTargetAtTime(0.038 * turboLoad, now, 0.04);
+
+      // Continuous Nitro Air-Jet Whoosh layer (rises in pitch & presence smoothly during Nitro / SHOCK)
+      if (engineSynth.nitroWhooshFilter && engineSynth.nitroWhooshGain) {
+        const whooshFreq = 460 + 680 * Math.min(1.1, clampedNorm) + 520 * smoothBoostBlend + 220 * smoothShockBlend;
+        const whooshGainTarget =
+          smoothBoostBlend > 0.02
+            ? Math.min(0.42, (0.24 + 0.10 * smoothShockBlend) * smoothBoostBlend)
+            : 0.0001;
+        engineSynth.nitroWhooshFilter.frequency.setTargetAtTime(whooshFreq, now, 0.045);
+        engineSynth.nitroWhooshGain.gain.setTargetAtTime(whooshGainTarget, now, 0.045);
+      }
 
       // Overall engine volume envelope (with brief clutch dip on upshift)
       const idleVol = state.countdownLocked ? 0.16 : 0.18;
@@ -1005,9 +1071,9 @@ export function createDeskRacerHybridAudio(options = {}) {
         idleVol +
         0.34 * Math.min(1.0, smoothRpmNorm) +
         (throttleActive ? 0.08 : 0.0) +
-        0.10 * smoothBoostBlend;
+        0.12 * smoothBoostBlend;
       const finalEngineVol =
-        Math.min(0.68, driveVol) * (gearShiftDipTimer > 0 ? 0.52 : 1.0);
+        Math.min(0.72, driveVol) * (gearShiftDipTimer > 0 ? 0.52 : 1.0);
       engineSynth.masterGain.gain.setTargetAtTime(finalEngineVol, now, timeConst);
     }
 

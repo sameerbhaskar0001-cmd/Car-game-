@@ -202,11 +202,11 @@ export const SUPERCAR_CATALOG = {
   scion_gt: {
     id: 'scion_gt',
     modelFile: '/models/supercars/scion_gt.glb',
-    defaultPaintHex: '#1c2028', // Clean Gunmetal / Charcoal-Black Satin-Metallic Finish
-    paintMetalness: 0.64,
-    paintRoughness: 0.34,
-    paintClearcoat: 0.38,
-    paintClearcoatRoughness: 0.24,
+    defaultPaintHex: '#07090d', // Deep Stealth Matte/Satin-Obsidian Black Finish matching reference image
+    paintMetalness: 0.24,
+    paintRoughness: 0.44,
+    paintClearcoat: 0.22,
+    paintClearcoatRoughness: 0.34,
     isKaijuHeroEdition: true,
     targetLength: 0.0212,
     stanceWidthScale: 1.04,
@@ -544,11 +544,11 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           roughness: useOrigLivery ? (hasIridescentPreset ? 0.20 : 0.24) : paintRoughness,
           clearcoat: paintClearcoat,
           clearcoatRoughness: paintClearcoatRoughness,
-          reflectivity: isKaiju ? 0.76 : 0.90,
+          reflectivity: isKaiju ? 0.56 : 0.90,
           iridescence: hasIridescentPreset && useOrigLivery ? 0.42 : 0.0,
           iridescenceIOR: 1.65,
           iridescenceThicknessRange: [160, 420],
-          envMapIntensity: isKaiju ? 0.78 : 0.94,
+          envMapIntensity: isKaiju ? 0.46 : 0.94,
           side: srcMat.side ?? THREE.FrontSide,
         });
         if (hasIridescentPreset) {
@@ -651,12 +651,13 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           normalMap: srcMat.normalMap || null,
           roughnessMap: srcMat.roughnessMap || null,
           metalnessMap: srcMat.metalnessMap || null,
-          emissive: isLightTex && isKaiju ? new THREE.Color(0xdbeafe) : new THREE.Color(0x000000),
+          emissive: isLightTex && isKaiju ? new THREE.Color(0xf0f9ff) : new THREE.Color(0x000000),
           emissiveMap: isLightTex && isKaiju ? srcMat.map || null : null,
-          emissiveIntensity: isLightTex && isKaiju ? 0.95 : 0.0,
+          emissiveIntensity: isLightTex && isKaiju ? 2.45 : 0.0,
           metalness: safeMetalness,
-          roughness: Math.min(0.42, Math.max(0.20, srcMat.roughness ?? 0.28)),
+          roughness: isLightTex && isKaiju ? 0.10 : Math.min(0.42, Math.max(0.20, srcMat.roughness ?? 0.28)),
           envMapIntensity: 0.95,
+          toneMapped: !(isLightTex && isKaiju),
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga'])) {
@@ -692,14 +693,14 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['chrome', 'metal', 'rim', 'disc', 'wheel', 'exhaust'])) {
-        if (isKaiju && matchesAny(mName, ['rim', 'wheel'])) {
-          // Clean Dark Gunmetal-Black Rims on APEX GT-86
+        if (isKaiju && matchesAny(mName, ['rim', 'wheel', 'rk_chrome'])) {
+          // Deep Stealth Satin-Black Alloy Rims on APEX GT-86 'KAIJU' (paired with thin crimson outer rim line)
           upgraded = new THREE.MeshStandardMaterial({
             name: mName,
-            color: new THREE.Color(0x1a1f29),
-            metalness: 0.76,
-            roughness: 0.28,
-            envMapIntensity: 0.92,
+            color: new THREE.Color(0x0b0e14),
+            metalness: 0.72,
+            roughness: 0.26,
+            envMapIntensity: 0.78,
             side: srcMat.side ?? THREE.FrontSide,
           });
         } else {
@@ -823,6 +824,78 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   }
   ownedMaterials.push(wheelPadMat);
   ownedGeometries.push(wheelPadGeo);
+
+  // ---------------------------------------------------------------------------
+  // HERO 'KAIJU' EDITION SIGNATURE DETAILS (Reference 1:1 Match):
+  //  - Thin Crimson-Red Outer Rim Pinstripe Rings dynamically centered on the
+  //    exact 4 wheel rim quadrants of rim.002 so there is zero offset!
+  //  - Real headlight housing (LIGHTS_lod0 + glass2.001) emits crisp ice-white LED
+  //    glow directly from the actual 3D headlamp geometry (zero floating outer boxes!)
+  // ---------------------------------------------------------------------------
+  if (isKaiju) {
+    assemblyRoot.updateMatrixWorld(true);
+    const invAssemblyMat = new THREE.Matrix4().copy(assemblyRoot.matrixWorld).invert();
+    const vtx = new THREE.Vector3();
+
+    // Measure exact bounding box of each of the 4 wheel rims (FL, FR, RL, RR) in assemblyRoot space
+    const rimQuadrants = [
+      { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 },
+      { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 },
+      { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 },
+      { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 },
+    ];
+
+    clonedScene.traverse((node) => {
+      if (!node.isMesh || !node.geometry) return;
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      const isOuterRim = mats.some((m) => (m?.name || '').toLowerCase().includes('rim.002'));
+      if (!isOuterRim) return;
+      const posAttr = node.geometry.attributes.position;
+      if (!posAttr) return;
+
+      for (let i = 0; i < posAttr.count; i++) {
+        vtx.fromBufferAttribute(posAttr, i).applyMatrix4(node.matrixWorld).applyMatrix4(invAssemblyMat);
+        const qIdx = (vtx.z >= 0 ? 0 : 2) + (vtx.x >= 0 ? 1 : 0);
+        const q = rimQuadrants[qIdx];
+        if (vtx.x < q.minX) q.minX = vtx.x;
+        if (vtx.x > q.maxX) q.maxX = vtx.x;
+        if (vtx.y < q.minY) q.minY = vtx.y;
+        if (vtx.y > q.maxY) q.maxY = vtx.y;
+        if (vtx.z < q.minZ) q.minZ = vtx.z;
+        if (vtx.z > q.maxZ) q.maxZ = vtx.z;
+        q.count++;
+      }
+    });
+
+    const redRimLipMat = new THREE.MeshStandardMaterial({
+      name: 'Kaiju_RedRimPinstripe',
+      color: new THREE.Color(0xff1e32),
+      emissive: new THREE.Color(0xe11d2e),
+      emissiveIntensity: 0.85,
+      roughness: 0.20,
+      metalness: 0.35,
+      toneMapped: false,
+    });
+    ownedMaterials.push(redRimLipMat);
+
+    for (let qIdx = 0; qIdx < 4; qIdx++) {
+      const q = rimQuadrants[qIdx];
+      if (q.count === 0) continue;
+      const isRightSide = qIdx % 2 === 1;
+      const outerWheelX = isRightSide ? q.maxX - 0.00005 : q.minX + 0.00005;
+      const centerY = (q.minY + q.maxY) * 0.5;
+      const centerZ = (q.minZ + q.maxZ) * 0.5;
+      const rimRadius = Math.max(0.0005, (q.maxY - q.minY) * 0.485);
+      const tubeRadius = rimRadius * 0.040;
+
+      const rimGeo = new THREE.TorusGeometry(rimRadius, tubeRadius, 12, 48);
+      rimGeo.rotateY(Math.PI / 2);
+      const rimRing = new THREE.Mesh(rimGeo, redRimLipMat);
+      rimRing.position.set(outerWheelX, centerY, centerZ);
+      assemblyRoot.add(rimRing);
+      ownedGeometries.push(rimGeo);
+    }
+  }
 
   // Locate front/rear wheels & wrap each in an auto-centered steer + spin rig
   // (works even when Sketchfab models leave wheel node origin at [0,0,0]!)

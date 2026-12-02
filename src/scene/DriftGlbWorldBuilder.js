@@ -608,15 +608,18 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       const propBox = new THREE.Box3();
       const propCenter = new THREE.Vector3();
       const propSize = new THREE.Vector3();
-      const invModelScale = 1.0 / Math.max(1e-6, glbScale);
+      const _tmpWorldPos = new THREE.Vector3();
+      const _tmpLocalPos = new THREE.Vector3();
+      const getVecX = (v) => (Array.isArray(v) ? v[0] : v.x);
+      const getVecZ = (v) => (Array.isArray(v) ? v[2] : v.z);
       const findNearestSplineSample = (wx, wz) => {
         if (!samples || samples.length === 0) return null;
         let bestS = samples[0];
         let bestD2 = Infinity;
         for (let i = 0; i < samples.length; i++) {
           const sp = samples[i].position;
-          const dx = wx - sp.x;
-          const dz = wz - sp.z;
+          const dx = wx - getVecX(sp);
+          const dz = wz - getVecZ(sp);
           const d2 = dx * dx + dz * dz;
           if (d2 < bestD2) {
             bestD2 = d2;
@@ -635,25 +638,38 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           propBox.getCenter(propCenter);
           propBox.getSize(propSize);
 
-          // Project each cone onto its nearest track spline cross-section and place it directly inside
-          // the reachable corner/apron clipping zone (0.0085 .. 0.0155 world units from centerline)
-          // so the player can drive right through the cones and launch them flying!
+          // Place all 12 destructible cones strictly INSIDE the guardrail along the asphalt corner
+          // clipping zone (0.0088 .. 0.0124 world units from centerline) so they are clearly visible,
+          // never block the center lane, and launch tumbling through the air on contact!
           const nearSample = findNearestSplineSample(propCenter.x, propCenter.z);
-          if (nearSample && nearSample.position && nearSample.right) {
-            const relX = propCenter.x - nearSample.position.x;
-            const relZ = propCenter.z - nearSample.position.z;
-            const rawLat = relX * nearSample.right.x + relZ * nearSample.right.z;
+          if (nearSample && nearSample.position && nearSample.right && propNode.parent) {
+            const spX = getVecX(nearSample.position);
+            const spZ = getVecZ(nearSample.position);
+            const srX = getVecX(nearSample.right);
+            const srZ = getVecZ(nearSample.right);
+            const relX = propCenter.x - spX;
+            const relZ = propCenter.z - spZ;
+            const rawLat = relX * srX + relZ * srZ;
             const latSign = rawLat >= 0 ? 1 : -1;
-            const targetAbsLat = 0.0088 + (coneSeqIdx % 4) * 0.0017;
-            const targetLat = latSign * Math.min(Math.abs(rawLat), targetAbsLat);
+            const maxSafeConeLat = Math.max(0.0086, (nearSample.half_width_m || 0.0172) - 0.0046);
+            const targetAbsLat = Math.min(maxSafeConeLat, 0.0088 + (coneSeqIdx % 4) * 0.0012);
+            const targetLat = latSign * targetAbsLat;
             const deltaLat = targetLat - rawLat;
-            const shiftWorldX = nearSample.right.x * deltaLat;
-            const shiftWorldZ = nearSample.right.z * deltaLat;
-            propNode.position.x += shiftWorldX * invModelScale;
-            propNode.position.z += shiftWorldZ * invModelScale;
+            const shiftWorldX = srX * deltaLat;
+            const shiftWorldZ = srZ * deltaLat;
+
+            propNode.getWorldPosition(_tmpWorldPos);
+            _tmpWorldPos.x += shiftWorldX;
+            _tmpWorldPos.z += shiftWorldZ;
+            _tmpLocalPos.copy(_tmpWorldPos);
+            propNode.parent.worldToLocal(_tmpLocalPos);
+            propNode.position.set(_tmpLocalPos.x, propNode.position.y, _tmpLocalPos.z);
+            propNode.scale.multiplyScalar(1.28);
             propNode.updateMatrixWorld(true);
-            propCenter.x += shiftWorldX;
-            propCenter.z += shiftWorldZ;
+
+            propBox.setFromObject(child);
+            propBox.getCenter(propCenter);
+            propBox.getSize(propSize);
           }
           coneSeqIdx++;
 
@@ -665,7 +681,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
             worldY: propCenter.y,
             worldZ: propCenter.z,
             baseY: propBox.min.y,
-            radius: Math.max(0.0028, Math.max(propSize.x, propSize.z) * 0.65),
+            radius: Math.max(0.0032, Math.max(propSize.x, propSize.z) * 0.72),
             active: false,
             timer: 0.0,
             vx: 0.0,
@@ -681,38 +697,27 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           propBox.getSize(propSize);
           const isTallRod = label.includes('barriercylinder');
 
-          // Ensure roadside indestructible rods & sawhorse barriers sit within the reachable shoulder edge
-          // so driving wide into them triggers an immediate physical impact
+          // Keep all BarrierCylinder rods & sawhorse Barriers strictly at their native GLB roadside positions
+          // (ZERO pulling into the driving lane!). Register only exposed roadside hazards near the road edge.
           const nearSample = findNearestSplineSample(propCenter.x, propCenter.z);
+          let absLat = 999;
           if (nearSample && nearSample.position && nearSample.right) {
-            const relX = propCenter.x - nearSample.position.x;
-            const relZ = propCenter.z - nearSample.position.z;
-            const rawLat = relX * nearSample.right.x + relZ * nearSample.right.z;
-            const absLat = Math.abs(rawLat);
-            const maxReachableLat = isTallRod ? 0.0195 : 0.0225;
-            if (absLat > maxReachableLat && absLat < 0.036) {
-              const targetLat = Math.sign(rawLat || 1) * maxReachableLat;
-              const deltaLat = targetLat - rawLat;
-              const shiftWorldX = nearSample.right.x * deltaLat;
-              const shiftWorldZ = nearSample.right.z * deltaLat;
-              propNode.position.x += shiftWorldX * invModelScale;
-              propNode.position.z += shiftWorldZ * invModelScale;
-              propNode.updateMatrixWorld(true);
-              propCenter.x += shiftWorldX;
-              propCenter.z += shiftWorldZ;
-            }
+            const relX = propCenter.x - getVecX(nearSample.position);
+            const relZ = propCenter.z - getVecZ(nearSample.position);
+            absLat = Math.abs(relX * getVecX(nearSample.right) + relZ * getVecZ(nearSample.right));
           }
-
-          indestructibleProps.push({
-            kind: isTallRod ? 'rod' : 'barrier',
-            worldX: propCenter.x,
-            worldY: propCenter.y,
-            worldZ: propCenter.z,
-            radius: isTallRod
-              ? Math.max(0.0022, Math.max(propSize.x, propSize.z) * 0.62)
-              : Math.max(0.0052, Math.max(propSize.x, propSize.z) * 0.48),
-            cooldown: 0.0,
-          });
+          if (absLat <= 0.0235) {
+            indestructibleProps.push({
+              kind: isTallRod ? 'rod' : 'barrier',
+              worldX: propCenter.x,
+              worldY: propCenter.y,
+              worldZ: propCenter.z,
+              radius: isTallRod
+                ? Math.max(0.0020, Math.max(propSize.x, propSize.z) * 0.58)
+                : Math.max(0.0048, Math.max(propSize.x, propSize.z) * 0.44),
+              cooldown: 0.0,
+            });
+          }
         }
       });
 

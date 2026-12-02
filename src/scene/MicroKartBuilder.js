@@ -178,11 +178,11 @@ export function buildMicroKart() {
           vRadialR = clamp(length(position.xy) / 0.00092, 0.0, 1.0);
           vLocalPos = position;
 
-          // Fierce supersonic turbulent flutter growing toward the flame tip (locked tightly at nozzle u=0)
-          float flutter = pow(u, 1.65) * 0.00052;
+          // Tight high-velocity aerodynamic flutter (keeps flames sharp and sleek, never bending like rigid tentacles)
+          float flutter = pow(u, 1.85) * 0.00018;
           vec3 displaced = position;
-          displaced.x += sin(u * 22.0 - uTime * 64.0 + uPhase) * flutter;
-          displaced.y += cos(u * 19.0 - uTime * 56.0 + uPhase * 1.7) * flutter * 0.85;
+          displaced.x += sin(u * 24.0 - uTime * 72.0 + uPhase) * flutter;
+          displaced.y += cos(u * 21.0 - uTime * 64.0 + uPhase * 1.7) * flutter * 0.75;
 
           vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
           vViewPos = -mvPos.xyz;
@@ -226,34 +226,35 @@ export function buildMicroKart() {
           float tipCut = clamp(1.0 - u + tipLick, 0.0, 1.0);
           float axialEnv = (0.85 + 0.15 * smoothstep(0.0, 0.04, u)) * pow(tipCut, 1.15);
 
-          // Standard Nitro: White-hot nozzle -> Electric Cyan-Blue supersonic inner -> Blazing Orange/Amber flame tips
-          vec3 whiteHot = vec3(1.85, 1.92, 2.0);
-          vec3 nitroCyan = vec3(0.10, 1.35, 2.10);
-          vec3 flameOrange = vec3(2.05, 0.78, 0.10);
-          vec3 flameCrimson = vec3(1.65, 0.22, 0.02);
+          // Standard Nitro: White-hot nozzle -> Bright Electric Blue inner core -> Blazing Orange/Amber supersonic tips
+          vec3 whiteHot = vec3(1.90, 1.96, 2.05);
+          vec3 nitroBlue = vec3(0.08, 1.28, 2.25);
+          vec3 flameOrange = vec3(2.15, 0.82, 0.12);
+          vec3 flameCrimson = vec3(1.70, 0.28, 0.03);
 
-          // Shockwave Nitro: White-pink core -> Electric Neon Magenta-Violet supersonic plasma roar
-          vec3 shockMagenta = vec3(1.95, 0.24, 2.15);
-          vec3 shockViolet = vec3(1.15, 0.15, 2.05);
+          // Shockwave Nitro: White-hot core -> Electric Cyan-Blue -> Neon Magenta/Violet plasma edge
+          vec3 shockCyan = vec3(0.22, 1.55, 2.30);
+          vec3 shockMagenta = vec3(2.05, 0.24, 2.20);
+          vec3 shockViolet = vec3(1.20, 0.18, 2.10);
 
-          vec3 innerJetCol = mix(nitroCyan, shockMagenta, uShockwaveMix);
-          vec3 midFlameCol = mix(flameOrange, shockMagenta * 1.08, uShockwaveMix);
+          vec3 innerJetCol = mix(nitroBlue, shockCyan, uShockwaveMix);
+          vec3 midFlameCol = mix(flameOrange, shockMagenta, uShockwaveMix);
           vec3 tailTipCol = mix(flameCrimson, shockViolet, uShockwaveMix);
 
-          vec3 baseCol = mix(innerJetCol, midFlameCol, smoothstep(0.16, 0.56, u));
-          baseCol = mix(baseCol, tailTipCol, smoothstep(0.52, 0.92, u));
+          vec3 baseCol = mix(innerJetCol, midFlameCol, smoothstep(0.18, 0.58, u));
+          baseCol = mix(baseCol, tailTipCol, smoothstep(0.56, 0.94, u));
 
           float coreHotness = clamp(
-            radialCore * (1.0 - u * 0.45) + machDiamond * 1.15 + smoothstep(0.18, 0.0, u) * 0.65,
+            radialCore * (1.0 - u * 0.42) + machDiamond * 1.25 + smoothstep(0.20, 0.0, u) * 0.70,
             0.0,
             1.0
           );
-          vec3 hotCoreCol = mix(whiteHot, mix(nitroCyan, whiteHot, 0.65), uBoostMix * 0.35);
-          vec3 flameRgb = mix(baseCol, hotCoreCol, pow(coreHotness, 1.25));
+          vec3 hotCoreCol = mix(whiteHot, mix(nitroBlue, whiteHot, 0.72), uBoostMix * 0.30);
+          vec3 flameRgb = mix(baseCol, hotCoreCol, pow(coreHotness, 1.22));
 
-          float alpha = clamp(axialEnv * radialMask * turbulence * uIntensity * 1.75, 0.0, 1.0);
+          float alpha = clamp(axialEnv * radialMask * turbulence * uIntensity * 1.80, 0.0, 1.0);
           if (alpha < 0.01) discard;
-          gl_FragColor = vec4(flameRgb * alpha * 1.55, alpha);
+          gl_FragColor = vec4(flameRgb * alpha * 1.58, alpha);
         }
       `,
     });
@@ -329,282 +330,8 @@ export function buildMicroKart() {
     flameCones.push(plumeGroup);
   }
 
-  // -------------------------------------------------------------------------
-  // 1B. FULL-CAR INNER & BODY NITRO / SHOCKWAVE ERUPTION SYSTEM
-  //     Erupts plasma energy from INSIDE the wheel arches, hood vents, front
-  //     intake grille, underbody floorpan, and wraps the entire supercar body
-  //     in a supersonic Fresnel shockwave shell + 6 streaming plasma ribbons!
-  // -------------------------------------------------------------------------
-  const fullCarNitroGroup = new THREE.Group();
-  fullCarNitroGroup.name = 'FullCarNitroShockAura';
-  fullCarNitroGroup.visible = false;
-  chassisGroup.add(fullCarNitroGroup);
-
-  const nitroAuraUniforms = {
-    uTime: { value: 0.0 },
-    uIntensity: { value: 0.0 },
-    uShockwaveMix: { value: 0.0 },
-  };
-
-  // A. Form-Fitting Aerodynamic Fresnel Body Shockwave Shell & Internal Core Vents
-  const nitroBodyShellMat = new THREE.ShaderMaterial({
-    uniforms: nitroAuraUniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    vertexShader: /* glsl */ `
-      uniform float uTime;
-      varying vec3 vLocalPos;
-      varying vec3 vViewNormal;
-      varying vec3 vViewDir;
-      void main() {
-        vLocalPos = position;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewNormal = normalize(normalMatrix * normal);
-        vViewDir = normalize(-mvPos.xyz);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uIntensity;
-      uniform float uShockwaveMix;
-      varying vec3 vLocalPos;
-      varying vec3 vViewNormal;
-      varying vec3 vViewDir;
-      void main() {
-        if (uIntensity <= 0.01) discard;
-        // Normalized longitudinal position from front nose (+0.0105) to rear tail (-0.0105)
-        float zNorm = clamp((0.0105 - vLocalPos.z) / 0.0210, 0.0, 1.0);
-        float ndotv = abs(dot(normalize(vViewNormal), normalize(vViewDir)));
-        float fresnel = pow(clamp(1.0 - ndotv, 0.0, 1.0), 1.65);
-
-        // High-speed supersonic plasma waves streaming backward from inside the car panels
-        float wave1 = sin(vLocalPos.z * 780.0 + uTime * 38.0 + abs(vLocalPos.x) * 420.0);
-        float wave2 = cos(vLocalPos.z * 1350.0 + uTime * 62.0 - vLocalPos.y * 520.0);
-        float plasmaPulse = 0.62 + 0.38 * (wave1 * 0.58 + wave2 * 0.42);
-        float streakRibbon = pow(max(0.0, cos(vLocalPos.x * 1650.0 + sin(vLocalPos.z * 460.0 + uTime * 28.0) * 1.6)), 3.0);
-
-        vec3 nitroCyan = vec3(0.06, 1.38, 2.25);
-        vec3 nitroDeepBlue = vec3(0.04, 0.52, 1.85);
-        vec3 shockMagenta = vec3(2.15, 0.18, 1.95);
-        vec3 shockViolet = vec3(0.95, 0.14, 2.25);
-        vec3 hotWhite = vec3(1.85, 1.95, 2.15);
-
-        vec3 primaryCol = mix(nitroCyan, shockMagenta, uShockwaveMix);
-        vec3 secondaryCol = mix(nitroDeepBlue, shockViolet, uShockwaveMix);
-        vec3 col = mix(secondaryCol, primaryCol, plasmaPulse);
-        col = mix(col, hotWhite, clamp(streakRibbon * 0.55 + fresnel * 0.32, 0.0, 1.0));
-
-        float envZ = smoothstep(0.0, 0.08, zNorm) * smoothstep(1.0, 0.86, zNorm);
-        float alpha = clamp((fresnel * 0.72 + streakRibbon * 0.46) * plasmaPulse * envZ * uIntensity * 0.85, 0.0, 0.82);
-        if (alpha < 0.008) discard;
-        gl_FragColor = vec4(col * (1.25 + uShockwaveMix * 0.35), alpha);
-      }
-    `,
-  });
-
-  // Sculpted supercar aerodynamic aura shell encapsulating hood, cabin, fenders & rear deck
-  const bodyAuraGeo = new THREE.BoxGeometry(0.0091, 0.0038, 0.0198, 8, 4, 18);
-  {
-    const pos = bodyAuraGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i);
-      let y = pos.getY(i);
-      const z = pos.getZ(i);
-      // Taper front nose and sculpt cabin greenhouse contour so the shell hugs the car body tightly
-      const zFrac = z / 0.0099; // -1 at rear, +1 at nose
-      if (zFrac > 0.25 && y > 0) {
-        y *= 1.0 - (zFrac - 0.25) * 0.52;
-      }
-      if (y > 0.0005) {
-        x *= 0.82;
-      }
-      if (Math.abs(zFrac) > 0.75) {
-        x *= 0.90;
-      }
-      pos.setXYZ(i, x, y, z);
-    }
-    bodyAuraGeo.computeVertexNormals();
-  }
-  const bodyAuraShellMesh = new THREE.Mesh(bodyAuraGeo, nitroBodyShellMat);
-  bodyAuraShellMesh.position.set(0, 0.0027, 0.0002);
-  bodyAuraShellMesh.frustumCulled = false;
-  bodyAuraShellMesh.renderOrder = 8;
-  fullCarNitroGroup.add(bodyAuraShellMesh);
-
-  // B. Internal Core Plasma Eruptors (4 Wheel Arches + Underbody Floorpan + Hood Vent + Front Grille)
-  //    Makes nitro energy visibly erupt from INSIDE the car chassis!
-  const innerCorePlasmaMat = new THREE.ShaderMaterial({
-    uniforms: nitroAuraUniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vLocalPos;
-      void main() {
-        vUv = uv;
-        vLocalPos = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uIntensity;
-      uniform float uShockwaveMix;
-      varying vec2 vUv;
-      varying vec3 vLocalPos;
-      void main() {
-        if (uIntensity <= 0.01) discard;
-        vec2 c = vUv - vec2(0.5);
-        float r = length(c) * 2.0;
-        if (r > 1.0) discard;
-
-        float radialGlow = pow(1.0 - r, 1.55);
-        float flicker = 0.78 + 0.22 * sin(uTime * 54.0 + vLocalPos.z * 900.0 + vLocalPos.x * 600.0);
-
-        vec3 nitroCyan = vec3(0.08, 1.48, 2.35);
-        vec3 shockMagenta = vec3(2.25, 0.22, 2.05);
-        vec3 hotCore = vec3(1.95, 2.0, 2.2);
-
-        vec3 baseCol = mix(nitroCyan, shockMagenta, uShockwaveMix);
-        vec3 col = mix(baseCol, hotCore, pow(1.0 - r, 2.6));
-        float alpha = clamp(radialGlow * flicker * uIntensity * 0.88, 0.0, 0.90);
-        if (alpha < 0.01) discard;
-        gl_FragColor = vec4(col * 1.45, alpha);
-      }
-    `,
-  });
-
-  // 1) Under-chassis internal plasma floorpan bleed (erupts out from under side skirts & wheel wells)
-  const underbodyPlasmaGeo = new THREE.PlaneGeometry(0.0108, 0.0215);
-  underbodyPlasmaGeo.rotateX(-Math.PI / 2);
-  const underbodyPlasmaMesh = new THREE.Mesh(underbodyPlasmaGeo, innerCorePlasmaMat);
-  underbodyPlasmaMesh.position.set(0, 0.00055, 0.0);
-  underbodyPlasmaMesh.frustumCulled = false;
-  underbodyPlasmaMesh.renderOrder = 7;
-  fullCarNitroGroup.add(underbodyPlasmaMesh);
-
-  // 2) 4 Wheel-Arch Internal Plasma Emitters (front-left, front-right, rear-left, rear-right)
-  const wheelArchGeo = new THREE.CylinderGeometry(0.00175, 0.00175, 0.0016, 16, 1, true);
-  wheelArchGeo.rotateZ(Math.PI / 2);
-  const wheelArchPositions = [
-    [-0.0041, 0.00165, 0.0058],
-    [0.0041, 0.00165, 0.0058],
-    [-0.0042, 0.00175, -0.0061],
-    [0.0042, 0.00175, -0.0061],
-  ];
-  for (const [wx, wy, wz] of wheelArchPositions) {
-    const archGlow = new THREE.Mesh(wheelArchGeo, innerCorePlasmaMat);
-    archGlow.position.set(wx, wy, wz);
-    archGlow.frustumCulled = false;
-    archGlow.renderOrder = 7;
-    fullCarNitroGroup.add(archGlow);
-  }
-
-  // 3) Hood Vent & Front Intake Grille Core Eruptors + Engine Bay Rear Louver Glow
-  const hoodVentGlowGeo = new THREE.PlaneGeometry(0.0052, 0.0044);
-  hoodVentGlowGeo.rotateX(-Math.PI / 2 + 0.16);
-  const hoodVentGlowMesh = new THREE.Mesh(hoodVentGlowGeo, innerCorePlasmaMat);
-  hoodVentGlowMesh.position.set(0, 0.00295, 0.0056);
-  hoodVentGlowMesh.frustumCulled = false;
-  hoodVentGlowMesh.renderOrder = 8;
-  fullCarNitroGroup.add(hoodVentGlowMesh);
-
-  const engineBayGlowGeo = new THREE.PlaneGeometry(0.0054, 0.0052);
-  engineBayGlowGeo.rotateX(-Math.PI / 2 - 0.18);
-  const engineBayGlowMesh = new THREE.Mesh(engineBayGlowGeo, innerCorePlasmaMat);
-  engineBayGlowMesh.position.set(0, 0.00335, -0.0048);
-  engineBayGlowMesh.frustumCulled = false;
-  engineBayGlowMesh.renderOrder = 8;
-  fullCarNitroGroup.add(engineBayGlowMesh);
-
-  // C. 6 Longitudinal Supersonic Streaming Energy Ribbons (streaming from inside front fenders, hood & side skirts)
-  const nitroRibbonMat = new THREE.ShaderMaterial({
-    uniforms: nitroAuraUniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    vertexShader: /* glsl */ `
-      uniform float uTime;
-      varying vec2 vUv;
-      varying vec3 vLocalPos;
-      void main() {
-        vUv = uv;
-        vLocalPos = position;
-        vec3 displaced = position;
-        // vUv.y runs 0 (front root inside fender/hood) -> 1 (trailing supersonic wake behind car)
-        float trailFrac = clamp(1.0 - vUv.y, 0.0, 1.0);
-        float wave = sin(trailFrac * 18.0 - uTime * 48.0 + position.x * 400.0) * 0.00042 * pow(trailFrac, 1.3);
-        displaced.x += wave;
-        displaced.y += cos(trailFrac * 15.0 - uTime * 42.0) * 0.00026 * trailFrac;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uIntensity;
-      uniform float uShockwaveMix;
-      varying vec2 vUv;
-      varying vec3 vLocalPos;
-      void main() {
-        if (uIntensity <= 0.01) discard;
-        // u runs 0 at front origin inside car -> 1 at trailing wake behind spoiler
-        float u = clamp(1.0 - vUv.y, 0.0, 1.0);
-        float crossCore = 1.0 - abs(vUv.x - 0.5) * 2.0;
-        crossCore = pow(clamp(crossCore, 0.0, 1.0), 1.65);
-
-        float scrollPulse = 0.58 + 0.42 * sin(u * 24.0 - uTime * 64.0 + vLocalPos.x * 550.0);
-        float machBeads = pow(max(0.0, cos(u * 32.0 - uTime * 76.0)), 4.0);
-        float axialFade = smoothstep(0.0, 0.12, u) * pow(1.0 - u, 1.15);
-
-        vec3 nitroCyan = vec3(0.08, 1.45, 2.30);
-        vec3 shockMagenta = vec3(2.20, 0.20, 2.05);
-        vec3 shockViolet = vec3(1.05, 0.15, 2.25);
-        vec3 hotWhite = vec3(1.95, 2.0, 2.20);
-
-        vec3 baseCol = mix(nitroCyan, mix(shockMagenta, shockViolet, u * 0.65), uShockwaveMix);
-        vec3 col = mix(baseCol, hotWhite, clamp(crossCore * 0.55 + machBeads * 0.50, 0.0, 1.0));
-
-        float alpha = clamp(crossCore * axialFade * (scrollPulse + machBeads * 0.45) * uIntensity * 0.92, 0.0, 0.90);
-        if (alpha < 0.008) discard;
-        gl_FragColor = vec4(col * 1.48, alpha);
-      }
-    `,
-  });
-
-  // Build 6 streaming ribbons originating inside front wheel arches, hood vents & side skirts
-  const ribbonSpecs = [
-    // Left & Right Front Fender / Wheel-Well Eruption Ribbons
-    { x: -0.00445, y: 0.0018, z: -0.0012, w: 0.00135, len: 0.0235, rotZ: Math.PI * 0.48, rotY: -0.035 },
-    { x: 0.00445, y: 0.0018, z: -0.0012, w: 0.00135, len: 0.0235, rotZ: -Math.PI * 0.48, rotY: 0.035 },
-    // Left & Right Lower Side-Skirt Underbody Plasma Streams
-    { x: -0.00465, y: 0.00095, z: -0.0025, w: 0.0015, len: 0.0220, rotZ: Math.PI * 0.22, rotY: -0.045 },
-    { x: 0.00465, y: 0.00095, z: -0.0025, w: 0.0015, len: 0.0220, rotZ: -Math.PI * 0.22, rotY: 0.045 },
-    // Left & Right Hood-Vent -> Roofline -> Rear Spoiler Slipstream Ribbons
-    { x: -0.00245, y: 0.00365, z: -0.0022, w: 0.00125, len: 0.0225, rotZ: 0.14, rotY: -0.015 },
-    { x: 0.00245, y: 0.00365, z: -0.0022, w: 0.00125, len: 0.0225, rotZ: -0.14, rotY: 0.015 },
-  ];
-  for (const spec of ribbonSpecs) {
-    const rGeo = new THREE.PlaneGeometry(spec.w, spec.len, 1, 14);
-    rGeo.rotateX(Math.PI / 2);
-    rGeo.rotateZ(spec.rotZ);
-    const rMesh = new THREE.Mesh(rGeo, nitroRibbonMat);
-    rMesh.position.set(spec.x, spec.y, spec.z);
-    rMesh.rotation.y = spec.rotY;
-    rMesh.frustumCulled = false;
-    rMesh.renderOrder = 9;
-    fullCarNitroGroup.add(rMesh);
-  }
-  let smoothNitroAuraIntensity = 0.0;
-  let smoothShockwaveMix = 0.0;
+  let smoothFlameEnv = 0.0;
+  let smoothFlameSpeedLen = 0.75;
 
   // -------------------------------------------------------------------------
   // 2. BRAKING TAILLIGHTS (EMISSIVE RED MESHES + HALO PLANES + REAR POINTLIGHT)
@@ -1169,59 +896,49 @@ export function buildMicroKart() {
     kartRoot.userData._nitroKickTimer = nitroKickTimer;
     const kickPop = nitroKickTimer > 0 ? (nitroKickTimer / 0.24) * 0.48 : 0.0;
 
+    // Smooth frame-rate independent envelope & speed-proportional flame length (stretches longer as car accelerates)
+    const flameTargetEnv = showFlames && !cockpitRoadOnly ? 1.0 : 0.0;
+    const flameEnvRate = flameTargetEnv > smoothFlameEnv ? 22.0 : 12.0;
+    smoothFlameEnv = THREE.MathUtils.lerp(
+      smoothFlameEnv,
+      flameTargetEnv,
+      1.0 - Math.exp(-flameEnvRate * dt)
+    );
+    const speedNormForFlame = THREE.MathUtils.clamp(absSpeed / 0.215, 0.0, 1.35);
+    const targetSpeedLen = 0.62 + speedNormForFlame * 0.72 + (isShockwave ? 0.24 : 0.0);
+    smoothFlameSpeedLen = THREE.MathUtils.lerp(
+      smoothFlameSpeedLen,
+      targetSpeedLen,
+      1.0 - Math.exp(-10.0 * dt)
+    );
+
+    const flameVisibleNow = smoothFlameEnv > 0.02 && !cockpitRoadOnly && !isIdleShowroom;
     for (const pGroup of flameCones) {
-      pGroup.visible = showFlames && !cockpitRoadOnly;
+      pGroup.visible = flameVisibleNow;
       if (!pGroup.visible) continue;
       const pIdx = pGroup.userData.pipeIndex || 0;
       const phase = pIdx * 1.85;
       const crackle =
-        0.88 +
-        0.22 * Math.sin(tSec * 74.0 + phase) +
-        0.14 * Math.cos(tSec * 118.0 - phase * 1.4);
+        0.92 +
+        0.14 * Math.sin(tSec * 78.0 + phase) +
+        0.09 * Math.cos(tSec * 124.0 - phase * 1.4);
       const rScale =
-        (isShockwave ? 1.05 : 0.88) + kickPop * 0.25 + 0.08 * Math.sin(tSec * 58.0 + phase);
-      const zScale = isShockwave
-        ? Math.max(1.05, 1.18 + kickPop * 0.38 + 0.24 * crackle)
-        : Math.max(0.88, 0.98 + kickPop * 0.32 + 0.20 * crackle);
-      pGroup.scale.set(rScale, rScale, zScale);
+        ((isShockwave ? 1.02 : 0.88) + kickPop * 0.18 + 0.05 * Math.sin(tSec * 60.0 + phase)) *
+        (0.65 + 0.35 * smoothFlameEnv);
+      const zScale =
+        (smoothFlameSpeedLen + kickPop * 0.28) *
+        (0.88 + 0.16 * crackle) *
+        smoothFlameEnv;
+      pGroup.scale.set(rScale, rScale, Math.max(0.12, zScale));
       if (pGroup.userData.jetMat) {
         pGroup.userData.jetMat.uniforms.uTime.value = tSec;
         pGroup.userData.jetMat.uniforms.uBoostMix.value = 1.0;
         if (pGroup.userData.jetMat.uniforms.uShockwaveMix) {
           pGroup.userData.jetMat.uniforms.uShockwaveMix.value = isShockwave ? 1.0 : 0.0;
         }
-        pGroup.userData.jetMat.uniforms.uIntensity.value = isShockwave
-          ? Math.min(1.85, (1.45 + kickPop * 0.45) * crackle)
-          : Math.min(1.65, (1.28 + kickPop * 0.40) * crackle);
+        pGroup.userData.jetMat.uniforms.uIntensity.value =
+          (isShockwave ? 1.55 : 1.35) * (0.88 + kickPop * 0.35) * crackle * smoothFlameEnv;
       }
-    }
-
-    // 4B. Drive Full-Car Inner & Body Nitro / SHOCK Eruption Aura (Frame-Rate Independent)
-    const targetAuraIntensity = showFlames && !cockpitRoadOnly
-      ? (isShockwave ? 1.28 : 0.96) + kickPop * 0.55
-      : 0.0;
-    const auraLerpRate = targetAuraIntensity > smoothNitroAuraIntensity ? 18.0 : 9.5;
-    smoothNitroAuraIntensity = THREE.MathUtils.lerp(
-      smoothNitroAuraIntensity,
-      targetAuraIntensity,
-      1.0 - Math.exp(-auraLerpRate * dt)
-    );
-    smoothShockwaveMix = THREE.MathUtils.lerp(
-      smoothShockwaveMix,
-      isShockwave ? 1.0 : 0.0,
-      1.0 - Math.exp(-14.0 * dt)
-    );
-
-    if (smoothNitroAuraIntensity > 0.015 && !cockpitRoadOnly && !isIdleShowroom) {
-      fullCarNitroGroup.visible = true;
-      nitroAuraUniforms.uTime.value = tSec;
-      nitroAuraUniforms.uIntensity.value = smoothNitroAuraIntensity;
-      nitroAuraUniforms.uShockwaveMix.value = smoothShockwaveMix;
-      const pulseScale = 1.0 + kickPop * 0.045 + Math.sin(tSec * 46.0) * 0.012;
-      bodyAuraShellMesh.scale.set(pulseScale, pulseScale, 1.0 + kickPop * 0.06);
-    } else {
-      fullCarNitroGroup.visible = false;
-      nitroAuraUniforms.uIntensity.value = 0.0;
     }
 
     // 5. Emit & step hot-metal sparks on genuine car/wall impacts AND fresh Nitro afterburner ignition
@@ -1477,9 +1194,7 @@ export function buildMicroKart() {
       for (const pGroup of flameCones) {
         if (pGroup) pGroup.visible = false;
       }
-      fullCarNitroGroup.visible = false;
-      smoothNitroAuraIntensity = 0.0;
-      nitroAuraUniforms.uIntensity.value = 0.0;
+      smoothFlameEnv = 0.0;
       sparkFireLight.intensity = 0.0;
       brakeTailLight.intensity = 0.0;
       driftSmokeMesh.visible = false;
