@@ -157,6 +157,7 @@ export function buildMicroKart() {
         uPhase: {value: pipePhase},
         uBoostMix: {value: 0.0},
         uShockwaveMix: {value: 0.0},
+        uMaxUpgradeMix: {value: 0.0},
       },
       transparent: true,
       depthWrite: false,
@@ -196,6 +197,7 @@ export function buildMicroKart() {
         uniform float uPhase;
         uniform float uBoostMix;
         uniform float uShockwaveMix;
+        uniform float uMaxUpgradeMix;
         varying float vPlumeU;
         varying float vRadialR;
         varying vec3 vLocalPos;
@@ -231,6 +233,14 @@ export function buildMicroKart() {
           vec3 nitroBlue = vec3(0.08, 1.28, 2.25);
           vec3 flameOrange = vec3(2.15, 0.82, 0.12);
           vec3 flameCrimson = vec3(1.70, 0.28, 0.03);
+
+          // Maxed (All 4 Upgrades Lv.5/5) Hyper-Gold & Solar-Emerald Afterburner Flame:
+          vec3 maxGoldCore = vec3(2.35, 1.92, 0.25);
+          vec3 maxEmeraldMid = vec3(0.18, 2.25, 1.35);
+          vec3 maxGoldTip = vec3(2.40, 1.45, 0.08);
+          nitroBlue = mix(nitroBlue, maxGoldCore, uMaxUpgradeMix);
+          flameOrange = mix(flameOrange, maxEmeraldMid, uMaxUpgradeMix);
+          flameCrimson = mix(flameCrimson, maxGoldTip, uMaxUpgradeMix);
 
           // Shockwave Nitro: White-hot core -> Electric Cyan-Blue -> Neon Magenta/Violet plasma edge
           vec3 shockCyan = vec3(0.22, 1.55, 2.30);
@@ -936,6 +946,9 @@ export function buildMicroKart() {
         if (pGroup.userData.jetMat.uniforms.uShockwaveMix) {
           pGroup.userData.jetMat.uniforms.uShockwaveMix.value = isShockwave ? 1.0 : 0.0;
         }
+        if (pGroup.userData.jetMat.uniforms.uMaxUpgradeMix) {
+          pGroup.userData.jetMat.uniforms.uMaxUpgradeMix.value = state.isMaxUpgraded ? 1.0 : 0.0;
+        }
         pGroup.userData.jetMat.uniforms.uIntensity.value =
           (isShockwave ? 1.55 : 1.35) * (0.88 + kickPop * 0.35) * crackle * smoothFlameEnv;
       }
@@ -961,6 +974,8 @@ export function buildMicroKart() {
     const showFireLight = isEmitting || isBoosting || fireLightPreviewTimer > 0;
     if (isShockwave) {
       sparkFireLight.color.setHex(0xe879f9);
+    } else if (isBoosting && state.isMaxUpgraded) {
+      sparkFireLight.color.setHex(0xfbbf24);
     } else if (isBoosting) {
       sparkFireLight.color.setHex(0x38bdf8);
     } else {

@@ -1950,6 +1950,145 @@ export function createDeskRacerHybridAudio(options = {}) {
     osc.stop(now + 0.105);
   }
 
+  /**
+   * 4-Stage Layered Garage Upgrade Purchase Sequence (~1.25s total, < 1.5s):
+   * 1. Pneumatic impact wrench (0.00s - 0.22s: 4 rapid metallic air-ratchet bursts)
+   * 2. Engine rev (0.18s - 0.76s: aggressive throttle blip)
+   * 3. Turbo blow-off whoosh (0.64s - 0.96s: high-pressure wastegate flutter psshh)
+   * 4. Short confirmation chime (0.90s - 1.25s: crisp dual-tone harmonic chime)
+   */
+  function playUpgradePurchaseSequence(kitId) {
+    if (kitId) setCarProfile(kitId);
+    if (!ensureRunningForPlayback() || !ctx) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+
+    // 1. Pneumatic Impact Wrench (4 rapid ratchet strikes + compressed air hiss)
+    for (let i = 0; i < 4; i++) {
+      const t0 = now + i * 0.048;
+      const clankOsc = ctx.createOscillator();
+      const clankGain = ctx.createGain();
+      clankOsc.type = 'square';
+      clankOsc.frequency.setValueAtTime(760 + i * 45, t0);
+      clankOsc.frequency.exponentialRampToValueAtTime(210, t0 + 0.036);
+      clankGain.gain.setValueAtTime(0.001, t0);
+      clankGain.gain.linearRampToValueAtTime(0.16, t0 + 0.004);
+      clankGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
+      clankOsc.connect(clankGain);
+      clankGain.connect(targetBus);
+      clankOsc.start(t0);
+      clankOsc.stop(t0 + 0.042);
+    }
+
+    if (noiseBuffer) {
+      const wrenchNoise = ctx.createBufferSource();
+      wrenchNoise.buffer = noiseBuffer;
+      const wrenchFilter = ctx.createBiquadFilter();
+      wrenchFilter.type = 'bandpass';
+      wrenchFilter.frequency.setValueAtTime(2800, now);
+      wrenchFilter.Q.value = 3.2;
+      const wrenchGain = ctx.createGain();
+      wrenchGain.gain.setValueAtTime(0.001, now);
+      wrenchGain.gain.linearRampToValueAtTime(0.18, now + 0.02);
+      wrenchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      wrenchNoise.connect(wrenchFilter);
+      wrenchFilter.connect(wrenchGain);
+      wrenchGain.connect(targetBus);
+      wrenchNoise.start(now);
+      wrenchNoise.stop(now + 0.23);
+    }
+
+    // 2. Engine Rev (0.18s - 0.76s: crisp throttle blip + short roar sample slice)
+    const revStart = now + 0.18;
+    const pitchMult = Math.max(
+      0.88,
+      Math.min(1.22, 1.04 * (carProfile.stemPitchMult || 1.0))
+    );
+    playBufferOneShot('engineRoar', {
+      volume: 0.65,
+      playbackRate: pitchMult,
+      bus: 'sfx',
+      maxDuration: 0.62,
+      fadeOutSec: 0.20,
+      duckMs: 800,
+      duckFactor: 0.55,
+    });
+
+    const revOsc1 = ctx.createOscillator();
+    const revOsc2 = ctx.createOscillator();
+    const revFilter = ctx.createBiquadFilter();
+    const revGain = ctx.createGain();
+    revOsc1.type = 'sawtooth';
+    revOsc2.type = 'triangle';
+    revOsc1.frequency.setValueAtTime(92 * pitchMult, revStart);
+    revOsc1.frequency.exponentialRampToValueAtTime(265 * pitchMult, revStart + 0.28);
+    revOsc1.frequency.exponentialRampToValueAtTime(135 * pitchMult, revStart + 0.56);
+    revOsc2.frequency.setValueAtTime(138 * pitchMult, revStart);
+    revOsc2.frequency.exponentialRampToValueAtTime(398 * pitchMult, revStart + 0.28);
+    revOsc2.frequency.exponentialRampToValueAtTime(202 * pitchMult, revStart + 0.56);
+    revFilter.type = 'lowpass';
+    revFilter.frequency.setValueAtTime(620, revStart);
+    revFilter.frequency.exponentialRampToValueAtTime(1850, revStart + 0.28);
+    revFilter.frequency.exponentialRampToValueAtTime(780, revStart + 0.56);
+    revGain.gain.setValueAtTime(0.001, revStart);
+    revGain.gain.linearRampToValueAtTime(0.16, revStart + 0.06);
+    revGain.gain.setValueAtTime(0.16, revStart + 0.28);
+    revGain.gain.exponentialRampToValueAtTime(0.0001, revStart + 0.58);
+    revOsc1.connect(revFilter);
+    revOsc2.connect(revFilter);
+    revFilter.connect(revGain);
+    revGain.connect(targetBus);
+    revOsc1.start(revStart);
+    revOsc2.start(revStart);
+    revOsc1.stop(revStart + 0.59);
+    revOsc2.stop(revStart + 0.59);
+
+    // 3. Turbo Blow-Off Whoosh (0.64s - 0.96s: high-pressure wastegate psshh)
+    const bovStart = now + 0.64;
+    if (noiseBuffer) {
+      const bovNoise = ctx.createBufferSource();
+      bovNoise.buffer = noiseBuffer;
+      const bovFilter = ctx.createBiquadFilter();
+      bovFilter.type = 'bandpass';
+      bovFilter.frequency.setValueAtTime(3600, bovStart);
+      bovFilter.frequency.exponentialRampToValueAtTime(1150, bovStart + 0.30);
+      bovFilter.Q.value = 4.0;
+      const bovGain = ctx.createGain();
+      bovGain.gain.setValueAtTime(0.001, bovStart);
+      bovGain.gain.linearRampToValueAtTime(0.24, bovStart + 0.025);
+      bovGain.gain.setValueAtTime(0.14, bovStart + 0.08);
+      bovGain.gain.setValueAtTime(0.21, bovStart + 0.12);
+      bovGain.gain.setValueAtTime(0.11, bovStart + 0.17);
+      bovGain.gain.setValueAtTime(0.16, bovStart + 0.21);
+      bovGain.gain.exponentialRampToValueAtTime(0.0001, bovStart + 0.32);
+      bovNoise.connect(bovFilter);
+      bovFilter.connect(bovGain);
+      bovGain.connect(targetBus);
+      bovNoise.start(bovStart);
+      bovNoise.stop(bovStart + 0.33);
+    }
+
+    // 4. Short Confirmation Chime (0.90s - 1.25s: crisp C6 -> G6 dual chime)
+    const chimeNotes = [
+      { freq: 1046.5, offset: 0.90, dur: 0.22 },
+      { freq: 1567.98, offset: 0.97, dur: 0.27 },
+    ];
+    for (const note of chimeNotes) {
+      const cStart = now + note.offset;
+      const cOsc = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      cOsc.type = 'sine';
+      cOsc.frequency.setValueAtTime(note.freq, cStart);
+      cGain.gain.setValueAtTime(0.001, cStart);
+      cGain.gain.linearRampToValueAtTime(0.18, cStart + 0.012);
+      cGain.gain.exponentialRampToValueAtTime(0.0001, cStart + note.dur);
+      cOsc.connect(cGain);
+      cGain.connect(targetBus);
+      cOsc.start(cStart);
+      cOsc.stop(cStart + note.dur + 0.01);
+    }
+  }
+
   return {
     preload,
     toggle,
@@ -1957,6 +2096,7 @@ export function createDeskRacerHybridAudio(options = {}) {
     setScreenContext,
     setCarProfile,
     playCarRevPreview,
+    playUpgradePurchaseSequence,
     playGridEngineRoar,
     playFlybyWhoosh,
     playNearMissWhoosh,

@@ -1083,10 +1083,31 @@ export default function App() {
       const cost = getUpgradeCost(currentLvl);
       if (cost === null || coins < cost) return;
 
+      const beforePerf = getEffectiveCarPerformance(kit, currentLevels);
+      const nextLvl = Math.min(5, currentLvl + 1);
       const nextLevels: CarUpgradeLevels = {
         ...currentLevels,
-        [part]: Math.min(5, currentLvl + 1),
+        [part]: nextLvl,
       };
+      const afterPerf = getEffectiveCarPerformance(kit, nextLevels);
+
+      console.log(
+        `[Garage Upgrade Verification] ${kit.name} (${kit.id}) | ${part.toUpperCase()} Lv.${currentLvl}/5 -> Lv.${nextLvl}/5 | PR ${beforePerf.pr} -> ${afterPerf.pr}`,
+        {
+          car: kit.name,
+          category: part,
+          levelBefore: currentLvl,
+          levelAfter: nextLvl,
+          prBefore: beforePerf.pr,
+          prAfter: afterPerf.pr,
+          statsBefore: beforePerf.stats,
+          statsAfter: afterPerf.stats,
+          multipliersBefore: beforePerf.physics,
+          multipliersAfter: afterPerf.physics,
+          physicsValuesBefore: beforePerf.realPhysics,
+          physicsValuesAfter: afterPerf.realPhysics,
+        }
+      );
 
       setCoins((prev) => prev - cost);
       setCarUpgradesMap((prev) => ({
@@ -1101,11 +1122,31 @@ export default function App() {
 
       const engine = getEngine();
       if (engine) {
-        engine.playUiClick('equip');
-        engine.playCarRevPreview?.(kit.id);
+        engine.setBodyKit(kit.id, afterPerf.physics, {
+          rimId: equippedRimId,
+          spoilerId: equippedSpoilerId,
+          paintHex: equippedPaintHex,
+        });
+        if (engine.triggerUpgradePurchaseFeedback) {
+          engine.triggerUpgradePurchaseFeedback(
+            part,
+            kit.id,
+            afterPerf.isMaxUpgraded
+          );
+        } else {
+          engine.playCarRevPreview?.(kit.id);
+        }
       }
     },
-    [unlockedKits, carUpgradesMap, coins, getEngine]
+    [
+      unlockedKits,
+      carUpgradesMap,
+      coins,
+      getEngine,
+      equippedRimId,
+      equippedSpoilerId,
+      equippedPaintHex,
+    ]
   );
 
   const handleClaimMission = useCallback(

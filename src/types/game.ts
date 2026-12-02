@@ -768,6 +768,32 @@ export const DEFAULT_CAR_UPGRADES: CarUpgradeLevels = {
   nitro: 1,
 };
 
+export interface CarPhysicsMultipliers {
+  topSpeedMultiplier: number;
+  accelMultiplier: number;
+  handlingMultiplier: number;
+  driftAngleMultiplier?: number;
+  nitroPowerMultiplier?: number;
+  nitroDurationMultiplier?: number;
+  isMaxUpgraded?: boolean;
+}
+
+export interface RealPhysicsValues {
+  manualMaxSpeed: number;
+  topSpeedKmh: number;
+  manualAccel: number;
+  gripMultiplier: number;
+  baseDriftAngleRad: number;
+  baseDriftAngleDeg: number;
+  maxDriftAngleRad: number;
+  maxDriftAngleDeg: number;
+  nitroMaxSpeed: number;
+  nitroTopSpeedKmh: number;
+  nitroBoostAccel: number;
+  nitroDurationSec: number;
+  shockwaveDurationSec: number;
+}
+
 export const UPGRADE_PART_COSTS: Record<number, number> = {
   1: 4500,
   2: 9500,
@@ -780,6 +806,117 @@ export function getUpgradeCost(currentLevel: number): number | null {
   return UPGRADE_PART_COSTS[currentLevel] ?? 32000;
 }
 
+/**
+ * Single Unified Performance Rating (PR) Formula used across the entire game:
+ * PR = Math.round(Speed * 1.45 + Accel * 1.35 + Grip * 1.25 + Drift * 1.15)
+ */
+export function computeCarPR(stats: {
+  speed: number;
+  acceleration: number;
+  handling: number;
+  drift: number;
+}): number {
+  return Math.round(
+    stats.speed * 1.45 +
+      stats.acceleration * 1.35 +
+      stats.handling * 1.25 +
+      stats.drift * 1.15
+  );
+}
+
+/**
+ * Per-level UI stat boosts for each of the 4 Garage upgrade categories (Lv.1/5 -> Lv.5/5).
+ * Tapping any upgrade card shows a green "+" bar across Speed, Accel, Grip, and Drift,
+ * with the primary stat receiving the largest boost.
+ */
+export const UPGRADE_STAT_DELTAS: Record<
+  UpgradePartKey,
+  {
+    speed: number;
+    acceleration: number;
+    handling: number;
+    drift: number;
+    summaryLabel: string;
+    physicsSummaryLabel: string;
+  }
+> = {
+  engine: {
+    speed: 3,
+    acceleration: 1,
+    handling: 1,
+    drift: 1,
+    summaryLabel: '+3 Speed · +1 Accel/Grip/Drift',
+    physicsSummaryLabel: '+3% Top Spd · +1% Acc/Grp/Drf (1.1705x Lv.5)',
+  },
+  turbo: {
+    speed: 1,
+    acceleration: 3,
+    handling: 1,
+    drift: 1,
+    summaryLabel: '+3 Accel · +1 Speed/Grip/Drift',
+    physicsSummaryLabel: '+3.25% Acceleration / Lv (+13% Max)',
+  },
+  tires: {
+    speed: 1,
+    acceleration: 1,
+    handling: 3,
+    drift: 2,
+    summaryLabel: '+3 Grip · +2 Drift · +1 Spd/Acc',
+    physicsSummaryLabel: '+3.0% Grip & Drift Angle / Lv (+12% Max)',
+  },
+  nitro: {
+    speed: 2,
+    acceleration: 2,
+    handling: 1,
+    drift: 2,
+    summaryLabel: '+2 Spd/Acc/Drift · +1 Grip',
+    physicsSummaryLabel: '+3.0% Nitro Power & +3.5% Duration / Lv',
+  },
+};
+
+export function computeRealPhysicsValues(
+  physics: Required<CarPhysicsMultipliers>
+): RealPhysicsValues {
+  // Base calibrated constants in KartPhysicsController.js:
+  // manualMaxSpeed = 0.184 * topSpeedMultiplier (display scale: * 1168.478 => ~215.0 km/h at 1.0x)
+  // manualAccel = 0.132 * accelMultiplier
+  // baseDriftAngle = 0.36 rad (20.63 deg), maxDriftAngle = 0.465 rad (26.64 deg) * driftAngleMultiplier
+  // nitroMaxSpeed = 0.232 * topSpeedMultiplier * nitroPowerMultiplier
+  // nitroBoostAccel = 0.225 * nitroPowerMultiplier
+  // nitroDurationSec = 1.65 * nitroDurationMultiplier, shockwaveDurationSec = 2.35 * nitroDurationMultiplier
+  const manualMaxSpeed = Number((0.184 * physics.topSpeedMultiplier).toFixed(5));
+  const topSpeedKmh = Number((manualMaxSpeed * 1168.478).toFixed(1));
+  const manualAccel = Number((0.132 * physics.accelMultiplier).toFixed(5));
+  const gripMultiplier = Number(physics.handlingMultiplier.toFixed(4));
+  const baseDriftAngleRad = Number((0.36 * physics.driftAngleMultiplier).toFixed(4));
+  const baseDriftAngleDeg = Number(((baseDriftAngleRad * 180) / Math.PI).toFixed(2));
+  const maxDriftAngleRad = Number((0.465 * physics.driftAngleMultiplier).toFixed(4));
+  const maxDriftAngleDeg = Number(((maxDriftAngleRad * 180) / Math.PI).toFixed(2));
+  const nitroMaxSpeed = Number(
+    (0.232 * physics.topSpeedMultiplier * physics.nitroPowerMultiplier).toFixed(5)
+  );
+  const nitroTopSpeedKmh = Number((nitroMaxSpeed * 1168.478).toFixed(1));
+  const nitroBoostAccel = Number((0.225 * physics.nitroPowerMultiplier).toFixed(5));
+  const nitroDurationSec = Number((1.65 * physics.nitroDurationMultiplier).toFixed(3));
+  const shockwaveDurationSec = Number((2.35 * physics.nitroDurationMultiplier).toFixed(3));
+
+  return {
+    manualMaxSpeed,
+    topSpeedKmh,
+    manualAccel,
+    gripMultiplier,
+    baseDriftAngleRad,
+    baseDriftAngleDeg,
+    maxDriftAngleRad,
+    maxDriftAngleDeg,
+    nitroMaxSpeed,
+    nitroTopSpeedKmh,
+    nitroBoostAccel,
+    nitroDurationSec,
+    shockwaveDurationSec,
+  };
+}
+
 export function getEffectiveCarPerformance(
   kit: BodyKitSpec,
   upgrades?: Partial<CarUpgradeLevels>
@@ -789,27 +926,88 @@ export function getEffectiveCarPerformance(
   const tir = Math.min(5, Math.max(1, upgrades?.tires ?? 1));
   const nit = Math.min(5, Math.max(1, upgrades?.nitro ?? 1));
 
-  const speed = Math.min(100, kit.stats.speed + (eng - 1) * 3 + Math.floor((nit - 1) * 0.75));
-  const acceleration = Math.min(100, kit.stats.acceleration + (trb - 1) * 3 + Math.floor((nit - 1) * 0.75));
-  const handling = Math.min(100, kit.stats.handling + (tir - 1) * 3);
-  const drift = Math.min(100, kit.stats.drift + (tir - 1) * 2 + (nit - 1) * 1);
+  const engSteps = eng - 1;
+  const trbSteps = trb - 1;
+  const tirSteps = tir - 1;
+  const nitSteps = nit - 1;
 
-  const pr = Math.round(speed * 1.45 + acceleration * 1.35 + handling * 1.25 + drift * 1.15);
+  const speed =
+    kit.stats.speed +
+    engSteps * UPGRADE_STAT_DELTAS.engine.speed +
+    trbSteps * UPGRADE_STAT_DELTAS.turbo.speed +
+    tirSteps * UPGRADE_STAT_DELTAS.tires.speed +
+    nitSteps * UPGRADE_STAT_DELTAS.nitro.speed;
+
+  const acceleration =
+    kit.stats.acceleration +
+    engSteps * UPGRADE_STAT_DELTAS.engine.acceleration +
+    trbSteps * UPGRADE_STAT_DELTAS.turbo.acceleration +
+    tirSteps * UPGRADE_STAT_DELTAS.tires.acceleration +
+    nitSteps * UPGRADE_STAT_DELTAS.nitro.acceleration;
+
+  const handling =
+    kit.stats.handling +
+    engSteps * UPGRADE_STAT_DELTAS.engine.handling +
+    trbSteps * UPGRADE_STAT_DELTAS.turbo.handling +
+    tirSteps * UPGRADE_STAT_DELTAS.tires.handling +
+    nitSteps * UPGRADE_STAT_DELTAS.nitro.handling;
+
+  const drift =
+    kit.stats.drift +
+    engSteps * UPGRADE_STAT_DELTAS.engine.drift +
+    trbSteps * UPGRADE_STAT_DELTAS.turbo.drift +
+    tirSteps * UPGRADE_STAT_DELTAS.tires.drift +
+    nitSteps * UPGRADE_STAT_DELTAS.nitro.drift;
+
+  const pr = computeCarPR({ speed, acceleration, handling, drift });
   const carClass: 'D' | 'C' | 'B' | 'A' | 'S' =
     pr >= 490 ? 'S' : pr >= 460 ? 'A' : pr >= 435 ? 'B' : pr >= 415 ? 'C' : 'D';
 
-  const physics = {
-    topSpeedMultiplier: Number((kit.physics.topSpeedMultiplier + (eng - 1) * 0.022 + (nit - 1) * 0.008).toFixed(3)),
-    accelMultiplier: Number((kit.physics.accelMultiplier + (trb - 1) * 0.028 + (nit - 1) * 0.010).toFixed(3)),
-    handlingMultiplier: Number((kit.physics.handlingMultiplier + (tir - 1) * 0.025).toFixed(3)),
+  const isMaxUpgraded = eng === 5 && trb === 5 && tir === 5 && nit === 5;
+
+  // Multiplicative compounding for Engine across all 4 stats (matching UI stat deltas +3 Spd, +1 Acc, +1 Grp, +1 Drf):
+  // - Engine per level: Top Speed * 1.03 (Lv.5/5 on 1.04 base = 1.04 * 1.03^4 = 1.170529 -> 1.1705),
+  //   plus Accel * 1.01, Grip * 1.01, Drift Angle * 1.01
+  // - Turbo, Tires, and Nitro keep their existing scaling unchanged.
+  const engSpeedCompound = Math.pow(1.03, engSteps);
+  const engSecondaryCompound = Math.pow(1.01, engSteps);
+
+  const physics: Required<CarPhysicsMultipliers> = {
+    topSpeedMultiplier: Number(
+      (kit.physics.topSpeedMultiplier * engSpeedCompound).toFixed(4)
+    ),
+    accelMultiplier: Number(
+      (
+        kit.physics.accelMultiplier *
+        (1 + trbSteps * 0.0325) *
+        engSecondaryCompound
+      ).toFixed(4)
+    ),
+    handlingMultiplier: Number(
+      (
+        kit.physics.handlingMultiplier *
+        (1 + tirSteps * 0.03) *
+        engSecondaryCompound
+      ).toFixed(4)
+    ),
+    driftAngleMultiplier: Number(
+      ((1 + tirSteps * 0.03) * engSecondaryCompound).toFixed(4)
+    ),
+    nitroPowerMultiplier: Number((1 + nitSteps * 0.03).toFixed(4)),
+    nitroDurationMultiplier: Number((1 + nitSteps * 0.035).toFixed(4)),
+    isMaxUpgraded,
   };
+
+  const realPhysics = computeRealPhysicsValues(physics);
 
   return {
     levels: { engine: eng, turbo: trb, tires: tir, nitro: nit },
+    isMaxUpgraded,
     stats: { speed, acceleration, handling, drift },
     pr,
     carClass,
     physics,
+    realPhysics,
   };
 }
 
@@ -1028,11 +1226,7 @@ export interface TheRaceEngineBridge {
   isFirstFrameReady?: () => boolean;
   setBodyKit: (
     kitId: BodyKitId,
-    stats?: {
-      topSpeedMultiplier: number;
-      accelMultiplier: number;
-      handlingMultiplier: number;
-    },
+    stats?: CarPhysicsMultipliers,
     customOverrides?: {
       rimId?: RimId;
       spoilerId?: SpoilerId;
@@ -1065,6 +1259,11 @@ export interface TheRaceEngineBridge {
   playSplashImpact: () => void;
   playUiClick: (variant?: 'click' | 'equip') => void;
   playCarRevPreview?: (kitId: BodyKitId) => void;
+  triggerUpgradePurchaseFeedback?: (
+    part: UpgradePartKey,
+    kitId: BodyKitId,
+    isMaxUpgraded?: boolean
+  ) => void;
   playVictoryVoice?: () => void;
   playGameOverVoice?: () => void;
   playEvilLaugh?: () => void;

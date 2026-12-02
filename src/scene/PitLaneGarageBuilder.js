@@ -346,15 +346,95 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   overheadSoftboxLight.position.set(0.001, 0.026, 0.008);
   rootGroup.add(overheadSoftboxLight);
 
+  // ---------------------------------------------------------------------------
+  // 5. CYAN / GOLD UPGRADE PURCHASE LIGHT SWEEP (Sweeps across car & floor in 0.85s)
+  // ---------------------------------------------------------------------------
+  const sweepCanvas = document.createElement('canvas');
+  sweepCanvas.width = 256;
+  sweepCanvas.height = 64;
+  const sCtx = sweepCanvas.getContext('2d');
+  if (sCtx) {
+    const sGrad = sCtx.createLinearGradient(0, 0, 0, 64);
+    sGrad.addColorStop(0.0, 'rgba(0, 242, 254, 0.0)');
+    sGrad.addColorStop(0.28, 'rgba(0, 242, 254, 0.72)');
+    sGrad.addColorStop(0.50, 'rgba(255, 214, 72, 0.96)');
+    sGrad.addColorStop(0.72, 'rgba(0, 242, 254, 0.72)');
+    sGrad.addColorStop(1.0, 'rgba(0, 242, 254, 0.0)');
+    sCtx.fillStyle = sGrad;
+    sCtx.fillRect(0, 0, 256, 64);
+  }
+  const sweepTex = new THREE.CanvasTexture(sweepCanvas);
+
+  const sweepFloorMat = new THREE.MeshBasicMaterial({
+    map: sweepTex,
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const sweepFloorMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.046, 0.011), sweepFloorMat);
+  sweepFloorMesh.rotation.x = -Math.PI / 2;
+  sweepFloorMesh.rotation.z = -0.34;
+  sweepFloorMesh.position.set(0.0, 0.00018, 0.022);
+  sweepFloorMesh.visible = false;
+  rootGroup.add(sweepFloorMesh);
+
+  const upgradeSweepLight = new THREE.PointLight(0x00f2fe, 0.0, 0.055, 1.45);
+  upgradeSweepLight.position.set(0.0, 0.0095, 0.022);
+  rootGroup.add(upgradeSweepLight);
+
+  let sweepActiveTimer = 0.0;
+  const SWEEP_DURATION = 0.85;
+  let sweepGoldFocus = false;
+  let prevElapsedTime = 0.0;
+
+  function triggerUpgradeSweep(isMaxUpgraded = false) {
+    sweepActiveTimer = SWEEP_DURATION;
+    sweepGoldFocus = Boolean(isMaxUpgraded);
+    sweepFloorMesh.visible = true;
+  }
+
   function update(elapsedTime) {
+    const dt = Math.min(0.05, Math.max(0.001, elapsedTime - prevElapsedTime));
+    prevElapsedTime = elapsedTime;
+
     const redPulse = 0.96 + 0.04 * Math.sin(elapsedTime * 1.6);
     const cyanPulse = 0.96 + 0.04 * Math.cos(elapsedTime * 1.5);
     redHaloMat.opacity = 0.70 * redPulse;
     cyanHaloMat.opacity = 0.70 * cyanPulse;
+
+    if (sweepActiveTimer > 0) {
+      sweepActiveTimer = Math.max(0.0, sweepActiveTimer - dt);
+      const progress = 1.0 - sweepActiveTimer / SWEEP_DURATION; // 0 -> 1
+      const env = Math.sin(progress * Math.PI);
+      const sweepZ = THREE.MathUtils.lerp(0.024, -0.024, progress);
+      const sweepX = THREE.MathUtils.lerp(-0.014, 0.014, progress);
+
+      sweepFloorMesh.position.set(sweepX * 0.45, 0.00018, sweepZ);
+      sweepFloorMat.opacity = env * (sweepGoldFocus ? 0.95 : 0.82);
+      sweepFloorMat.color.setHex(
+        sweepGoldFocus || progress > 0.45 ? 0xffd54a : 0x00f2fe
+      );
+
+      upgradeSweepLight.position.set(sweepX, 0.0088, sweepZ);
+      upgradeSweepLight.color.setHex(
+        sweepGoldFocus || progress > 0.48 ? 0xffc838 : 0x00f2fe
+      );
+      upgradeSweepLight.intensity = env * (sweepGoldFocus ? 1.55 : 1.25);
+
+      if (sweepActiveTimer <= 0.0) {
+        sweepFloorMesh.visible = false;
+        sweepFloorMat.opacity = 0.0;
+        upgradeSweepLight.intensity = 0.0;
+      }
+    }
   }
 
   return {
     rootGroup,
     update,
+    triggerUpgradeSweep,
   };
 }

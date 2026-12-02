@@ -3495,7 +3495,13 @@ async function initApp() {
 
   const _showroomCamTarget = new THREE.Vector3();
   const _showroomLookTarget = new THREE.Vector3();
+  const _upgradeFocusWorldPt = new THREE.Vector3();
   let showroomPreviewBounce = 0.0;
+  const upgradeCamPunch = {
+    timer: 0.0,
+    duration: 0.6,
+    part: 'engine',
+  };
   let lastStageMode = '';
 
   function snapHomeStartGridCamera() {
@@ -3963,6 +3969,21 @@ async function initApp() {
         audioSynth.playCarRevPreview(kitId);
       }
     },
+    triggerUpgradePurchaseFeedback(part = 'engine', kitId, isMaxUpgraded = false) {
+      if (audioSynth.setEnabled && !audioSynth.isEnabled?.()) {
+        audioSynth.setEnabled(true, { userInitiated: false });
+      }
+      if (audioSynth.playUpgradePurchaseSequence) {
+        audioSynth.playUpgradePurchaseSequence(kitId);
+      }
+      if (pitGarage && pitGarage.triggerUpgradeSweep) {
+        pitGarage.triggerUpgradeSweep(isMaxUpgraded);
+      }
+      upgradeCamPunch.part = part || 'engine';
+      upgradeCamPunch.duration = 0.6;
+      upgradeCamPunch.timer = 0.6;
+      showroomPreviewBounce = 1.0;
+    },
     playVictoryVoice() {
       if (audioSynth.playVictoryVoice) {
         audioSynth.playVictoryVoice();
@@ -4153,13 +4174,33 @@ async function initApp() {
         _showroomLookTarget.set(0.0, 0.0898, 0.220);
       }
 
+      if (upgradeCamPunch.timer > 0) {
+        upgradeCamPunch.timer = Math.max(0.0, upgradeCamPunch.timer - dt);
+        const punchProgress = 1.0 - upgradeCamPunch.timer / upgradeCamPunch.duration;
+        const punchEnv = Math.sin(punchProgress * Math.PI); // 0 -> 1 -> 0 over 0.6s
+        if (upgradeCamPunch.part === 'tires') {
+          // Front wheel focus
+          _upgradeFocusWorldPt.set(-0.0042, 0.0020, 0.0052);
+        } else if (upgradeCamPunch.part === 'nitro') {
+          // Rear exhaust focus
+          _upgradeFocusWorldPt.set(0.0, 0.0018, -0.0088);
+        } else {
+          // Engine / Turbo hood focus
+          _upgradeFocusWorldPt.set(0.0, 0.0038, 0.0055);
+        }
+        microKart.kartRoot.localToWorld(_upgradeFocusWorldPt);
+        _showroomLookTarget.lerp(_upgradeFocusWorldPt, punchEnv * 0.68);
+        _showroomCamTarget.lerp(_upgradeFocusWorldPt, punchEnv * 0.28);
+      }
+
       const stageKey = isGarageMode ? 'GARAGE' : 'HOME';
       if (lastStageMode !== stageKey) {
         camCurrentPos.copy(_showroomCamTarget);
         camCurrentLookAt.copy(_showroomLookTarget);
         lastStageMode = stageKey;
       } else {
-        const camLerp = 1.0 - Math.exp(-dt * 8.0);
+        const camLerpSpeed = upgradeCamPunch.timer > 0 ? 18.0 : 8.0;
+        const camLerp = 1.0 - Math.exp(-dt * camLerpSpeed);
         camCurrentPos.lerp(_showroomCamTarget, camLerp);
         camCurrentLookAt.lerp(_showroomLookTarget, camLerp);
       }

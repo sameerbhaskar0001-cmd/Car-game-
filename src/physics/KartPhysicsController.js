@@ -297,6 +297,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     topSpeedMultiplier: 1.0,
     accelMultiplier: 1.0,
     handlingMultiplier: 1.0,
+    driftAngleMultiplier: 1.0,
+    nitroPowerMultiplier: 1.0,
+    nitroDurationMultiplier: 1.0,
     steerInput: 0.0,
     autoGas: true, // Asphalt-style TouchDrive Auto-Accelerate (toggleable on HUD)
     isBraking: false,
@@ -696,32 +699,101 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     if (state.countdownLocked || state.raceFinished) return false;
     if (state.boostCharge >= 0.12 || state.boostActive <= 0.1) {
       if (state.autopilot) setAutopilot(false);
+      const nitroPowerMult = state.nitroPowerMultiplier || 1.0;
+      const nitroDurMult = state.nitroDurationMultiplier || 1.0;
       // Check for 2-Stage Purple SHOCKWAVE NITRO (Full bar >= 75% OR double-tapping Nitro while already boosting!)
       const isShockwaveReady =
         state.boostCharge >= 0.75 || (state.boostActive > 0.15 && state.boostCharge >= 0.25);
       if (isShockwaveReady) {
-        state.shockwaveTimer = 2.35;
-        state.boostActive = Math.max(state.boostActive, 2.35);
+        const shockDur = 2.35 * nitroDurMult;
+        state.shockwaveTimer = shockDur;
+        state.boostActive = Math.max(state.boostActive, shockDur);
         state.boostCharge = Math.max(0.0, state.boostCharge - 0.55);
-        // Smooth turbo surge instead of instant velocity teleport (prevents forward/back lunge!)
-        const nitroCap = (state.isDrifting ? 0.182 : 0.210) * state.topSpeedMultiplier;
-        state.speed = Math.max(state.speed, Math.min(state.speed + 0.018, nitroCap));
+        // Smooth turbo surge scaled by Engine topSpeedMultiplier and Nitro nitroPowerMultiplier
+        const nitroCap =
+          (state.isDrifting ? 0.182 : 0.210) * state.topSpeedMultiplier * nitroPowerMult;
+        state.speed = Math.max(
+          state.speed,
+          Math.min(state.speed + 0.018 * nitroPowerMult, nitroCap)
+        );
         state.cameraShake = Math.max(state.cameraShake || 0.0, 0.28);
       } else {
-        const boostDur = Math.max(1.25, state.boostCharge * 1.85);
+        const boostDur = Math.max(1.25, state.boostCharge * 1.85) * nitroDurMult;
         state.boostActive = Math.max(state.boostActive, boostDur);
         state.boostCharge = Math.max(0.0, state.boostCharge - 0.30);
-        state.speed = Math.max(state.speed, Math.min(state.speed + 0.015, 0.195 * state.topSpeedMultiplier));
+        const stdNitroCap = 0.195 * state.topSpeedMultiplier * nitroPowerMult;
+        state.speed = Math.max(
+          state.speed,
+          Math.min(state.speed + 0.015 * nitroPowerMult, stdNitroCap)
+        );
       }
       return true;
     }
     return false;
   }
 
-  function setVehicleStats({ topSpeedMultiplier = 1.0, accelMultiplier = 1.0, handlingMultiplier = 1.0 } = {}) {
+  function setVehicleStats({
+    topSpeedMultiplier = 1.0,
+    accelMultiplier = 1.0,
+    handlingMultiplier = 1.0,
+    driftAngleMultiplier = 1.0,
+    nitroPowerMultiplier = 1.0,
+    nitroDurationMultiplier = 1.0,
+    isMaxUpgraded = false,
+  } = {}) {
     state.topSpeedMultiplier = topSpeedMultiplier;
     state.accelMultiplier = accelMultiplier;
     state.handlingMultiplier = handlingMultiplier;
+    state.driftAngleMultiplier = driftAngleMultiplier;
+    state.nitroPowerMultiplier = nitroPowerMultiplier;
+    state.nitroDurationMultiplier = nitroDurationMultiplier;
+    state.isMaxUpgraded = Boolean(isMaxUpgraded);
+
+    const manualMaxSpeed = Number((0.184 * state.topSpeedMultiplier).toFixed(5));
+    const topSpeedKmh = Number((manualMaxSpeed * 1168.478).toFixed(1));
+    const manualAccel = Number((0.132 * state.accelMultiplier).toFixed(5));
+    const gripMultiplier = Number(state.handlingMultiplier.toFixed(4));
+    const baseDriftAngle = Number((0.36 * state.driftAngleMultiplier).toFixed(4));
+    const baseDriftAngleDeg = Number(((baseDriftAngle * 180) / Math.PI).toFixed(2));
+    const maxDriftAngle = Number((0.465 * state.driftAngleMultiplier).toFixed(4));
+    const maxDriftAngleDeg = Number(((maxDriftAngle * 180) / Math.PI).toFixed(2));
+    const nitroMaxSpeed = Number(
+      (0.232 * state.topSpeedMultiplier * state.nitroPowerMultiplier).toFixed(5)
+    );
+    const nitroBoostAccel = Number((0.225 * state.nitroPowerMultiplier).toFixed(5));
+    const nitroDurationSec = Number((1.65 * state.nitroDurationMultiplier).toFixed(3));
+
+    console.log('[KartPhysicsController] setVehicleStats', {
+      topSpeedMultiplier: state.topSpeedMultiplier,
+      manualAccel,
+      gripMultiplier,
+      baseDriftAngle,
+      baseDriftAngleDeg,
+      maxDriftAngle,
+      maxDriftAngleDeg,
+      isMaxUpgraded: state.isMaxUpgraded,
+      multipliers: {
+        topSpeedMultiplier: state.topSpeedMultiplier,
+        accelMultiplier: state.accelMultiplier,
+        handlingMultiplier: state.handlingMultiplier,
+        driftAngleMultiplier: state.driftAngleMultiplier,
+        nitroPowerMultiplier: state.nitroPowerMultiplier,
+        nitroDurationMultiplier: state.nitroDurationMultiplier,
+      },
+      physicsValues: {
+        manualMaxSpeed,
+        topSpeedKmh,
+        manualAccel,
+        gripMultiplier,
+        baseDriftAngle,
+        baseDriftAngleDeg,
+        maxDriftAngle,
+        maxDriftAngleDeg,
+        nitroMaxSpeed,
+        nitroBoostAccel,
+        nitroDurationSec,
+      },
+    });
   }
 
   // Pure Grip & Brake-to-Drift Racing (W/A/S/D or Arrow Keys, Shift/C for Drift, Space/N for Nitro/Shockwave)
@@ -787,7 +859,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     // Calibrated Heavy Supercar Pacing:
     // Commanding normal cruise (~215 km/h) + smooth twin-turbo Nitro surge (~268 km/h) with zero elastic yo-yo!
     const manualMaxSpeed = 0.184 * state.topSpeedMultiplier;
-    const boostMaxSpeed = 0.232 * state.topSpeedMultiplier;
+    const boostMaxSpeed = 0.232 * state.topSpeedMultiplier * (state.nitroPowerMultiplier || 1.0);
     const autopilotCruiseSpeed = 0.152 * state.topSpeedMultiplier;
     // Heavy torque-rich launch & progressive high-gear pull
     const manualAccel = 0.132 * (state.accelMultiplier || 1.0);
@@ -1041,11 +1113,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           const progressiveCurveFactor = 0.96 + 0.18 * lowToMidRamp - 0.12 * highEndTaper;
           const cornerExitTorqueMult = (state.cornerExitSurgeTimer || 0) > 0 ? 1.38 : 1.0;
 
+          const nitroPowerMult = state.nitroPowerMultiplier || 1.0;
           let baseEngine =
             (state.boostActive > 0
-              ? state.isDrifting
-                ? 0.175
-                : 0.225
+              ? (state.isDrifting ? 0.175 : 0.225) * nitroPowerMult
               : manualAccel * progressiveCurveFactor * cornerExitTorqueMult) * effThrottle;
 
           // Strong hill-assist torque on inclines so the car climbs hills effortlessly
@@ -1288,7 +1359,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
             : counterFeather
               ? 0.18
               : 0.28;
-        const targetMagnitude = Math.min(0.465, baseMagnitude + tierAngleBonus);
+        const driftAngleMult = state.driftAngleMultiplier || 1.0;
+        const targetMagnitude = Math.min(0.465 * driftAngleMult, (baseMagnitude + tierAngleBonus) * driftAngleMult);
         const targetSlipAngle = -state.driftDir * targetMagnitude;
         state.driftAngle = THREE.MathUtils.lerp(
           state.driftAngle,
