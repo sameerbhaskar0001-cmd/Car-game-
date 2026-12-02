@@ -202,17 +202,21 @@ export const SUPERCAR_CATALOG = {
   scion_gt: {
     id: 'scion_gt',
     modelFile: '/models/supercars/scion_gt.glb',
-    defaultPaintHex: '#d81b24', // Vibrant Sketchfab Glossy Crimson Red
-    paintMetalness: 0.76,
-    paintRoughness: 0.15,
-    targetLength: 0.0210,
+    defaultPaintHex: '#1c2028', // Clean Gunmetal / Charcoal-Black Satin-Metallic Finish
+    paintMetalness: 0.64,
+    paintRoughness: 0.34,
+    paintClearcoat: 0.38,
+    paintClearcoatRoughness: 0.24,
+    isKaijuHeroEdition: true,
+    targetLength: 0.0212,
     stanceWidthScale: 1.04,
     stanceHeightScale: 0.96,
     yawOffsetRad: 0, // reverse_light & redglass at -Z -> nose already faces +Z
     wheelNodeNames: {},
     bodyMaterialMatchers: ['body'],
     texturedBodyMatchers: ['lights_lod0', 'interior_lod0'],
-    matteTrimMatchers: ['nodamage_lod0', 'grille', 'black', 'plastic.002', 'plastic2', 'material.002', 'rk_rubber_black'],
+    matteTrimMatchers: ['nodamage_lod0', 'grille', 'black', 'material.002', 'rk_rubber_black', 'plastic.002', 'plastic2'],
+    redAccentMaterialMatchers: [],
     clearGlassMaterialMatchers: ['glass2.001'],
     glassMaterialMatchers: ['window.001', 'black_glass'],
     headlightMaterialMatchers: ['reflector'],
@@ -484,8 +488,11 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   const hasCustomPaint = customPaintHex !== null && customPaintHex !== undefined && customPaintHex !== '';
   const resolvedPaintHex = hasCustomPaint ? customPaintHex : cfg.defaultPaintHex;
   const keepStockLivery = Boolean(cfg.preserveTextureWhenDefaultPaint && !hasCustomPaint);
-  const paintMetalness = cfg.paintMetalness ?? 0.80;
-  const paintRoughness = cfg.paintRoughness ?? 0.17;
+  const paintMetalness = cfg.paintMetalness ?? 0.78;
+  const paintRoughness = cfg.paintRoughness ?? 0.20;
+  const paintClearcoat = cfg.paintClearcoat ?? 0.92;
+  const paintClearcoatRoughness = cfg.paintClearcoatRoughness ?? 0.08;
+  const isKaiju = Boolean(cfg.isKaijuHeroEdition);
 
   clonedScene.traverse((obj) => {
     if (!obj.isMesh) return;
@@ -508,18 +515,18 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           map: null,
           metalness: 0.82,
           roughness: 0.24,
-          envMapIntensity: 0.95,
+          envMapIntensity: 0.88,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.darkUnderbodyMatchers)) {
-        // Authentic matte dark carbon underbody / diffuser tray (looks clean during 360° barrel rolls!)
+        // Authentic matte dark carbon underbody / diffuser tray
         upgraded = new THREE.MeshStandardMaterial({
           name: `${mName}_carbonbase`,
-          color: new THREE.Color(0x11151d),
+          color: new THREE.Color(0x0c0f15),
           map: null,
-          metalness: 0.24,
-          roughness: 0.72,
-          envMapIntensity: 0.45,
+          metalness: 0.22,
+          roughness: 0.76,
+          envMapIntensity: 0.40,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.bodyMaterialMatchers)) {
@@ -534,14 +541,14 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           map: useOrigLivery ? origMap : null,
           normalMap: srcMat.normalMap || null,
           metalness: useOrigLivery ? (hasIridescentPreset ? 0.54 : 0.46) : paintMetalness,
-          roughness: useOrigLivery ? (hasIridescentPreset ? 0.18 : 0.22) : paintRoughness,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
-          reflectivity: 0.95,
+          roughness: useOrigLivery ? (hasIridescentPreset ? 0.20 : 0.24) : paintRoughness,
+          clearcoat: paintClearcoat,
+          clearcoatRoughness: paintClearcoatRoughness,
+          reflectivity: isKaiju ? 0.76 : 0.90,
           iridescence: hasIridescentPreset && useOrigLivery ? 0.42 : 0.0,
           iridescenceIOR: 1.65,
           iridescenceThicknessRange: [160, 420],
-          envMapIntensity: 1.05,
+          envMapIntensity: isKaiju ? 0.78 : 0.94,
           side: srcMat.side ?? THREE.FrontSide,
         });
         if (hasIridescentPreset) {
@@ -552,6 +559,18 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
         upgraded.userData.hasIridescentPreset = hasIridescentPreset;
         upgraded.userData.preserveStockLivery = Boolean(cfg.preserveTextureWhenDefaultPaint);
         bodyMaterials.push(upgraded);
+      } else if (matchesAny(mName, cfg.redAccentMaterialMatchers)) {
+        // Subtle Crimson-Red Aero Trim
+        upgraded = new THREE.MeshPhysicalMaterial({
+          name: mName,
+          color: new THREE.Color(0xc81e2b),
+          metalness: 0.45,
+          roughness: 0.24,
+          clearcoat: 0.85,
+          clearcoatRoughness: 0.12,
+          envMapIntensity: 0.92,
+          side: srcMat.side ?? THREE.FrontSide,
+        });
       } else if (matchesAny(mName, cfg.taillightMaterialMatchers)) {
         // Check taillights BEFORE glass so materials like 'glass_red' always glow crimson!
         upgraded = new THREE.MeshStandardMaterial({
@@ -567,61 +586,61 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
       } else if (matchesAny(mName, cfg.headlightMaterialMatchers)) {
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
-          color: new THREE.Color(0xf8fafc),
-          emissive: new THREE.Color(0xe0f2fe),
-          emissiveIntensity: 2.6,
-          roughness: 0.06,
+          color: new THREE.Color(0xffffff),
+          emissive: new THREE.Color(0xe8f4ff),
+          emissiveIntensity: isKaiju ? 2.4 : 2.6,
+          roughness: 0.05,
           metalness: 0.15,
           toneMapped: false,
         });
       } else if (matchesAny(mName, cfg.clearGlassMaterialMatchers)) {
-        // Crystal-clear optical polycarbonate headlight/lamp cover glass (never dark cabin tint!)
+        // Clean smoked tinted headlight lens with crisp optical specular highlight
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(0xf8fafc),
-          metalness: 0.05,
-          roughness: 0.02,
+          color: new THREE.Color(isKaiju ? 0x1e2636 : 0xf8fafc),
+          metalness: 0.08,
+          roughness: 0.03,
           clearcoat: 1.0,
           clearcoatRoughness: 0.02,
           reflectivity: 1.0,
           transparent: true,
-          opacity: 0.18,
-          envMapIntensity: 1.6,
+          opacity: isKaiju ? 0.26 : 0.18,
+          envMapIntensity: 1.35,
           depthWrite: false,
         });
       } else if (matchesAny(mName, cfg.glassMaterialMatchers)) {
         const isChameleonGlass = Boolean(cfg.chameleonGlassColorHex);
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(isChameleonGlass ? cfg.chameleonGlassColorHex : 0x050912),
+          color: new THREE.Color(isChameleonGlass ? cfg.chameleonGlassColorHex : 0x050811),
           emissive: new THREE.Color(isChameleonGlass ? cfg.chameleonGlassColorHex : 0x000000),
           emissiveIntensity: isChameleonGlass ? 0.42 : 0.0,
           metalness: isChameleonGlass ? 0.38 : 0.25,
-          roughness: 0.03,
+          roughness: 0.04,
           clearcoat: 1.0,
           clearcoatRoughness: 0.02,
           reflectivity: 1.0,
           iridescence: isChameleonGlass ? 0.95 : 0.0,
           iridescenceIOR: 1.9,
           transparent: true,
-          opacity: cfg.glassOpacity ?? (isChameleonGlass ? 0.74 : 0.68),
-          envMapIntensity: 1.75,
+          opacity: cfg.glassOpacity ?? (isChameleonGlass ? 0.74 : 0.76),
+          envMapIntensity: 1.45,
           depthWrite: false,
         });
       } else if (matchesAny(mName, cfg.matteTrimMatchers)) {
-        // Authentic satin/matte black grilles, hood vents, splitters & aero trim (never white clearcoat washout!)
+        // Authentic satin/matte black grilles, hood vents, window frames, splitters & aero trim (zero red bleeding!)
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
-          color: srcMat.map ? new THREE.Color(0xffffff) : new THREE.Color(0x12161f),
+          color: srcMat.map ? new THREE.Color(0xdbe2ec) : new THREE.Color(0x11151d),
           map: srcMat.map || null,
           normalMap: srcMat.normalMap || null,
-          metalness: 0.12,
-          roughness: 0.56,
+          metalness: 0.26,
+          roughness: 0.48,
           envMapIntensity: 0.65,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.texturedBodyMatchers)) {
-        // Clamp runaway Blender metalness=1.0 on textured lights/interiors without adding hazy clearcoat glare
+        const isLightTex = mName.toLowerCase().includes('light');
         const safeMetalness = srcMat.map
           ? Math.min(0.24, srcMat.metalness ?? 0.18)
           : Math.min(0.38, srcMat.metalness ?? 0.25);
@@ -632,81 +651,102 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           normalMap: srcMat.normalMap || null,
           roughnessMap: srcMat.roughnessMap || null,
           metalnessMap: srcMat.metalnessMap || null,
+          emissive: isLightTex && isKaiju ? new THREE.Color(0xdbeafe) : new THREE.Color(0x000000),
+          emissiveMap: isLightTex && isKaiju ? srcMat.map || null : null,
+          emissiveIntensity: isLightTex && isKaiju ? 0.95 : 0.0,
           metalness: safeMetalness,
-          roughness: Math.min(0.42, Math.max(0.18, srcMat.roughness ?? 0.28)),
-          envMapIntensity: 1.15,
+          roughness: Math.min(0.42, Math.max(0.20, srcMat.roughness ?? 0.28)),
+          envMapIntensity: 0.95,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga'])) {
-        upgraded = srcMat.clone();
-        if (!upgraded.map && upgraded.color && upgraded.color.r < 0.04 && upgraded.color.g < 0.04 && upgraded.color.b < 0.04) {
-          upgraded.color.setHex(0x14171e);
-        }
-        upgraded.roughness = 0.86;
-        upgraded.metalness = 0.04;
-        upgraded.envMapIntensity = 0.42;
+        // Rich dark vulcanized rubber tyres across all 9 cars (never pale or washed out!)
+        upgraded = new THREE.MeshStandardMaterial({
+          name: mName,
+          color: new THREE.Color(0x0e1116),
+          map: srcMat.map || null,
+          normalMap: srcMat.normalMap || null,
+          roughness: 0.88,
+          metalness: 0.04,
+          envMapIntensity: 0.32,
+          side: srcMat.side ?? THREE.FrontSide,
+        });
       } else if (matchesAny(mName, ['mirror'])) {
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
-          color: new THREE.Color(0xe2e8f0),
-          metalness: 0.96,
-          roughness: 0.05,
-          envMapIntensity: 1.6,
+          color: new THREE.Color(isKaiju ? 0x181c24 : 0xe2e8f0),
+          metalness: isKaiju ? 0.68 : 0.92,
+          roughness: isKaiju ? 0.26 : 0.08,
+          envMapIntensity: 1.15,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['second_color'])) {
-        // Sleek glossy forged obsidian secondary aero accent (Le Mans LMP-X)
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
           color: new THREE.Color(0x141922),
           metalness: 0.58,
-          roughness: 0.22,
-          clearcoat: 0.92,
-          clearcoatRoughness: 0.08,
-          envMapIntensity: 1.35,
+          roughness: 0.24,
+          clearcoat: 0.88,
+          clearcoatRoughness: 0.10,
+          envMapIntensity: 1.15,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['chrome', 'metal', 'rim', 'disc', 'wheel', 'exhaust'])) {
-        upgraded = srcMat.clone();
-        if (!upgraded.map) {
-          const isBlackBase =
-            upgraded.color &&
-            upgraded.color.r < 0.05 &&
-            upgraded.color.g < 0.05 &&
-            upgraded.color.b < 0.05;
-          if (isBlackBase) {
-            upgraded.color.setHex(matchesAny(mName, ['wheel', 'rim']) ? 0x64748b : 0xd8e0ea);
-          } else if (matchesAny(mName, ['rims']) && upgraded.color.r < 0.35) {
-            upgraded.color.setHex(0xa8b8cc);
+        if (isKaiju && matchesAny(mName, ['rim', 'wheel'])) {
+          // Clean Dark Gunmetal-Black Rims on APEX GT-86
+          upgraded = new THREE.MeshStandardMaterial({
+            name: mName,
+            color: new THREE.Color(0x1a1f29),
+            metalness: 0.76,
+            roughness: 0.28,
+            envMapIntensity: 0.92,
+            side: srcMat.side ?? THREE.FrontSide,
+          });
+        } else {
+          upgraded = srcMat.clone();
+          if (!upgraded.map) {
+            const isBlackBase =
+              upgraded.color &&
+              upgraded.color.r < 0.05 &&
+              upgraded.color.g < 0.05 &&
+              upgraded.color.b < 0.05;
+            if (isBlackBase) {
+              upgraded.color.setHex(matchesAny(mName, ['wheel', 'rim']) ? 0x475569 : 0xcbd5e1);
+            } else if (matchesAny(mName, ['rims']) && upgraded.color.r < 0.35) {
+              upgraded.color.setHex(0x94a3b8);
+            }
+            upgraded.metalness = Math.max(0.82, upgraded.metalness ?? 0.86);
+            upgraded.roughness = Math.min(0.24, Math.max(0.14, upgraded.roughness ?? 0.18));
           }
-          upgraded.metalness = Math.max(0.84, upgraded.metalness ?? 0.88);
-          upgraded.roughness = Math.min(0.20, upgraded.roughness ?? 0.16);
+          upgraded.envMapIntensity = 1.25;
         }
-        upgraded.envMapIntensity = 1.55;
       } else if (matchesAny(mName, ['carbon'])) {
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0x1a2028),
+          color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0x161b22),
           map: srcMat.map || null,
           normalMap: srcMat.normalMap || null,
-          metalness: 0.30,
-          roughness: 0.26,
-          clearcoat: 0.82,
-          clearcoatRoughness: 0.10,
-          envMapIntensity: 1.35,
+          metalness: 0.34,
+          roughness: 0.30,
+          clearcoat: 0.76,
+          clearcoatRoughness: 0.14,
+          envMapIntensity: 1.12,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else {
         upgraded = srcMat.clone();
-        upgraded.envMapIntensity = 1.08;
+        upgraded.envMapIntensity = 0.92;
       }
 
-      // Check brake rotor/caliper node or material names for subtle thermal glow on hard braking
+      // Check brake rotor/caliper node or material names for natural crimson caliper detail & thermal glow
       if (
         (matchesAny(obj.name, cfg.brakeRotorMatchers) || matchesAny(mName, cfg.brakeRotorMatchers)) &&
         !matchesAny(mName, ['tire', 'tyre', 'rubber'])
       ) {
         if (upgraded.emissive) {
+          if (isKaiju) {
+            upgraded.color?.setHex?.(0xb91c1c);
+          }
           rotorMaterials.push(upgraded);
         }
       }
@@ -730,21 +770,20 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   });
 
   // ---------------------------------------------------------------------------
-  // Subtle Soft Tire & Under-Chassis Contact Shadow flush under the supercar
-  // Combines with the dynamic 2048px DirectionalLight sun shadow so tires look firmly planted!
+  // Realistic Under-Chassis + 4-Wheel Contact Shadows across all 9 cars
   // ---------------------------------------------------------------------------
   const contactTex = getRichContactShadowTexture();
   const aoMat = new THREE.MeshBasicMaterial({
     map: contactTex,
     transparent: true,
-    opacity: 0.76,
+    opacity: 0.94,
     depthWrite: false,
     fog: false,
     polygonOffset: true,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
-  const aoGeo = new THREE.PlaneGeometry(carWidth * 1.15, carLen * 1.10);
+  const aoGeo = new THREE.PlaneGeometry(carWidth * 1.18, carLen * 1.12);
   const aoShadowMesh = new THREE.Mesh(aoGeo, aoMat);
   aoShadowMesh.name = 'SupercarContactShadow';
   aoShadowMesh.userData.isContactShadow = true;
@@ -756,6 +795,34 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   assemblyRoot.add(aoShadowMesh);
   ownedMaterials.push(aoMat);
   ownedGeometries.push(aoGeo);
+
+  // 4 dedicated tire-contact shadow pads directly beneath each wheel
+  const wheelPadGeo = new THREE.PlaneGeometry(carWidth * 0.36, carLen * 0.28);
+  const wheelPadMat = new THREE.MeshBasicMaterial({
+    map: contactTex,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+  const wheelOffsets = [
+    [-carWidth * 0.42, carLen * 0.31],
+    [carWidth * 0.42, carLen * 0.31],
+    [-carWidth * 0.43, -carLen * 0.30],
+    [carWidth * 0.43, -carLen * 0.30],
+  ];
+  for (let w = 0; w < wheelOffsets.length; w++) {
+    const pad = new THREE.Mesh(wheelPadGeo, wheelPadMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(wheelOffsets[w][0], 0.00006, wheelOffsets[w][1]);
+    pad.renderOrder = 2;
+    assemblyRoot.add(pad);
+  }
+  ownedMaterials.push(wheelPadMat);
+  ownedGeometries.push(wheelPadGeo);
 
   // Locate front/rear wheels & wrap each in an auto-centered steer + spin rig
   // (works even when Sketchfab models leave wheel node origin at [0,0,0]!)

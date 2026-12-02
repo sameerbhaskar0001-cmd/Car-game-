@@ -91,7 +91,7 @@ export function createVFXManager(scene) {
 
   const smokeUniforms = {
     uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2.0) },
-    uSmokeColor: { value: new THREE.Color(0xe6ecf3) },
+    uSmokeColor: { value: new THREE.Color(0x7c8594) },
     uCloudTex: { value: smokeCloudTex },
   };
 
@@ -121,10 +121,10 @@ export function createVFXManager(scene) {
         }
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         float viewDist = max(0.0012, -mvPosition.z);
-        float nearFade = smoothstep(0.0010, 0.0034, viewDist);
+        float nearFade = smoothstep(0.0075, 0.0145, viewDist);
         vAlpha = aAlpha * nearFade;
         gl_Position = projectionMatrix * mvPosition;
-        gl_PointSize = clamp((aSize * 1.48 * uPixelRatio) / max(0.0038, viewDist), 9.0, 178.0 * uPixelRatio);
+        gl_PointSize = clamp((aSize * 0.92 * uPixelRatio) / max(0.0050, viewDist), 6.0, 56.0 * uPixelRatio);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -153,19 +153,19 @@ export function createVFXManager(scene) {
 
         float tex1 = texture2D(uCloudTex, clamp(uv1, 0.0, 1.0)).a;
         float tex2 = texture2D(uCloudTex, clamp(uv2, 0.0, 1.0)).a;
-        float cloudDensity = clamp((tex1 * 0.68 + tex2 * 0.58) * 1.48, 0.0, 1.0);
+        float cloudDensity = clamp((tex1 * 0.64 + tex2 * 0.54) * 1.28, 0.0, 1.0);
         float edgeMask = smoothstep(0.25, 0.05, r2);
         float shape = cloudDensity * edgeMask;
 
-        float alpha = clamp(shape * vAlpha, 0.0, 0.92);
+        float alpha = clamp(shape * vAlpha, 0.0, 0.38);
         if (alpha < 0.006) discard;
 
-        // 3D volumetric sun-lit top crest + shadowed rubber-smoke underside
+        // Low-lying asphalt burning-rubber ash tone (never bright white clouds or snow)
         float topLit = smoothstep(-0.38, 0.42, -centered.y);
         float coreBright = smoothstep(0.18, 0.88, cloudDensity);
-        vec3 shadowTone = uSmokeColor * 0.64;
-        vec3 highlightTone = vec3(0.99, 0.995, 1.0);
-        vec3 col = mix(shadowTone, highlightTone, clamp(topLit * 0.62 + coreBright * 0.45, 0.0, 1.0));
+        vec3 shadowTone = uSmokeColor * 0.45;
+        vec3 highlightTone = vec3(0.64, 0.68, 0.74);
+        vec3 col = mix(shadowTone, highlightTone, clamp(topLit * 0.52 + coreBright * 0.35, 0.0, 1.0));
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -509,7 +509,7 @@ export function createVFXManager(scene) {
       Boolean(state.isDrifting) && speedMag > 0.035 && !state.countdownLocked && !isAirborne;
 
     const isHardBrakingSlip =
-      Boolean(state.isBraking) && speedMag > 0.068 && !state.countdownLocked && !isAirborne;
+      Boolean(state.isBraking) && speedMag > 0.095 && !state.countdownLocked && !isAirborne;
     const isSlippingOnAsphalt = isDriftingActive || isHardBrakingSlip;
 
     // ---------------------------------------------------------------------
@@ -539,32 +539,33 @@ export function createVFXManager(scene) {
         stampSkidSegment(prevRightTirePos, currRightTirePos, state.normal, kScale * 0.98);
       }
 
-      // Emit DENSE, GAP-FREE, THICK billowing burning-rubber smoke ribbons directly from both rear tire treads!
-      // Sub-step interpolation between prevTirePos -> currTirePos creates a continuous roaring smoke cloud wall.
+      // Emit low-lying, asphalt-hugging dark-ash burning-rubber wisps strictly when drift slip or hard braking occurs
+      const absDriftSlip = Math.abs(state.driftAngle || 0.0);
+      const shouldEmitSmoke = (isDriftingActive && absDriftSlip > 0.10) || isHardBrakingSlip;
       smokeEmitAccum += clampedDt;
-      if (smokeEmitAccum >= 0.006) {
+      if (shouldEmitSmoke && smokeEmitAccum >= 0.016) {
         smokeEmitAccum = 0;
-        const carrySpeed = speedMag * 0.62;
-        const rearPeel = 0.016 + speedMag * 0.058;
+        const carrySpeed = speedMag * 0.42;
+        const rearPeel = 0.024 + speedMag * 0.068;
         const wakeVx = state.tangent.x * carrySpeed - _bodyFwd.x * rearPeel;
-        const wakeVy = state.tangent.y * carrySpeed + 0.0095;
+        const wakeVy = state.tangent.y * carrySpeed + 0.0012;
         const wakeVz = state.tangent.z * carrySpeed - _bodyFwd.z * rearPeel;
         const driftSign = Math.sign(state.driftAngle || 0.0);
-        const slideOut = 0.012 + speedMag * 0.062;
+        const slideOut = 0.022 + speedMag * 0.085;
         const sideSprayX = _bodyRight.x * driftSign * slideOut;
         const sideSprayZ = _bodyRight.z * driftSign * slideOut;
         const slipIntensity = isDriftingActive
-          ? THREE.MathUtils.clamp(0.76 + Math.abs(state.driftAngle || 0.0) * 0.48, 0.76, 0.96)
-          : 0.48;
+          ? THREE.MathUtils.clamp(0.28 + absDriftSlip * 0.34, 0.28, 0.46)
+          : 0.22;
 
-        const subSteps = isDriftingActive ? 4 : 2;
+        const subSteps = 2;
         for (let step = 0; step < subSteps; step++) {
           const frac = hasPrevSkid ? (step + 1) / subSteps : 1.0;
-          const layerScale = kScale * (0.94 + step * 0.24);
-          const layerAlpha = slipIntensity * (0.88 - step * 0.09);
-          const backLag = (0.0003 + step * 0.0010) * kScale;
-          const upLift = 0.00018 + step * 0.00022;
-          const puffLife = isDriftingActive ? 0.86 + step * 0.14 : 0.54;
+          const layerScale = kScale * (0.64 + step * 0.16);
+          const layerAlpha = slipIntensity * (0.86 - step * 0.14);
+          const backLag = (0.0014 + step * 0.0012) * kScale;
+          const upLift = 0.00010 + step * 0.00010;
+          const puffLife = isDriftingActive ? 0.48 + step * 0.08 : 0.36;
 
           // Interpolated Left Rear Tire Tread Position
           const lx = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.x, currLeftTirePos.x, frac) : currLeftTirePos.x;
@@ -572,12 +573,12 @@ export function createVFXManager(scene) {
           const lz = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.z, currLeftTirePos.z, frac) : currLeftTirePos.z;
 
           spawnSmokePuff(
-            lx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00048,
+            lx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00038,
             ly + upLift,
-            lz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00048,
-            wakeVx + sideSprayX - _bodyRight.x * (0.008 + step * 0.004) + (Math.random() - 0.5) * 0.012,
-            wakeVy + step * 0.0032 + Math.random() * 0.0085,
-            wakeVz + sideSprayZ - _bodyRight.z * (0.008 + step * 0.004) + (Math.random() - 0.5) * 0.012,
+            lz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00038,
+            wakeVx + sideSprayX - _bodyRight.x * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
+            wakeVy + step * 0.0008 + Math.random() * 0.0018,
+            wakeVz + sideSprayZ - _bodyRight.z * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
             layerScale,
             layerAlpha,
             puffLife
@@ -589,12 +590,12 @@ export function createVFXManager(scene) {
           const rz = hasPrevSkid ? THREE.MathUtils.lerp(prevRightTirePos.z, currRightTirePos.z, frac) : currRightTirePos.z;
 
           spawnSmokePuff(
-            rx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00048,
+            rx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00038,
             ry + upLift,
-            rz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00048,
-            wakeVx + sideSprayX + _bodyRight.x * (0.008 + step * 0.004) + (Math.random() - 0.5) * 0.012,
-            wakeVy + step * 0.0032 + Math.random() * 0.0085,
-            wakeVz + sideSprayZ + _bodyRight.z * (0.008 + step * 0.004) + (Math.random() - 0.5) * 0.012,
+            rz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00038,
+            wakeVx + sideSprayX + _bodyRight.x * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
+            wakeVy + step * 0.0008 + Math.random() * 0.0018,
+            wakeVz + sideSprayZ + _bodyRight.z * (0.014 + step * 0.006) + (Math.random() - 0.5) * 0.008,
             layerScale,
             layerAlpha,
             puffLife
@@ -606,7 +607,7 @@ export function createVFXManager(scene) {
       hasPrevSkid = true;
     } else {
       hasPrevSkid = false;
-      smokeEmitAccum = 0.006;
+      smokeEmitAccum = 0.016;
     }
 
     // ---------------------------------------------------------------------
@@ -616,23 +617,23 @@ export function createVFXManager(scene) {
     if ((state.landingCompression || 0) > 0.72) {
       const tireHalfW = 0.00405 * kScale;
       const rearWheelZ = 0.0062 * kScale;
-      const carrySpeed = speedMag * 0.58;
+      const carrySpeed = speedMag * 0.45;
       for (let side = -1; side <= 1; side += 2) {
         _v0
           .copy(state.position)
           .addScaledVector(state.tangent, -rearWheelZ)
           .addScaledVector(state.right, side * tireHalfW)
-          .addScaledVector(state.normal, 0.00028);
+          .addScaledVector(state.normal, 0.00022);
         spawnSmokePuff(
           _v0.x,
           _v0.y,
           _v0.z,
-          state.tangent.x * carrySpeed + state.right.x * side * 0.020 + (Math.random() - 0.5) * 0.010,
-          state.tangent.y * carrySpeed + 0.008 + Math.random() * 0.006,
-          state.tangent.z * carrySpeed + state.right.z * side * 0.020 + (Math.random() - 0.5) * 0.010,
-          kScale * 1.15,
-          0.74,
-          0.68
+          state.tangent.x * carrySpeed + state.right.x * side * 0.024 + (Math.random() - 0.5) * 0.008,
+          state.tangent.y * carrySpeed + 0.0022 + Math.random() * 0.0025,
+          state.tangent.z * carrySpeed + state.right.z * side * 0.024 + (Math.random() - 0.5) * 0.008,
+          kScale * 0.78,
+          0.38,
+          0.46
         );
       }
     }
@@ -652,16 +653,16 @@ export function createVFXManager(scene) {
         smokePosY[i] += smokeVelY[i] * clampedDt;
         smokePosZ[i] += smokeVelZ[i] * clampedDt;
 
-        // Aerodynamic drag + gentle rising thermal billow so clouds roll thickly behind the car
-        const damp = Math.exp(-1.65 * clampedDt);
+        // Aerodynamic drag + low asphalt-hugging wake so wisps stay near road level behind the tires
+        const damp = Math.exp(-2.15 * clampedDt);
         smokeVelX[i] *= damp;
-        smokeVelY[i] = smokeVelY[i] * damp + 0.014 * clampedDt;
+        smokeVelY[i] = smokeVelY[i] * damp + 0.0018 * clampedDt;
         smokeVelZ[i] *= damp;
 
-        // Expand cleanly from compact tire-hugging root into thick billowing clouds (up to 3.85x)
-        const scaleNow = smokeStartScale[i] * (0.85 + Math.pow(t, 0.72) * 3.25);
+        // Compact, realistic burning-rubber wisp expansion (never giant snow clouds)
+        const scaleNow = smokeStartScale[i] * (0.72 + Math.pow(t, 0.75) * 1.35);
         const fadeIn = Math.min(1.0, 0.52 + t * 8.5);
-        const fadeOut = (1.0 - t) * (1.0 - t * 0.20);
+        const fadeOut = (1.0 - t) * (1.0 - t * 0.25);
         smokeAlphaArr[i] = smokePeakAlpha[i] * fadeIn * fadeOut;
         smokeSizeArr[i] = scaleNow;
         smokeAgeNormArr[i] = t;

@@ -608,6 +608,24 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       const propBox = new THREE.Box3();
       const propCenter = new THREE.Vector3();
       const propSize = new THREE.Vector3();
+      const invModelScale = 1.0 / Math.max(1e-6, glbScale);
+      const findNearestSplineSample = (wx, wz) => {
+        if (!samples || samples.length === 0) return null;
+        let bestS = samples[0];
+        let bestD2 = Infinity;
+        for (let i = 0; i < samples.length; i++) {
+          const sp = samples[i].position;
+          const dx = wx - sp.x;
+          const dz = wz - sp.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestS = samples[i];
+          }
+        }
+        return bestS;
+      };
+      let coneSeqIdx = 0;
       model.traverse((child) => {
         if (!child.isMesh) return;
         const propNode = child.parent && child.parent !== model ? child.parent : child;
@@ -616,6 +634,29 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           propBox.setFromObject(child);
           propBox.getCenter(propCenter);
           propBox.getSize(propSize);
+
+          // Project each cone onto its nearest track spline cross-section and place it directly inside
+          // the reachable corner/apron clipping zone (0.0085 .. 0.0155 world units from centerline)
+          // so the player can drive right through the cones and launch them flying!
+          const nearSample = findNearestSplineSample(propCenter.x, propCenter.z);
+          if (nearSample && nearSample.position && nearSample.right) {
+            const relX = propCenter.x - nearSample.position.x;
+            const relZ = propCenter.z - nearSample.position.z;
+            const rawLat = relX * nearSample.right.x + relZ * nearSample.right.z;
+            const latSign = rawLat >= 0 ? 1 : -1;
+            const targetAbsLat = 0.0088 + (coneSeqIdx % 4) * 0.0017;
+            const targetLat = latSign * Math.min(Math.abs(rawLat), targetAbsLat);
+            const deltaLat = targetLat - rawLat;
+            const shiftWorldX = nearSample.right.x * deltaLat;
+            const shiftWorldZ = nearSample.right.z * deltaLat;
+            propNode.position.x += shiftWorldX * invModelScale;
+            propNode.position.z += shiftWorldZ * invModelScale;
+            propNode.updateMatrixWorld(true);
+            propCenter.x += shiftWorldX;
+            propCenter.z += shiftWorldZ;
+          }
+          coneSeqIdx++;
+
           destructibleCones.push({
             node: propNode,
             origPos: propNode.position.clone(),
@@ -624,7 +665,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
             worldY: propCenter.y,
             worldZ: propCenter.z,
             baseY: propBox.min.y,
-            radius: Math.max(0.0022, Math.max(propSize.x, propSize.z) * 0.55),
+            radius: Math.max(0.0028, Math.max(propSize.x, propSize.z) * 0.65),
             active: false,
             timer: 0.0,
             vx: 0.0,
@@ -639,14 +680,37 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           propBox.getCenter(propCenter);
           propBox.getSize(propSize);
           const isTallRod = label.includes('barriercylinder');
+
+          // Ensure roadside indestructible rods & sawhorse barriers sit within the reachable shoulder edge
+          // so driving wide into them triggers an immediate physical impact
+          const nearSample = findNearestSplineSample(propCenter.x, propCenter.z);
+          if (nearSample && nearSample.position && nearSample.right) {
+            const relX = propCenter.x - nearSample.position.x;
+            const relZ = propCenter.z - nearSample.position.z;
+            const rawLat = relX * nearSample.right.x + relZ * nearSample.right.z;
+            const absLat = Math.abs(rawLat);
+            const maxReachableLat = isTallRod ? 0.0195 : 0.0225;
+            if (absLat > maxReachableLat && absLat < 0.036) {
+              const targetLat = Math.sign(rawLat || 1) * maxReachableLat;
+              const deltaLat = targetLat - rawLat;
+              const shiftWorldX = nearSample.right.x * deltaLat;
+              const shiftWorldZ = nearSample.right.z * deltaLat;
+              propNode.position.x += shiftWorldX * invModelScale;
+              propNode.position.z += shiftWorldZ * invModelScale;
+              propNode.updateMatrixWorld(true);
+              propCenter.x += shiftWorldX;
+              propCenter.z += shiftWorldZ;
+            }
+          }
+
           indestructibleProps.push({
             kind: isTallRod ? 'rod' : 'barrier',
             worldX: propCenter.x,
             worldY: propCenter.y,
             worldZ: propCenter.z,
             radius: isTallRod
-              ? Math.max(0.0016, Math.max(propSize.x, propSize.z) * 0.55)
-              : Math.max(0.0046, Math.max(propSize.x, propSize.z) * 0.42),
+              ? Math.max(0.0022, Math.max(propSize.x, propSize.z) * 0.62)
+              : Math.max(0.0052, Math.max(propSize.x, propSize.z) * 0.48),
             cooldown: 0.0,
           });
         }
@@ -964,35 +1028,35 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       !playerState.isAirborne;
     const px = hasPlayer ? playerState.position.x : 9999;
     const pz = hasPlayer ? playerState.position.z : 9999;
-    const carRadius = 0.0044;
+    const carRadius = 0.0052;
     const invScale = 1.0 / Math.max(1e-6, glbScale);
 
     // 1. Step & check 12 Destructible Small Cones
     for (let i = 0; i < destructibleCones.length; i++) {
       const c = destructibleCones[i];
       if (!c.active) {
-        if (hasPlayer && Math.abs(playerState.speed || 0) > 0.012) {
+        if (hasPlayer && Math.abs(playerState.speed || 0) > 0.010) {
           const dx = px - c.worldX;
           const dz = pz - c.worldZ;
           const hitR = carRadius + c.radius;
           if (dx * dx + dz * dz <= hitR * hitR) {
             c.active = true;
             c.timer = 0.0;
-            const spd = Math.max(0.055, Math.abs(playerState.speed || 0.08));
+            const spd = Math.max(0.065, Math.abs(playerState.speed || 0.09));
             const fwdX = playerState.tangent ? playerState.tangent.x : 0;
             const fwdZ = playerState.tangent ? playerState.tangent.z : 1;
-            const sidePush = (Math.random() - 0.5) * 0.045;
-            c.vx = (fwdX * spd * 1.42 + dx * 2.8 + sidePush) * invScale;
-            c.vy = (0.046 + spd * 0.34 + Math.random() * 0.022) * invScale;
-            c.vz = (fwdZ * spd * 1.42 + dz * 2.8 - sidePush) * invScale;
-            c.rvx = (Math.random() - 0.5) * 18.0;
-            c.rvy = (Math.random() - 0.5) * 14.0;
-            c.rvz = (Math.random() - 0.5) * 18.0;
+            const sidePush = (Math.random() - 0.5) * 0.055;
+            c.vx = (fwdX * spd * 1.65 - dx * 3.2 + sidePush) * invScale;
+            c.vy = (0.058 + spd * 0.42 + Math.random() * 0.026) * invScale;
+            c.vz = (fwdZ * spd * 1.65 - dz * 3.2 - sidePush) * invScale;
+            c.rvx = (Math.random() - 0.5) * 22.0;
+            c.rvy = (Math.random() - 0.5) * 16.0;
+            c.rvz = (Math.random() - 0.5) * 22.0;
 
             // Reward clipping cones without slowing the car down!
             playerState.driftScore = Math.round((playerState.driftScore || 0) + 75);
             if (!playerState.actionBannerTimer || playerState.actionBannerTimer < 0.4) {
-              playerState.actionBanner = 'CONE CLIP · +75 PTS';
+              playerState.actionBanner = 'CONE SMASH · +75 PTS';
               playerState.actionBannerColor = '#facc15';
               playerState.actionBannerTimer = 0.95;
             }
@@ -1041,14 +1105,14 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       if (p.cooldown > 0) {
         p.cooldown = Math.max(0.0, p.cooldown - safeDt);
       }
-      if (!hasPlayer || p.cooldown > 0 || Math.abs(playerState.speed || 0) < 0.015) continue;
+      if (!hasPlayer || p.cooldown > 0 || Math.abs(playerState.speed || 0) < 0.012) continue;
 
       const dx = px - p.worldX;
       const dz = pz - p.worldZ;
       const distSq = dx * dx + dz * dz;
       const hitR = carRadius + p.radius;
       if (distSq <= hitR * hitR) {
-        p.cooldown = 0.52;
+        p.cooldown = 0.65;
         const dist = Math.max(1e-5, Math.sqrt(distSq));
         const nx = dx / dist;
         const nz = dz / dist;
@@ -1058,20 +1122,27 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
         const rightZ = playerState.right ? playerState.right.z : 0;
         const latPushSign = Math.sign(nx * rightX + nz * rightZ) || (playerState.lateralOffset >= 0 ? -1 : 1);
 
-        // Solid physical deflection & real speed penalty (indestructible hazard tension!)
+        // Sudden heavy shock stop & recoil when slamming into an indestructible rod or barrier!
         const isBarrier = p.kind === 'barrier';
-        playerState.speed *= isBarrier ? 0.62 : 0.74;
-        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0028 : 0.0020);
-        playerState.lateralVel = latPushSign * (isBarrier ? 0.014 : 0.011);
+        playerState.speed = Math.min(playerState.speed * (isBarrier ? 0.12 : 0.18), isBarrier ? 0.016 : 0.022);
+        playerState.boostActive = 0.0;
+        playerState.shockwaveTimer = 0.0;
+        playerState.isDrifting = false;
+        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0036 : 0.0028);
+        playerState.lateralVel = latPushSign * (isBarrier ? 0.018 : 0.014);
+        playerState.knockbackLateralVel = latPushSign * (isBarrier ? 0.0085 : 0.0068);
         playerState.headingYaw = THREE.MathUtils.clamp(
-          (playerState.headingYaw || 0.0) - latPushSign * (isBarrier ? 0.22 : 0.16),
+          (playerState.headingYaw || 0.0) - latPushSign * (isBarrier ? 0.28 : 0.22),
           -0.85,
           0.85
         );
-        playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, isBarrier ? 0.58 : 0.44);
-        playerState.carImpactTimer = Math.max(playerState.carImpactTimer || 0.0, 0.28);
+        playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, isBarrier ? 0.85 : 0.72);
+        playerState.carImpactTimer = Math.max(playerState.carImpactTimer || 0.0, 0.38);
+        playerState.actionBanner = isBarrier ? 'BARRIER SHOCK STOP!' : 'PILLAR SHOCK IMPACT!';
+        playerState.actionBannerColor = '#fb7185';
+        playerState.actionBannerTimer = 1.05;
 
-        // Queue spark burst at contact point
+        // Queue heavy spark burst at contact point
         if (
           playerState.pendingImpacts &&
           playerState.pendingImpactCount < playerState.pendingImpacts.length
@@ -1081,10 +1152,10 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           _hitNormScratch.set(nx, 0.35, nz).normalize();
           slot.pos.copy(_hitPosScratch);
           slot.normal.copy(_hitNormScratch);
-          slot.severity = isBarrier ? 0.92 : 0.76;
+          slot.severity = 1.0;
         }
         if (audioSynth && typeof audioSynth.playRailImpact === 'function') {
-          audioSynth.playRailImpact(isBarrier ? 0.92 : 0.76);
+          audioSynth.playRailImpact(1.0);
         }
       }
     }

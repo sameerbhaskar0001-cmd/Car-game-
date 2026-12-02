@@ -238,15 +238,22 @@ export default function App() {
   // Persistent Day 1–7 Daily Login Streak
   const [dailyStreak, setDailyStreak] = useState<DailyStreakState>(() => loadDailyStreakState());
 
-  // Persistent Equipped Body Kit (defaults to AAA 'v12_goblin' hypercar on first launch)
+  // Persistent Equipped Body Kit (defaults to featured 'scion_gt' APEX GT-86 'KAIJU' hero car)
   const [equippedKitId, setEquippedKitId] = useState<BodyKitId>(() => {
     try {
+      const migrated = window.localStorage.getItem('the_race_3d_kaiju_hero_react_v1');
+      if (!migrated) {
+        window.localStorage.setItem('the_race_3d_kaiju_hero_react_v1', '1');
+        window.localStorage.setItem(STORAGE_KIT_KEY, 'scion_gt');
+        window.localStorage.removeItem(STORAGE_PAINT_KEY);
+        return 'scion_gt';
+      }
       const saved = window.localStorage.getItem(STORAGE_KIT_KEY) as BodyKitId | null;
-      return saved ? normalizeCarId(saved) : 'v12_goblin';
+      return saved ? normalizeCarId(saved) : 'scion_gt';
     } catch {
       // ignore
     }
-    return 'v12_goblin';
+    return 'scion_gt';
   });
 
   const equippedKit: BodyKitSpec =
@@ -1146,6 +1153,11 @@ export default function App() {
           onClaimDailyReward={handleClaimDailyReward}
           selectedMapId={selectedMapId}
           selectedModeId={selectedModeId}
+          equippedKit={equippedKit}
+          equippedStats={equippedPerformance.stats}
+          driverLevel={driverLevel.level}
+          driverLevelProgressPct={driverLevel.progressPct}
+          totalWins={career.totalWins}
           onStartRace={() => handleStartRace()}
           onOpenEvents={handleOpenEvents}
           onOpenGarage={handleOpenGarage}

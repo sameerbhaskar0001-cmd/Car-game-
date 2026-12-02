@@ -721,18 +721,18 @@ export function buildGoldenHourAtmosphere(scene) {
       rimLight.visible = false;
 
       hemiLight.visible = true;
-      hemiLight.color.setHex(0x94a3b8);
-      hemiLight.groundColor.setHex(0x1e293b);
-      hemiLight.intensity = 0.28;
+      hemiLight.color.setHex(0x8fa3b8);
+      hemiLight.groundColor.setHex(0x060911);
+      hemiLight.intensity = 0.24;
 
       if (targetScene) {
-        targetScene.environmentIntensity = 0.52;
+        targetScene.environmentIntensity = 0.44;
         if (targetScene.background && targetScene.background.isColor) {
-          targetScene.background.setHex(0x090e1a);
+          targetScene.background.setHex(0x04060b);
         }
         if (targetScene.fog) {
-          targetScene.fog.color.setHex(0x090e1a);
-          targetScene.fog.density = 0.04;
+          targetScene.fog.color.setHex(0x04060b);
+          targetScene.fog.density = 12.0;
         }
       }
       if (renderer) {

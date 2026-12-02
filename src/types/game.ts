@@ -546,16 +546,16 @@ export const BODY_KITS: BodyKitSpec[] = [
     id: 'scion_gt',
     name: 'APEX GT-86',
     subtitle: 'Widebody Street Tuner',
-    fullLabel: 'APEX GT-86',
+    fullLabel: "APEX GT-86 'KAIJU'",
     tag: 'DRIFT TUNER',
     category: 'SUPERCAR',
-    description: 'Aggressive widebody rear-drive street coupe tuned for razor-sharp drift angles, agile weight transfer, and deep metallic gloss.',
+    description: 'Aggressive widebody rear-drive street coupe finished in stealth satin matte-black with crimson splitter lip, glowing red neon rim rings, and crisp white LED DRLs.',
     modelFile: '/models/supercars/scion_gt.glb',
-    primaryColor: '#991b1b',
-    accentColor: '#18181b',
+    primaryColor: '#181b22',
+    accentColor: '#ef4444',
     badgeColor: '#ef4444',
     defaultRimId: 'rim1',
-    defaultSpoilerId: 'spoiler0',
+    defaultSpoilerId: 'spoiler2',
     stats: {
       speed: 92,
       acceleration: 94,
@@ -573,7 +573,7 @@ export const BODY_KITS: BodyKitSpec[] = [
 
 // Helper to normalize any legacy low-poly car IDs ('coupe', 's64', 'kit1', etc.) to the AAA supercar roster
 export function normalizeCarId(id: string | undefined | null): BodyKitId {
-  if (!id) return 'v12_goblin';
+  if (!id) return 'scion_gt';
   const cleaned = String(id).trim().toLowerCase();
   const found = BODY_KITS.find((k) => k.id === cleaned);
   if (found) return found.id;
@@ -581,7 +581,7 @@ export function normalizeCarId(id: string | undefined | null): BodyKitId {
   if (cleaned === 'ghini' || cleaned === 'kit3' || cleaned === 'italia') return 'ferrari';
   if (cleaned === 'fenyr' || cleaned === 'lamb') return 'solstice_ie';
   if (cleaned === 'police' || cleaned === 'mobil') return 'apex_g82';
-  return 'v12_goblin';
+  return 'scion_gt';
 }
 
 export interface RivalRacerData {
