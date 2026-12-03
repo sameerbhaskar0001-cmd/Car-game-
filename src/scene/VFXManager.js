@@ -652,8 +652,11 @@ export function createVFXManager(scene) {
     smokeUniforms.uSmokeColor.value.lerp(_targetSmokeColor, lightDamp);
     smokeUniforms.uSmokeShadow.value.lerp(_targetSmokeShadow, lightDamp);
 
-    // Align rear axle with true car body orientation (headingYaw + visual driftAngle around road normal)
-    const totalBodyYaw = (state.headingYaw || 0.0) + (state.driftAngle || 0.0);
+    // Align rear axle with true decoupled car body orientation (visualYaw = velocityHeading + driftAngle)
+    const totalBodyYaw =
+      state.visualYaw !== undefined
+        ? state.visualYaw
+        : (state.headingYaw || 0.0) + (state.driftAngle || 0.0);
     _bodyFwd.copy(state.tangent).applyAxisAngle(state.normal, totalBodyYaw).normalize();
     _bodyRight.crossVectors(_bodyFwd, state.normal).normalize();
 

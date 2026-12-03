@@ -724,6 +724,8 @@ export function buildMicroKart() {
   let smoothDriftYaw = 0.0;
   let smoothBodyRoll = 0.0;
   let smoothChassisPitch = 0.0;
+  let smoothRotorHeat = 0.0;
+  let smoothRotorChargeMix = 0.0;
   chassisGroup.rotation.order = 'YXZ';
   const _worldPos = new THREE.Vector3();
   const _backDir = new THREE.Vector3();
@@ -741,7 +743,7 @@ export function buildMicroKart() {
 
     const targetSteerRad = THREE.MathUtils.clamp(steerAngle, -0.52, 0.52);
     for (const p of frontPivots) {
-      p.rotation.y = THREE.MathUtils.lerp(p.rotation.y, targetSteerRad, Math.min(1, dt * 16));
+      p.rotation.y = THREE.MathUtils.lerp(p.rotation.y, targetSteerRad, 1.0 - Math.exp(-16.0 * dt));
     }
     if (attachedCosmoCar && attachedCosmoCar.assemblyRoot && attachedCosmoCar.assemblyRoot.visible) {
       attachedCosmoCar.spinWheels(speed * dt);
@@ -764,18 +766,16 @@ export function buildMicroKart() {
     currentHeadlightLevel = THREE.MathUtils.lerp(
       currentHeadlightLevel,
       targetHeadlightLevel,
-      Math.min(1.0, dt * 6.0)
+      1.0 - Math.exp(-6.0 * dt)
     );
     applyHeadlightVisualState();
 
     // Dynamic Day vs Night Braking Taillight Emissive & Rear Asphalt Red Reflection:
-    // - Daytime (currentHeadlightLevel < 0.25): running glow is 0.0 (off); braking/drifting triggers crisp upper brake strip glow (0.36) with minimal ground reflection.
-    // - Dawn/Sunset/Night (currentHeadlightLevel >= 0.25): running taillights stay on (0.28), and braking/drifting illuminates full bright (0.72) + rich red asphalt reflection!
     const isBraking = Boolean(state.isBraking || state.isDrifting);
     brakeVisualLerp = THREE.MathUtils.lerp(
       brakeVisualLerp,
       isBraking ? 1.0 : 0.0,
-      Math.min(1.0, dt * 18.0)
+      1.0 - Math.exp(-18.0 * dt)
     );
     const nightFactor = THREE.MathUtils.clamp(currentHeadlightLevel, 0.0, 1.0);
     const baseTailOpacity = nightFactor * 0.28;
@@ -802,7 +802,35 @@ export function buildMicroKart() {
       attachedCosmoCar.setBraking(isBraking);
     }
 
-    // 3. Apply drift slip-angle yaw + suspension roll/hop + terrain pitch + 360° Mid-Air Stunt Rotations to chassisGroup
+    // Subtle Inner Rear Brake-Rotor Heat Glow (strictly inside the rear wheel rims during active drifts):
+    const isDriftHeating =
+      !isIdleShowroom &&
+      !cockpitRoadOnly &&
+      Boolean(state.isDrifting) &&
+      Math.abs(state.driftAngle || 0.0) > 0.14 &&
+      Math.abs(state.speed || 0.0) > 0.03;
+    const targetRotorHeat = isDriftHeating
+      ? THREE.MathUtils.clamp(Math.abs(state.driftAngle || 0.0) / 0.45, 0.35, 1.0)
+      : 0.0;
+    const rotorHeatRate = targetRotorHeat > smoothRotorHeat ? 8.5 : 6.2;
+    smoothRotorHeat = THREE.MathUtils.lerp(
+      smoothRotorHeat,
+      targetRotorHeat,
+      1.0 - Math.exp(-rotorHeatRate * dt)
+    );
+    const targetChargeMix = isDriftHeating
+      ? THREE.MathUtils.clamp((state.driftDuration || state.driftChargeTimer || 0.0) / 0.85, 0.0, 1.0)
+      : 0.0;
+    smoothRotorChargeMix = THREE.MathUtils.lerp(
+      smoothRotorChargeMix,
+      targetChargeMix,
+      1.0 - Math.exp(-7.5 * dt)
+    );
+    if (attachedCosmoCar && attachedCosmoCar.setDriftRotorHeat) {
+      attachedCosmoCar.setDriftRotorHeat(smoothRotorHeat, smoothRotorChargeMix);
+    }
+
+    // 3. Apply decoupled drift slip-angle yaw + suspension roll/hop + terrain pitch + 360° Mid-Air Stunt Rotations to chassisGroup
     const spinT = state.spinoutTimer || 0.0;
     const tumblePhase = performance.now() * 0.024;
     const tumbleRoll = spinT > 0 ? Math.sin(tumblePhase) * 0.42 * Math.min(1.0, spinT * 1.8) : 0.0;
@@ -814,8 +842,6 @@ export function buildMicroKart() {
     const stuntSpin = state.stuntSpinAngle || 0.0;
     const stuntRoll = state.stuntRollAngle || 0.0;
 
-    // Second-order spring-damped suspension weight transfer from physics controller:
-    // Rear squat on acceleration/nitro, front nose dive on braking, lateral body roll on turns, and bump heave
     const hasSpringSusp = state.suspPitch !== undefined && state.suspRoll !== undefined;
     const fallbackAccelSquat =
       !isIdleShowroom && !state.countdownLocked
@@ -846,20 +872,21 @@ export function buildMicroKart() {
           fallbackAccelSquat +
           tumblePitch;
 
+    // Frame-rate independent exponential damping for decoupled visualYaw (smoothDriftYaw)
     smoothDriftYaw = THREE.MathUtils.lerp(
       smoothDriftYaw,
       state.driftAngle || 0.0,
-      Math.min(1, dt * 15)
+      1.0 - Math.exp(-15.0 * dt)
     );
     smoothBodyRoll = THREE.MathUtils.lerp(
       smoothBodyRoll,
       targetRoll,
-      Math.min(1, dt * (hasSpringSusp ? 24 : 14))
+      1.0 - Math.exp(-(hasSpringSusp ? 24.0 : 14.0) * dt)
     );
     smoothChassisPitch = THREE.MathUtils.lerp(
       smoothChassisPitch,
       targetPitch,
-      Math.min(1, dt * (hasSpringSusp ? 24 : 18))
+      1.0 - Math.exp(-(hasSpringSusp ? 24.0 : 18.0) * dt)
     );
 
     chassisGroup.rotation.y = smoothDriftYaw + stuntSpin;
@@ -877,7 +904,6 @@ export function buildMicroKart() {
     );
 
     // Keep pitch-black radial contact shadow glued flat to the road surface (on kartRoot)
-    // aligned with car yaw and fading out cleanly only when jumping off a ramp
     const kScaleCurrent = kartRoot.scale.y || 0.56;
     const hopH = Math.max(0.0, state.hopHeight || 0.0);
     kartShadowQuad.position.y = 0.00016 - hopH / kScaleCurrent;
@@ -887,12 +913,14 @@ export function buildMicroKart() {
     }
 
     // 4. Volumetric Twin Nitro Exhaust Flames:
-    // Ignite blazing supersonic cyan-amber (Nitro) or neon-magenta (Shockwave) afterburners
-    // directly out of the rear diffuser pipes ONLY while Nitro/Shockwave is firing!
+    // Ignite blazing supersonic cyan-amber (Nitro / Drift-Exit Launch) or neon-magenta (Shockwave) afterburners
     const absSpeed = Math.abs(state.speed || 0);
     const isMoving = absSpeed > 0.015 && !state.countdownLocked;
     const isShockwave = !isIdleShowroom && isMoving && (state.shockwaveTimer || 0) > 0;
-    const isBoosting = !isIdleShowroom && isMoving && ((state.boostActive || 0) > 0 || isShockwave);
+    const isBoosting =
+      !isIdleShowroom &&
+      isMoving &&
+      ((state.boostActive || 0) > 0 || (state.driftExitBoostTimer || 0) > 0 || isShockwave);
     const showFlames = !isIdleShowroom && isMoving && isBoosting;
     const tSec = performance.now() * 0.001;
 
@@ -1224,8 +1252,11 @@ export function buildMicroKart() {
         hadActiveSparks = false;
       }
       sparkPoints.visible = false;
-      if (attachedCosmoCar && attachedCosmoCar.setBraking) {
-        attachedCosmoCar.setBraking(false);
+      smoothRotorHeat = 0.0;
+      smoothRotorChargeMix = 0.0;
+      if (attachedCosmoCar) {
+        if (attachedCosmoCar.setBraking) attachedCosmoCar.setBraking(false);
+        if (attachedCosmoCar.setDriftRotorHeat) attachedCosmoCar.setDriftRotorHeat(0.0, 0.0);
       }
     }
 

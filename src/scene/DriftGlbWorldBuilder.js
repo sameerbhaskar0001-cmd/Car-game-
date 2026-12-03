@@ -1127,27 +1127,30 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
         const rightZ = playerState.right ? playerState.right.z : 0;
         const latPushSign = Math.sign(nx * rightX + nz * rightZ) || (playerState.lateralOffset >= 0 ? -1 : 1);
 
-        // Sudden heavy shock stop & recoil when slamming into an indestructible rod or barrier!
+        // Forgiving Barrier Tangent Slide:
+        // Brushing a roadside barrier or pillar slides the car smoothly along the barrier tangent with sparks,
+        // minimal speed loss (10%–14%), and all 4 wheels locked to the road surface (zero dead-stops or upward bounce!).
         const isBarrier = p.kind === 'barrier';
-        playerState.speed = Math.min(playerState.speed * (isBarrier ? 0.12 : 0.18), isBarrier ? 0.016 : 0.022);
-        playerState.boostActive = 0.0;
-        playerState.shockwaveTimer = 0.0;
-        playerState.isDrifting = false;
-        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0036 : 0.0028);
-        playerState.lateralVel = latPushSign * (isBarrier ? 0.018 : 0.014);
-        playerState.knockbackLateralVel = latPushSign * (isBarrier ? 0.0085 : 0.0068);
-        playerState.headingYaw = THREE.MathUtils.clamp(
-          (playerState.headingYaw || 0.0) - latPushSign * (isBarrier ? 0.28 : 0.22),
-          -0.85,
-          0.85
+        const speedRetention = isBarrier ? 0.87 : 0.89;
+        playerState.speed = Math.max(0.035, playerState.speed * speedRetention);
+        if (!playerState.onRampSurface) {
+          playerState.hopHeight = 0.0;
+          playerState.hopVel = 0.0;
+          playerState.isAirborne = false;
+        }
+        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0018 : 0.0015);
+        playerState.lateralVel = latPushSign * (isBarrier ? 0.0055 : 0.0045);
+        playerState.knockbackLateralVel = latPushSign * (isBarrier ? 0.0032 : 0.0026);
+        playerState.headingYaw = THREE.MathUtils.lerp(
+          playerState.headingYaw || 0.0,
+          0.0,
+          0.65
         );
-        playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, isBarrier ? 0.85 : 0.72);
-        playerState.carImpactTimer = Math.max(playerState.carImpactTimer || 0.0, 0.38);
-        playerState.actionBanner = isBarrier ? 'BARRIER SHOCK STOP!' : 'PILLAR SHOCK IMPACT!';
-        playerState.actionBannerColor = '#fb7185';
-        playerState.actionBannerTimer = 1.05;
+        playerState.velocityHeading = playerState.headingYaw;
+        playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, isBarrier ? 0.24 : 0.20);
+        playerState.carImpactTimer = Math.max(playerState.carImpactTimer || 0.0, 0.28);
 
-        // Queue heavy spark burst at contact point
+        // Queue hot-metal spark burst at barrier contact point
         if (
           playerState.pendingImpacts &&
           playerState.pendingImpactCount < playerState.pendingImpacts.length
@@ -1157,10 +1160,10 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           _hitNormScratch.set(nx, 0.35, nz).normalize();
           slot.pos.copy(_hitPosScratch);
           slot.normal.copy(_hitNormScratch);
-          slot.severity = 1.0;
+          slot.severity = 0.72;
         }
         if (audioSynth && typeof audioSynth.playRailImpact === 'function') {
-          audioSynth.playRailImpact(1.0);
+          audioSynth.playRailImpact(0.65);
         }
       }
     }

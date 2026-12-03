@@ -1950,6 +1950,20 @@ export function createDeskRacerHybridAudio(options = {}) {
     osc.stop(now + 0.105);
   }
 
+  let upgradeNoiseBuffer = null;
+  function getUpgradeNoiseBuffer() {
+    if (!ctx) return null;
+    if (!upgradeNoiseBuffer) {
+      const len = Math.floor(ctx.sampleRate * 0.5);
+      upgradeNoiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = upgradeNoiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = Math.random() * 2.0 - 1.0;
+      }
+    }
+    return upgradeNoiseBuffer;
+  }
+
   /**
    * 4-Stage Layered Garage Upgrade Purchase Sequence (~1.25s total, < 1.5s):
    * 1. Pneumatic impact wrench (0.00s - 0.22s: 4 rapid metallic air-ratchet bursts)
@@ -1962,40 +1976,41 @@ export function createDeskRacerHybridAudio(options = {}) {
     if (!ensureRunningForPlayback() || !ctx) return;
     const now = ctx.currentTime;
     const targetBus = sfxBus || ctx.destination;
+    const sharedNoiseBuf = getUpgradeNoiseBuffer();
 
-    // 1. Pneumatic Impact Wrench (4 rapid ratchet strikes + compressed air hiss)
+    // 1. Pneumatic Impact Wrench (4 rapid air-ratchet bursts + low metallic impact thuds)
     for (let i = 0; i < 4; i++) {
-      const t0 = now + i * 0.048;
-      const clankOsc = ctx.createOscillator();
-      const clankGain = ctx.createGain();
-      clankOsc.type = 'square';
-      clankOsc.frequency.setValueAtTime(760 + i * 45, t0);
-      clankOsc.frequency.exponentialRampToValueAtTime(210, t0 + 0.036);
-      clankGain.gain.setValueAtTime(0.001, t0);
-      clankGain.gain.linearRampToValueAtTime(0.16, t0 + 0.004);
-      clankGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
-      clankOsc.connect(clankGain);
-      clankGain.connect(targetBus);
-      clankOsc.start(t0);
-      clankOsc.stop(t0 + 0.042);
-    }
+      const t0 = now + i * 0.044;
+      const thudOsc = ctx.createOscillator();
+      const thudGain = ctx.createGain();
+      thudOsc.type = 'triangle';
+      thudOsc.frequency.setValueAtTime(220 + i * 18, t0);
+      thudOsc.frequency.exponentialRampToValueAtTime(68, t0 + 0.032);
+      thudGain.gain.setValueAtTime(0.001, t0);
+      thudGain.gain.linearRampToValueAtTime(0.22, t0 + 0.003);
+      thudGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.036);
+      thudOsc.connect(thudGain);
+      thudGain.connect(targetBus);
+      thudOsc.start(t0);
+      thudOsc.stop(t0 + 0.038);
 
-    if (noiseBuffer) {
-      const wrenchNoise = ctx.createBufferSource();
-      wrenchNoise.buffer = noiseBuffer;
-      const wrenchFilter = ctx.createBiquadFilter();
-      wrenchFilter.type = 'bandpass';
-      wrenchFilter.frequency.setValueAtTime(2800, now);
-      wrenchFilter.Q.value = 3.2;
-      const wrenchGain = ctx.createGain();
-      wrenchGain.gain.setValueAtTime(0.001, now);
-      wrenchGain.gain.linearRampToValueAtTime(0.18, now + 0.02);
-      wrenchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
-      wrenchNoise.connect(wrenchFilter);
-      wrenchFilter.connect(wrenchGain);
-      wrenchGain.connect(targetBus);
-      wrenchNoise.start(now);
-      wrenchNoise.stop(now + 0.23);
+      if (sharedNoiseBuf) {
+        const ratchetBurst = ctx.createBufferSource();
+        ratchetBurst.buffer = sharedNoiseBuf;
+        const ratchetFilter = ctx.createBiquadFilter();
+        ratchetFilter.type = 'bandpass';
+        ratchetFilter.frequency.setValueAtTime(2400 + i * 220, t0);
+        ratchetFilter.Q.value = 2.6;
+        const ratchetGain = ctx.createGain();
+        ratchetGain.gain.setValueAtTime(0.001, t0);
+        ratchetGain.gain.linearRampToValueAtTime(0.24, t0 + 0.003);
+        ratchetGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.035);
+        ratchetBurst.connect(ratchetFilter);
+        ratchetFilter.connect(ratchetGain);
+        ratchetGain.connect(targetBus);
+        ratchetBurst.start(t0);
+        ratchetBurst.stop(t0 + 0.038);
+      }
     }
 
     // 2. Engine Rev (0.18s - 0.76s: crisp throttle blip + short roar sample slice)
@@ -2045,9 +2060,9 @@ export function createDeskRacerHybridAudio(options = {}) {
 
     // 3. Turbo Blow-Off Whoosh (0.64s - 0.96s: high-pressure wastegate psshh)
     const bovStart = now + 0.64;
-    if (noiseBuffer) {
+    if (sharedNoiseBuf) {
       const bovNoise = ctx.createBufferSource();
-      bovNoise.buffer = noiseBuffer;
+      bovNoise.buffer = sharedNoiseBuf;
       const bovFilter = ctx.createBiquadFilter();
       bovFilter.type = 'bandpass';
       bovFilter.frequency.setValueAtTime(3600, bovStart);

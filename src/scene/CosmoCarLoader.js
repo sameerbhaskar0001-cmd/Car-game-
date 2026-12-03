@@ -479,6 +479,50 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
     }
   });
 
+  // Subtle Inner Rear Brake-Rotor Heat Glow Discs (strictly recessed INSIDE the rear wheel rims/spokes, never outside the tires!)
+  const rotorRadius = Math.max(0.08, measuredWheelRadiusLocal * 0.48);
+  const rotorDiscGeo = new THREE.RingGeometry(rotorRadius * 0.34, rotorRadius * 0.88, 20);
+  rotorDiscGeo.rotateY(Math.PI / 2);
+  const rearRotorHeatMat = new THREE.MeshBasicMaterial({
+    color: 0xff7818,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const _amberRotorCol = new THREE.Color(0xff7818);
+  const _cyanRotorCol = new THREE.Color(0x38bdf8);
+  const rearRotorMeshes = [];
+  for (let i = 0; i < rearWheels.length; i++) {
+    const rw = rearWheels[i];
+    const rotorMesh = new THREE.Mesh(rotorDiscGeo, rearRotorHeatMat);
+    // Recess slightly inboard toward the brake caliper hub inside the wheel barrel
+    const sideSign = rw.position.x >= 0 ? 1 : -1;
+    rotorMesh.position.set(-sideSign * (measuredWheelRadiusLocal * 0.08), 0, 0);
+    rotorMesh.visible = false;
+    rotorMesh.castShadow = false;
+    rotorMesh.receiveShadow = false;
+    rw.add(rotorMesh);
+    rearRotorMeshes.push(rotorMesh);
+  }
+
+  function setDriftRotorHeat(heat01 = 0.0, chargeMix01 = 0.0) {
+    const clampedHeat = THREE.MathUtils.clamp(heat01, 0.0, 1.0);
+    const showRotor = clampedHeat > 0.015;
+    for (let i = 0; i < rearRotorMeshes.length; i++) {
+      rearRotorMeshes[i].visible = showRotor;
+    }
+    if (showRotor) {
+      const mix = THREE.MathUtils.clamp(chargeMix01, 0.0, 1.0);
+      rearRotorHeatMat.color.copy(_amberRotorCol).lerp(_cyanRotorCol, mix * 0.65);
+      rearRotorHeatMat.opacity = clampedHeat * 0.58;
+    } else {
+      rearRotorHeatMat.opacity = 0.0;
+    }
+  }
+
   function setPaint(hex) {
     for (const m of materials) {
       const mName = (m.name || '').toLowerCase();
@@ -545,6 +589,7 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
     steerFrontWheels,
     setPaint,
     setBraking,
+    setDriftRotorHeat,
     scaleFactor,
     dispose() {
       assemblyRoot.traverse((obj) => {

@@ -237,10 +237,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       </header>
 
       {/* MIDDLE ROW: Compact Left Stack of 3 Skewed Translucent Dark Glass Cards matching reference 24338 */}
-      <div className="relative z-10 flex-1 min-h-0 flex items-center justify-start py-1">
+      <div className="relative z-10 flex-1 min-h-0 flex items-start sm:items-center justify-start pt-2 sm:pt-1 pb-1">
         <nav
           aria-label="Lobby Navigation"
-          className="pointer-events-auto flex flex-col gap-2 w-[178px] sm:w-[202px] pl-0.5"
+          className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[176px] sm:w-[202px] pl-0.5"
         >
           {/* CARD 1: 1) CAREER / LEVELS (Cyan Strip) */}
           <button
@@ -254,7 +254,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               boxShadow:
                 'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 18px rgba(0, 0, 0, 0.72)',
             }}
-            className="group relative w-full rounded border border-white/15 hover:border-cyan-400/60 px-2.5 py-1.5 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
+            className="group relative w-full rounded border border-white/15 hover:border-cyan-400/60 px-2.5 py-1 sm:py-1.5 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
           >
             {/* Glowing Cyan Left Accent Bar */}
             <span
@@ -270,7 +270,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </div>
 
               {/* Progress Bar */}
-              <div className="w-full h-1 rounded-full bg-slate-800/90 overflow-hidden mt-1.5 mb-1 border border-white/10">
+              <div className="w-full h-1 rounded-full bg-slate-800/90 overflow-hidden mt-1 mb-0.5 border border-white/10">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-300"
                   style={{
@@ -307,7 +307,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               boxShadow:
                 'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 18px rgba(0, 0, 0, 0.72)',
             }}
-            className="group relative w-full rounded border border-white/15 hover:border-red-400/60 px-2.5 py-1.5 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
+            className="group relative w-full rounded border border-white/15 hover:border-red-400/60 px-2.5 py-1 sm:py-1.5 text-left transition-all duration-150 hover:translate-x-1 active:scale-98 cursor-pointer overflow-hidden"
           >
             {/* Glowing Red-Orange Left Accent Bar */}
             <span
@@ -322,7 +322,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 2) GARAGE &amp; TUNE
               </div>
 
-              <div className="mt-1">
+              <div className="mt-0.5">
                 <div className="text-[9.5px] sm:text-[10.5px] font-extrabold text-white tracking-wide whitespace-nowrap">
                   {carDisplayName}
                 </div>
