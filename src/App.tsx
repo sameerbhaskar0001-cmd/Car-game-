@@ -135,7 +135,10 @@ export default function App() {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           return {
-            controlMode: parsed.controlMode === 'tilt' ? 'tilt' : 'touch',
+            controlMode:
+              parsed.controlMode === 'tilt' || parsed.controlMode === 'gyro'
+                ? parsed.controlMode
+                : 'touch',
             autoAccelerate:
               typeof parsed.autoAccelerate === 'boolean'
                 ? parsed.autoAccelerate

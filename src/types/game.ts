@@ -1417,7 +1417,7 @@ export interface RaceFinishResult {
   eliminated?: boolean;
 }
 
-export type ControlMode = 'touch' | 'tilt';
+export type ControlMode = 'touch' | 'tilt' | 'gyro';
 export type FrameRateLimit = 60 | 120;
 export type GraphicsQualityTier = 'low' | 'medium' | 'high';
 

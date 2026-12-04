@@ -6,6 +6,7 @@ import {
   FrameRateLimit,
   GraphicsQualityTier,
 } from '../types/game';
+import { requestMotionSensorPermissions } from '../utils/motionSensor';
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -71,7 +72,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTabId>('controls');
-  const [gyroNotice, setGyroNotice] = useState<string | null>(null);
   const [creditsPaused, setCreditsPaused] = useState<boolean>(false);
   const creditsScrollRef = useRef<HTMLDivElement | null>(null);
   const creditsAccumRef = useRef<number>(0);
@@ -127,39 +127,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSelectControlMode = async (mode: ControlMode) => {
     window.__theRaceEngine?.playUiClick('click');
     triggerSettingHaptic(18);
-    if (mode === 'tilt') {
-      try {
-        const DevOrient = (window as unknown as {
-          DeviceOrientationEvent?: {
-            requestPermission?: () => Promise<'granted' | 'denied'>;
-          };
-        }).DeviceOrientationEvent;
-        const DevMotion = (window as unknown as {
-          DeviceMotionEvent?: {
-            requestPermission?: () => Promise<'granted' | 'denied'>;
-          };
-        }).DeviceMotionEvent;
-
-        let granted = true;
-        if (DevOrient && typeof DevOrient.requestPermission === 'function') {
-          const perm = await DevOrient.requestPermission();
-          if (perm !== 'granted') granted = false;
-        }
-        if (DevMotion && typeof DevMotion.requestPermission === 'function') {
-          const perm2 = await DevMotion.requestPermission();
-          if (perm2 !== 'granted') granted = false;
-        }
-
-        if (!granted) {
-          setGyroNotice('Motion sensor permission was declined. You can also drag the Gyro bar on-screen.');
-        } else {
-          setGyroNotice('Tilt / Gyro enabled — tilt your phone left or right to steer.');
-        }
-      } catch {
-        setGyroNotice('Tilt / Gyro enabled — tilt your phone left or right to steer.');
-      }
-    } else {
-      setGyroNotice(null);
+    if (mode === 'tilt' || mode === 'gyro') {
+      await requestMotionSensorPermissions();
     }
     onUpdateSettings({ controlMode: mode });
   };
@@ -218,7 +187,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleResetAll = () => {
     window.__theRaceEngine?.playUiClick('equip');
     triggerSettingHaptic(25);
-    setGyroNotice(null);
     onResetDefaults();
   };
 
@@ -339,7 +307,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             className="w-full h-full overflow-y-auto pt-3.5 pb-6 px-1.5 sm:px-2 flex flex-col justify-start gap-3.5"
             style={{ touchAction: 'pan-y' }}
           >
-            {/* Card 1: Control Mode (Touch Buttons vs Tilt / Gyro) */}
+            {/* Card 1: Control Mode (Touch Buttons | Tilt | Gyro) */}
             <section className="rounded-2xl bg-slate-900/80 border border-white/15 p-4 sm:p-5 shadow-xl shrink-0">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
@@ -351,77 +319,111 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </p>
                 </div>
                 <span className="text-xs font-mono font-semibold text-cyan-300 uppercase shrink-0">
-                  {settings.controlMode === 'touch' ? 'Touch Buttons' : 'Tilt / Gyro'}
+                  {settings.controlMode === 'touch'
+                    ? 'Touch Buttons'
+                    : settings.controlMode === 'tilt'
+                      ? 'Tilt'
+                      : 'Gyro'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                {/* 1. Touch Buttons */}
                 <button
                   type="button"
                   onClick={() => handleSelectControlMode('touch')}
                   style={{ touchAction: 'manipulation' }}
-                  className={`p-3.5 sm:p-4 rounded-xl border text-left transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3 ${
+                  className={`p-3.5 sm:p-4 rounded-xl border text-left transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between gap-2 ${
                     settings.controlMode === 'touch'
                       ? 'bg-cyan-500/15 border-cyan-400 shadow-[0_0_18px_rgba(34,211,238,0.2)]'
                       : 'bg-slate-950/70 border-white/10 hover:border-white/25'
                   }`}
                 >
-                  <div>
+                  <div className="flex items-center justify-between gap-2">
                     <div className="font-['Orbitron'] italic font-bold text-xs sm:text-sm text-white uppercase">
                       Touch Buttons
                     </div>
-                    <p className="text-[11px] sm:text-xs text-slate-400 mt-1">
-                      Steer left and right using on-screen arrow buttons
-                    </p>
+                    <div
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                        settings.controlMode === 'touch'
+                          ? 'border-cyan-400 bg-cyan-400/20'
+                          : 'border-slate-600'
+                      }`}
+                    >
+                      {settings.controlMode === 'touch' && (
+                        <div className="w-2 h-2 rounded-full bg-cyan-400" />
+                      )}
+                    </div>
                   </div>
-                  <div
-                    className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                      settings.controlMode === 'touch'
-                        ? 'border-cyan-400 bg-cyan-400/20'
-                        : 'border-slate-600'
-                    }`}
-                  >
-                    {settings.controlMode === 'touch' && (
-                      <div className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
-                    )}
-                  </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Steer left and right using on-screen arrow buttons
+                  </p>
                 </button>
 
+                {/* 2. Tilt (Separate Button) */}
                 <button
                   type="button"
                   onClick={() => handleSelectControlMode('tilt')}
                   style={{ touchAction: 'manipulation' }}
-                  className={`p-3.5 sm:p-4 rounded-xl border text-left transition-all cursor-pointer active:scale-[0.99] flex items-center justify-between gap-3 ${
+                  className={`p-3.5 sm:p-4 rounded-xl border text-left transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between gap-2 ${
                     settings.controlMode === 'tilt'
                       ? 'bg-cyan-500/15 border-cyan-400 shadow-[0_0_18px_rgba(34,211,238,0.2)]'
                       : 'bg-slate-950/70 border-white/10 hover:border-white/25'
                   }`}
                 >
-                  <div>
+                  <div className="flex items-center justify-between gap-2">
                     <div className="font-['Orbitron'] italic font-bold text-xs sm:text-sm text-white uppercase">
-                      Tilt / Gyro
+                      Tilt
                     </div>
-                    <p className="text-[11px] sm:text-xs text-slate-400 mt-1">
-                      Steer smoothly by tilting your phone left or right like a steering wheel
-                    </p>
+                    <div
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                        settings.controlMode === 'tilt'
+                          ? 'border-cyan-400 bg-cyan-400/20'
+                          : 'border-slate-600'
+                      }`}
+                    >
+                      {settings.controlMode === 'tilt' && (
+                        <div className="w-2 h-2 rounded-full bg-cyan-400" />
+                      )}
+                    </div>
                   </div>
-                  <div
-                    className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                      settings.controlMode === 'tilt'
-                        ? 'border-cyan-400 bg-cyan-400/20'
-                        : 'border-slate-600'
-                    }`}
-                  >
-                    {settings.controlMode === 'tilt' && (
-                      <div className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
-                    )}
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Steer smoothly by tilting your phone left or right like a wheel
+                  </p>
+                </button>
+
+                {/* 3. Gyro (Separate Button) */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectControlMode('gyro')}
+                  style={{ touchAction: 'manipulation' }}
+                  className={`p-3.5 sm:p-4 rounded-xl border text-left transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between gap-2 ${
+                    settings.controlMode === 'gyro'
+                      ? 'bg-cyan-500/15 border-cyan-400 shadow-[0_0_18px_rgba(34,211,238,0.2)]'
+                      : 'bg-slate-950/70 border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-['Orbitron'] italic font-bold text-xs sm:text-sm text-white uppercase">
+                      Gyro
+                    </div>
+                    <div
+                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                        settings.controlMode === 'gyro'
+                          ? 'border-cyan-400 bg-cyan-400/20'
+                          : 'border-slate-600'
+                      }`}
+                    >
+                      {settings.controlMode === 'gyro' && (
+                        <div className="w-2 h-2 rounded-full bg-cyan-400" />
+                      )}
+                    </div>
                   </div>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    Steer using fast 360° gyroscope wrist rotation &amp; turning
+                  </p>
                 </button>
               </div>
-
-              {gyroNotice && (
-                <p className="text-xs text-cyan-300 mt-2.5 font-medium">{gyroNotice}</p>
-              )}
             </section>
 
             {/* Card 2 & 3 Grid: Auto-Accelerate Toggle + Steering Sensitivity Slider */}

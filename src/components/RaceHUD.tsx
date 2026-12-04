@@ -8,6 +8,10 @@ import {
   RaceTelemetry,
   formatRaceTime,
 } from '../types/game';
+import {
+  requestMotionSensorPermissions,
+  subscribeTiltOrGyroSteering,
+} from '../utils/motionSensor';
 
 interface RaceHUDProps {
   telemetry: RaceTelemetry;
@@ -71,162 +75,44 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   }, []);
 
   const [tiltSteerNormalized, setTiltSteerNormalized] = useState<number>(0);
-  const lastRawTiltDegRef = useRef<number>(0);
-  const tiltZeroOffsetDegRef = useRef<number>(0);
-  const hasInitializedZeroRef = useRef<boolean>(false);
-  const lastOrientationEventMsRef = useRef<number>(0);
   const manualTouchTiltActiveRef = useRef<boolean>(false);
+  const recenterSensorRef = useRef<(() => void) | null>(null);
 
   const recenterGyro = useCallback(() => {
-    tiltZeroOffsetDegRef.current = lastRawTiltDegRef.current;
+    recenterSensorRef.current?.();
     setTiltSteerNormalized(0);
     window.__theRaceEngine?.setAnalogSteer?.(0);
   }, []);
 
-  // Multi-sensor Tilt / Gyro steering listener (DeviceOrientation + DeviceMotion Accelerometer fallback)
+  // Multi-sensor Tilt & Gyro steering subscription
   useEffect(() => {
-    if (appSettings.controlMode !== 'tilt') {
+    if (appSettings.controlMode !== 'tilt' && appSettings.controlMode !== 'gyro') {
       window.__theRaceEngine?.setAnalogSteer?.(null);
       setTiltSteerNormalized(0);
-      hasInitializedZeroRef.current = false;
+      recenterSensorRef.current = null;
       return;
     }
 
-    const sensScale = Math.max(0.5, Math.min(1.5, (appSettings.steeringSensitivity || 100) / 100));
-
-    const applyTiltDegrees = (rawDeg: number) => {
-      if (!Number.isFinite(rawDeg) || manualTouchTiltActiveRef.current) return;
-      lastRawTiltDegRef.current = rawDeg;
-
-      if (!hasInitializedZeroRef.current) {
-        hasInitializedZeroRef.current = true;
-        // Auto-zero subtle resting offset if held reasonably level within ±18 deg
-        if (Math.abs(rawDeg) <= 18) {
-          tiltZeroOffsetDegRef.current = rawDeg;
-        } else {
-          tiltZeroOffsetDegRef.current = 0;
-        }
+    const sub = subscribeTiltOrGyroSteering(
+      appSettings.controlMode,
+      appSettings.steeringSensitivity,
+      ({ steerNormalized }) => {
+        if (manualTouchTiltActiveRef.current) return;
+        setTiltSteerNormalized(steerNormalized);
+        window.__theRaceEngine?.setAnalogSteer?.(steerNormalized);
       }
+    );
+    recenterSensorRef.current = sub.recenter;
 
-      const calibratedDeg = rawDeg - tiltZeroOffsetDegRef.current;
-      // Responsive arcade steering curve: 1.2° deadzone, full lock at ~14° tilt (scaled by sensitivity)
-      const deadzone = 1.2;
-      const maxTilt = 14.5 / sensScale;
-      const absTilt = Math.abs(calibratedDeg);
-      let norm = 0;
-      if (absTilt > deadzone) {
-        const linear = Math.min(1.0, (absTilt - deadzone) / Math.max(4.0, maxTilt - deadzone));
-        norm = Math.sign(calibratedDeg) * Math.pow(linear, 0.72);
-      }
-      setTiltSteerNormalized(norm);
-      window.__theRaceEngine?.setAnalogSteer?.(norm);
+    const handleFirstTouchPermission = () => {
+      requestMotionSensorPermissions().catch(() => {});
     };
-
-    const getScreenOrientationAngle = (): number => {
-      if (typeof window.screen?.orientation?.angle === 'number') {
-        return window.screen.orientation.angle;
-      }
-      const legacyOrient = (window as unknown as { orientation?: number }).orientation;
-      if (typeof legacyOrient === 'number') {
-        return Number(legacyOrient);
-      }
-      return 0;
-    };
-
-    const handleOrientation = (event: DeviceOrientationEvent) => {
-      if (event.beta === null && event.gamma === null) return;
-      const beta = Number(event.beta) || 0; // -180..180 (short-axis tilt; steering wheel angle in landscape!)
-      const gamma = Number(event.gamma) || 0; // -90..90 (long-axis pitch; viewing pitch in landscape!)
-      if (beta === 0 && gamma === 0) return;
-
-      lastOrientationEventMsRef.current = performance.now();
-      const screenAngle = getScreenOrientationAngle();
-      const isLandscapeViewport = window.innerWidth >= window.innerHeight;
-
-      let rawDeg = 0;
-      if (screenAngle === 90) {
-        rawDeg = beta;
-      } else if (screenAngle === -90 || screenAngle === 270) {
-        rawDeg = -beta;
-      } else if (isLandscapeViewport || Math.abs(gamma) > 22) {
-        // Phone held horizontally in landscape even when Android Portrait Lock is ON (screenAngle === 0):
-        // gamma < 0 means top of phone is in left hand (+beta steers right); gamma > 0 means top is in right hand (-beta steers right)
-        rawDeg = gamma > 5 ? -beta : beta;
-      } else {
-        // Upright portrait mode
-        rawDeg = gamma;
-      }
-
-      applyTiltDegrees(rawDeg);
-    };
-
-    const handleMotion = (event: DeviceMotionEvent) => {
-      // Use hardware accelerometer gravity vector whenever DeviceOrientation didn't fire recently
-      if (performance.now() - lastOrientationEventMsRef.current < 180) return;
-      const ag = event.accelerationIncludingGravity;
-      if (!ag || (ag.x === null && ag.y === null)) return;
-      const gx = Number(ag.x) || 0;
-      const gy = Number(ag.y) || 0;
-      if (gx === 0 && gy === 0) return;
-
-      const screenAngle = getScreenOrientationAngle();
-      const isLandscapeViewport = window.innerWidth >= window.innerHeight;
-
-      // Detect iOS vs Android accelerometer sign convention
-      const isIOS =
-        typeof navigator !== 'undefined' &&
-        /iPad|iPhone|iPod/.test(navigator.userAgent || '');
-      const signFix = isIOS ? -1 : 1;
-
-      let tiltG = 0;
-      if (screenAngle === 90) {
-        tiltG = gy * signFix;
-      } else if (screenAngle === -90 || screenAngle === 270) {
-        tiltG = -gy * signFix;
-      } else if (isLandscapeViewport || Math.abs(gx) > Math.abs(gy) * 0.85) {
-        // Phone held sideways in landscape (with Portrait Lock ON): sign of gx tells which hand holds the top of the phone
-        tiltG = (gx * signFix > 1.0 ? -gy : gy) * signFix;
-      } else {
-        tiltG = -gx * signFix;
-      }
-
-      const approxDeg = THREE.MathUtils_radToDegFallback(Math.asin(Math.max(-1, Math.min(1, tiltG / 9.81))));
-      applyTiltDegrees(approxDeg);
-    };
-
-    const THREE_MathUtils_radToDeg = (rad: number) => rad * (180 / Math.PI);
-    const THREE = { MathUtils_radToDegFallback: THREE_MathUtils_radToDeg };
-
-    // Auto-request permission on first touch if required by mobile browser
-    const requestSensorPermOnTouch = () => {
-      try {
-        const DevOrient = (window as unknown as {
-          DeviceOrientationEvent?: { requestPermission?: () => Promise<string> };
-        }).DeviceOrientationEvent;
-        if (DevOrient && typeof DevOrient.requestPermission === 'function') {
-          DevOrient.requestPermission().catch(() => {});
-        }
-        const DevMotion = (window as unknown as {
-          DeviceMotionEvent?: { requestPermission?: () => Promise<string> };
-        }).DeviceMotionEvent;
-        if (DevMotion && typeof DevMotion.requestPermission === 'function') {
-          DevMotion.requestPermission().catch(() => {});
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    window.addEventListener('deviceorientation', handleOrientation, true);
-    window.addEventListener('deviceorientationabsolute' as 'deviceorientation', handleOrientation, true);
-    window.addEventListener('devicemotion', handleMotion, true);
-    window.addEventListener('touchstart', requestSensorPermOnTouch, { once: true, passive: true });
+    window.addEventListener('touchstart', handleFirstTouchPermission, { once: true, passive: true });
 
     return () => {
-      window.removeEventListener('deviceorientation', handleOrientation, true);
-      window.removeEventListener('deviceorientationabsolute' as 'deviceorientation', handleOrientation, true);
-      window.removeEventListener('devicemotion', handleMotion, true);
-      window.removeEventListener('touchstart', requestSensorPermOnTouch);
+      window.removeEventListener('touchstart', handleFirstTouchPermission);
+      sub.unsubscribe();
+      recenterSensorRef.current = null;
       window.__theRaceEngine?.setAnalogSteer?.(null);
     };
   }, [appSettings.controlMode, appSettings.steeringSensitivity]);
@@ -658,12 +544,14 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* ASPHALT 9 CLEAN ERGONOMIC MOBILE CONTROLS (ZERO OVERLAP EVEN ON 340PX PORTRAIT!) */}
       <div className="w-full flex items-end justify-between pb-1.5 sm:pb-2 pointer-events-none">
-        {/* BOTTOM-LEFT: CLEAN STEERING ARROWS (Touch Mode) OR TILT / GYRO INDICATOR (Tilt Mode) */}
+        {/* BOTTOM-LEFT: Tilt Mode = Completely Clean (Zero UI, Pure Phone Rotation) | Gyro Mode = Gyro Bar | Touch Mode = Arrow Buttons */}
         {appSettings.controlMode === 'tilt' ? (
+          <div />
+        ) : appSettings.controlMode === 'gyro' ? (
           <div
             className="pointer-events-auto flex flex-col items-start gap-1.5 px-3 py-2 rounded-2xl bg-slate-950/70 border border-cyan-400/40 backdrop-blur-sm shadow-lg select-none"
             role="status"
-            aria-label="Tilt Steering Active"
+            aria-label="Gyro Steering Active"
             onPointerDown={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               const norm = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2.2));
