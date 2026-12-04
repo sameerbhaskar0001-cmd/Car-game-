@@ -256,46 +256,234 @@ export type BodyKitId =
 
 export type RimId = 'rim0' | 'rim1' | 'rim2' | 'rim3';
 export type SpoilerId = 'spoiler0' | 'spoiler1' | 'spoiler2';
+export type PaintFinishType = 'gloss' | 'metallic' | 'matte' | 'pearl';
 
 export interface RimSpec {
   id: RimId;
   name: string;
   accentHex: string;
+  cost: number;
 }
 
 export interface SpoilerSpec {
   id: SpoilerId;
   name: string;
   tag: string;
+  cost: number;
 }
 
 export interface PaintSpec {
   id: string;
   name: string;
   hex: string;
+  finish: PaintFinishType;
+  finishLabel: string;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  roughness: number;
+  metalness: number;
+  iridescence?: number;
+  cost: number;
 }
 
 export const RIM_OPTIONS: RimSpec[] = [
-  { id: 'rim0', name: 'Stock 6-Spoke', accentHex: '#cbd5e1' },
-  { id: 'rim1', name: 'Neon 5-Blade', accentHex: '#00f0ff' },
-  { id: 'rim2', name: '24K Gold Mesh', accentHex: '#fbbf24' },
-  { id: 'rim3', name: 'Titanium Turbine', accentHex: '#f8fafc' },
+  { id: 'rim0', name: 'Stock 6-Spoke', accentHex: '#cbd5e1', cost: 0 },
+  { id: 'rim1', name: 'Neon 5-Blade', accentHex: '#00f0ff', cost: 4500 },
+  { id: 'rim2', name: '24K Gold Mesh', accentHex: '#fbbf24', cost: 7500 },
+  { id: 'rim3', name: 'Titanium Turbine', accentHex: '#f8fafc', cost: 9500 },
 ];
 
 export const SPOILER_OPTIONS: SpoilerSpec[] = [
-  { id: 'spoiler0', name: 'Stock Deck', tag: 'NONE' },
-  { id: 'spoiler1', name: 'Carbon Lip Wing', tag: 'CARBON LIP' },
-  { id: 'spoiler2', name: 'GT Pro Dual Wing', tag: 'GT PRO' },
+  { id: 'spoiler0', name: 'Stock Deck', tag: 'STOCK', cost: 0 },
+  { id: 'spoiler1', name: 'Carbon Lip Wing', tag: 'CARBON LIP', cost: 5000 },
+  { id: 'spoiler2', name: 'GT Pro Dual Wing', tag: 'GT PRO', cost: 9000 },
 ];
 
 export const PAINT_OPTIONS: PaintSpec[] = [
-  { id: 'paint_crimson', name: 'Crimson Red', hex: '#ff1e26' },
-  { id: 'paint_cyan', name: 'Electric Cyan', hex: '#00e5ff' },
-  { id: 'paint_gold', name: '24K Cyber Gold', hex: '#ffc72c' },
-  { id: 'paint_emerald', name: 'Venom Emerald', hex: '#10b981' },
-  { id: 'paint_violet', name: 'Royal Ultraviolet', hex: '#8b5cf6' },
-  { id: 'paint_obsidian', name: 'Stealth Gunmetal', hex: '#334155' },
+  // Gloss (clearcoat: 1.0, clearcoatRoughness: 0.06)
+  {
+    id: 'paint_rosso_corsa',
+    name: 'Rosso Corsa',
+    hex: '#d90429',
+    finish: 'gloss',
+    finishLabel: 'Gloss',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.16,
+    metalness: 0.16,
+    iridescence: 0.0,
+    cost: 3500,
+  },
+  {
+    id: 'paint_champ_white',
+    name: 'Championship White',
+    hex: '#f1f5f9',
+    finish: 'gloss',
+    finishLabel: 'Gloss',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.15,
+    metalness: 0.10,
+    iridescence: 0.0,
+    cost: 3000,
+  },
+  {
+    id: 'paint_solar_gold',
+    name: 'Solar Gold',
+    hex: '#f5b700',
+    finish: 'gloss',
+    finishLabel: 'Gloss',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.16,
+    metalness: 0.24,
+    iridescence: 0.0,
+    cost: 5500,
+  },
+  {
+    id: 'paint_crimson_candy',
+    name: 'Crimson Candy',
+    hex: '#9f0a22',
+    finish: 'gloss',
+    finishLabel: 'Gloss',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.14,
+    metalness: 0.34,
+    iridescence: 0.0,
+    cost: 6000,
+  },
+  // Metallic (clearcoat: 1.0, clearcoatRoughness: 0.06, high metalness)
+  {
+    id: 'paint_bayside_blue',
+    name: 'Bayside Metallic Blue',
+    hex: '#0f52ba',
+    finish: 'metallic',
+    finishLabel: 'Metallic',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.18,
+    metalness: 0.86,
+    iridescence: 0.0,
+    cost: 5000,
+  },
+  {
+    id: 'paint_liquid_silver',
+    name: 'Liquid Silver',
+    hex: '#cbd5e1',
+    finish: 'metallic',
+    finishLabel: 'Metallic',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.16,
+    metalness: 0.90,
+    iridescence: 0.0,
+    cost: 4500,
+  },
+  {
+    id: 'paint_nardo_grey',
+    name: 'Nardo Grey',
+    hex: '#7c848c',
+    finish: 'metallic',
+    finishLabel: 'Metallic',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.20,
+    metalness: 0.62,
+    iridescence: 0.0,
+    cost: 4000,
+  },
+  {
+    id: 'paint_frozen_cyan',
+    name: 'Frozen Cyan',
+    hex: '#06b6d4',
+    finish: 'metallic',
+    finishLabel: 'Metallic',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    roughness: 0.18,
+    metalness: 0.82,
+    iridescence: 0.0,
+    cost: 6500,
+  },
+  // Satin Matte (clearcoat: 0, roughness: 0.7)
+  {
+    id: 'paint_obsidian_matte',
+    name: 'Obsidian Matte',
+    hex: '#141820',
+    finish: 'matte',
+    finishLabel: 'Satin Matte',
+    clearcoat: 0.0,
+    clearcoatRoughness: 0.0,
+    roughness: 0.70,
+    metalness: 0.18,
+    iridescence: 0.0,
+    cost: 7000,
+  },
+  {
+    id: 'paint_british_emerald',
+    name: 'British Racing Emerald',
+    hex: '#064e3b',
+    finish: 'matte',
+    finishLabel: 'Satin Matte',
+    clearcoat: 0.0,
+    clearcoatRoughness: 0.0,
+    roughness: 0.70,
+    metalness: 0.22,
+    iridescence: 0.0,
+    cost: 6500,
+  },
+  {
+    id: 'paint_stealth_carbon',
+    name: 'Stealth Carbon',
+    hex: '#262c36',
+    finish: 'matte',
+    finishLabel: 'Satin Matte',
+    clearcoat: 0.0,
+    clearcoatRoughness: 0.0,
+    roughness: 0.70,
+    metalness: 0.30,
+    iridescence: 0.0,
+    cost: 7500,
+  },
+  // Pearl (clearcoat: 1.0, clearcoatRoughness: 0.08, iridescence)
+  {
+    id: 'paint_ultraviolet_pearl',
+    name: 'Ultraviolet Pearl',
+    hex: '#6d28d9',
+    finish: 'pearl',
+    finishLabel: 'Pearl',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    roughness: 0.18,
+    metalness: 0.64,
+    iridescence: 0.76,
+    cost: 9000,
+  },
+  {
+    id: 'paint_solar_gold_pearl',
+    name: 'Solar Gold Pearl',
+    hex: '#eab308',
+    finish: 'pearl',
+    finishLabel: 'Pearl',
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    roughness: 0.17,
+    metalness: 0.70,
+    iridescence: 0.68,
+    cost: 10000,
+  },
 ];
+
+export function findPaintSpec(paintIdOrHex?: string | null): PaintSpec | null {
+  if (!paintIdOrHex) return null;
+  const cleaned = String(paintIdOrHex).trim().toLowerCase();
+  return (
+    PAINT_OPTIONS.find(
+      (p) => p.id.toLowerCase() === cleaned || p.hex.toLowerCase() === cleaned
+    ) || null
+  );
+}
 
 export interface BodyKitSpec {
   id: BodyKitId;
@@ -323,232 +511,20 @@ export interface BodyKitSpec {
     handlingMultiplier: number;
   };
   unlockCost: number;
+  tier: 'D' | 'C' | 'B' | 'A' | 'S';
+  unlockCareerLevel?: number;
 }
 
 export const BODY_KITS: BodyKitSpec[] = [
-  {
-    id: 'v12_goblin',
-    name: 'V12 GOBLIN',
-    subtitle: 'Bespoke V12 Hypercar',
-    fullLabel: 'V12 GOBLIN',
-    tag: 'AAA HYPERCAR',
-    category: 'HYPERCAR',
-    description: 'Bespoke sculpted V12 hypercar with dual-clearcoat emerald finish, razor aero intakes, and full spinning alloy wheels.',
-    modelFile: '/models/supercars/v12_goblin.glb',
-    primaryColor: '#047857',
-    accentColor: '#0f172a',
-    badgeColor: '#10b981',
-    defaultRimId: 'rim2',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 98,
-      acceleration: 97,
-      handling: 95,
-      drift: 94,
-    },
-    physics: {
-      topSpeedMultiplier: 1.13,
-      accelMultiplier: 1.14,
-      handlingMultiplier: 1.11,
-    },
-    unlockCost: 0,
-  },
-  {
-    id: 'apex_g82',
-    name: 'APEX G82 ADRO',
-    subtitle: 'Carbon Widebody GT',
-    fullLabel: 'APEX G82 ADRO',
-    tag: 'WIDEBODY GT',
-    category: 'SUPERCAR',
-    description: 'Aggressive widebody twin-turbo coupe fitted with exposed carbon-fiber Adro aero kit, rear diffuser, and glowing crimson tailbar.',
-    modelFile: '/models/supercars/apex_g82.glb',
-    primaryColor: '#0ea5e9',
-    accentColor: '#111827',
-    badgeColor: '#38bdf8',
-    defaultRimId: 'rim1',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 95,
-      acceleration: 96,
-      handling: 94,
-      drift: 97,
-    },
-    physics: {
-      topSpeedMultiplier: 1.09,
-      accelMultiplier: 1.12,
-      handlingMultiplier: 1.1,
-    },
-    unlockCost: 0,
-  },
-  {
-    id: 'solstice_ie',
-    name: 'SOLSTICE V12',
-    subtitle: 'Track Carbon Hypercar',
-    fullLabel: 'SOLSTICE V12',
-    tag: 'AAA HYPERCAR',
-    category: 'HYPERCAR',
-    description: 'Extreme track-bred V12 hypercar with triple-vent carbon bodywork, towering GT rear wing, and razor-sharp red LED tail blades.',
-    modelFile: '/models/supercars/solstice_ie.glb',
-    primaryColor: '#ef4444',
-    accentColor: '#090d16',
-    badgeColor: '#f43f5e',
-    defaultRimId: 'rim3',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 99,
-      acceleration: 98,
-      handling: 96,
-      drift: 92,
-    },
-    physics: {
-      topSpeedMultiplier: 1.15,
-      accelMultiplier: 1.16,
-      handlingMultiplier: 1.13,
-    },
-    unlockCost: 0,
-  },
-  {
-    id: 'valkyr_aero',
-    name: 'VALKYR AERO',
-    subtitle: 'F1-Aero Hypercar',
-    fullLabel: 'VALKYR AERO',
-    tag: 'F1 HYPERCAR',
-    category: 'HYPERCAR',
-    description: 'Formula-inspired ground-effect hypercar with open-tunnel carbon floor, teardrop cockpit, and relentless cornering downforce.',
-    modelFile: '/models/supercars/valkyr_aero.glb',
-    primaryColor: '#046342',
-    accentColor: '#0f172a',
-    badgeColor: '#34d399',
-    defaultRimId: 'rim3',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 100,
-      acceleration: 98,
-      handling: 99,
-      drift: 91,
-    },
-    physics: {
-      topSpeedMultiplier: 1.16,
-      accelMultiplier: 1.17,
-      handlingMultiplier: 1.16,
-    },
-    unlockCost: 0,
-  },
-  {
-    id: 'razor_f82',
-    name: 'RAZOR F82',
-    subtitle: 'Street Racing GT',
-    fullLabel: 'RAZOR F82',
-    tag: 'STREET GT',
-    category: 'SUPERCAR',
-    description: 'Street-tuned widebody coupe featuring custom race livery, dual-clearcoat gloss, glowing LED lamps, and drift-ready balance.',
-    modelFile: '/models/supercars/razor_f82.glb',
-    primaryColor: '#f97316',
-    accentColor: '#18181b',
-    badgeColor: '#fb923c',
-    defaultRimId: 'rim1',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 93,
-      acceleration: 94,
-      handling: 93,
-      drift: 96,
-    },
-    physics: {
-      topSpeedMultiplier: 1.08,
-      accelMultiplier: 1.1,
-      handlingMultiplier: 1.09,
-    },
-    unlockCost: 0,
-  },
-  {
-    id: 'ferrari',
-    name: 'F458 GT',
-    subtitle: 'V8 Italian Supercar',
-    fullLabel: 'F458 GT',
-    tag: 'AAA SHOWCASE',
-    category: 'SUPERCAR',
-    description: 'High-poly V8 exotic coupe with sculpted cockpit interior, carbon aero, glowing brake discs, and dual-clearcoat metallic paint.',
-    modelFile: '/models/supercars/ferrari.glb',
-    primaryColor: '#d90429',
-    accentColor: '#111827',
-    badgeColor: '#ef4444',
-    defaultRimId: 'rim2',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 96,
-      acceleration: 95,
-      handling: 94,
-      drift: 95,
-    },
-    physics: {
-      topSpeedMultiplier: 1.07,
-      accelMultiplier: 1.09,
-      handlingMultiplier: 1.08,
-    },
-    unlockCost: 0,
-  },
-  {
-    id: 'silver_arrow',
-    name: 'SILVER ARROW P1',
-    subtitle: 'F1-Hybrid Hypercar',
-    fullLabel: 'SILVER ARROW P1',
-    tag: 'F1 HYPERCAR',
-    category: 'HYPERCAR',
-    description: 'Formula-derived hybrid hypercar with roof shark-fin aero, active carbon bodywork, razor LED lamps, and extreme cornering grip.',
-    modelFile: '/models/supercars/silver_arrow.glb',
-    primaryColor: '#b8c4d0',
-    accentColor: '#14b8a6',
-    badgeColor: '#2dd4bf',
-    defaultRimId: 'rim3',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 100,
-      acceleration: 99,
-      handling: 98,
-      drift: 93,
-    },
-    physics: {
-      topSpeedMultiplier: 1.17,
-      accelMultiplier: 1.18,
-      handlingMultiplier: 1.15,
-    },
-    unlockCost: 0,
-  },
-  {
-    id: 'lemans_proto',
-    name: 'LE MANS LMP-X',
-    subtitle: 'Endurance Prototype',
-    fullLabel: 'LE MANS LMP-X',
-    tag: 'PROTOTYPE',
-    category: 'HYPERCAR',
-    description: 'Pure 24-hour endurance prototype sculpted for maximum downforce, ultra-low center of gravity, and relentless top-end velocity.',
-    modelFile: '/models/supercars/lemans_proto.glb',
-    primaryColor: '#1d4ed8',
-    accentColor: '#f8fafc',
-    badgeColor: '#3b82f6',
-    defaultRimId: 'rim3',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 100,
-      acceleration: 97,
-      handling: 100,
-      drift: 90,
-    },
-    physics: {
-      topSpeedMultiplier: 1.18,
-      accelMultiplier: 1.16,
-      handlingMultiplier: 1.18,
-    },
-    unlockCost: 0,
-  },
+  // ======================== TIER D ========================
   {
     id: 'scion_gt',
-    name: 'APEX GT-86',
+    name: 'NITRO GT-86',
     subtitle: 'Widebody Street Tuner',
-    fullLabel: "APEX GT-86 'KAIJU'",
-    tag: 'DRIFT TUNER',
+    fullLabel: 'NITRO GT-86',
+    tag: 'STARTER TUNER',
     category: 'SUPERCAR',
+    tier: 'D',
     description: 'Aggressive widebody rear-drive street coupe finished in stealth satin matte-black with crimson splitter lip, glowing red neon rim rings, and crisp white LED DRLs.',
     modelFile: '/models/supercars/scion_gt.glb',
     primaryColor: '#181b22',
@@ -557,17 +533,251 @@ export const BODY_KITS: BodyKitSpec[] = [
     defaultRimId: 'rim1',
     defaultSpoilerId: 'spoiler2',
     stats: {
-      speed: 92,
-      acceleration: 94,
-      handling: 96,
-      drift: 99,
+      speed: 32,
+      acceleration: 34,
+      handling: 36,
+      drift: 37,
     },
     physics: {
-      topSpeedMultiplier: 1.07,
-      accelMultiplier: 1.1,
-      handlingMultiplier: 1.12,
+      topSpeedMultiplier: 0.94,
+      accelMultiplier: 0.96,
+      handlingMultiplier: 0.98,
     },
     unlockCost: 0,
+  },
+  {
+    id: 'lemans_proto',
+    name: 'LE MANS HYPER-X',
+    subtitle: 'Endurance Prototype',
+    fullLabel: 'LE MANS HYPER-X',
+    tag: 'PROTOTYPE',
+    category: 'HYPERCAR',
+    tier: 'D',
+    description: 'Sleek endurance prototype sculpted with smooth obsidian bodywork, low-drag aero canopy, and recessed dual-projector headlamps.',
+    modelFile: '/models/supercars/lemans_proto.glb',
+    primaryColor: '#12151c',
+    accentColor: '#f8fafc',
+    badgeColor: '#3b82f6',
+    defaultRimId: 'rim3',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 38,
+      acceleration: 37,
+      handling: 39,
+      drift: 36,
+    },
+    physics: {
+      topSpeedMultiplier: 0.96,
+      accelMultiplier: 0.97,
+      handlingMultiplier: 0.99,
+    },
+    unlockCost: 12000,
+  },
+  {
+    id: 'razor_f82',
+    name: 'BLAZE M4',
+    subtitle: 'Street Racing Coupe',
+    fullLabel: 'BLAZE M4',
+    tag: 'STREET GT',
+    category: 'SUPERCAR',
+    tier: 'D',
+    description: 'Street-tuned widebody coupe featuring custom race livery, dual-clearcoat gloss, sharp LED DRL headlamps, and drift-ready balance.',
+    modelFile: '/models/supercars/razor_f82.glb',
+    primaryColor: '#f97316',
+    accentColor: '#18181b',
+    badgeColor: '#fb923c',
+    defaultRimId: 'rim1',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 40,
+      acceleration: 40,
+      handling: 41,
+      drift: 41,
+    },
+    physics: {
+      topSpeedMultiplier: 0.98,
+      accelMultiplier: 0.99,
+      handlingMultiplier: 1.0,
+    },
+    unlockCost: 18000,
+  },
+
+  // ======================== TIER C ========================
+  {
+    id: 'solstice_ie',
+    name: 'VIPER GTS',
+    subtitle: 'Track Carbon GT',
+    fullLabel: 'VIPER GTS',
+    tag: 'TRACK GT',
+    category: 'SUPERCAR',
+    tier: 'C',
+    description: 'Extreme track-bred coupe with triple-vent carbon bodywork, towering GT rear wing, and razor-sharp LED light blades.',
+    modelFile: '/models/supercars/solstice_ie.glb',
+    primaryColor: '#ef4444',
+    accentColor: '#090d16',
+    badgeColor: '#f43f5e',
+    defaultRimId: 'rim3',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 51,
+      acceleration: 50,
+      handling: 49,
+      drift: 50,
+    },
+    physics: {
+      topSpeedMultiplier: 1.0,
+      accelMultiplier: 1.02,
+      handlingMultiplier: 1.02,
+    },
+    unlockCost: 42000,
+  },
+  {
+    id: 'apex_g82',
+    name: 'SHADOW R35',
+    subtitle: 'Carbon Widebody GT',
+    fullLabel: 'SHADOW R35',
+    tag: 'WIDEBODY GT',
+    category: 'SUPERCAR',
+    tier: 'C',
+    description: 'Aggressive widebody twin-turbo coupe fitted with exposed carbon-fiber aero kit, rear diffuser, and glowing crimson tailbar.',
+    modelFile: '/models/supercars/apex_g82.glb',
+    primaryColor: '#0ea5e9',
+    accentColor: '#111827',
+    badgeColor: '#38bdf8',
+    defaultRimId: 'rim1',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 56,
+      acceleration: 56,
+      handling: 56,
+      drift: 55,
+    },
+    physics: {
+      topSpeedMultiplier: 1.03,
+      accelMultiplier: 1.04,
+      handlingMultiplier: 1.04,
+    },
+    unlockCost: 75000,
+    unlockCareerLevel: 10,
+  },
+
+  // ======================== TIER B ========================
+  {
+    id: 'ferrari',
+    name: 'FURY 458',
+    subtitle: 'Italian Supercar',
+    fullLabel: 'FURY 458',
+    tag: 'EXOTIC GT',
+    category: 'SUPERCAR',
+    tier: 'B',
+    description: 'High-poly V8 exotic coupe with sculpted cockpit interior, carbon aero, glowing brake discs, and dual-clearcoat metallic paint.',
+    modelFile: '/models/supercars/ferrari.glb',
+    primaryColor: '#d90429',
+    accentColor: '#111827',
+    badgeColor: '#ef4444',
+    defaultRimId: 'rim2',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 66,
+      acceleration: 66,
+      handling: 65,
+      drift: 64,
+    },
+    physics: {
+      topSpeedMultiplier: 1.06,
+      accelMultiplier: 1.07,
+      handlingMultiplier: 1.06,
+    },
+    unlockCost: 125000,
+  },
+
+  // ======================== TIER A ========================
+  {
+    id: 'silver_arrow',
+    name: 'PHANTOM P1',
+    subtitle: 'Hybrid Hypercar',
+    fullLabel: 'PHANTOM P1',
+    tag: 'HYBRID HYPERCAR',
+    category: 'HYPERCAR',
+    tier: 'A',
+    description: 'Formula-derived hybrid hypercar with roof shark-fin aero, active carbon bodywork, razor LED lamps, and extreme cornering grip.',
+    modelFile: '/models/supercars/silver_arrow.glb',
+    primaryColor: '#b8c4d0',
+    accentColor: '#14b8a6',
+    badgeColor: '#2dd4bf',
+    defaultRimId: 'rim3',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 82,
+      acceleration: 81,
+      handling: 81,
+      drift: 79,
+    },
+    physics: {
+      topSpeedMultiplier: 1.11,
+      accelMultiplier: 1.12,
+      handlingMultiplier: 1.11,
+    },
+    unlockCost: 260000,
+  },
+  {
+    id: 'valkyr_aero',
+    name: 'APEX VALKYR',
+    subtitle: 'Aero Hypercar',
+    fullLabel: 'APEX VALKYR',
+    tag: 'AERO HYPERCAR',
+    category: 'HYPERCAR',
+    tier: 'A',
+    description: 'Formula-inspired ground-effect hypercar with open-tunnel carbon floor, teardrop cockpit, and relentless cornering downforce.',
+    modelFile: '/models/supercars/valkyr_aero.glb',
+    primaryColor: '#046342',
+    accentColor: '#0f172a',
+    badgeColor: '#34d399',
+    defaultRimId: 'rim3',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 88,
+      acceleration: 87,
+      handling: 90,
+      drift: 85,
+    },
+    physics: {
+      topSpeedMultiplier: 1.13,
+      accelMultiplier: 1.14,
+      handlingMultiplier: 1.14,
+    },
+    unlockCost: 350000,
+  },
+
+  // ======================== TIER S ========================
+  {
+    id: 'v12_goblin',
+    name: 'VENOM V12',
+    subtitle: 'Bespoke Hypercar',
+    fullLabel: 'VENOM V12',
+    tag: 'S-CLASS HYPERCAR',
+    category: 'HYPERCAR',
+    tier: 'S',
+    description: 'Bespoke sculpted V12 flagship hypercar with dual-clearcoat emerald finish, razor aero intakes, and apex-tier track performance.',
+    modelFile: '/models/supercars/v12_goblin.glb',
+    primaryColor: '#047857',
+    accentColor: '#0f172a',
+    badgeColor: '#10b981',
+    defaultRimId: 'rim2',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 98,
+      acceleration: 96,
+      handling: 98,
+      drift: 92,
+    },
+    physics: {
+      topSpeedMultiplier: 1.16,
+      accelMultiplier: 1.16,
+      handlingMultiplier: 1.16,
+    },
+    unlockCost: 500000,
+    unlockCareerLevel: 30,
   },
 ];
 
@@ -960,8 +1170,7 @@ export function getEffectiveCarPerformance(
     nitSteps * UPGRADE_STAT_DELTAS.nitro.drift;
 
   const pr = computeCarPR({ speed, acceleration, handling, drift });
-  const carClass: 'D' | 'C' | 'B' | 'A' | 'S' =
-    pr >= 490 ? 'S' : pr >= 460 ? 'A' : pr >= 435 ? 'B' : pr >= 415 ? 'C' : 'D';
+  const carClass: 'D' | 'C' | 'B' | 'A' | 'S' = kit.tier;
 
   const isMaxUpgraded = eng === 5 && trb === 5 && tir === 5 && nit === 5;
 
@@ -1059,7 +1268,7 @@ export interface DriverLevelInfo {
 export function getDriverLevelInfo(xp: number): DriverLevelInfo {
   const safeXp = Math.max(0, Math.floor(xp || 0));
   const xpPerLevel = 250;
-  const level = Math.min(25, Math.floor(safeXp / xpPerLevel) + 1);
+  const level = Math.min(50, Math.floor(safeXp / xpPerLevel) + 1);
   const currentXp = safeXp % xpPerLevel;
   const titles = [
     'Rookie Driver',
@@ -1208,9 +1417,40 @@ export interface RaceFinishResult {
   eliminated?: boolean;
 }
 
+export type ControlMode = 'touch' | 'tilt';
+export type FrameRateLimit = 60 | 120;
+export type GraphicsQualityTier = 'low' | 'medium' | 'high';
+
+export interface AppSettings {
+  controlMode: ControlMode;
+  autoAccelerate: boolean;
+  steeringSensitivity: number; // 50..150 (default 100)
+  frameRateLimit: FrameRateLimit; // 60 | 120
+  graphicsQuality: GraphicsQualityTier; // 'low' | 'medium' | 'high'
+  speedLinesAndShake: boolean;
+  engineRaceSfxVolume: number; // 0..100
+  uiGarageSfxVolume: number; // 0..100
+  muteAll: boolean;
+  hapticVibration: boolean;
+}
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  controlMode: 'touch',
+  autoAccelerate: true,
+  steeringSensitivity: 100,
+  frameRateLimit: 60,
+  graphicsQuality: 'high',
+  speedLinesAndShake: true,
+  engineRaceSfxVolume: 85,
+  uiGarageSfxVolume: 80,
+  muteAll: false,
+  hapticVibration: true,
+};
+
 export interface TheRaceEngineBridge {
   setScreen: (screen: GameState) => void;
   getScreen: () => GameState;
+  setPaused?: (paused: boolean) => void;
   startRace: (modeId?: RaceModeId) => void;
   setRaceMode?: (modeId: RaceModeId) => void;
   getRaceMode?: () => RaceModeId;
@@ -1231,6 +1471,8 @@ export interface TheRaceEngineBridge {
       rimId?: RimId;
       spoilerId?: SpoilerId;
       paintHex?: string | null;
+      paintFinish?: PaintSpec | null;
+      upgradeLevels?: CarUpgradeLevels;
     }
   ) => void;
   setCustomParts: (parts: {
@@ -1238,13 +1480,19 @@ export interface TheRaceEngineBridge {
     rimId?: RimId;
     spoilerId?: SpoilerId;
     paintHex?: string | null;
+    paintFinish?: PaintSpec | null;
+    upgradeLevels?: CarUpgradeLevels;
   }) => void;
+  setGarageDrawerOpen?: (isOpen: boolean) => void;
+  setGarageFocusPart?: (part: 'default' | 'spoiler' | 'rims') => void;
   rotateShowroom?: (deltaRad: number) => void;
   setTouchControl: (
     dir: 'left' | 'right' | 'forward' | 'backward' | 'drift',
     isDown: boolean
   ) => void;
   clearTouchControls: () => void;
+  setAnalogSteer?: (steer: number | null) => void;
+  setSteeringSensitivity?: (scale: number) => void;
   triggerNitro: () => boolean;
   setAutoGas?: (val: boolean) => void;
   getAutoGas?: () => boolean;
@@ -1256,6 +1504,12 @@ export interface TheRaceEngineBridge {
   toggleAudio: () => boolean;
   setAudioEnabled: (val: boolean) => boolean;
   isAudioEnabled: () => boolean;
+  setAudioVolumes?: (opts: {
+    engineRaceSfx?: number;
+    uiGarageSfx?: number;
+    muted?: boolean;
+  }) => void;
+  setHapticsEnabled?: (enabled: boolean) => void;
   playSplashImpact: () => void;
   playUiClick: (variant?: 'click' | 'equip') => void;
   playCarRevPreview?: (kitId: BodyKitId) => void;
@@ -1264,10 +1518,14 @@ export interface TheRaceEngineBridge {
     kitId: BodyKitId,
     isMaxUpgraded?: boolean
   ) => void;
+  triggerCarUnlockCeremony?: (kitId: BodyKitId) => void;
   playVictoryVoice?: () => void;
   playGameOverVoice?: () => void;
   playEvilLaugh?: () => void;
   playUnlockOrStuntVoice?: () => void;
+  setFrameRateLimit?: (fps: FrameRateLimit) => void;
+  setGraphicsQuality?: (quality: GraphicsQualityTier) => void;
+  setSpeedLinesAndShake?: (enabled: boolean) => void;
   setGraphicsSettings: (settings: {
     bloomStrength?: number;
     dofStrength?: number;
@@ -1298,6 +1556,7 @@ export interface TheRaceEngineBridge {
 declare global {
   interface Window {
     __theRaceEngine?: TheRaceEngineBridge;
+    __theRaceHapticsEnabled?: boolean;
   }
 }
 

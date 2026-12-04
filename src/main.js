@@ -37,7 +37,15 @@ import { createRivalRacersController } from './combat/RivalRacersController.js';
 import { createVFXManager } from './scene/VFXManager.js';
 import { createGhostCarManager } from './scene/GhostCarManager.js';
 
+let hapticsEnabledFlag = true;
+if (typeof window !== 'undefined') {
+  window.__theRaceHapticsEnabled = true;
+}
+
 function triggerHaptic(pattern) {
+  if (!hapticsEnabledFlag || (typeof window !== 'undefined' && window.__theRaceHapticsEnabled === false)) {
+    return;
+  }
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(pattern);
@@ -110,7 +118,7 @@ async function initApp() {
 
   const garageHdPixelRatio = isSoftwareGl || isScreenshotUrl
     ? 1.0
-    : Math.min(window.devicePixelRatio || 1, 2.0);
+    : Math.min(window.devicePixelRatio || 1, 1.75);
   let currentPixelRatio = garageHdPixelRatio;
   renderer.setPixelRatio(currentPixelRatio);
   renderer.shadowMap.enabled = !isSoftwareGl;
@@ -1174,6 +1182,10 @@ async function initApp() {
     ghostManager.setCarId(initialSavedKitId);
   }
   await microKart.attachCosmoCar(initialSavedKitId, initialSavedPaintHex);
+  // Pre-instantiate & cache ALL 9 Garage car 3D models once on initial load so Garage switching is instant visible=true/false!
+  if (microKart.prewarmAllGarageCars) {
+    await microKart.prewarmAllGarageCars();
+  }
   loadedGlbStatus.kart = true;
   settledGlbStatus.kart = true;
   glbDownloadProgress.kart = 1.0;
@@ -1184,24 +1196,32 @@ async function initApp() {
     await rivalsController.attachCosmoRivalModels();
   }
 
-  // Pre-compile BOTH Showroom and Race shaders once during startup so neither Garage open nor Match start stutters!
+  // Pre-compile Showroom (with all 9 cached Garage cars) + Race shaders ONCE during startup so zero stutter ever occurs!
   try {
     if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = true;
     if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = true;
     if (vfxManager) vfxManager.setVisible(true);
     showroomGroup.visible = true;
     pitGarage.rootGroup.visible = true;
+    if (microKart.setAllCachedCarsVisibleForCompile) {
+      microKart.setAllCachedCarsVisibleForCompile(true);
+    }
     renderer.compile(scene, camera);
+    if (microKart.setAllCachedCarsVisibleForCompile) {
+      microKart.setAllCachedCarsVisibleForCompile(false);
+    }
     showroomGroup.visible = false;
     pitGarage.rootGroup.visible = false;
     if (vfxManager) vfxManager.setVisible(false);
     if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = false;
     if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = false;
   } catch (_err) {
-    // Ignore shader precompile warnings
+    if (microKart.setAllCachedCarsVisibleForCompile) {
+      microKart.setAllCachedCarsVisibleForCompile(false);
+    }
   }
 
-  // Stream remaining Garage car GLBs lazily in background after Menu settles
+  // Stream any legacy fallback Cosmo car GLBs lazily in background after Menu settles
   setTimeout(() => {
     preloadAllCosmoCars().catch(() => {});
   }, 1800);
@@ -1681,11 +1701,13 @@ async function initApp() {
     // Continuous speedShake and roadVib are removed so the camera stays rock-solid on smooth asphalt.
     let shakeRight = 0.0;
     let shakeUp = 0.0;
-    if (camShakeTimer > 0.0 && !isScreenshotMode) {
+    if (speedLinesAndShakeEnabled && camShakeTimer > 0.0 && !isScreenshotMode) {
       camShakeTimer = Math.max(0.0, camShakeTimer - dt);
       const shakeDecay = (camShakeTimer / 0.16) * camShakeIntensity;
       shakeRight = Math.sin(elapsedTime * 96.0) * 0.00016 * shakeDecay;
       shakeUp = Math.cos(elapsedTime * 124.0) * 0.00018 * shakeDecay;
+    } else if (!speedLinesAndShakeEnabled) {
+      camShakeTimer = 0.0;
     }
 
     const isVictoryCameraActive =
@@ -3501,6 +3523,9 @@ async function initApp() {
   const _showroomCamTarget = new THREE.Vector3();
   const _showroomLookTarget = new THREE.Vector3();
   const _upgradeFocusWorldPt = new THREE.Vector3();
+  const _upgradeSparkPt = new THREE.Vector3();
+  let garageDrawerOpen = false;
+  let garageFocusPart = 'default';
   let showroomPreviewBounce = 0.0;
   const upgradeCamPunch = {
     timer: 0.0,
@@ -3725,6 +3750,68 @@ async function initApp() {
     return currentWeather;
   }
 
+  let targetFpsLimit = 60;
+  let lastRenderedFrameMs = 0;
+  let currentGraphicsQuality = 'high';
+  let qualityMaxDpr = garageHdPixelRatio;
+  let qualityEnvScale = 1.0;
+  let speedLinesAndShakeEnabled = true;
+  let externalUiPaused = false;
+
+  function applyGraphicsQualityTier(tier) {
+    const normalized = tier === 'low' || tier === 'medium' ? tier : 'high';
+    currentGraphicsQuality = normalized;
+    const rawDpr = window.devicePixelRatio || 1;
+    if (normalized === 'low') {
+      renderer.shadowMap.enabled = false;
+      qualityMaxDpr = isSoftwareGl || isScreenshotUrl ? 1.0 : 1.0;
+      fxaaPass.enabled = false;
+      bloomPass.enabled = false;
+      bloomPass.strength = 0.0;
+      bokehPass.enabled = false;
+      settings.visualQuality = 'performance';
+      settings.bloomStrength = 0.0;
+      settings.dofStrength = 0.0;
+      qualityEnvScale = 0.55;
+      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(true);
+    } else if (normalized === 'medium') {
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      qualityMaxDpr = isSoftwareGl || isScreenshotUrl ? 1.0 : Math.min(rawDpr, 1.35);
+      fxaaPass.enabled = true;
+      bloomPass.enabled = true;
+      bloomPass.strength = 0.025;
+      bokehPass.enabled = false;
+      settings.visualQuality = 'performance';
+      settings.bloomStrength = 0.025;
+      settings.dofStrength = 0.0;
+      qualityEnvScale = 0.85;
+      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(false);
+    } else {
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      qualityMaxDpr = isSoftwareGl || isScreenshotUrl ? 1.0 : Math.min(rawDpr, 1.75);
+      fxaaPass.enabled = true;
+      bloomPass.enabled = true;
+      bloomPass.strength = 0.04;
+      bokehPass.enabled = false;
+      settings.visualQuality = 'ultra';
+      settings.bloomStrength = 0.04;
+      settings.dofStrength = 0.0;
+      qualityEnvScale = 1.0;
+      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(false);
+    }
+    renderer.shadowMap.needsUpdate = true;
+    currentPixelRatio = qualityMaxDpr;
+    renderer.setPixelRatio(currentPixelRatio);
+    const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
+    fxaaPass.material.uniforms['resolution'].value.set(1.0 / sz.x, 1.0 / sz.y);
+    if (vfxManager && vfxManager.setParticleQuality) {
+      vfxManager.setParticleQuality(normalized);
+    }
+    if (microKart && microKart.setParticleQuality) {
+      microKart.setParticleQuality(normalized);
+    }
+  }
+
   // Expose clean engine API for React multi-screen UI ("The Race: Car Driving 3D")
   window.__theRaceEngine = {
     setScreen(screen) {
@@ -3732,6 +3819,12 @@ async function initApp() {
       currentAppScreen = screen;
       if (audioSynth.setScreenContext) {
         audioSynth.setScreenContext(screen);
+      }
+      // Pause background 3D showroom render loop while TRACKS (EVENTS) or Settings is open for 100% lag-free UI clicks
+      if ((screen === 'EVENTS' || externalUiPaused) && !isScreenshotMode) {
+        pauseRenderLoop();
+      } else {
+        resumeRenderLoop();
       }
       if (screen === 'RACE' && prev !== 'RACE') {
         showroomGroup.visible = false;
@@ -3790,6 +3883,7 @@ async function initApp() {
             snapHomeStartGridCamera();
           }
         } else if (screen === 'GARAGE') {
+          garageFocusPart = 'default';
           showroomGroup.visible = true;
           pitGarage.rootGroup.visible = true;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
@@ -3812,6 +3906,20 @@ async function initApp() {
     },
     getScreen() {
       return currentAppScreen;
+    },
+    setPaused(paused) {
+      externalUiPaused = Boolean(paused);
+      if (externalUiPaused) {
+        physics.clearTouchKeys?.();
+        if (audioSynth.stopEngine) {
+          audioSynth.stopEngine();
+        }
+        if (!isScreenshotMode) {
+          pauseRenderLoop();
+        }
+      } else if (currentAppScreen !== 'EVENTS' && !isScreenshotMode) {
+        resumeRenderLoop();
+      }
     },
     setMap(mapId) {
       switchActiveWorldMap(mapId);
@@ -3854,6 +3962,7 @@ async function initApp() {
         setActiveRaceMode(modeId);
       }
       currentAppScreen = 'RACE';
+      resumeRenderLoop();
       if (audioSynth.setScreenContext) {
         audioSynth.setScreenContext('RACE');
       }
@@ -3886,6 +3995,20 @@ async function initApp() {
       }
       showroomPreviewBounce = 1.0;
     },
+    setGarageDrawerOpen(isOpen) {
+      garageDrawerOpen = Boolean(isOpen);
+    },
+    setGarageFocusPart(part) {
+      const nextPart = part === 'spoiler' || part === 'rims' ? part : 'default';
+      if (garageFocusPart !== nextPart) {
+        garageFocusPart = nextPart;
+        if (nextPart === 'spoiler') {
+          manualTurntableCooldown = 0.0;
+        }
+      } else if (nextPart === 'spoiler') {
+        manualTurntableCooldown = 0.0;
+      }
+    },
     rotateShowroom(deltaRad) {
       if (typeof deltaRad === 'number' && !Number.isNaN(deltaRad)) {
         turntableAngle += deltaRad;
@@ -3900,6 +4023,16 @@ async function initApp() {
     clearTouchControls() {
       if (physics.clearTouchKeys) {
         physics.clearTouchKeys();
+      }
+    },
+    setAnalogSteer(steer) {
+      if (physics.setAnalogSteer) {
+        physics.setAnalogSteer(steer);
+      }
+    },
+    setSteeringSensitivity(scale) {
+      if (physics.setSteeringSensitivity) {
+        physics.setSteeringSensitivity(scale);
       }
     },
     triggerNitro() {
@@ -3953,6 +4086,27 @@ async function initApp() {
     isAudioEnabled() {
       return audioSynth.isEnabled ? audioSynth.isEnabled() : false;
     },
+    setAudioVolumes(opts = {}) {
+      if (typeof opts.muted === 'boolean') {
+        const shouldEnable = !opts.muted;
+        const on = audioSynth.setEnabled ? audioSynth.setEnabled(shouldEnable, { userInitiated: true }) : shouldEnable;
+        updateAudioButtonUI(on);
+      }
+      if (audioSynth.setVolumes) {
+        audioSynth.setVolumes({
+          engineRaceSfx:
+            typeof opts.engineRaceSfx === 'number' ? opts.engineRaceSfx / 100 : undefined,
+          uiGarageSfx:
+            typeof opts.uiGarageSfx === 'number' ? opts.uiGarageSfx / 100 : undefined,
+        });
+      }
+    },
+    setHapticsEnabled(val) {
+      hapticsEnabledFlag = Boolean(val);
+      if (typeof window !== 'undefined') {
+        window.__theRaceHapticsEnabled = hapticsEnabledFlag;
+      }
+    },
     playSplashImpact() {
       if (audioSynth.playSplashImpact) {
         audioSynth.playSplashImpact();
@@ -3976,7 +4130,19 @@ async function initApp() {
     },
     triggerUpgradePurchaseFeedback(part = 'engine', kitId, isMaxUpgraded = false) {
       if (pitGarage && pitGarage.triggerUpgradeSweep) {
-        pitGarage.triggerUpgradeSweep(isMaxUpgraded);
+        // Compute upgraded part's exact position in pitGarage local coordinates for targeted metallic spark burst!
+        if (part === 'tires') {
+          _upgradeSparkPt.set(-0.0044, 0.0020, 0.0056);
+        } else if (part === 'nitro') {
+          _upgradeSparkPt.set(0.0, 0.0018, -0.0094);
+        } else {
+          _upgradeSparkPt.set(0.0, 0.0038, 0.0050);
+        }
+        microKart.kartRoot.updateMatrixWorld(true);
+        pitGarage.rootGroup.updateMatrixWorld(true);
+        microKart.kartRoot.localToWorld(_upgradeSparkPt);
+        pitGarage.rootGroup.worldToLocal(_upgradeSparkPt);
+        pitGarage.triggerUpgradeSweep(isMaxUpgraded, _upgradeSparkPt);
       }
       upgradeCamPunch.part = part || 'engine';
       upgradeCamPunch.duration = 0.6;
@@ -3991,6 +4157,29 @@ async function initApp() {
         }
       } catch (err) {
         console.warn('[Audio] Upgrade purchase audio warning:', err);
+      }
+    },
+    triggerCarUnlockCeremony(kitId) {
+      if (pitGarage && pitGarage.triggerUnlockCeremony) {
+        pitGarage.triggerUnlockCeremony();
+      } else if (pitGarage && pitGarage.triggerUpgradeSweep) {
+        pitGarage.triggerUpgradeSweep(true);
+      }
+      upgradeCamPunch.part = 'engine';
+      upgradeCamPunch.duration = 0.72;
+      upgradeCamPunch.timer = 0.72;
+      showroomPreviewBounce = 1.35;
+      try {
+        if (audioSynth.setEnabled && !audioSynth.isEnabled?.()) {
+          audioSynth.setEnabled(true, { userInitiated: false });
+        }
+        if (audioSynth.playCarUnlockEngineStart) {
+          audioSynth.playCarUnlockEngineStart(kitId);
+        } else if (audioSynth.playCarRevPreview) {
+          audioSynth.playCarRevPreview(kitId);
+        }
+      } catch (err) {
+        console.warn('[Audio] Car unlock ceremony audio warning:', err);
       }
     },
     playVictoryVoice() {
@@ -4013,13 +4202,23 @@ async function initApp() {
         audioSynth.playUnlockOrStuntVoice();
       }
     },
+    setFrameRateLimit(fps) {
+      targetFpsLimit = Number(fps) === 120 ? 120 : 60;
+      lastRenderedFrameMs = 0;
+    },
+    setGraphicsQuality(tier) {
+      applyGraphicsQualityTier(tier);
+    },
+    setSpeedLinesAndShake(enabled) {
+      speedLinesAndShakeEnabled = Boolean(enabled);
+      if (!speedLinesAndShakeEnabled) {
+        camShakeTimer = 0.0;
+      }
+    },
     setGraphicsSettings(newSettings) {
       if (newSettings.visualQuality === 'performance' || newSettings.visualQuality === 'ultra') {
         settings.visualQuality = newSettings.visualQuality;
-        const targetDpr =
-          newSettings.visualQuality === 'ultra'
-            ? Math.min(window.devicePixelRatio || 1, 2.25)
-            : Math.min(window.devicePixelRatio || 1, 1.75);
+        const targetDpr = Math.min(window.devicePixelRatio || 1, qualityMaxDpr);
         currentPixelRatio = targetDpr;
         renderer.setPixelRatio(targetDpr);
       }
@@ -4028,11 +4227,11 @@ async function initApp() {
         settings.bloomStrength = clampedBloom;
         bloomPass.strength = clampedBloom;
         bloomPass.threshold = Math.max(bloomPass.threshold, 1.05);
-        bloomPass.enabled = clampedBloom > 0.005;
+        bloomPass.enabled = currentGraphicsQuality !== 'low' && clampedBloom > 0.005;
       }
       if (typeof newSettings.dofStrength === 'number') {
         settings.dofStrength = newSettings.dofStrength;
-        bokehPass.enabled = newSettings.dofStrength > 0.01;
+        bokehPass.enabled = currentGraphicsQuality !== 'low' && newSettings.dofStrength > 0.01;
       }
       if (typeof newSettings.lampIntensity === 'number') {
         settings.lampIntensity = newSettings.lampIntensity;
@@ -4092,8 +4291,43 @@ async function initApp() {
   let lastTelemetryEmitMs = 0;
   let lastEmittedCountdownStep = -1;
   let lastEmittedLap = -1;
+  let renderLoopRafId = 0;
+  let isRenderLoopPaused = false;
+
+  function scheduleNextFrame() {
+    if (isRenderLoopPaused || externalUiPaused || renderLoopRafId !== 0) return;
+    renderLoopRafId = requestAnimationFrame(animate);
+  }
+
+  function pauseRenderLoop() {
+    isRenderLoopPaused = true;
+    if (renderLoopRafId !== 0) {
+      cancelAnimationFrame(renderLoopRafId);
+      renderLoopRafId = 0;
+    }
+  }
+
+  function resumeRenderLoop() {
+    if (externalUiPaused) return;
+    if (!isRenderLoopPaused && renderLoopRafId !== 0) return;
+    isRenderLoopPaused = false;
+    lastRenderedFrameMs = 0;
+    // Reset clock delta so resuming after browsing Tracks/Settings never causes a huge dt jump
+    clock.getDelta();
+    scheduleNextFrame();
+  }
 
   function animate() {
+    renderLoopRafId = 0;
+    if (isRenderLoopPaused || externalUiPaused) return;
+    if (!isScreenshotMode && targetFpsLimit <= 60) {
+      const nowFrameMs = performance.now();
+      if (lastRenderedFrameMs > 0 && nowFrameMs - lastRenderedFrameMs < 14.2) {
+        scheduleNextFrame();
+        return;
+      }
+      lastRenderedFrameMs = nowFrameMs;
+    }
     const dt = isScreenshotMode ? 1 / 60 : Math.min(clock.getDelta(), 0.05);
     const elapsedTime =
       (isScreenshotMode ? screenshotFrameCounter / 60 : clock.getElapsedTime()) +
@@ -4104,18 +4338,18 @@ async function initApp() {
       !isScreenshotMode &&
       (currentAppScreen === 'SPLASH' ||
         currentAppScreen === 'MENU' ||
-        currentAppScreen === 'EVENTS' ||
         currentAppScreen === 'MISSIONS');
 
     if (isGarageMode || isHomeOutdoorMode) {
       // DARK RED/CYAN NEON SHOWROOM (Used for BOTH Home Lobby and Garage!)
-      if (!isSoftwareGl && currentPixelRatio < garageHdPixelRatio) {
-        currentPixelRatio = garageHdPixelRatio;
+      if (!isSoftwareGl && Math.abs(currentPixelRatio - qualityMaxDpr) > 0.02) {
+        currentPixelRatio = qualityMaxDpr;
         renderer.setPixelRatio(currentPixelRatio);
       }
-      scene.environmentIntensity = 0.16;
+      scene.environmentIntensity = 0.16 * qualityEnvScale;
       bloomPass.threshold = 1.08;
-      bloomPass.strength = Math.min(settings.bloomStrength ?? 0.035, 0.04);
+      bloomPass.strength =
+        currentGraphicsQuality === 'low' ? 0.0 : Math.min(settings.bloomStrength ?? 0.035, 0.04);
       showroomGroup.visible = true;
       pitGarage.rootGroup.visible = true;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
@@ -4126,6 +4360,11 @@ async function initApp() {
       if (isGarageMode) {
         if (manualTurntableCooldown > 0) {
           manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
+        } else if (garageFocusPart === 'spoiler') {
+          const SPOILER_SHOWCASE_TURNTABLE_ANGLE = -Math.PI * 0.94;
+          const rawDiff = SPOILER_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
+          const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+          turntableAngle += wrappedDiff * Math.min(1.0, dt * 4.2);
         } else {
           turntableAngle += dt * 0.34;
         }
@@ -4150,8 +4389,8 @@ async function initApp() {
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(true, true);
       microKart.setCockpitRoadOnly(false);
       microKart.kartRoot.scale.setScalar(0.98);
-      // Position car in the center-right open showroom space so the 3 left glass cards & left red neon bar never overlap its nose
-      const carOffsetX = isHomeOutdoorMode ? 0.0028 : 0.0;
+      // Position car in the center-right open showroom space so left cards never overlap its silhouette
+      const carOffsetX = isHomeOutdoorMode ? 0.0028 : garageFocusPart === 'spoiler' ? 0.0018 : 0.0012;
       showroomCarShadowDisc.position.set(carOffsetX, 0.00003, 0.0);
       microKart.kartRoot.position.set(carOffsetX, 0.08802 + bounceOffset, 0.22);
       microKart.kartRoot.rotation.set(0, turntableAngle + Math.PI * 0.22, 0);
@@ -4171,16 +4410,36 @@ async function initApp() {
       }
       if (isPortraitScreen) {
         const portraitPull = THREE.MathUtils.clamp((0.95 - camera.aspect) / 0.55, 0.0, 1.0);
-        _showroomCamTarget.set(0.0, 0.0914, 0.253 + portraitPull * 0.015);
-        _showroomLookTarget.set(0.0010, 0.0912, 0.220);
+        if (isGarageMode) {
+          const isSpoilerFocus = garageFocusPart === 'spoiler';
+          const drawerPullZ = garageDrawerOpen ? (isSpoilerFocus ? 0.0135 : 0.009) : 0.0;
+          const drawerLookY = garageDrawerOpen ? (isSpoilerFocus ? 0.0868 : 0.0856) : 0.0884;
+          const camY = garageDrawerOpen ? (isSpoilerFocus ? 0.0948 : 0.0924) : 0.0916;
+          _showroomCamTarget.set(0.0, camY, 0.256 + portraitPull * 0.015 + drawerPullZ);
+          _showroomLookTarget.set(0.0008, drawerLookY, 0.220);
+        } else {
+          _showroomCamTarget.set(0.0, 0.0914, 0.253 + portraitPull * 0.015);
+          _showroomLookTarget.set(0.0010, 0.0912, 0.220);
+        }
       } else if (isHomeOutdoorMode) {
         // Low 3/4 hero angle framing both the left Crimson-Red neon tube and right Electric-Cyan neon tube around the car
         const breatheX = Math.sin(elapsedTime * 0.45) * 0.00014;
         _showroomCamTarget.set(-0.0014 + breatheX, 0.0909, 0.2532);
         _showroomLookTarget.set(-0.0004, 0.0910, 0.220);
       } else {
-        _showroomCamTarget.set(0.0, 0.0928, 0.250);
-        _showroomLookTarget.set(0.0, 0.0898, 0.220);
+        // Garage landscape framing: smoothly lifts car cleanly above open Upgrades/Customize strip so zero overlap occurs!
+        if (garageDrawerOpen) {
+          if (garageFocusPart === 'spoiler') {
+            _showroomCamTarget.set(0.0014, 0.0956, 0.2715);
+            _showroomLookTarget.set(0.0008, 0.0854, 0.220);
+          } else {
+            _showroomCamTarget.set(0.0008, 0.0926, 0.2665);
+            _showroomLookTarget.set(0.0004, 0.0842, 0.220);
+          }
+        } else {
+          _showroomCamTarget.set(0.0, 0.0918, 0.2545);
+          _showroomLookTarget.set(0.0, 0.0880, 0.220);
+        }
       }
 
       if (upgradeCamPunch.timer > 0) {
@@ -4482,21 +4741,25 @@ async function initApp() {
           if (vfxManager) {
             vfxManager.spawnCollisionSparks(imp.pos, imp.normal, 26, imp.severity);
           }
-          camShakeTimer = Math.max(camShakeTimer, 0.14);
-          camShakeIntensity = Math.max(
-            camShakeIntensity,
-            THREE.MathUtils.clamp((imp.severity || 0.0) * 0.48, 0.0, 0.72)
-          );
+          if (speedLinesAndShakeEnabled) {
+            camShakeTimer = Math.max(camShakeTimer, 0.14);
+            camShakeIntensity = Math.max(
+              camShakeIntensity,
+              THREE.MathUtils.clamp((imp.severity || 0.0) * 0.48, 0.0, 0.72)
+            );
+          }
         }
         st.pendingImpactCount = 0;
       }
 
       if ((st.cameraShake || 0) > 0) {
-        camShakeTimer = Math.max(camShakeTimer, 0.14);
-        camShakeIntensity = Math.max(
-          camShakeIntensity,
-          THREE.MathUtils.clamp(st.cameraShake, 0.0, 0.72)
-        );
+        if (speedLinesAndShakeEnabled) {
+          camShakeTimer = Math.max(camShakeTimer, 0.14);
+          camShakeIntensity = Math.max(
+            camShakeIntensity,
+            THREE.MathUtils.clamp(st.cameraShake, 0.0, 0.72)
+          );
+        }
         st.cameraShake = 0.0;
       }
 
@@ -4771,7 +5034,7 @@ async function initApp() {
 
       if ((!allFourGlbsLoaded && elapsedMs < 15000) ||
           (!window.__deskRacerFontsReady && elapsedMs < 3500)) {
-        requestAnimationFrame(animate);
+        scheduleNextFrame();
         return;
       }
 
@@ -4789,13 +5052,13 @@ async function initApp() {
         document.body.id = 'screenshot-ready';
         return;
       }
-      requestAnimationFrame(animate);
+      scheduleNextFrame();
       return;
     }
 
     // 6. Crash-Proof Single-Pass Direct WebGL Rendering + Adaptive FPS Watchdog
     if (isWebGLContextLost) {
-      requestAnimationFrame(animate);
+      scheduleNextFrame();
       return;
     }
 
@@ -4855,7 +5118,7 @@ async function initApp() {
       window.dispatchEvent(new CustomEvent('the-race-first-frame-ready'));
     }
 
-    requestAnimationFrame(animate);
+    scheduleNextFrame();
   }
 
   animate();

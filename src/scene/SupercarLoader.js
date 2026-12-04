@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getSharedGltfLoader, getMaxPbrAnisotropy } from './PbrAssetManager.js';
 
 /**
@@ -52,7 +53,7 @@ export const SUPERCAR_CATALOG = {
     yawOffsetRad: 0, // nose already faces +Z
     wheelNodeNames: {},
     bodyMaterialMatchers: ['painttnr_material'],
-    texturedBodyMatchers: ['coloured_material'],
+    texturedBodyMatchers: ['coloured_material', 'lightd_material'],
     glassMaterialMatchers: ['window_material'],
     headlightMaterialMatchers: [],
     taillightMaterialMatchers: ['phong1'],
@@ -119,6 +120,7 @@ export const SUPERCAR_CATALOG = {
     wheelNodeNames: {},
     bodyMaterialMatchers: ['chassis.009'],
     texturedBodyMatchers: [],
+    clearGlassMaterialMatchers: ['glass_-_glass'],
     glassMaterialMatchers: ['glass.002', 'glass.003'],
     headlightMaterialMatchers: ['left_front_light', 'right_front_light'],
     taillightMaterialMatchers: ['left_rear_light', 'right_rear_light'],
@@ -146,8 +148,9 @@ export const SUPERCAR_CATALOG = {
     steeringWheelNodeName: 'steering_wheel',
     bodyMaterialMatchers: ['body_color', 'body', 'paint', 'carpaint', 'metallic'],
     texturedBodyMatchers: [],
-    glassMaterialMatchers: ['glass', 'windshield', 'window'],
-    headlightMaterialMatchers: ['projector', 'headlight', 'turn_signal', 'drl'],
+    clearGlassMaterialMatchers: ['projector_glass'],
+    glassMaterialMatchers: ['glass_gray', 'windshield', 'window'],
+    headlightMaterialMatchers: ['turn_signal_led', 'drl'],
     taillightMaterialMatchers: ['taillight', 'rear_light', 'brake_light'],
     brakeRotorMatchers: ['brake', 'disc', 'rotor', 'caliper'],
     darkUnderbodyMatchers: [],
@@ -193,7 +196,8 @@ export const SUPERCAR_CATALOG = {
     texturedBodyMatchers: [],
     clearGlassMaterialMatchers: ['headlamp_glass'],
     glassMaterialMatchers: ['window'],
-    headlightMaterialMatchers: ['h._light', 'headlamp'],
+    // Keep 'headlamp' out of headlightMaterialMatchers so the entire rectangular housing bucket isn't turned solid white!
+    headlightMaterialMatchers: ['h._light'],
     taillightMaterialMatchers: ['brakelamp'],
     brakeRotorMatchers: ['rims'],
     darkUnderbodyMatchers: ['dark', 'black'],
@@ -219,7 +223,8 @@ export const SUPERCAR_CATALOG = {
     redAccentMaterialMatchers: [],
     clearGlassMaterialMatchers: ['glass2.001'],
     glassMaterialMatchers: ['window.001', 'black_glass'],
-    headlightMaterialMatchers: ['reflector'],
+    darkReflectorMatchers: ['reflector'],
+    headlightMaterialMatchers: [],
     taillightMaterialMatchers: ['detail_glass_red', 'redglass'],
     brakeRotorMatchers: ['brakes'],
     darkUnderbodyMatchers: ['undercarriage', 'bottom'],
@@ -481,6 +486,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   const bodyMaterials = [];
   const rearBrakeMaterials = [];
   const rotorMaterials = [];
+  const trimVentMaterials = [];
   const ownedMaterials = [];
   const ownedGeometries = [];
   const materialCloneMap = new Map();
@@ -558,6 +564,9 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
         upgraded.userData.origMap = origMap;
         upgraded.userData.hasIridescentPreset = hasIridescentPreset;
         upgraded.userData.preserveStockLivery = Boolean(cfg.preserveTextureWhenDefaultPaint);
+        upgraded.userData.stockClearcoat = paintClearcoat;
+        upgraded.userData.stockClearcoatRoughness = paintClearcoatRoughness;
+        upgraded.userData.stockEnvMapIntensity = isKaiju ? 0.46 : 0.94;
         bodyMaterials.push(upgraded);
       } else if (matchesAny(mName, cfg.redAccentMaterialMatchers)) {
         // Subtle Crimson-Red Aero Trim
@@ -583,29 +592,46 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           toneMapped: false,
         });
         rearBrakeMaterials.push(upgraded);
+      } else if (
+        (key === 'lemans_proto' && mName.toLowerCase() === 'headlamp') ||
+        matchesAny(mName, cfg.darkReflectorMatchers)
+      ) {
+        // Recessed dark metallic headlamp housing / smoked projector reflector (eliminates flat solid-white headlight blocks!)
+        upgraded = new THREE.MeshPhysicalMaterial({
+          name: `${mName}_recessed_housing`,
+          color: new THREE.Color(0x0b0f17),
+          metalness: 0.78,
+          roughness: 0.20,
+          clearcoat: 0.72,
+          clearcoatRoughness: 0.14,
+          envMapIntensity: 0.75,
+          side: srcMat.side ?? THREE.FrontSide,
+        });
       } else if (matchesAny(mName, cfg.headlightMaterialMatchers)) {
+        // Sharp, crisp LED DRL / projector bulb detail (toneMapped: true prevents solid white bloom blocks!)
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
-          color: new THREE.Color(0xffffff),
-          emissive: new THREE.Color(0xe8f4ff),
-          emissiveIntensity: isKaiju ? 2.4 : 2.6,
-          roughness: 0.05,
-          metalness: 0.15,
-          toneMapped: false,
+          color: new THREE.Color(0xdbeafe),
+          emissive: new THREE.Color(0xe0f2fe),
+          emissiveIntensity: 1.45,
+          roughness: 0.08,
+          metalness: 0.25,
+          toneMapped: true,
         });
       } else if (matchesAny(mName, cfg.clearGlassMaterialMatchers)) {
-        // Clean smoked tinted headlight lens with crisp optical specular highlight
+        // Clean smoked tinted headlight lens cover with crisp optical specular highlight
+        const isLeMansGlass = key === 'lemans_proto';
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(isKaiju ? 0x1e2636 : 0xf8fafc),
-          metalness: 0.08,
-          roughness: 0.03,
+          color: new THREE.Color(isLeMansGlass ? 0x161e2b : isKaiju ? 0x1e2636 : 0xdbe4f0),
+          metalness: isLeMansGlass ? 0.14 : 0.08,
+          roughness: 0.02,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.02,
+          clearcoatRoughness: 0.015,
           reflectivity: 1.0,
           transparent: true,
-          opacity: isKaiju ? 0.26 : 0.18,
-          envMapIntensity: 1.35,
+          opacity: isLeMansGlass ? 0.24 : isKaiju ? 0.24 : 0.20,
+          envMapIntensity: isLeMansGlass ? 1.65 : 1.4,
           depthWrite: false,
         });
       } else if (matchesAny(mName, cfg.glassMaterialMatchers)) {
@@ -639,6 +665,10 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           envMapIntensity: 0.65,
           side: srcMat.side ?? THREE.FrontSide,
         });
+        upgraded.userData.baseMetalness = 0.26;
+        upgraded.userData.baseRoughness = 0.48;
+        upgraded.userData.baseEnvMapIntensity = 0.65;
+        trimVentMaterials.push(upgraded);
       } else if (matchesAny(mName, cfg.texturedBodyMatchers)) {
         const isLightTex = mName.toLowerCase().includes('light');
         const safeMetalness = srcMat.map
@@ -651,13 +681,13 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           normalMap: srcMat.normalMap || null,
           roughnessMap: srcMat.roughnessMap || null,
           metalnessMap: srcMat.metalnessMap || null,
-          emissive: isLightTex && isKaiju ? new THREE.Color(0xf0f9ff) : new THREE.Color(0x000000),
-          emissiveMap: isLightTex && isKaiju ? srcMat.map || null : null,
-          emissiveIntensity: isLightTex && isKaiju ? 2.45 : 0.0,
+          emissive: isLightTex && srcMat.map ? new THREE.Color(0xdbeafe) : new THREE.Color(0x000000),
+          emissiveMap: isLightTex && srcMat.map ? srcMat.map : null,
+          emissiveIntensity: isLightTex && srcMat.map ? (isKaiju ? 1.25 : 0.95) : 0.0,
           metalness: safeMetalness,
-          roughness: isLightTex && isKaiju ? 0.10 : Math.min(0.42, Math.max(0.20, srcMat.roughness ?? 0.28)),
+          roughness: isLightTex ? 0.14 : Math.min(0.42, Math.max(0.20, srcMat.roughness ?? 0.28)),
           envMapIntensity: 0.95,
-          toneMapped: !(isLightTex && isKaiju),
+          toneMapped: true,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga'])) {
@@ -734,6 +764,10 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           envMapIntensity: 1.12,
           side: srcMat.side ?? THREE.FrontSide,
         });
+        upgraded.userData.baseMetalness = 0.34;
+        upgraded.userData.baseRoughness = 0.30;
+        upgraded.userData.baseEnvMapIntensity = 1.12;
+        trimVentMaterials.push(upgraded);
       } else {
         upgraded = srcMat.clone();
         upgraded.envMapIntensity = 0.92;
@@ -769,6 +803,113 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
 
     obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
   });
+
+  // ---------------------------------------------------------------------------
+  // LE MANS HYPER-X FRONT NOSE & SMOOTH NORMAL FIX:
+  //  lemans_proto.glb applies non-uniform node scale [5.6687, 0.8113, 2.8054]
+  //  and un-welded Draco triangles on Main_Color / Second_Color / Window /
+  //  Headlamp_Glass / Headlamp. We bake the anisotropic scale into a cloned
+  //  geometry, weld coincident vertices with mergeVertices, compute smooth
+  //  vertex normals via computeVertexNormals(), and apply 4 edge-preserving
+  //  Laplacian normal-smoothing passes (WITHOUT overwriting them via
+  //  toCreasedNormals!) so the nose & hood are glass-smooth with zero crinkles
+  //  and zero floating procedural white headlight/DRL box meshes.
+  // ---------------------------------------------------------------------------
+  if (key === 'lemans_proto') {
+    const smoothTargetMats = new Set([
+      'main_color',
+      'second_color',
+      'window',
+      'headlamp_glass',
+      'headlamp',
+      'headlamp_recessed_housing',
+    ]);
+
+    clonedScene.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return;
+      const matList = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const firstMatName = (matList[0]?.name || '').toLowerCase();
+
+      if (!smoothTargetMats.has(firstMatName)) return;
+
+      try {
+        const nodeScale = obj.scale.clone();
+        const hasAnisotropicScale =
+          Math.abs(nodeScale.x - 1) > 1e-3 ||
+          Math.abs(nodeScale.y - 1) > 1e-3 ||
+          Math.abs(nodeScale.z - 1) > 1e-3;
+
+        // Strip corrupt faceted normals before welding so mergeVertices welds all shared spatial vertices
+        const workingGeo = obj.geometry.clone();
+        workingGeo.deleteAttribute('normal');
+        workingGeo.deleteAttribute('tangent');
+        if (hasAnisotropicScale) {
+          workingGeo.scale(nodeScale.x, nodeScale.y, nodeScale.z);
+          obj.scale.set(1, 1, 1);
+        }
+
+        // Weld vertices cleanly in baked prototype space, then recompute smooth vertex normals
+        const weldedGeo = mergeVertices(workingGeo, 3e-3);
+        workingGeo.dispose();
+        weldedGeo.computeVertexNormals();
+
+        // 4 edge-preserving Laplacian normal-relaxation passes across the body & front hood/nose
+        const posAttr = weldedGeo.attributes.position;
+        const normAttr = weldedGeo.attributes.normal;
+        const idxAttr = weldedGeo.index;
+        if (posAttr && normAttr && idxAttr) {
+          const vCount = posAttr.count;
+          const neighbors = Array.from({ length: vCount }, () => []);
+          const indices = idxAttr.array;
+          for (let i = 0; i + 2 < indices.length; i += 3) {
+            const a = indices[i];
+            const b = indices[i + 1];
+            const c = indices[i + 2];
+            neighbors[a].push(b, c);
+            neighbors[b].push(a, c);
+            neighbors[c].push(a, b);
+          }
+
+          const tempNormals = new Float32Array(normAttr.array.length);
+          for (let pass = 0; pass < 4; pass++) {
+            tempNormals.set(normAttr.array);
+            for (let v = 0; v < vCount; v++) {
+              const nbs = neighbors[v];
+              if (nbs.length === 0) continue;
+              const baseNx = tempNormals[v * 3];
+              const baseNy = tempNormals[v * 3 + 1];
+              const baseNz = tempNormals[v * 3 + 2];
+              let nx = baseNx * 1.5;
+              let ny = baseNy * 1.5;
+              let nz = baseNz * 1.5;
+              for (let k = 0; k < nbs.length; k++) {
+                const nb = nbs[k];
+                const nbNx = tempNormals[nb * 3];
+                const nbNy = tempNormals[nb * 3 + 1];
+                const nbNz = tempNormals[nb * 3 + 2];
+                // Preserve hard panel creases (> 60 deg) while smoothing nose & hood curves completely
+                const dot = baseNx * nbNx + baseNy * nbNy + baseNz * nbNz;
+                if (dot > 0.50) {
+                  nx += nbNx;
+                  ny += nbNy;
+                  nz += nbNz;
+                }
+              }
+              const len = Math.hypot(nx, ny, nz) || 1.0;
+              normAttr.setXYZ(v, nx / len, ny / len, nz / len);
+            }
+          }
+          normAttr.needsUpdate = true;
+        }
+
+        obj.geometry = weldedGeo;
+        ownedGeometries.push(weldedGeo);
+      } catch (err) {
+        console.warn('[SupercarLoader] Le Mans normal smoothing fallback:', err);
+        obj.geometry.computeVertexNormals();
+      }
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Realistic Under-Chassis + 4-Wheel Contact Shadows across all 9 cars
@@ -829,15 +970,13 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   // HERO 'KAIJU' EDITION SIGNATURE DETAILS (Reference 1:1 Match):
   //  - Thin Crimson-Red Outer Rim Pinstripe Rings dynamically centered on the
   //    exact 4 wheel rim quadrants of rim.002 so there is zero offset!
-  //  - Real headlight housing (LIGHTS_lod0 + glass2.001) emits crisp ice-white LED
-  //    glow directly from the actual 3D headlamp geometry (zero floating outer boxes!)
   // ---------------------------------------------------------------------------
-  if (isKaiju) {
-    assemblyRoot.updateMatrixWorld(true);
-    const invAssemblyMat = new THREE.Matrix4().copy(assemblyRoot.matrixWorld).invert();
-    const vtx = new THREE.Vector3();
+  const kaijuRedRimRings = [];
+  assemblyRoot.updateMatrixWorld(true);
+  const invAssemblyMat = new THREE.Matrix4().copy(assemblyRoot.matrixWorld).invert();
+  const _scanVtx = new THREE.Vector3();
 
-    // Measure exact bounding box of each of the 4 wheel rims (FL, FR, RL, RR) in assemblyRoot space
+  if (isKaiju) {
     const rimQuadrants = [
       { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 },
       { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity, count: 0 },
@@ -854,15 +993,15 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
       if (!posAttr) return;
 
       for (let i = 0; i < posAttr.count; i++) {
-        vtx.fromBufferAttribute(posAttr, i).applyMatrix4(node.matrixWorld).applyMatrix4(invAssemblyMat);
-        const qIdx = (vtx.z >= 0 ? 0 : 2) + (vtx.x >= 0 ? 1 : 0);
+        _scanVtx.fromBufferAttribute(posAttr, i).applyMatrix4(node.matrixWorld).applyMatrix4(invAssemblyMat);
+        const qIdx = (_scanVtx.z >= 0 ? 0 : 2) + (_scanVtx.x >= 0 ? 1 : 0);
         const q = rimQuadrants[qIdx];
-        if (vtx.x < q.minX) q.minX = vtx.x;
-        if (vtx.x > q.maxX) q.maxX = vtx.x;
-        if (vtx.y < q.minY) q.minY = vtx.y;
-        if (vtx.y > q.maxY) q.maxY = vtx.y;
-        if (vtx.z < q.minZ) q.minZ = vtx.z;
-        if (vtx.z > q.maxZ) q.maxZ = vtx.z;
+        if (_scanVtx.x < q.minX) q.minX = _scanVtx.x;
+        if (_scanVtx.x > q.maxX) q.maxX = _scanVtx.x;
+        if (_scanVtx.y < q.minY) q.minY = _scanVtx.y;
+        if (_scanVtx.y > q.maxY) q.maxY = _scanVtx.y;
+        if (_scanVtx.z < q.minZ) q.minZ = _scanVtx.z;
+        if (_scanVtx.z > q.maxZ) q.maxZ = _scanVtx.z;
         q.count++;
       }
     });
@@ -893,8 +1032,678 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
       const rimRing = new THREE.Mesh(rimGeo, redRimLipMat);
       rimRing.position.set(outerWheelX, centerY, centerZ);
       assemblyRoot.add(rimRing);
+      kaijuRedRimRings.push(rimRing);
       ownedGeometries.push(rimGeo);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // UNIVERSAL 4-WHEEL & REAR-DECK GEOMETRY MEASUREMENT (Works on ALL 9 GLBs)
+  // ---------------------------------------------------------------------------
+  const emptyQuad = () => ({
+    minX: Infinity, maxX: -Infinity,
+    minY: Infinity, maxY: -Infinity,
+    minZ: Infinity, maxZ: -Infinity,
+    count: 0,
+  });
+  const rimOnlyQuads = [emptyQuad(), emptyQuad(), emptyQuad(), emptyQuad()];
+  const fullWheelQuads = [emptyQuad(), emptyQuad(), emptyQuad(), emptyQuad()];
+
+  let rearDeckMaxY = -Infinity;
+  let rearDeckMinZ = Infinity;
+  let rearDeckSamples = 0;
+  let rearDiffuserMinZ = Infinity;
+
+  clonedScene.traverse((node) => {
+    if (!node.isMesh || !node.geometry) return;
+    const posAttr = node.geometry.attributes.position;
+    if (!posAttr) return;
+    const nName = (node.name || '').toLowerCase();
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    const matNames = mats.map((m) => (m?.name || '').toLowerCase()).join(' ');
+    const combined = `${nName} ${matNames}`;
+
+    const isRimMesh = /rim|alloy|spoke/.test(combined) && !/tire|tyre|rubber|padanga/.test(combined);
+    const isWheelMesh = isRimMesh || /wheel|tire|tyre|rubber|padanga|brake|disc|caliper/.test(combined);
+    const step = posAttr.count > 4000 ? 4 : 1;
+
+    for (let i = 0; i < posAttr.count; i += step) {
+      _scanVtx.fromBufferAttribute(posAttr, i).applyMatrix4(node.matrixWorld).applyMatrix4(invAssemblyMat);
+
+      if (isWheelMesh && _scanVtx.y < carHeight * 0.68 && Math.abs(_scanVtx.x) > carWidth * 0.22) {
+        const qIdx = (_scanVtx.z >= 0 ? 0 : 2) + (_scanVtx.x >= 0 ? 1 : 0);
+        const fq = fullWheelQuads[qIdx];
+        if (_scanVtx.x < fq.minX) fq.minX = _scanVtx.x;
+        if (_scanVtx.x > fq.maxX) fq.maxX = _scanVtx.x;
+        if (_scanVtx.y < fq.minY) fq.minY = _scanVtx.y;
+        if (_scanVtx.y > fq.maxY) fq.maxY = _scanVtx.y;
+        if (_scanVtx.z < fq.minZ) fq.minZ = _scanVtx.z;
+        if (_scanVtx.z > fq.maxZ) fq.maxZ = _scanVtx.z;
+        fq.count++;
+
+        if (isRimMesh) {
+          const rq = rimOnlyQuads[qIdx];
+          if (_scanVtx.x < rq.minX) rq.minX = _scanVtx.x;
+          if (_scanVtx.x > rq.maxX) rq.maxX = _scanVtx.x;
+          if (_scanVtx.y < rq.minY) rq.minY = _scanVtx.y;
+          if (_scanVtx.y > rq.maxY) rq.maxY = _scanVtx.y;
+          if (_scanVtx.z < rq.minZ) rq.minZ = _scanVtx.z;
+          if (_scanVtx.z > rq.maxZ) rq.maxZ = _scanVtx.z;
+          rq.count++;
+        }
+      }
+
+      // Measure rear trunk/deck surface for flush 3D spoiler mounting
+      if (
+        !isWheelMesh &&
+        _scanVtx.z < -carLen * 0.35 &&
+        _scanVtx.z > -carLen * 0.49 &&
+        Math.abs(_scanVtx.x) < carWidth * 0.28 &&
+        _scanVtx.y > carHeight * 0.44 &&
+        _scanVtx.y < carHeight * 0.84
+      ) {
+        if (_scanVtx.y > rearDeckMaxY) rearDeckMaxY = _scanVtx.y;
+        if (_scanVtx.z < rearDeckMinZ) rearDeckMinZ = _scanVtx.z;
+        rearDeckSamples++;
+      }
+
+      // Measure rear bumper lower edge for twin titanium exhaust tips
+      if (
+        !isWheelMesh &&
+        _scanVtx.z < -carLen * 0.42 &&
+        Math.abs(_scanVtx.x) < carWidth * 0.34 &&
+        _scanVtx.y > carHeight * 0.08 &&
+        _scanVtx.y < carHeight * 0.36
+      ) {
+        if (_scanVtx.z < rearDiffuserMinZ) rearDiffuserMinZ = _scanVtx.z;
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // WORKING 3D CUSTOM RIMS (rim0..rim3) + WIDE-TIRE SLEEVES + BRAKE CALIPERS
+  // ---------------------------------------------------------------------------
+  const rimSteerPivots = [];
+  const rimSpinPivots = [];
+  const customRimSlots = []; // { mountGroup, baseOuterX, sideSign, variants: { rim1, rim2, rim3 }, wideTireRing }
+
+  // Shared materials for aftermarket rims & brake calipers
+  const rimBackingMat = new THREE.MeshStandardMaterial({
+    name: 'CustomRim_Backing',
+    color: new THREE.Color(0x090c12),
+    metalness: 0.45,
+    roughness: 0.52,
+  });
+  const rimNeonBladeMat = new THREE.MeshPhysicalMaterial({
+    name: 'CustomRim_NeonBladeBody',
+    color: new THREE.Color(0x161c28),
+    metalness: 0.85,
+    roughness: 0.18,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.08,
+  });
+  const rimNeonGlowMat = new THREE.MeshStandardMaterial({
+    name: 'CustomRim_NeonCyanRing',
+    color: new THREE.Color(0x00f0ff),
+    emissive: new THREE.Color(0x00e5ff),
+    emissiveIntensity: 1.55,
+    roughness: 0.14,
+    metalness: 0.25,
+    toneMapped: false,
+  });
+  const rimGoldMeshMat = new THREE.MeshPhysicalMaterial({
+    name: 'CustomRim_24KGold',
+    color: new THREE.Color(0xfbbf24),
+    metalness: 0.95,
+    roughness: 0.14,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.45,
+  });
+  const rimGoldBarrelMat = new THREE.MeshPhysicalMaterial({
+    name: 'CustomRim_GoldChromeLip',
+    color: new THREE.Color(0xfef08a),
+    metalness: 0.96,
+    roughness: 0.10,
+    clearcoat: 1.0,
+    envMapIntensity: 1.5,
+  });
+  const rimTitaniumMat = new THREE.MeshPhysicalMaterial({
+    name: 'CustomRim_TitaniumTurbine',
+    color: new THREE.Color(0xe2e8f0),
+    metalness: 0.92,
+    roughness: 0.18,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.10,
+    envMapIntensity: 1.4,
+  });
+  const rimTitaniumCenterMat = new THREE.MeshStandardMaterial({
+    name: 'CustomRim_TitaniumHub',
+    color: new THREE.Color(0x1e293b),
+    metalness: 0.86,
+    roughness: 0.24,
+  });
+  const wideTireSidewallMat = new THREE.MeshStandardMaterial({
+    name: 'Upgrade_WideTireShoulder',
+    color: new THREE.Color(0x101318),
+    roughness: 0.86,
+    metalness: 0.05,
+    envMapIntensity: 0.34,
+  });
+  const upgradeCaliperMat = new THREE.MeshPhysicalMaterial({
+    name: 'Upgrade_BrakeCaliper',
+    color: new THREE.Color(0x334155),
+    metalness: 0.42,
+    roughness: 0.52,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.15,
+  });
+  ownedMaterials.push(
+    rimBackingMat,
+    rimNeonBladeMat,
+    rimNeonGlowMat,
+    rimGoldMeshMat,
+    rimGoldBarrelMat,
+    rimTitaniumMat,
+    rimTitaniumCenterMat,
+    wideTireSidewallMat,
+    upgradeCaliperMat
+  );
+
+  // Build 4 wheel mounts (0=FL, 1=FR, 2=RL, 3=RR)
+  for (let qIdx = 0; qIdx < 4; qIdx++) {
+    const isFront = qIdx < 2;
+    const isRightSide = qIdx % 2 === 1;
+    const sideSign = isRightSide ? 1 : -1;
+    const rq = rimOnlyQuads[qIdx];
+    const fq = fullWheelQuads[qIdx];
+
+    let outerX = sideSign * carWidth * 0.475;
+    let centerY = carHeight * 0.255;
+    let centerZ = isFront ? carLen * 0.305 : -carLen * 0.295;
+    let rimRadius = THREE.MathUtils.clamp(carHeight * 0.22, carLen * 0.052, carLen * 0.082);
+    let tireRadius = rimRadius * 1.32;
+
+    if (rq.count >= 12) {
+      outerX = isRightSide ? rq.maxX + 0.00004 : rq.minX - 0.00004;
+      centerY = (rq.minY + rq.maxY) * 0.5;
+      centerZ = (rq.minZ + rq.maxZ) * 0.5;
+      rimRadius = THREE.MathUtils.clamp((rq.maxY - rq.minY) * 0.485, carLen * 0.048, carLen * 0.086);
+      tireRadius = fq.count >= 12
+        ? Math.max(rimRadius * 1.16, (fq.maxY - fq.minY) * 0.475)
+        : rimRadius * 1.30;
+    } else if (fq.count >= 12) {
+      outerX = isRightSide ? fq.maxX + 0.00003 : fq.minX - 0.00003;
+      centerY = (fq.minY + fq.maxY) * 0.5;
+      centerZ = (fq.minZ + fq.maxZ) * 0.5;
+      tireRadius = THREE.MathUtils.clamp((fq.maxY - fq.minY) * 0.475, carLen * 0.068, carLen * 0.112);
+      rimRadius = THREE.MathUtils.clamp(tireRadius * 0.72, carLen * 0.048, carLen * 0.084);
+    }
+
+    const steerGrp = new THREE.Group();
+    steerGrp.name = `CustomWheelSteer_${qIdx}`;
+    steerGrp.position.set(outerX, centerY, centerZ);
+    assemblyRoot.add(steerGrp);
+
+    const spinGrp = new THREE.Group();
+    spinGrp.name = `CustomWheelSpin_${qIdx}`;
+    steerGrp.add(spinGrp);
+
+    // 3D Brake Caliper Arc (sits slightly inside wheel face; upgrades color/metallic with Tires Lv.1..5)
+    const caliperGeo = new THREE.TorusGeometry(rimRadius * 0.66, rimRadius * 0.115, 8, 16, Math.PI * 0.42);
+    caliperGeo.rotateY(Math.PI / 2);
+    const caliperMesh = new THREE.Mesh(caliperGeo, upgradeCaliperMat);
+    caliperMesh.position.set(-sideSign * rimRadius * 0.12, 0, 0);
+    caliperMesh.rotation.x = isFront ? -0.45 : 2.35;
+    steerGrp.add(caliperMesh);
+    ownedGeometries.push(caliperGeo);
+
+    // Wide-Tire Outer Shoulder Ring (visibly widens tire profile on Tires Lv.2..5!)
+    const wideTireGeo = new THREE.TorusGeometry(tireRadius * 0.87, tireRadius * 0.145, 14, 32);
+    wideTireGeo.rotateY(Math.PI / 2);
+    const wideTireRing = new THREE.Mesh(wideTireGeo, wideTireSidewallMat);
+    wideTireRing.position.set(-sideSign * rimRadius * 0.06, 0, 0);
+    wideTireRing.visible = false;
+    spinGrp.add(wideTireRing);
+    ownedGeometries.push(wideTireGeo);
+
+    // Shared dark backing disc for aftermarket rims so custom spoke geometry cleanly overrides stock spokes
+    const backDiscGeo = new THREE.CylinderGeometry(rimRadius * 0.92, rimRadius * 0.92, rimRadius * 0.07, 28);
+    backDiscGeo.rotateZ(Math.PI / 2);
+    ownedGeometries.push(backDiscGeo);
+
+    // --- RIM 1: NEON 5-BLADE (Glowing Electric Cyan Torus Lip + 5 Swept Directional Blades) ---
+    const rim1Group = new THREE.Group();
+    rim1Group.name = `Rim1_Neon5Blade_${qIdx}`;
+    const r1Back = new THREE.Mesh(backDiscGeo, rimBackingMat);
+    r1Back.position.x = -sideSign * rimRadius * 0.05;
+    rim1Group.add(r1Back);
+
+    const r1LipGeo = new THREE.TorusGeometry(rimRadius * 0.95, rimRadius * 0.075, 12, 36);
+    r1LipGeo.rotateY(Math.PI / 2);
+    const r1Lip = new THREE.Mesh(r1LipGeo, rimNeonGlowMat);
+    r1Lip.position.x = sideSign * rimRadius * 0.03;
+    rim1Group.add(r1Lip);
+    ownedGeometries.push(r1LipGeo);
+
+    const r1BladeGeo = new THREE.BoxGeometry(rimRadius * 0.085, rimRadius * 0.84, rimRadius * 0.21);
+    const r1EdgeGeo = new THREE.BoxGeometry(rimRadius * 0.095, rimRadius * 0.78, rimRadius * 0.045);
+    ownedGeometries.push(r1BladeGeo, r1EdgeGeo);
+    for (let b = 0; b < 5; b++) {
+      const ang = (b / 5) * Math.PI * 2;
+      const bladePivot = new THREE.Group();
+      bladePivot.rotation.x = ang;
+      const blade = new THREE.Mesh(r1BladeGeo, rimNeonBladeMat);
+      blade.position.set(sideSign * rimRadius * 0.015, rimRadius * 0.45, rimRadius * 0.05);
+      blade.rotation.x = 0.24;
+      bladePivot.add(blade);
+      const cyanEdge = new THREE.Mesh(r1EdgeGeo, rimNeonGlowMat);
+      cyanEdge.position.set(sideSign * rimRadius * 0.032, rimRadius * 0.46, rimRadius * 0.14);
+      cyanEdge.rotation.x = 0.24;
+      bladePivot.add(cyanEdge);
+      rim1Group.add(bladePivot);
+    }
+    const r1HubGeo = new THREE.CylinderGeometry(rimRadius * 0.22, rimRadius * 0.24, rimRadius * 0.12, 16);
+    r1HubGeo.rotateZ(Math.PI / 2);
+    const r1Hub = new THREE.Mesh(r1HubGeo, rimNeonBladeMat);
+    r1Hub.position.x = sideSign * rimRadius * 0.025;
+    rim1Group.add(r1Hub);
+    ownedGeometries.push(r1HubGeo);
+    rim1Group.visible = false;
+    spinGrp.add(rim1Group);
+
+    // --- RIM 2: 24K GOLD MESH (Deep-Dish Stepped Gold Lip + 10-Spoke Crossed Y-Mesh + Hex Center-Lock) ---
+    const rim2Group = new THREE.Group();
+    rim2Group.name = `Rim2_24KGoldMesh_${qIdx}`;
+    const r2Back = new THREE.Mesh(backDiscGeo, rimBackingMat);
+    r2Back.position.x = -sideSign * rimRadius * 0.05;
+    rim2Group.add(r2Back);
+
+    const r2LipGeo = new THREE.TorusGeometry(rimRadius * 0.96, rimRadius * 0.088, 12, 36);
+    r2LipGeo.rotateY(Math.PI / 2);
+    const r2Lip = new THREE.Mesh(r2LipGeo, rimGoldBarrelMat);
+    r2Lip.position.x = sideSign * rimRadius * 0.04;
+    rim2Group.add(r2Lip);
+    ownedGeometries.push(r2LipGeo);
+
+    const r2SpokeGeo = new THREE.BoxGeometry(rimRadius * 0.075, rimRadius * 0.82, rimRadius * 0.078);
+    ownedGeometries.push(r2SpokeGeo);
+    for (let s = 0; s < 10; s++) {
+      const baseAng = (s / 10) * Math.PI * 2;
+      for (const tilt of [-0.26, 0.26]) {
+        const yPivot = new THREE.Group();
+        yPivot.rotation.x = baseAng;
+        const spoke = new THREE.Mesh(r2SpokeGeo, rimGoldMeshMat);
+        spoke.position.set(sideSign * rimRadius * 0.012, rimRadius * 0.48, tilt * rimRadius * 0.28);
+        spoke.rotation.x = tilt;
+        yPivot.add(spoke);
+        rim2Group.add(yPivot);
+      }
+    }
+    const r2NutGeo = new THREE.CylinderGeometry(rimRadius * 0.24, rimRadius * 0.28, rimRadius * 0.14, 6);
+    r2NutGeo.rotateZ(Math.PI / 2);
+    const r2Nut = new THREE.Mesh(r2NutGeo, rimGoldBarrelMat);
+    r2Nut.position.x = sideSign * rimRadius * 0.045;
+    rim2Group.add(r2Nut);
+    ownedGeometries.push(r2NutGeo);
+    rim2Group.visible = false;
+    spinGrp.add(rim2Group);
+
+    // --- RIM 3: TITANIUM TURBINE (Brushed Titanium Outer Aero Ring + 12 Angled Aero Fan Vanes + Turbofan Cone) ---
+    const rim3Group = new THREE.Group();
+    rim3Group.name = `Rim3_TitaniumTurbine_${qIdx}`;
+    const r3Back = new THREE.Mesh(backDiscGeo, rimBackingMat);
+    r3Back.position.x = -sideSign * rimRadius * 0.05;
+    rim3Group.add(r3Back);
+
+    const r3LipGeo = new THREE.TorusGeometry(rimRadius * 0.96, rimRadius * 0.082, 12, 36);
+    r3LipGeo.rotateY(Math.PI / 2);
+    const r3Lip = new THREE.Mesh(r3LipGeo, rimTitaniumMat);
+    r3Lip.position.x = sideSign * rimRadius * 0.035;
+    rim3Group.add(r3Lip);
+    ownedGeometries.push(r3LipGeo);
+
+    const r3VaneGeo = new THREE.BoxGeometry(rimRadius * 0.095, rimRadius * 0.82, rimRadius * 0.13);
+    ownedGeometries.push(r3VaneGeo);
+    for (let v = 0; v < 12; v++) {
+      const ang = (v / 12) * Math.PI * 2;
+      const vanePivot = new THREE.Group();
+      vanePivot.rotation.x = ang;
+      const vane = new THREE.Mesh(r3VaneGeo, rimTitaniumMat);
+      vane.position.set(sideSign * rimRadius * 0.015, rimRadius * 0.46, 0);
+      vane.rotation.y = sideSign * 0.42;
+      vane.rotation.x = 0.22;
+      vanePivot.add(vane);
+      rim3Group.add(vanePivot);
+    }
+    const r3ConeGeo = new THREE.ConeGeometry(rimRadius * 0.26, rimRadius * 0.16, 20);
+    r3ConeGeo.rotateZ(sideSign > 0 ? -Math.PI / 2 : Math.PI / 2);
+    const r3Cone = new THREE.Mesh(r3ConeGeo, rimTitaniumCenterMat);
+    r3Cone.position.x = sideSign * rimRadius * 0.06;
+    rim3Group.add(r3Cone);
+    ownedGeometries.push(r3ConeGeo);
+    rim3Group.visible = false;
+    spinGrp.add(rim3Group);
+
+    if (isFront) rimSteerPivots.push(steerGrp);
+    rimSpinPivots.push(spinGrp);
+    customRimSlots.push({
+      steerGrp,
+      spinGrp,
+      baseOuterX: outerX,
+      sideSign,
+      rimRadius,
+      wideTireRing,
+      variants: {
+        rim1: rim1Group,
+        rim2: rim2Group,
+        rim3: rim3Group,
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // WORKING 3D CUSTOM SPOILERS (spoiler0: Stock Deck, spoiler1: Carbon Lip Wing, spoiler2: GT Pro Dual Wing)
+  // ---------------------------------------------------------------------------
+  const spoilerAnchor = new THREE.Group();
+  spoilerAnchor.name = 'CustomSpoilerAnchor';
+  const deckY =
+    rearDeckSamples > 8
+      ? THREE.MathUtils.clamp(rearDeckMaxY, carHeight * 0.56, carHeight * 0.80)
+      : carHeight * 0.67;
+  const deckZ =
+    rearDeckSamples > 8
+      ? THREE.MathUtils.clamp(rearDeckMinZ + carLen * 0.042, -carLen * 0.455, -carLen * 0.375)
+      : -carLen * 0.43;
+  spoilerAnchor.position.set(0, deckY, deckZ);
+  assemblyRoot.add(spoilerAnchor);
+
+  const carbonWingMat = new THREE.MeshPhysicalMaterial({
+    name: 'Spoiler_CarbonFiber',
+    color: new THREE.Color(0x364152),
+    metalness: 0.44,
+    roughness: 0.20,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 1.65,
+    side: THREE.DoubleSide,
+  });
+  const billetStrutMat = new THREE.MeshPhysicalMaterial({
+    name: 'Spoiler_BilletAluminum',
+    color: new THREE.Color(0xaab6c6),
+    metalness: 0.90,
+    roughness: 0.20,
+    clearcoat: 0.75,
+    envMapIntensity: 1.60,
+    side: THREE.DoubleSide,
+  });
+  const wingAccentMat = new THREE.MeshStandardMaterial({
+    name: 'Spoiler_AeroAccent',
+    color: new THREE.Color(0xf43f5e),
+    emissive: new THREE.Color(0xe11d48),
+    emissiveIntensity: 0.55,
+    metalness: 0.52,
+    roughness: 0.22,
+  });
+  ownedMaterials.push(carbonWingMat, billetStrutMat, wingAccentMat);
+
+  // --- SPOILER 1: CARBON LIP WING (ExtrudeGeometry Swept Ducktail Airfoil + Corner Aero Winglets) ---
+  const spoiler1Group = new THREE.Group();
+  spoiler1Group.name = 'Spoiler1_CarbonLipWing';
+  const lipWidth = carWidth * 0.84;
+  const lipShape = new THREE.Shape();
+  lipShape.moveTo(0, 0);
+  lipShape.lineTo(carLen * 0.055, 0);
+  lipShape.quadraticCurveTo(carLen * 0.028, carHeight * 0.098, -carLen * 0.036, carHeight * 0.13);
+  lipShape.lineTo(-carLen * 0.044, carHeight * 0.108);
+  lipShape.quadraticCurveTo(-carLen * 0.008, carHeight * 0.042, 0, 0);
+
+  const lipGeo = new THREE.ExtrudeGeometry(lipShape, {
+    depth: lipWidth,
+    bevelEnabled: true,
+    bevelThickness: carWidth * 0.012,
+    bevelSize: carHeight * 0.008,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  // Extrude runs along +Z; rotate so extrusion spans X width, profile X runs along Z, profile Y stays up
+  lipGeo.translate(0, 0, -lipWidth * 0.5);
+  lipGeo.rotateY(-Math.PI / 2);
+  const lipMesh = new THREE.Mesh(lipGeo, carbonWingMat);
+  lipMesh.castShadow = true;
+  spoiler1Group.add(lipMesh);
+  ownedGeometries.push(lipGeo);
+
+  // Subtle corner gurney winglets on left & right ends of Carbon Lip Wing
+  const lipCapGeo = new THREE.BoxGeometry(carWidth * 0.016, carHeight * 0.10, carLen * 0.095);
+  ownedGeometries.push(lipCapGeo);
+  for (const sgn of [-1, 1]) {
+    const cap = new THREE.Mesh(lipCapGeo, carbonWingMat);
+    cap.position.set(sgn * (lipWidth * 0.5 + carWidth * 0.006), carHeight * 0.068, -carLen * 0.002);
+    cap.rotation.x = 0.22;
+    spoiler1Group.add(cap);
+  }
+  spoiler1Group.visible = false;
+  spoilerAnchor.add(spoiler1Group);
+
+  // --- SPOILER 2: GT PRO DUAL WING (Twin Swan-Neck Uprights + Dual Carbon Airfoil Blades + Endplates) ---
+  const spoiler2Group = new THREE.Group();
+  spoiler2Group.name = 'Spoiler2_GTProDualWing';
+  const gtSpan = carWidth * 0.98;
+  const gtHeight = Math.max(carHeight * 0.34, carLen * 0.088);
+
+  // Swan-neck upright pylon profile (ExtrudeGeometry)
+  const strutShape = new THREE.Shape();
+  strutShape.moveTo(0, -carHeight * 0.07);
+  strutShape.lineTo(carLen * 0.048, -carHeight * 0.07);
+  strutShape.quadraticCurveTo(carLen * 0.016, gtHeight * 0.56, -carLen * 0.014, gtHeight * 1.06);
+  strutShape.lineTo(-carLen * 0.044, gtHeight * 1.02);
+  strutShape.quadraticCurveTo(-carLen * 0.016, gtHeight * 0.48, 0, -carHeight * 0.07);
+  const strutGeo = new THREE.ExtrudeGeometry(strutShape, {
+    depth: carWidth * 0.024,
+    bevelEnabled: true,
+    bevelThickness: carWidth * 0.004,
+    bevelSize: carWidth * 0.003,
+    bevelSegments: 2,
+  });
+  strutGeo.translate(0, 0, -carWidth * 0.012);
+  strutGeo.rotateY(-Math.PI / 2);
+  ownedGeometries.push(strutGeo);
+
+  for (const sgn of [-1, 1]) {
+    const strut = new THREE.Mesh(strutGeo, billetStrutMat);
+    strut.position.set(sgn * carWidth * 0.24, 0, 0);
+    strut.castShadow = true;
+    spoiler2Group.add(strut);
+  }
+
+  // Lower main NACA airfoil blade (ExtrudeGeometry)
+  const mainBladeShape = new THREE.Shape();
+  mainBladeShape.moveTo(carLen * 0.058, 0.0);
+  mainBladeShape.quadraticCurveTo(carLen * 0.010, carHeight * 0.032, -carLen * 0.058, carHeight * 0.028);
+  mainBladeShape.lineTo(-carLen * 0.060, carHeight * 0.012);
+  mainBladeShape.quadraticCurveTo(carLen * 0.005, -carHeight * 0.008, carLen * 0.058, 0.0);
+  const mainBladeGeo = new THREE.ExtrudeGeometry(mainBladeShape, {
+    depth: gtSpan,
+    bevelEnabled: true,
+    bevelThickness: carWidth * 0.008,
+    bevelSize: carHeight * 0.004,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  mainBladeGeo.translate(0, 0, -gtSpan * 0.5);
+  mainBladeGeo.rotateY(-Math.PI / 2);
+  const mainBlade = new THREE.Mesh(mainBladeGeo, carbonWingMat);
+  mainBlade.position.set(0, gtHeight * 0.90, -carLen * 0.014);
+  mainBlade.castShadow = true;
+  spoiler2Group.add(mainBlade);
+  ownedGeometries.push(mainBladeGeo);
+
+  // Upper high-downforce secondary flap blade (ExtrudeGeometry) + subtle leading accent strip
+  const upperFlapShape = new THREE.Shape();
+  upperFlapShape.moveTo(carLen * 0.038, 0.0);
+  upperFlapShape.quadraticCurveTo(0, carHeight * 0.024, -carLen * 0.044, carHeight * 0.044);
+  upperFlapShape.lineTo(-carLen * 0.046, carHeight * 0.030);
+  upperFlapShape.quadraticCurveTo(0, carHeight * 0.004, carLen * 0.038, 0.0);
+  const upperFlapGeo = new THREE.ExtrudeGeometry(upperFlapShape, {
+    depth: gtSpan * 0.98,
+    bevelEnabled: true,
+    bevelThickness: carWidth * 0.006,
+    bevelSize: carHeight * 0.003,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  upperFlapGeo.translate(0, 0, -(gtSpan * 0.98) * 0.5);
+  upperFlapGeo.rotateY(-Math.PI / 2);
+  const upperFlap = new THREE.Mesh(upperFlapGeo, carbonWingMat);
+  upperFlap.position.set(0, gtHeight * 1.13, -carLen * 0.042);
+  upperFlap.castShadow = true;
+  spoiler2Group.add(upperFlap);
+
+  const upperTrimGeo = new THREE.BoxGeometry(gtSpan * 0.96, carHeight * 0.011, carLen * 0.010);
+  const upperTrim = new THREE.Mesh(upperTrimGeo, billetStrutMat);
+  upperTrim.position.set(0, gtHeight * 1.13 + carHeight * 0.040, -carLen * 0.084);
+  spoiler2Group.add(upperTrim);
+  ownedGeometries.push(upperFlapGeo, upperTrimGeo);
+
+  // Sculpted motorsport GT endplates + accent stripes
+  const endplateShape = new THREE.Shape();
+  endplateShape.moveTo(carLen * 0.072, -carHeight * 0.065);
+  endplateShape.lineTo(carLen * 0.058, carHeight * 0.090);
+  endplateShape.lineTo(-carLen * 0.076, carHeight * 0.145);
+  endplateShape.lineTo(-carLen * 0.088, -carHeight * 0.055);
+  endplateShape.closePath();
+  const endplateGeo = new THREE.ExtrudeGeometry(endplateShape, {
+    depth: carWidth * 0.016,
+    bevelEnabled: true,
+    bevelThickness: carWidth * 0.003,
+    bevelSize: carWidth * 0.003,
+    bevelSegments: 2,
+  });
+  endplateGeo.translate(0, 0, -carWidth * 0.008);
+  endplateGeo.rotateY(-Math.PI / 2);
+  const endAccentGeo = new THREE.BoxGeometry(carWidth * 0.020, carHeight * 0.020, carLen * 0.12);
+  ownedGeometries.push(endplateGeo, endAccentGeo);
+
+  for (const sgn of [-1, 1]) {
+    const ep = new THREE.Mesh(endplateGeo, carbonWingMat);
+    ep.position.set(sgn * (gtSpan * 0.5 + carWidth * 0.009), gtHeight * 0.97, -carLen * 0.020);
+    spoiler2Group.add(ep);
+    const accent = new THREE.Mesh(endAccentGeo, wingAccentMat);
+    accent.position.set(sgn * (gtSpan * 0.5 + carWidth * 0.012), gtHeight * 1.05, -carLen * 0.024);
+    accent.rotation.x = 0.20;
+    spoiler2Group.add(accent);
+  }
+  spoiler2Group.visible = false;
+  spoilerAnchor.add(spoiler2Group);
+
+  // ---------------------------------------------------------------------------
+  // TANGIBLE 3D UPGRADE PARTS: TWIN TITANIUM EXHAUSTS (Engine/Turbo) + INNER CYAN PLASMA GLOW (Nitro)
+  // ---------------------------------------------------------------------------
+  const exhaustMountGroup = new THREE.Group();
+  exhaustMountGroup.name = 'UpgradeExhaustSystem';
+  const exhaustBaseZ =
+    rearDiffuserMinZ < Infinity
+      ? Math.max(-carLen * 0.505, rearDiffuserMinZ - carLen * 0.004)
+      : -carLen * 0.482;
+  const exhaustBaseY = Math.max(0.00085, carHeight * 0.195);
+  exhaustMountGroup.position.set(0, exhaustBaseY, exhaustBaseZ);
+  assemblyRoot.add(exhaustMountGroup);
+
+  const exhaustBarrelMat = new THREE.MeshPhysicalMaterial({
+    name: 'Upgrade_ExhaustBarrel',
+    color: new THREE.Color(0x475569),
+    metalness: 0.76,
+    roughness: 0.36,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.18,
+    iridescence: 0.0,
+    iridescenceIOR: 1.75,
+    envMapIntensity: 1.25,
+  });
+  const exhaustLipMat = new THREE.MeshPhysicalMaterial({
+    name: 'Upgrade_ExhaustBurntTip',
+    color: new THREE.Color(0x64748b),
+    metalness: 0.84,
+    roughness: 0.24,
+    clearcoat: 0.7,
+    iridescence: 0.0,
+    iridescenceIOR: 1.9,
+    envMapIntensity: 1.45,
+  });
+  const exhaustBoreMat = new THREE.MeshBasicMaterial({ color: 0x05070b });
+  const nitroPlasmaGlowMat = new THREE.MeshBasicMaterial({
+    name: 'Upgrade_NitroInnerPlasma',
+    color: new THREE.Color(0x00f2fe),
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+  });
+  const nitroPlasmaCoreMat = new THREE.MeshBasicMaterial({
+    name: 'Upgrade_NitroInnerCore',
+    color: new THREE.Color(0xe0faff),
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+  });
+  ownedMaterials.push(
+    exhaustBarrelMat,
+    exhaustLipMat,
+    exhaustBoreMat,
+    nitroPlasmaGlowMat,
+    nitroPlasmaCoreMat
+  );
+
+  const exhaustTipGroups = [];
+  const nitroGlowMeshes = [];
+  const basePipeR = Math.max(0.00032, carWidth * 0.044);
+  const basePipeLen = Math.max(0.0010, carLen * 0.056);
+  const pipeBarrelGeo = new THREE.CylinderGeometry(basePipeR, basePipeR * 1.06, basePipeLen, 20, 1, true);
+  pipeBarrelGeo.rotateX(Math.PI / 2);
+  const pipeLipGeo = new THREE.TorusGeometry(basePipeR * 0.96, basePipeR * 0.16, 10, 24);
+  const pipeBoreGeo = new THREE.CircleGeometry(basePipeR * 0.86, 18);
+  pipeBoreGeo.rotateY(Math.PI);
+  const nitroRingGeo = new THREE.TorusGeometry(basePipeR * 0.68, basePipeR * 0.18, 10, 22);
+  const nitroCoreGeo = new THREE.CircleGeometry(basePipeR * 0.62, 18);
+  nitroCoreGeo.rotateY(Math.PI);
+  ownedGeometries.push(pipeBarrelGeo, pipeLipGeo, pipeBoreGeo, nitroRingGeo, nitroCoreGeo);
+
+  for (const sgn of [-1, 1]) {
+    const tipGrp = new THREE.Group();
+    tipGrp.position.set(sgn * carWidth * 0.205, 0, 0);
+
+    const barrel = new THREE.Mesh(pipeBarrelGeo, exhaustBarrelMat);
+    barrel.position.z = basePipeLen * 0.18;
+    tipGrp.add(barrel);
+
+    const lip = new THREE.Mesh(pipeLipGeo, exhaustLipMat);
+    lip.position.z = -basePipeLen * 0.30;
+    tipGrp.add(lip);
+
+    const bore = new THREE.Mesh(pipeBoreGeo, exhaustBoreMat);
+    bore.position.z = -basePipeLen * 0.24;
+    tipGrp.add(bore);
+
+    const nRing = new THREE.Mesh(nitroRingGeo, nitroPlasmaGlowMat);
+    nRing.position.z = -basePipeLen * 0.29;
+    nRing.visible = false;
+    tipGrp.add(nRing);
+
+    const nCore = new THREE.Mesh(nitroCoreGeo, nitroPlasmaCoreMat);
+    nCore.position.z = -basePipeLen * 0.28;
+    nCore.visible = false;
+    tipGrp.add(nCore);
+
+    exhaustMountGroup.add(tipGrp);
+    exhaustTipGroups.push(tipGrp);
+    nitroGlowMeshes.push(nRing, nCore);
   }
 
   // Locate front/rear wheels & wrap each in an auto-centered steer + spin rig
@@ -955,7 +1764,13 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     wNode.position.sub(_wCenterLocal);
     spinPivot.add(wNode);
 
-    wheelRecords.push({ spinPivot, steerPivot, isFront });
+    wheelRecords.push({
+      spinPivot,
+      steerPivot,
+      isFront,
+      baseSteerPosX: _wCenterLocal.x,
+      sideSign: _wCenterLocal.x >= 0 ? 1 : -1,
+    });
     if (isFront) {
       frontSteerPivots.push(steerPivot);
     }
@@ -973,16 +1788,23 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   let wheelRotX = 0;
   let currentSteerY = 0;
   let brakeHeat = 0;
+  let activeRimId = 'rim0';
+  let activeSpoilerId = 'spoiler0';
+  let activeUpgrades = { engine: 1, turbo: 1, tires: 1, nitro: 1 };
   const wheelRadius = Math.max(0.0011, 0.35 * scaleY);
   const spinSign =
     Math.abs(Math.cos(cfg.yawOffsetRad ?? 0)) > 0.5 && Math.cos(cfg.yawOffsetRad ?? 0) < 0 ? -1 : 1;
 
   function spinWheels(distDelta) {
-    if (wheelRecords.length === 0 || Math.abs(distDelta) < 1e-7) return;
+    if (Math.abs(distDelta) < 1e-7) return;
     const angleDelta = (distDelta / wheelRadius) * spinSign;
     wheelRotX = (wheelRotX + angleDelta) % (Math.PI * 200);
     for (let i = 0; i < wheelRecords.length; i++) {
       wheelRecords[i].spinPivot.rotation.x = wheelRotX;
+    }
+    const customAngle = (distDelta / wheelRadius);
+    for (let i = 0; i < rimSpinPivots.length; i++) {
+      rimSpinPivots[i].rotation.x = (rimSpinPivots[i].rotation.x + customAngle) % (Math.PI * 200);
     }
   }
 
@@ -992,35 +1814,205 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     for (let i = 0; i < frontSteerPivots.length; i++) {
       frontSteerPivots[i].rotation.y = currentSteerY;
     }
+    for (let i = 0; i < rimSteerPivots.length; i++) {
+      rimSteerPivots[i].rotation.y = currentSteerY;
+    }
     if (steeringWheelNode) {
       steeringWheelNode.rotation.z = steeringWheelBaseZ - currentSteerY * 2.2;
     }
   }
 
-  function setPaint(hex) {
+  function setPaint(hex, finishSpec = null) {
     const hasHex = hex !== null && hex !== undefined && hex !== '';
     for (let i = 0; i < bodyMaterials.length; i++) {
       const m = bodyMaterials[i];
-      if (!hasHex && m.userData?.preserveStockLivery && (m.userData?.origMap || m.userData?.hasIridescentPreset)) {
-        m.map = m.userData.origMap || null;
-        m.color.set(0xffffff);
-        m.metalness = m.userData.hasIridescentPreset ? 0.56 : 0.48;
-        m.roughness = m.userData.hasIridescentPreset ? 0.18 : 0.22;
-        if (m.userData.hasIridescentPreset) {
-          m.iridescence = 0.42;
+      if (!hasHex) {
+        if (m.userData?.preserveStockLivery && (m.userData?.origMap || m.userData?.hasIridescentPreset)) {
+          m.map = m.userData.origMap || null;
+          m.color.set(0xffffff);
+          m.metalness = m.userData.hasIridescentPreset ? 0.56 : 0.48;
+          m.roughness = m.userData.hasIridescentPreset ? 0.18 : 0.22;
+          m.clearcoat = m.userData.stockClearcoat ?? paintClearcoat;
+          m.clearcoatRoughness = m.userData.stockClearcoatRoughness ?? paintClearcoatRoughness;
+          m.envMapIntensity = m.userData.stockEnvMapIntensity ?? (isKaiju ? 0.46 : 0.94);
+          m.iridescence = m.userData.hasIridescentPreset ? 0.42 : 0.0;
           if (m.userData.uUseStockLivery) m.userData.uUseStockLivery.value = 1.0;
+        } else {
+          m.map = null;
+          m.color.set(cfg.defaultPaintHex || '#c80828');
+          m.metalness = paintMetalness;
+          m.roughness = paintRoughness;
+          m.clearcoat = m.userData?.stockClearcoat ?? paintClearcoat;
+          m.clearcoatRoughness = m.userData?.stockClearcoatRoughness ?? paintClearcoatRoughness;
+          m.envMapIntensity = m.userData?.stockEnvMapIntensity ?? (isKaiju ? 0.46 : 0.94);
+          m.iridescence = 0.0;
+          m.iridescenceIOR = 1.5;
+          if (m.userData?.uUseStockLivery) m.userData.uUseStockLivery.value = 0.0;
         }
       } else {
+        // Apply realistic MeshPhysicalMaterial automotive finish ONLY on painted body panels
         m.map = null;
-        m.color.set(hasHex ? hex : cfg.defaultPaintHex || '#c80828');
-        m.metalness = paintMetalness;
-        m.roughness = paintRoughness;
-        if (m.userData?.hasIridescentPreset) {
+        m.color.set(hex);
+        if (finishSpec && typeof finishSpec === 'object') {
+          m.clearcoat = finishSpec.clearcoat ?? 1.0;
+          m.clearcoatRoughness = finishSpec.clearcoatRoughness ?? 0.06;
+          m.roughness = finishSpec.roughness ?? 0.18;
+          m.metalness = finishSpec.metalness ?? 0.45;
+          m.iridescence = finishSpec.iridescence ?? 0.0;
+          m.iridescenceIOR = finishSpec.finish === 'pearl' ? 1.75 : 1.5;
+          m.envMapIntensity =
+            finishSpec.finish === 'matte'
+              ? 0.42
+              : finishSpec.finish === 'metallic'
+                ? 1.28
+                : finishSpec.finish === 'pearl'
+                  ? 1.18
+                  : 1.05;
+        } else {
+          m.clearcoat = 1.0;
+          m.clearcoatRoughness = 0.06;
+          m.metalness = paintMetalness;
+          m.roughness = paintRoughness;
           m.iridescence = 0.0;
-          if (m.userData.uUseStockLivery) m.userData.uUseStockLivery.value = 0.0;
+          m.envMapIntensity = 1.05;
+        }
+        if (m.userData?.uUseStockLivery) {
+          m.userData.uUseStockLivery.value = 0.0;
         }
       }
       m.needsUpdate = true;
+    }
+  }
+
+  function setRim(rimId = 'rim0') {
+    activeRimId = rimId || 'rim0';
+    for (let i = 0; i < customRimSlots.length; i++) {
+      const slot = customRimSlots[i];
+      slot.variants.rim1.visible = activeRimId === 'rim1';
+      slot.variants.rim2.visible = activeRimId === 'rim2';
+      slot.variants.rim3.visible = activeRimId === 'rim3';
+    }
+    // Keep stock Kaiju crimson pinstripe visible on Stock 6-Spoke (rim0); hide on custom swaps so lips don't clash
+    for (let i = 0; i < kaijuRedRimRings.length; i++) {
+      kaijuRedRimRings[i].visible = activeRimId === 'rim0';
+    }
+  }
+
+  function setSpoiler(spoilerId = 'spoiler0') {
+    activeSpoilerId = spoilerId || 'spoiler0';
+    spoiler1Group.visible = activeSpoilerId === 'spoiler1';
+    spoiler2Group.visible = activeSpoilerId === 'spoiler2';
+  }
+
+  function setUpgrades(levels = null) {
+    const eng = THREE.MathUtils.clamp(levels?.engine ?? 1, 1, 5);
+    const trb = THREE.MathUtils.clamp(levels?.turbo ?? 1, 1, 5);
+    const tir = THREE.MathUtils.clamp(levels?.tires ?? 1, 1, 5);
+    const nit = THREE.MathUtils.clamp(levels?.nitro ?? 1, 1, 5);
+    activeUpgrades = { engine: eng, turbo: trb, tires: tir, nitro: nit };
+
+    // 1. TIRES (Lv.1 -> Lv.5): Visibly widen wheel/tire profile & upgrade brake caliper metallic finish
+    const tireSteps = tir - 1; // 0..4
+    const tireWideScaleX = 1.0 + tireSteps * 0.075; // 1.0 -> 1.30
+    const tireOutwardShift = tireSteps * carWidth * 0.0095;
+
+    for (let i = 0; i < wheelRecords.length; i++) {
+      const rec = wheelRecords[i];
+      rec.spinPivot.scale.set(tireWideScaleX, 1.0, 1.0);
+    }
+    for (let i = 0; i < customRimSlots.length; i++) {
+      const slot = customRimSlots[i];
+      slot.steerGrp.position.x = slot.baseOuterX + slot.sideSign * tireOutwardShift;
+      slot.wideTireRing.visible = tir >= 2;
+      if (tir >= 2) {
+        const ringWidthScale = 0.85 + tireSteps * 0.24;
+        slot.wideTireRing.scale.set(ringWidthScale, 1.0 + tireSteps * 0.012, 1.0 + tireSteps * 0.012);
+      }
+    }
+
+    // Brake caliper metallic progression: Stock matte -> Anodized Red -> Crimson -> Forged Gold -> Carbon-Ceramic Gold-Titanium
+    const caliperPresets = [
+      { hex: 0x334155, metalness: 0.38, roughness: 0.56, clearcoat: 0.25 },
+      { hex: 0xdc2626, metalness: 0.68, roughness: 0.26, clearcoat: 0.78 },
+      { hex: 0xef4444, metalness: 0.80, roughness: 0.18, clearcoat: 0.90 },
+      { hex: 0xf59e0b, metalness: 0.90, roughness: 0.14, clearcoat: 0.95 },
+      { hex: 0xfde047, metalness: 0.96, roughness: 0.10, clearcoat: 1.0 },
+    ];
+    const cal = caliperPresets[tireSteps] || caliperPresets[0];
+    upgradeCaliperMat.color.setHex(cal.hex);
+    upgradeCaliperMat.metalness = cal.metalness;
+    upgradeCaliperMat.roughness = cal.roughness;
+    upgradeCaliperMat.clearcoat = cal.clearcoat;
+    upgradeCaliperMat.needsUpdate = true;
+    for (let i = 0; i < rotorMaterials.length; i++) {
+      const rm = rotorMaterials[i];
+      if (tir >= 2 && rm.color) {
+        rm.color.setHex(cal.hex);
+        rm.metalness = Math.max(rm.metalness ?? 0.5, cal.metalness);
+        rm.roughness = Math.min(rm.roughness ?? 0.4, cal.roughness);
+        rm.needsUpdate = true;
+      }
+    }
+
+    // 2. ENGINE & TURBO (Lv.1 -> Lv.5): Enlarge & polish twin exhaust tips into titanium/chrome + vent metallic sheen
+    const powerNorm = ((eng - 1) + (trb - 1)) / 8.0; // 0.0 .. 1.0
+    const tipRadiusScale = 1.0 + powerNorm * 0.44;
+    const tipLengthScale = 1.0 + powerNorm * 0.36;
+    for (let i = 0; i < exhaustTipGroups.length; i++) {
+      exhaustTipGroups[i].scale.set(tipRadiusScale, tipRadiusScale, tipLengthScale);
+    }
+
+    if (powerNorm < 0.25) {
+      exhaustBarrelMat.color.setHex(0x475569);
+      exhaustBarrelMat.metalness = 0.74;
+      exhaustBarrelMat.roughness = 0.38;
+      exhaustBarrelMat.iridescence = 0.0;
+      exhaustLipMat.color.setHex(0x64748b);
+      exhaustLipMat.iridescence = 0.0;
+    } else if (powerNorm < 0.62) {
+      // Polished stainless chrome
+      exhaustBarrelMat.color.setHex(0xcbd5e1);
+      exhaustBarrelMat.metalness = 0.92;
+      exhaustBarrelMat.roughness = 0.16;
+      exhaustBarrelMat.iridescence = 0.15;
+      exhaustLipMat.color.setHex(0xe2e8f0);
+      exhaustLipMat.iridescence = 0.35;
+    } else {
+      // Forged burnt-tip titanium
+      exhaustBarrelMat.color.setHex(0xe2e8f0);
+      exhaustBarrelMat.metalness = 0.96;
+      exhaustBarrelMat.roughness = 0.10;
+      exhaustBarrelMat.iridescence = 0.55;
+      exhaustLipMat.color.setHex(0x93c5fd);
+      exhaustLipMat.metalness = 0.98;
+      exhaustLipMat.roughness = 0.08;
+      exhaustLipMat.iridescence = 0.92;
+    }
+    exhaustBarrelMat.needsUpdate = true;
+    exhaustLipMat.needsUpdate = true;
+
+    // Subtle metallic sheen boost on hood vents & carbon aero trim
+    for (let i = 0; i < trimVentMaterials.length; i++) {
+      const tm = trimVentMaterials[i];
+      const baseM = tm.userData?.baseMetalness ?? 0.28;
+      const baseR = tm.userData?.baseRoughness ?? 0.44;
+      const baseEnv = tm.userData?.baseEnvMapIntensity ?? 0.72;
+      tm.metalness = Math.min(0.86, baseM + powerNorm * 0.36);
+      tm.roughness = Math.max(0.14, baseR - powerNorm * 0.16);
+      tm.envMapIntensity = baseEnv + powerNorm * 0.45;
+      tm.needsUpdate = true;
+    }
+
+    // 3. NITRO (Lv.1 -> Lv.5): Inner blue-cyan plasma glow inside twin exhaust tips
+    const nitroSteps = nit - 1; // 0..4
+    const showPlasma = nitroSteps > 0;
+    const plasmaScale = 0.72 + nitroSteps * 0.11;
+    nitroPlasmaGlowMat.opacity = showPlasma ? 0.36 + nitroSteps * 0.16 : 0.0;
+    nitroPlasmaCoreMat.opacity = showPlasma ? 0.28 + nitroSteps * 0.17 : 0.0;
+    nitroPlasmaGlowMat.color.setHex(nit >= 5 ? 0x38bdf8 : 0x00e5ff);
+    for (let i = 0; i < nitroGlowMeshes.length; i++) {
+      nitroGlowMeshes[i].visible = showPlasma;
+      nitroGlowMeshes[i].scale.setScalar(plasmaScale);
     }
   }
 
@@ -1050,6 +2042,9 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     spinWheels,
     steerFrontWheels,
     setPaint,
+    setRim,
+    setSpoiler,
+    setUpgrades,
     setBraking,
     dispose() {
       for (let i = 0; i < ownedGeometries.length; i++) {

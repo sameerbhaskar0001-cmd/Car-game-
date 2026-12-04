@@ -1105,6 +1105,9 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
     }
 
     // 2. Check 52 Tall Indestructible Rods (BarrierCylinder_*) & 11 Sawhorse Barriers (Barrier_*)
+    if (playerState && (playerState.propScrapeCooldown || 0) > 0) {
+      playerState.propScrapeCooldown = Math.max(0.0, playerState.propScrapeCooldown - safeDt);
+    }
     for (let i = 0; i < indestructibleProps.length; i++) {
       const p = indestructibleProps[i];
       if (p.cooldown > 0) {
@@ -1117,38 +1120,66 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       const distSq = dx * dx + dz * dz;
       const hitR = carRadius + p.radius;
       if (distSq <= hitR * hitR) {
-        p.cooldown = 0.65;
+        p.cooldown = 0.75;
         const dist = Math.max(1e-5, Math.sqrt(distSq));
         const nx = dx / dist;
         const nz = dz / dist;
 
-        // Compute lateral push direction relative to track right vector
+        // Always push INWARD toward track centerline when near either left or right boundary
+        // so left-side rods/barriers can NEVER pin or push the car further into the wall!
         const rightX = playerState.right ? playerState.right.x : 1;
         const rightZ = playerState.right ? playerState.right.z : 0;
-        const latPushSign = Math.sign(nx * rightX + nz * rightZ) || (playerState.lateralOffset >= 0 ? -1 : 1);
+        const currentLat = playerState.lateralOffset || 0;
+        const latPushSign =
+          Math.abs(currentLat) > 0.0035
+            ? currentLat >= 0
+              ? -1
+              : 1
+            : Math.sign(nx * rightX + nz * rightZ) || (currentLat >= 0 ? -1 : 1);
 
         // Forgiving Barrier Tangent Slide:
-        // Brushing a roadside barrier or pillar slides the car smoothly along the barrier tangent with sparks,
-        // minimal speed loss (10%–14%), and all 4 wheels locked to the road surface (zero dead-stops or upward bounce!).
+        // Global scrape cooldown prevents multi-rod speed compounding along a guardrail;
+        // limits speed reduction to 12%-14% max and NEVER drops below 72% of entry speed!
         const isBarrier = p.kind === 'barrier';
-        const speedRetention = isBarrier ? 0.87 : 0.89;
-        playerState.speed = Math.max(0.035, playerState.speed * speedRetention);
+        const curSpd = Math.abs(playerState.speed || 0);
+        const entrySpd =
+          (playerState.railScrapeGraceTimer || 0) > 0 && (playerState.railScrapeEntrySpeed || 0) > 0
+            ? Math.max(playerState.railScrapeEntrySpeed, curSpd)
+            : curSpd;
+        playerState.railScrapeEntrySpeed = entrySpd;
+        playerState.railScrapeGraceTimer = Math.max(playerState.railScrapeGraceTimer || 0, 1.15);
+
+        if ((playerState.propScrapeCooldown || 0) <= 0.0) {
+          playerState.propScrapeCooldown = 0.55;
+          const speedRetention = isBarrier ? 0.87 : 0.88;
+          const minScrapeSpeed = entrySpd * 0.72;
+          playerState.speed = Math.max(minScrapeSpeed, playerState.speed * speedRetention);
+          playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, isBarrier ? 0.22 : 0.18);
+          if (audioSynth && typeof audioSynth.playRailImpact === 'function') {
+            audioSynth.playRailImpact(0.60);
+          }
+        } else {
+          // Already sliding along a barrier sequence: maintain >= 72% of entry speed with zero extra penalty
+          playerState.speed = Math.max(playerState.speed, entrySpd * 0.72);
+        }
+
         if (!playerState.onRampSurface) {
           playerState.hopHeight = 0.0;
           playerState.hopVel = 0.0;
           playerState.isAirborne = false;
         }
-        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0018 : 0.0015);
-        playerState.lateralVel = latPushSign * (isBarrier ? 0.0055 : 0.0045);
-        playerState.knockbackLateralVel = latPushSign * (isBarrier ? 0.0032 : 0.0026);
+        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0014 : 0.0011);
+        if ((playerState.lateralVel || 0) * latPushSign < 0) {
+          playerState.lateralVel = latPushSign * 0.0022;
+        }
+        playerState.knockbackLateralVel = latPushSign * (isBarrier ? 0.0022 : 0.0018);
         playerState.headingYaw = THREE.MathUtils.lerp(
           playerState.headingYaw || 0.0,
           0.0,
-          0.65
+          0.72
         );
         playerState.velocityHeading = playerState.headingYaw;
-        playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, isBarrier ? 0.24 : 0.20);
-        playerState.carImpactTimer = Math.max(playerState.carImpactTimer || 0.0, 0.28);
+        playerState.carImpactTimer = Math.max(playerState.carImpactTimer || 0.0, 0.24);
 
         // Queue hot-metal spark burst at barrier contact point
         if (
@@ -1160,10 +1191,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           _hitNormScratch.set(nx, 0.35, nz).normalize();
           slot.pos.copy(_hitPosScratch);
           slot.normal.copy(_hitNormScratch);
-          slot.severity = 0.72;
-        }
-        if (audioSynth && typeof audioSynth.playRailImpact === 'function') {
-          audioSynth.playRailImpact(0.65);
+          slot.severity = 0.68;
         }
       }
     }

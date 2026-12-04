@@ -385,15 +385,174 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   upgradeSweepLight.position.set(0.0, 0.0095, 0.022);
   rootGroup.add(upgradeSweepLight);
 
+  // 3D Vertical/Angled Holographic Cyan-to-Gold Laser Scan Curtain sweeping across the car body
+  const holoCanvas = document.createElement('canvas');
+  holoCanvas.width = 256;
+  holoCanvas.height = 128;
+  const hCtx = holoCanvas.getContext('2d');
+  if (hCtx) {
+    hCtx.clearRect(0, 0, 256, 128);
+    const vGrad = hCtx.createLinearGradient(0, 0, 0, 128);
+    vGrad.addColorStop(0.0, 'rgba(0, 242, 254, 0.0)');
+    vGrad.addColorStop(0.18, 'rgba(0, 242, 254, 0.35)');
+    vGrad.addColorStop(0.50, 'rgba(255, 224, 96, 0.88)');
+    vGrad.addColorStop(0.82, 'rgba(0, 242, 254, 0.35)');
+    vGrad.addColorStop(1.0, 'rgba(0, 242, 254, 0.0)');
+    hCtx.fillStyle = vGrad;
+    hCtx.fillRect(0, 0, 256, 128);
+
+    // Subtle horizontal scanlines
+    hCtx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    for (let y = 12; y < 118; y += 8) {
+      hCtx.fillRect(0, y, 256, 2);
+    }
+
+    // Soft horizontal edge fade
+    hCtx.globalCompositeOperation = 'destination-in';
+    const xGrad = hCtx.createLinearGradient(0, 0, 256, 0);
+    xGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.0)');
+    xGrad.addColorStop(0.16, 'rgba(0, 0, 0, 1.0)');
+    xGrad.addColorStop(0.84, 'rgba(0, 0, 0, 1.0)');
+    xGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    hCtx.fillStyle = xGrad;
+    hCtx.fillRect(0, 0, 256, 128);
+    hCtx.globalCompositeOperation = 'source-over';
+  }
+  const holoTex = new THREE.CanvasTexture(holoCanvas);
+  const holoScanMat = new THREE.MeshBasicMaterial({
+    map: holoTex,
+    color: 0x00f2fe,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const holoScanMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.024, 0.0085), holoScanMat);
+  holoScanMesh.position.set(0.0, 0.0044, 0.020);
+  holoScanMesh.rotation.x = 0.24;
+  holoScanMesh.visible = false;
+  rootGroup.add(holoScanMesh);
+
+  // ---------------------------------------------------------------------------
+  // 6. SHOWROOM METALLIC SPARK BURST POOL (Erupts directly at upgraded car part!)
+  // ---------------------------------------------------------------------------
+  const sparkDotCanvas = document.createElement('canvas');
+  sparkDotCanvas.width = 64;
+  sparkDotCanvas.height = 64;
+  const sdCtx = sparkDotCanvas.getContext('2d');
+  if (sdCtx) {
+    const rGrad = sdCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    rGrad.addColorStop(0.24, 'rgba(255, 232, 148, 0.95)');
+    rGrad.addColorStop(0.55, 'rgba(255, 160, 42, 0.45)');
+    rGrad.addColorStop(1.0, 'rgba(255, 120, 10, 0.0)');
+    sdCtx.fillStyle = rGrad;
+    sdCtx.fillRect(0, 0, 64, 64);
+  }
+  const sparkDotTex = new THREE.CanvasTexture(sparkDotCanvas);
+
+  const SPARK_POOL_SIZE = 64;
+  const sparkPosArr = new Float32Array(SPARK_POOL_SIZE * 3);
+  const sparkColArr = new Float32Array(SPARK_POOL_SIZE * 3);
+  const sparkVel = Array.from({ length: SPARK_POOL_SIZE }, () => new THREE.Vector3());
+  const sparkLife = new Float32Array(SPARK_POOL_SIZE);
+  const sparkMaxLife = new Float32Array(SPARK_POOL_SIZE);
+  for (let i = 0; i < SPARK_POOL_SIZE; i++) {
+    sparkPosArr[i * 3 + 1] = -10.0;
+    sparkLife[i] = 0.0;
+    sparkMaxLife[i] = 0.5;
+  }
+
+  const showroomSparkGeo = new THREE.BufferGeometry();
+  showroomSparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPosArr, 3));
+  showroomSparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkColArr, 3));
+  const showroomSparkMat = new THREE.PointsMaterial({
+    size: 0.0022,
+    map: sparkDotTex,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+    toneMapped: false,
+  });
+  const showroomSparkPoints = new THREE.Points(showroomSparkGeo, showroomSparkMat);
+  showroomSparkPoints.frustumCulled = false;
+  showroomSparkPoints.visible = false;
+  rootGroup.add(showroomSparkPoints);
+
+  let hasActiveShowroomSparks = false;
+
+  function spawnShowroomSparks(originLocal, isMaxUpgraded = false) {
+    const ox = originLocal ? originLocal.x : 0.0;
+    const oy = originLocal ? originLocal.y : 0.0032;
+    const oz = originLocal ? originLocal.z : 0.0;
+
+    for (let i = 0; i < SPARK_POOL_SIZE; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const elev = (Math.random() * 0.78 + 0.15) * Math.PI * 0.5;
+      const spd = 0.014 + Math.random() * 0.030;
+      sparkPosArr[i * 3 + 0] = ox + (Math.random() - 0.5) * 0.0014;
+      sparkPosArr[i * 3 + 1] = oy + (Math.random() - 0.5) * 0.0010;
+      sparkPosArr[i * 3 + 2] = oz + (Math.random() - 0.5) * 0.0014;
+
+      sparkVel[i].set(
+        Math.cos(theta) * Math.cos(elev) * spd,
+        Math.sin(elev) * spd * 1.15,
+        Math.sin(theta) * Math.cos(elev) * spd
+      );
+      sparkMaxLife[i] = 0.42 + Math.random() * 0.44;
+      sparkLife[i] = sparkMaxLife[i];
+
+      // Crisp metallic gold/amber sparks with cyan plasma streaks
+      const isCyanSpark = !isMaxUpgraded && i % 4 === 0;
+      if (isCyanSpark) {
+        sparkColArr[i * 3 + 0] = 0.25;
+        sparkColArr[i * 3 + 1] = 0.95;
+        sparkColArr[i * 3 + 2] = 1.0;
+      } else {
+        sparkColArr[i * 3 + 0] = 1.0;
+        sparkColArr[i * 3 + 1] = isMaxUpgraded ? 0.85 : 0.62 + Math.random() * 0.30;
+        sparkColArr[i * 3 + 2] = isMaxUpgraded ? 0.28 : 0.12 + Math.random() * 0.22;
+      }
+    }
+    showroomSparkGeo.attributes.position.needsUpdate = true;
+    showroomSparkGeo.attributes.color.needsUpdate = true;
+    showroomSparkPoints.visible = true;
+    hasActiveShowroomSparks = true;
+  }
+
+  // Dedicated high-output overhead spotlight flash for the Car Unlock Ceremony
+  const unlockSpotlightFlash = new THREE.PointLight(0xfff4d6, 0.0, 0.14, 1.35);
+  unlockSpotlightFlash.position.set(0.0, 0.022, 0.006);
+  rootGroup.add(unlockSpotlightFlash);
+
   let sweepActiveTimer = 0.0;
   const SWEEP_DURATION = 0.85;
   let sweepGoldFocus = false;
+
+  let unlockCeremonyTimer = 0.0;
+  const UNLOCK_CEREMONY_DURATION = 1.55;
   let prevElapsedTime = 0.0;
 
-  function triggerUpgradeSweep(isMaxUpgraded = false) {
+  function triggerUpgradeSweep(isMaxUpgraded = false, sparkOriginLocal = null) {
     sweepActiveTimer = SWEEP_DURATION;
     sweepGoldFocus = Boolean(isMaxUpgraded);
     sweepFloorMesh.visible = true;
+    holoScanMesh.visible = true;
+    spawnShowroomSparks(sparkOriginLocal, Boolean(isMaxUpgraded));
+  }
+
+  function triggerUnlockCeremony() {
+    unlockCeremonyTimer = UNLOCK_CEREMONY_DURATION;
+    sweepActiveTimer = SWEEP_DURATION;
+    sweepGoldFocus = true;
+    sweepFloorMesh.visible = true;
+    holoScanMesh.visible = true;
+    spawnShowroomSparks({ x: 0.0, y: 0.0038, z: 0.0 }, true);
   }
 
   function update(elapsedTime) {
@@ -402,32 +561,112 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
 
     const redPulse = 0.96 + 0.04 * Math.sin(elapsedTime * 1.6);
     const cyanPulse = 0.96 + 0.04 * Math.cos(elapsedTime * 1.5);
-    redHaloMat.opacity = 0.70 * redPulse;
-    cyanHaloMat.opacity = 0.70 * cyanPulse;
+    let redHaloOpacity = 0.70 * redPulse;
+    let cyanHaloOpacity = 0.70 * cyanPulse;
+    let redLightIntensity = 0.42;
+    let cyanLightIntensity = 0.44;
+    let overheadIntensity = 0.16;
+    let haloScaleX = 1.0;
+
+    if (unlockCeremonyTimer > 0) {
+      unlockCeremonyTimer = Math.max(0.0, unlockCeremonyTimer - dt);
+      const t = 1.0 - unlockCeremonyTimer / UNLOCK_CEREMONY_DURATION; // 0 -> 1
+
+      // Crisp dramatic spotlight flash peaking rapidly then smoothly decaying
+      const spotFlashEnv =
+        t < 0.14
+          ? t / 0.14
+          : Math.pow(Math.max(0, 1.0 - (t - 0.14) / 0.86), 1.65);
+      unlockSpotlightFlash.intensity = spotFlashEnv * 2.6;
+      overheadIntensity = 0.16 + spotFlashEnv * 0.95;
+
+      // Rhythmic 3-beat neon bar pulse across both Crimson Red and Electric Cyan tubes
+      const neonWave = Math.abs(Math.sin(t * Math.PI * 3.0)) * (1.0 - t * 0.45);
+      redHaloOpacity = Math.min(1.0, 0.72 + neonWave * 0.48);
+      cyanHaloOpacity = Math.min(1.0, 0.72 + neonWave * 0.48);
+      redLightIntensity = 0.42 + neonWave * 1.15;
+      cyanLightIntensity = 0.44 + neonWave * 1.2;
+      haloScaleX = 1.0 + neonWave * 0.65;
+
+      if (unlockCeremonyTimer <= 0.0) {
+        unlockSpotlightFlash.intensity = 0.0;
+      }
+    }
+
+    redHaloMat.opacity = redHaloOpacity;
+    cyanHaloMat.opacity = cyanHaloOpacity;
+    leftBarHalo.scale.x = haloScaleX;
+    rightBarHalo.scale.x = haloScaleX;
+    leftRedNeonLight.intensity = redLightIntensity;
+    rightCyanNeonLight.intensity = cyanLightIntensity;
+    overheadSoftboxLight.intensity = overheadIntensity;
 
     if (sweepActiveTimer > 0) {
       sweepActiveTimer = Math.max(0.0, sweepActiveTimer - dt);
       const progress = 1.0 - sweepActiveTimer / SWEEP_DURATION; // 0 -> 1
       const env = Math.sin(progress * Math.PI);
-      const sweepZ = THREE.MathUtils.lerp(0.024, -0.024, progress);
+      const sweepZ = THREE.MathUtils.lerp(0.022, -0.022, progress);
       const sweepX = THREE.MathUtils.lerp(-0.014, 0.014, progress);
+      const sweepColorHex = sweepGoldFocus || progress > 0.45 ? 0xffd54a : 0x00f2fe;
 
       sweepFloorMesh.position.set(sweepX * 0.45, 0.00018, sweepZ);
       sweepFloorMat.opacity = env * (sweepGoldFocus ? 0.95 : 0.82);
-      sweepFloorMat.color.setHex(
-        sweepGoldFocus || progress > 0.45 ? 0xffd54a : 0x00f2fe
-      );
+      sweepFloorMat.color.setHex(sweepColorHex);
+
+      // Holographic scan plane sweeps right through the 3D car body
+      holoScanMesh.position.set(0.0, 0.0044, sweepZ * 0.72);
+      holoScanMat.opacity = env * (sweepGoldFocus ? 0.88 : 0.76);
+      holoScanMat.color.setHex(sweepColorHex);
 
       upgradeSweepLight.position.set(sweepX, 0.0088, sweepZ);
-      upgradeSweepLight.color.setHex(
-        sweepGoldFocus || progress > 0.48 ? 0xffc838 : 0x00f2fe
-      );
+      upgradeSweepLight.color.setHex(sweepColorHex);
       upgradeSweepLight.intensity = env * (sweepGoldFocus ? 1.55 : 1.25);
 
       if (sweepActiveTimer <= 0.0) {
         sweepFloorMesh.visible = false;
         sweepFloorMat.opacity = 0.0;
+        holoScanMesh.visible = false;
+        holoScanMat.opacity = 0.0;
         upgradeSweepLight.intensity = 0.0;
+      }
+    }
+
+    if (hasActiveShowroomSparks) {
+      let stillAlive = false;
+      for (let i = 0; i < SPARK_POOL_SIZE; i++) {
+        if (sparkLife[i] > 0) {
+          stillAlive = true;
+          sparkLife[i] = Math.max(0, sparkLife[i] - dt);
+          const ratio = sparkLife[i] / sparkMaxLife[i];
+
+          sparkVel[i].y -= 0.068 * dt; // subtle gravity
+          sparkVel[i].multiplyScalar(Math.max(0.85, 1.0 - 2.1 * dt));
+
+          let nx = sparkPosArr[i * 3 + 0] + sparkVel[i].x * dt;
+          let ny = sparkPosArr[i * 3 + 1] + sparkVel[i].y * dt;
+          let nz = sparkPosArr[i * 3 + 2] + sparkVel[i].z * dt;
+          if (ny < 0.00025) {
+            ny = 0.00025;
+            sparkVel[i].y = Math.abs(sparkVel[i].y) * 0.42;
+          }
+          sparkPosArr[i * 3 + 0] = nx;
+          sparkPosArr[i * 3 + 1] = ny;
+          sparkPosArr[i * 3 + 2] = nz;
+
+          // Fade brightness smoothly as spark cools
+          const fade = Math.min(1.0, ratio * 1.45);
+          sparkColArr[i * 3 + 0] *= 0.96 + 0.04 * fade;
+          sparkColArr[i * 3 + 1] *= 0.94 + 0.06 * fade;
+          sparkColArr[i * 3 + 2] *= 0.92 + 0.08 * fade;
+        } else {
+          sparkPosArr[i * 3 + 1] = -10.0;
+        }
+      }
+      showroomSparkGeo.attributes.position.needsUpdate = true;
+      showroomSparkGeo.attributes.color.needsUpdate = true;
+      if (!stillAlive) {
+        hasActiveShowroomSparks = false;
+        showroomSparkPoints.visible = false;
       }
     }
   }
@@ -436,5 +675,6 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     rootGroup,
     update,
     triggerUpgradeSweep,
+    triggerUnlockCeremony,
   };
 }

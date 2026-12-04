@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import {
+  AppSettings,
   BODY_KITS,
   BodyKitId,
   BodyKitSpec,
   CarUpgradeLevels,
   DAILY_STREAK_REWARDS,
+  DEFAULT_APP_SETTINGS,
   DEFAULT_CAREER_STATE,
   DEFAULT_CAR_UPGRADES,
   DailyStreakState,
@@ -15,16 +17,20 @@ import {
   MapId,
   MapSpec,
   MissionSpec,
+  PAINT_OPTIONS,
   PlayerCareerState,
   RACE_MODES,
+  RIM_OPTIONS,
   RaceFinishResult,
   RaceModeId,
   RaceTelemetry,
   RimId,
+  SPOILER_OPTIONS,
   SpoilerId,
   TheRaceEngineBridge,
   UpgradePartKey,
   WeatherMode,
+  findPaintSpec,
   getDriverLevelInfo,
   getEffectiveCarPerformance,
   getNextRotatedMapId,
@@ -36,7 +42,7 @@ import {
 } from './types/game';
 import { SplashScreen } from './components/SplashScreen';
 import { MainMenu } from './components/MainMenu';
-import { EventsScreen } from './components/EventsScreen';
+import { EventsScreen, EIGHTEEN_TRACKS, TrackTestEntry } from './components/EventsScreen';
 import { GarageScreen } from './components/GarageScreen';
 import { MissionsScreen } from './components/MissionsScreen';
 import { RaceHUD } from './components/RaceHUD';
@@ -49,14 +55,20 @@ const STORAGE_KIT_KEY = 'the_race_3d_equipped_kit_v1';
 const STORAGE_RIM_KEY = 'the_race_3d_equipped_rim_v1';
 const STORAGE_SPOILER_KEY = 'the_race_3d_equipped_spoiler_v1';
 const STORAGE_PAINT_KEY = 'the_race_3d_equipped_paint_v1';
-const STORAGE_UNLOCKED_KEY = 'the_race_3d_unlocked_kits_v1';
+const STORAGE_PAINT_ID_KEY = 'the_race_3d_equipped_paint_id_v1';
+const STORAGE_UNLOCKED_PAINTS_KEY = 'the_race_3d_unlocked_paints_v1';
+const STORAGE_UNLOCKED_RIMS_KEY = 'the_race_3d_unlocked_rims_v1';
+const STORAGE_UNLOCKED_SPOILERS_KEY = 'the_race_3d_unlocked_spoilers_v1';
+const STORAGE_UNLOCKED_KEY = 'the_race_3d_unlocked_kits_v2';
 const STORAGE_MAP_KEY = 'the_race_3d_selected_map_v1';
+const STORAGE_TRACK_ID_KEY = 'the_race_3d_selected_track_v1';
 const STORAGE_MODE_KEY = 'the_race_3d_selected_mode_v1';
 const STORAGE_AUTO_ROTATE_KEY = 'the_race_3d_auto_rotate_v1';
 const STORAGE_WEATHER_KEY = 'the_race_3d_weather_v1';
 const STORAGE_UPGRADES_KEY = 'the_race_3d_car_upgrades_v1';
 const STORAGE_CAREER_KEY = 'the_race_3d_career_v1';
 const STORAGE_DAILY_STREAK_KEY = 'the_race_3d_daily_streak_v1';
+const STORAGE_APP_SETTINGS_KEY = 'chase_master_settings_v1';
 
 const DEFAULT_COINS = 25000;
 
@@ -115,6 +127,59 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState>('SPLASH');
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
 
+  // Persistent Full-Screen Settings State
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_APP_SETTINGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            controlMode: parsed.controlMode === 'tilt' ? 'tilt' : 'touch',
+            autoAccelerate:
+              typeof parsed.autoAccelerate === 'boolean'
+                ? parsed.autoAccelerate
+                : DEFAULT_APP_SETTINGS.autoAccelerate,
+            steeringSensitivity:
+              typeof parsed.steeringSensitivity === 'number'
+                ? Math.min(150, Math.max(50, Math.round(parsed.steeringSensitivity)))
+                : DEFAULT_APP_SETTINGS.steeringSensitivity,
+            frameRateLimit: parsed.frameRateLimit === 120 ? 120 : 60,
+            graphicsQuality:
+              parsed.graphicsQuality === 'low' ||
+              parsed.graphicsQuality === 'medium' ||
+              parsed.graphicsQuality === 'high'
+                ? parsed.graphicsQuality
+                : DEFAULT_APP_SETTINGS.graphicsQuality,
+            speedLinesAndShake:
+              typeof parsed.speedLinesAndShake === 'boolean'
+                ? parsed.speedLinesAndShake
+                : DEFAULT_APP_SETTINGS.speedLinesAndShake,
+            engineRaceSfxVolume:
+              typeof parsed.engineRaceSfxVolume === 'number'
+                ? Math.min(100, Math.max(0, Math.round(parsed.engineRaceSfxVolume)))
+                : DEFAULT_APP_SETTINGS.engineRaceSfxVolume,
+            uiGarageSfxVolume:
+              typeof parsed.uiGarageSfxVolume === 'number'
+                ? Math.min(100, Math.max(0, Math.round(parsed.uiGarageSfxVolume)))
+                : DEFAULT_APP_SETTINGS.uiGarageSfxVolume,
+            muteAll:
+              typeof parsed.muteAll === 'boolean'
+                ? parsed.muteAll
+                : DEFAULT_APP_SETTINGS.muteAll,
+            hapticVibration:
+              typeof parsed.hapticVibration === 'boolean'
+                ? parsed.hapticVibration
+                : DEFAULT_APP_SETTINGS.hapticVibration,
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_APP_SETTINGS;
+  });
+
   // Persistent Player Coins (Default 25,000 + one-time v2 economy migration for legacy small saves)
   const [coins, setCoins] = useState<number>(() => {
     try {
@@ -139,32 +204,22 @@ export default function App() {
     return DEFAULT_COINS;
   });
 
-  // Persistent Unlocked Kits (pure AAA supercar roster)
+  // Persistent Unlocked Kits — only the starter car (APEX GT / scion_gt) is unlocked initially
   const [unlockedKits, setUnlockedKits] = useState<BodyKitId[]>(() => {
-    const baseFreeKits: BodyKitId[] = [
-      'v12_goblin',
-      'apex_g82',
-      'solstice_ie',
-      'valkyr_aero',
-      'razor_f82',
-      'ferrari',
-      'silver_arrow',
-      'lemans_proto',
-      'scion_gt',
-    ];
+    const starterKits: BodyKitId[] = ['scion_gt'];
     try {
       const saved = window.localStorage.getItem(STORAGE_UNLOCKED_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
           const mapped = parsed.map((id) => normalizeCarId(id));
-          return Array.from(new Set([...baseFreeKits, ...mapped]));
+          return Array.from(new Set([...starterKits, ...mapped]));
         }
       }
     } catch {
       // ignore
     }
-    return baseFreeKits;
+    return starterKits;
   });
 
   // Persistent Car Performance Upgrades (per BodyKitId)
@@ -238,18 +293,16 @@ export default function App() {
   // Persistent Day 1–7 Daily Login Streak
   const [dailyStreak, setDailyStreak] = useState<DailyStreakState>(() => loadDailyStreakState());
 
-  // Persistent Equipped Body Kit (defaults to featured 'scion_gt' APEX GT-86 'KAIJU' hero car)
+  // Persistent Equipped Body Kit (defaults to starter 'scion_gt' APEX GT and guarantees it is unlocked)
   const [equippedKitId, setEquippedKitId] = useState<BodyKitId>(() => {
     try {
-      const migrated = window.localStorage.getItem('the_race_3d_kaiju_hero_react_v1');
-      if (!migrated) {
-        window.localStorage.setItem('the_race_3d_kaiju_hero_react_v1', '1');
-        window.localStorage.setItem(STORAGE_KIT_KEY, 'scion_gt');
-        window.localStorage.removeItem(STORAGE_PAINT_KEY);
-        return 'scion_gt';
-      }
       const saved = window.localStorage.getItem(STORAGE_KIT_KEY) as BodyKitId | null;
-      return saved ? normalizeCarId(saved) : 'scion_gt';
+      if (saved) {
+        const normalized = normalizeCarId(saved);
+        if (unlockedKits.includes(normalized)) {
+          return normalized;
+        }
+      }
     } catch {
       // ignore
     }
@@ -264,29 +317,89 @@ export default function App() {
     carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES
   );
 
-  // Persistent Equipped Rim, Spoiler & Paint
-  const [equippedRimId, setEquippedRimId] = useState<RimId>(() => {
+  // Persistent Unlocked Custom Paints, Rims & Spoilers (Factory Paint, Stock 6-Spoke rim0 & Stock Deck spoiler0 are free!)
+  const [unlockedPaints, setUnlockedPaints] = useState<string[]>(() => {
     try {
-      const saved = window.localStorage.getItem(STORAGE_RIM_KEY) as RimId | null;
-      if (saved) return saved;
+      const saved = window.localStorage.getItem(STORAGE_UNLOCKED_PAINTS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === 'string');
+      }
     } catch {
       // ignore
     }
-    return equippedKit.defaultRimId;
+    return [];
+  });
+
+  const [unlockedRims, setUnlockedRims] = useState<RimId[]>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_UNLOCKED_RIMS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return Array.from(new Set<RimId>(['rim0', ...(parsed as RimId[])]));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return ['rim0'];
+  });
+
+  const [unlockedSpoilers, setUnlockedSpoilers] = useState<SpoilerId[]>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_UNLOCKED_SPOILERS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return Array.from(new Set<SpoilerId>(['spoiler0', ...(parsed as SpoilerId[])]));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return ['spoiler0'];
+  });
+
+  // Persistent Equipped Rim, Spoiler & Paint (with exact finish ID)
+  const [equippedRimId, setEquippedRimId] = useState<RimId>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_RIM_KEY) as RimId | null;
+      if (saved && unlockedRims.includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return 'rim0';
   });
 
   const [equippedSpoilerId, setEquippedSpoilerId] = useState<SpoilerId>(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_SPOILER_KEY) as SpoilerId | null;
-      if (saved) return saved;
+      if (saved && unlockedSpoilers.includes(saved)) return saved;
     } catch {
       // ignore
     }
-    return equippedKit.defaultSpoilerId;
+    return 'spoiler0';
+  });
+
+  const [equippedPaintId, setEquippedPaintId] = useState<string | null>(() => {
+    try {
+      const savedId = window.localStorage.getItem(STORAGE_PAINT_ID_KEY);
+      if (savedId && findPaintSpec(savedId)) return savedId;
+      const savedHex = window.localStorage.getItem(STORAGE_PAINT_KEY);
+      const match = findPaintSpec(savedHex);
+      if (match) return match.id;
+    } catch {
+      // ignore
+    }
+    return null;
   });
 
   const [equippedPaintHex, setEquippedPaintHex] = useState<string | null>(() => {
     try {
+      const savedId = window.localStorage.getItem(STORAGE_PAINT_ID_KEY);
+      const specById = findPaintSpec(savedId);
+      if (specById) return specById.hex;
       const saved = window.localStorage.getItem(STORAGE_PAINT_KEY);
       if (saved && saved.startsWith('#')) return saved;
     } catch {
@@ -295,15 +408,36 @@ export default function App() {
     return null;
   });
 
-  // Persistent Selected Circuit Map ('coast' | 'city' | 'canyon')
+  // Persistent Selected Circuit Map ('coast' | 'city' | 'canyon' | 'drift' | 'desert' | 'forest')
   const [selectedMapId, setSelectedMapId] = useState<MapId>(() => {
     try {
+      const savedTrack = window.localStorage.getItem(STORAGE_TRACK_ID_KEY);
+      if (savedTrack) {
+        const entry = EIGHTEEN_TRACKS.find((t) => t.id === savedTrack);
+        if (entry) return entry.mapId;
+      }
       const saved = window.localStorage.getItem(STORAGE_MAP_KEY);
       return normalizeMapId(saved);
     } catch {
       // ignore
     }
     return 'coast';
+  });
+
+  // Persistent Exact Track Entry ID from the 18-track selector (syncs Lobby card name + season/timeOfDay)
+  const [selectedTrackId, setSelectedTrackId] = useState<string>(() => {
+    try {
+      const savedTrack = window.localStorage.getItem(STORAGE_TRACK_ID_KEY);
+      if (savedTrack && EIGHTEEN_TRACKS.some((t) => t.id === savedTrack)) {
+        return savedTrack;
+      }
+      const savedMap = normalizeMapId(window.localStorage.getItem(STORAGE_MAP_KEY));
+      const match = EIGHTEEN_TRACKS.find((t) => t.mapId === savedMap);
+      if (match) return match.id;
+    } catch {
+      // ignore
+    }
+    return EIGHTEEN_TRACKS[0].id;
   });
 
   // Persistent Selected Race Mode
@@ -344,6 +478,10 @@ export default function App() {
 
   const activeMapSpec: MapSpec =
     MAP_SPECS.find((m) => m.id === selectedMapId) || MAP_SPECS[0];
+  const activeTrackEntry: TrackTestEntry =
+    EIGHTEEN_TRACKS.find((t) => t.id === selectedTrackId) ||
+    EIGHTEEN_TRACKS.find((t) => t.mapId === selectedMapId) ||
+    EIGHTEEN_TRACKS[0];
 
   const driverLevel = getDriverLevelInfo(career.xp);
   const claimableMissionsCount = MISSIONS_LIST.filter((m) => {
@@ -417,6 +555,17 @@ export default function App() {
     }
   }, [career]);
 
+  // Persist unlocked paints, rims, spoilers
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_UNLOCKED_PAINTS_KEY, JSON.stringify(unlockedPaints));
+      window.localStorage.setItem(STORAGE_UNLOCKED_RIMS_KEY, JSON.stringify(unlockedRims));
+      window.localStorage.setItem(STORAGE_UNLOCKED_SPOILERS_KEY, JSON.stringify(unlockedSpoilers));
+    } catch {
+      // ignore
+    }
+  }, [unlockedPaints, unlockedRims, unlockedSpoilers]);
+
   // Persist equipped kit, rim, spoiler, and paint
   useEffect(() => {
     try {
@@ -428,41 +577,29 @@ export default function App() {
       } else {
         window.localStorage.removeItem(STORAGE_PAINT_KEY);
       }
+      if (equippedPaintId) {
+        window.localStorage.setItem(STORAGE_PAINT_ID_KEY, equippedPaintId);
+      } else {
+        window.localStorage.removeItem(STORAGE_PAINT_ID_KEY);
+      }
     } catch {
       // ignore
     }
-  }, [equippedKitId, equippedRimId, equippedSpoilerId, equippedPaintHex]);
+  }, [equippedKitId, equippedRimId, equippedSpoilerId, equippedPaintHex, equippedPaintId]);
 
   const getEngine = useCallback((): TheRaceEngineBridge | undefined => {
     return window.__theRaceEngine;
   }, []);
 
-  // Persist selected map and synchronize 3D engine map
+  // Persist selected map & track entry without triggering heavy 3D world rebuilds while browsing UI menus
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_MAP_KEY, selectedMapId);
+      window.localStorage.setItem(STORAGE_TRACK_ID_KEY, selectedTrackId);
     } catch {
       // ignore
     }
-
-    const syncMap = () => {
-      const engine = getEngine();
-      if (!engine || !engine.setMap) return false;
-      if (engine.getMap?.() !== selectedMapId) {
-        engine.setMap(selectedMapId);
-      }
-      return true;
-    };
-
-    if (!syncMap()) {
-      const interval = window.setInterval(() => {
-        if (syncMap()) {
-          window.clearInterval(interval);
-        }
-      }, 100);
-      return () => window.clearInterval(interval);
-    }
-  }, [selectedMapId, getEngine]);
+  }, [selectedMapId, selectedTrackId]);
 
   // Persist selected race mode
   useEffect(() => {
@@ -542,19 +679,86 @@ export default function App() {
     }
   }, [gameState, getEngine]);
 
+  // Pause background 3D render loop while Full-Screen Settings is open for crisp 60-120 FPS UI
+  useEffect(() => {
+    const syncPause = () => {
+      const engine = getEngine();
+      if (!engine || !engine.setPaused) return false;
+      engine.setPaused(settingsOpen);
+      return true;
+    };
+
+    if (!syncPause()) {
+      const interval = window.setInterval(() => {
+        if (syncPause()) {
+          window.clearInterval(interval);
+        }
+      }, 80);
+      return () => window.clearInterval(interval);
+    }
+  }, [settingsOpen, getEngine]);
+
+  // Persist AppSettings in localStorage and sync live with 3D Engine
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_APP_SETTINGS_KEY, JSON.stringify(appSettings));
+    } catch {
+      // ignore storage error
+    }
+    window.__theRaceHapticsEnabled = appSettings.hapticVibration;
+
+    const syncSettingsToEngine = () => {
+      const engine = getEngine();
+      if (!engine) return false;
+      engine.setAutoGas?.(appSettings.autoAccelerate);
+      engine.setSteeringSensitivity?.(appSettings.steeringSensitivity / 100);
+      if (appSettings.controlMode !== 'tilt') {
+        engine.setAnalogSteer?.(null);
+      }
+      engine.setFrameRateLimit?.(appSettings.frameRateLimit);
+      engine.setGraphicsQuality?.(appSettings.graphicsQuality);
+      engine.setSpeedLinesAndShake?.(appSettings.speedLinesAndShake);
+      engine.setHapticsEnabled?.(appSettings.hapticVibration);
+      engine.setAudioVolumes?.({
+        engineRaceSfx: appSettings.engineRaceSfxVolume,
+        uiGarageSfx: appSettings.uiGarageSfxVolume,
+        muted: appSettings.muteAll,
+      });
+      return true;
+    };
+
+    if (!syncSettingsToEngine()) {
+      const interval = window.setInterval(() => {
+        if (syncSettingsToEngine()) {
+          window.clearInterval(interval);
+        }
+      }, 100);
+      return () => window.clearInterval(interval);
+    }
+  }, [appSettings, getEngine]);
+
+  const handleUpdateSettings = useCallback((partial: Partial<AppSettings>) => {
+    setAppSettings((prev) => ({ ...prev, ...partial }));
+  }, []);
+
+  const handleResetSettings = useCallback(() => {
+    setAppSettings(DEFAULT_APP_SETTINGS);
+  }, []);
+
   // Synchronize Equipped Car Kit / Upgraded Physics / Visual Parts
   useEffect(() => {
     const syncKit = () => {
       const engine = getEngine();
       if (!engine) return false;
-      const perf = getEffectiveCarPerformance(
-        equippedKit,
-        carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES
-      );
+      const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
+      const perf = getEffectiveCarPerformance(equippedKit, activeLvls);
+      const paintFinish = findPaintSpec(equippedPaintId || equippedPaintHex);
       engine.setBodyKit(equippedKit.id, perf.physics, {
         rimId: equippedRimId,
         spoilerId: equippedSpoilerId,
         paintHex: equippedPaintHex,
+        paintFinish,
+        upgradeLevels: activeLvls,
       });
       return true;
     };
@@ -572,6 +776,7 @@ export default function App() {
     equippedRimId,
     equippedSpoilerId,
     equippedPaintHex,
+    equippedPaintId,
     carUpgradesMap,
     getEngine,
   ]);
@@ -766,6 +971,10 @@ export default function App() {
         if (autoRotateMapsRef.current) {
           const nextMapId = getNextRotatedMapId(completedMapId);
           setSelectedMapId(nextMapId);
+          const nextTrack = EIGHTEEN_TRACKS.find((t) => t.mapId === nextMapId);
+          if (nextTrack) {
+            setSelectedTrackId(nextTrack.id);
+          }
           weatherSeedRef.current += 1;
           setWeatherMode(pickAutoWeatherForMap(nextMapId, weatherSeedRef.current));
         }
@@ -814,14 +1023,14 @@ export default function App() {
         const engine = getEngine();
         if (engine) {
           engine.clearTouchControls();
-          const perf = getEffectiveCarPerformance(
-            equippedKit,
-            carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES
-          );
+          const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
+          const perf = getEffectiveCarPerformance(equippedKit, activeLvls);
           engine.setBodyKit(equippedKit.id, perf.physics, {
             rimId: equippedRimId,
             spoilerId: equippedSpoilerId,
             paintHex: equippedPaintHex,
+            paintFinish: findPaintSpec(equippedPaintId || equippedPaintHex),
+            upgradeLevels: activeLvls,
           });
         }
         setGameState('MENU');
@@ -856,6 +1065,7 @@ export default function App() {
     equippedRimId,
     equippedSpoilerId,
     equippedPaintHex,
+    equippedPaintId,
     carUpgradesMap,
     getEngine,
   ]);
@@ -905,24 +1115,41 @@ export default function App() {
     (mapId: MapId) => {
       const normalized = normalizeMapId(mapId);
       setSelectedMapId(normalized);
+      const match = EIGHTEEN_TRACKS.find((t) => t.mapId === normalized);
+      if (match) {
+        setSelectedTrackId(match.id);
+      }
       weatherSeedRef.current += 1;
       const engine = getEngine();
       if (engine) {
         engine.playUiClick('click');
-        if (engine.getMap?.() !== normalized) {
-          engine.setMap?.(normalized);
-        }
       }
-      const activeSeason = engine?.getSeason?.();
       const autoWeather = pickAutoWeatherForMap(
         normalized,
         weatherSeedRef.current,
-        activeSeason
+        match?.season
       );
       setWeatherMode(autoWeather);
+    },
+    [getEngine]
+  );
+
+  const handleSelectTrackEntry = useCallback(
+    (entry: TrackTestEntry) => {
+      const normalized = normalizeMapId(entry.mapId);
+      setSelectedTrackId(entry.id);
+      setSelectedMapId(normalized);
+      weatherSeedRef.current += 1;
+      const engine = getEngine();
       if (engine) {
-        engine.setWeather?.(autoWeather);
+        engine.playUiClick('click');
       }
+      const autoWeather = pickAutoWeatherForMap(
+        normalized,
+        weatherSeedRef.current,
+        entry.season
+      );
+      setWeatherMode(autoWeather);
     },
     [getEngine]
   );
@@ -945,18 +1172,32 @@ export default function App() {
   }, [getEngine]);
 
   const handleStartRace = useCallback(
-    (overrideMapId?: MapId) => {
+    (overrideMapId?: MapId, overrideTrackEntry?: TrackTestEntry) => {
       requestLandscapeMode();
       const engine = getEngine();
-      const targetMapId = normalizeMapId(overrideMapId ?? selectedMapId);
+      const targetEntry =
+        overrideTrackEntry ||
+        (overrideMapId
+          ? EIGHTEEN_TRACKS.find((t) => t.mapId === normalizeMapId(overrideMapId)) || activeTrackEntry
+          : activeTrackEntry);
+      const targetMapId = normalizeMapId(overrideMapId ?? targetEntry.mapId ?? selectedMapId);
       if (targetMapId !== selectedMapId) {
         setSelectedMapId(targetMapId);
       }
-      if (engine && engine.getMap?.() !== targetMapId) {
-        engine.setMap?.(targetMapId);
+      if (targetEntry && targetEntry.id !== selectedTrackId) {
+        setSelectedTrackId(targetEntry.id);
+      }
+      if (engine) {
+        if (engine.getMap?.() !== targetMapId) {
+          engine.setMap?.(targetMapId);
+        }
+        if (targetEntry) {
+          engine.setSeason?.(targetEntry.season);
+          engine.setTimeOfDay?.(targetEntry.timeOfDay);
+        }
       }
       weatherSeedRef.current += 1;
-      const activeSeason = engine?.getSeason?.();
+      const activeSeason = targetEntry?.season || engine?.getSeason?.();
       const autoWeather = pickAutoWeatherForMap(
         targetMapId,
         weatherSeedRef.current,
@@ -989,7 +1230,7 @@ export default function App() {
       }
       setGameState('RACE');
     },
-    [getEngine, selectedMapId, selectedModeId, requestLandscapeMode]
+    [getEngine, selectedMapId, selectedTrackId, activeTrackEntry, selectedModeId, requestLandscapeMode]
   );
 
   const handleOpenEvents = useCallback(() => {
@@ -1012,19 +1253,22 @@ export default function App() {
       kit: BodyKitSpec,
       rimId: RimId,
       spoilerId: SpoilerId,
-      paintHex?: string | null
+      paintHex?: string | null,
+      paintId?: string | null
     ) => {
       const engine = getEngine();
       if (engine) {
-        const perf = getEffectiveCarPerformance(
-          kit,
-          carUpgradesMap[kit.id] || DEFAULT_CAR_UPGRADES
-        );
+        const activeLvls = carUpgradesMap[kit.id] || DEFAULT_CAR_UPGRADES;
+        const perf = getEffectiveCarPerformance(kit, activeLvls);
+        const resolvedPaintHex = paintHex !== undefined ? paintHex : null;
+        const paintFinish = resolvedPaintHex ? findPaintSpec(paintId || resolvedPaintHex) : null;
         engine.playUiClick('click');
         engine.setBodyKit(kit.id, perf.physics, {
           rimId,
           spoilerId,
-          paintHex: paintHex !== undefined ? paintHex : null,
+          paintHex: resolvedPaintHex,
+          paintFinish,
+          upgradeLevels: activeLvls,
         });
         engine.playCarRevPreview?.(kit.id);
       }
@@ -1037,42 +1281,125 @@ export default function App() {
       kit: BodyKitSpec,
       rimId: RimId,
       spoilerId: SpoilerId,
-      paintHex?: string | null
-    ) => {
+      paintHex?: string | null,
+      paintId?: string | null
+    ): { ok: boolean; unlocked?: boolean; viaCareerLevel?: boolean; error?: string } => {
       const engine = getEngine();
       let justUnlockedCar = false;
+      let viaCareerLevel = false;
       if (!unlockedKits.includes(kit.id)) {
-        if (coins < kit.unlockCost) {
-          return;
+        const meetsCareerLevel = Boolean(
+          kit.unlockCareerLevel && driverLevel.level >= kit.unlockCareerLevel
+        );
+        if (!meetsCareerLevel && coins < kit.unlockCost) {
+          const shortfall = kit.unlockCost - coins;
+          engine?.playUiClick('click');
+          return {
+            ok: false,
+            error: kit.unlockCareerLevel
+              ? `Not enough coins! Need ${shortfall.toLocaleString()} more coins (or reach Career Lv.${kit.unlockCareerLevel}).`
+              : `Not enough coins! Need ${shortfall.toLocaleString()} more coins to unlock ${kit.name}.`,
+          };
         }
-        setCoins((prev) => prev - kit.unlockCost);
-        setUnlockedKits((prev) => [...prev, kit.id]);
+        if (!meetsCareerLevel) {
+          setCoins((prev) => Math.max(0, prev - kit.unlockCost));
+        } else {
+          viaCareerLevel = true;
+        }
+        setUnlockedKits((prev) => (prev.includes(kit.id) ? prev : [...prev, kit.id]));
         justUnlockedCar = true;
       }
       const nextPaint = paintHex !== undefined ? paintHex : null;
+      const resolvedSpec = nextPaint ? findPaintSpec(paintId || nextPaint) : null;
+      const nextPaintId = nextPaint ? (paintId || resolvedSpec?.id || null) : null;
+
       setEquippedKitId(kit.id);
       setEquippedRimId(rimId);
       setEquippedSpoilerId(spoilerId);
       setEquippedPaintHex(nextPaint);
+      setEquippedPaintId(nextPaintId);
       if (engine) {
-        const perf = getEffectiveCarPerformance(
-          kit,
-          carUpgradesMap[kit.id] || DEFAULT_CAR_UPGRADES
-        );
-        engine.playUiClick('equip');
+        const activeLvls = carUpgradesMap[kit.id] || DEFAULT_CAR_UPGRADES;
+        const perf = getEffectiveCarPerformance(kit, activeLvls);
         engine.setBodyKit(kit.id, perf.physics, {
           rimId,
           spoilerId,
           paintHex: nextPaint,
+          paintFinish: resolvedSpec,
+          upgradeLevels: activeLvls,
         });
         if (justUnlockedCar) {
-          engine.playUnlockOrStuntVoice?.();
+          if (engine.triggerCarUnlockCeremony) {
+            engine.triggerCarUnlockCeremony(kit.id);
+          } else {
+            engine.playUnlockOrStuntVoice?.();
+          }
         } else {
+          engine.playUiClick('equip');
           engine.playCarRevPreview?.(kit.id);
         }
       }
+      return { ok: true, unlocked: justUnlockedCar, viaCareerLevel };
     },
-    [coins, unlockedKits, carUpgradesMap, getEngine]
+    [coins, unlockedKits, driverLevel.level, carUpgradesMap, getEngine]
+  );
+
+  const handleBuyCustomItem = useCallback(
+    (
+      category: 'paint' | 'rim' | 'spoiler',
+      itemId: string
+    ): { ok: boolean; purchased?: boolean; error?: string } => {
+      const engine = getEngine();
+      if (category === 'paint') {
+        if (unlockedPaints.includes(itemId)) return { ok: true, purchased: false };
+        const spec = PAINT_OPTIONS.find((p) => p.id === itemId);
+        if (!spec) return { ok: false, error: 'Paint not found.' };
+        if (coins < spec.cost) {
+          engine?.playUiClick('click');
+          return {
+            ok: false,
+            error: `Not enough coins! Need ${(spec.cost - coins).toLocaleString()} more coins for ${spec.name}.`,
+          };
+        }
+        setCoins((prev) => Math.max(0, prev - spec.cost));
+        setUnlockedPaints((prev) => (prev.includes(itemId) ? prev : [...prev, itemId]));
+        engine?.playUiClick('equip');
+        return { ok: true, purchased: true };
+      }
+      if (category === 'rim') {
+        const rimId = itemId as RimId;
+        if (unlockedRims.includes(rimId)) return { ok: true, purchased: false };
+        const spec = RIM_OPTIONS.find((r) => r.id === rimId);
+        if (!spec) return { ok: false, error: 'Rim not found.' };
+        if (coins < spec.cost) {
+          engine?.playUiClick('click');
+          return {
+            ok: false,
+            error: `Not enough coins! Need ${(spec.cost - coins).toLocaleString()} more coins for ${spec.name}.`,
+          };
+        }
+        setCoins((prev) => Math.max(0, prev - spec.cost));
+        setUnlockedRims((prev) => (prev.includes(rimId) ? prev : [...prev, rimId]));
+        engine?.playUiClick('equip');
+        return { ok: true, purchased: true };
+      }
+      const spoilerId = itemId as SpoilerId;
+      if (unlockedSpoilers.includes(spoilerId)) return { ok: true, purchased: false };
+      const spec = SPOILER_OPTIONS.find((s) => s.id === spoilerId);
+      if (!spec) return { ok: false, error: 'Spoiler not found.' };
+      if (coins < spec.cost) {
+        engine?.playUiClick('click');
+        return {
+          ok: false,
+          error: `Not enough coins! Need ${(spec.cost - coins).toLocaleString()} more coins for ${spec.name}.`,
+        };
+      }
+      setCoins((prev) => Math.max(0, prev - spec.cost));
+      setUnlockedSpoilers((prev) => (prev.includes(spoilerId) ? prev : [...prev, spoilerId]));
+      engine?.playUiClick('equip');
+      return { ok: true, purchased: true };
+    },
+    [coins, unlockedPaints, unlockedRims, unlockedSpoilers, getEngine]
   );
 
   const handleUpgradePart = useCallback(
@@ -1126,6 +1453,8 @@ export default function App() {
           rimId: equippedRimId,
           spoilerId: equippedSpoilerId,
           paintHex: equippedPaintHex,
+          paintFinish: findPaintSpec(equippedPaintId || equippedPaintHex),
+          upgradeLevels: nextLevels,
         });
         if (engine.triggerUpgradePurchaseFeedback) {
           engine.triggerUpgradePurchaseFeedback(
@@ -1146,6 +1475,7 @@ export default function App() {
       equippedRimId,
       equippedSpoilerId,
       equippedPaintHex,
+      equippedPaintId,
     ]
   );
 
@@ -1212,6 +1542,7 @@ export default function App() {
           dailyStreak={dailyStreak}
           onClaimDailyReward={handleClaimDailyReward}
           selectedMapId={selectedMapId}
+          selectedTrackName={activeTrackEntry.name}
           selectedModeId={selectedModeId}
           equippedKit={equippedKit}
           equippedStats={equippedPerformance.stats}
@@ -1231,16 +1562,18 @@ export default function App() {
         <EventsScreen
           coins={coins}
           selectedMapId={selectedMapId}
+          selectedTrackId={selectedTrackId}
           selectedModeId={selectedModeId}
           weatherMode={weatherMode}
           autoRotateMaps={autoRotateMaps}
           trackRecords={career.trackRecords}
           onSelectMap={handleSelectMap}
+          onSelectTrackEntry={handleSelectTrackEntry}
           onSelectMode={handleSelectMode}
           onToggleAutoRotate={handleToggleAutoRotate}
           onOpenGarage={handleOpenGarage}
           onBackToMenu={() => setGameState('MENU')}
-          onStartRace={(mapId) => handleStartRace(mapId)}
+          onStartRace={(mapId, trackEntry) => handleStartRace(mapId, trackEntry)}
         />
       )}
 
@@ -1248,22 +1581,32 @@ export default function App() {
       {gameState === 'GARAGE' && (
         <GarageScreen
           coins={coins}
+          driverLevel={driverLevel.level}
           equippedKitId={equippedKitId}
           equippedRimId={equippedRimId}
           equippedSpoilerId={equippedSpoilerId}
           equippedPaintHex={equippedPaintHex}
+          equippedPaintId={equippedPaintId}
           unlockedKits={unlockedKits}
+          unlockedPaints={unlockedPaints}
+          unlockedRims={unlockedRims}
+          unlockedSpoilers={unlockedSpoilers}
           carUpgradesMap={carUpgradesMap}
           onSelectKit={handleSelectKit}
           onPreviewKit={handlePreviewKit}
+          onBuyCustomItem={handleBuyCustomItem}
           onUpgradePart={handleUpgradePart}
           onBackToMenu={() => {
             const engine = getEngine();
             if (engine) {
+              const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
+              engine.setGarageDrawerOpen?.(false);
               engine.setBodyKit(equippedKit.id, equippedPerformance.physics, {
                 rimId: equippedRimId,
                 spoilerId: equippedSpoilerId,
                 paintHex: equippedPaintHex,
+                paintFinish: findPaintSpec(equippedPaintId || equippedPaintHex),
+                upgradeLevels: activeLvls,
               });
             }
             setGameState('MENU');
@@ -1293,6 +1636,7 @@ export default function App() {
           equippedKit={equippedKit}
           currentMap={activeMapSpec}
           raceMode={selectedModeId}
+          appSettings={appSettings}
           onOpenMenu={() => setGameState('MENU')}
           onOpenSettings={() => setSettingsOpen(true)}
           onTriggerFinishDemo={handleTriggerFinishDemo}
@@ -1314,19 +1658,26 @@ export default function App() {
         />
       )}
 
-      {/* GLOBAL SETTINGS MODAL */}
+      {/* GLOBAL FULL-SCREEN SHOWROOM SETTINGS VIEW */}
       {settingsOpen && (
         <SettingsModal
-          weatherMode={weatherMode}
+          settings={appSettings}
+          openedFrom={gameState === 'RACE' ? 'race' : 'lobby'}
+          onUpdateSettings={handleUpdateSettings}
+          onResetDefaults={handleResetSettings}
           onBackToMenu={() => {
             setSettingsOpen(false);
             const engine = getEngine();
             if (engine) {
+              const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
               engine.clearTouchControls();
+              engine.setGarageDrawerOpen?.(false);
               engine.setBodyKit(equippedKit.id, equippedPerformance.physics, {
                 rimId: equippedRimId,
                 spoilerId: equippedSpoilerId,
                 paintHex: equippedPaintHex,
+                paintFinish: findPaintSpec(equippedPaintId || equippedPaintHex),
+                upgradeLevels: activeLvls,
               });
             }
             setGameState('MENU');

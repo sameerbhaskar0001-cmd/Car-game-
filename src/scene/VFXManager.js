@@ -235,7 +235,16 @@ export function createVFXManager(scene) {
   smokeSizeAttr.needsUpdate = true;
   smokePhaseAttr.needsUpdate = true;
 
+  let particleBudgetScale = 1.0;
+
+  function setParticleQuality(tier) {
+    if (tier === 'low') particleBudgetScale = 0.3;
+    else if (tier === 'medium') particleBudgetScale = 0.65;
+    else particleBudgetScale = 1.0;
+  }
+
   function spawnSmokePuff(wx, wy, wz, vx, vy, vz, baseScale = 1.0, peakAlpha = 0.42, maxLife = 0.68) {
+    if (particleBudgetScale < 0.99 && Math.random() > particleBudgetScale) return;
     const idx = smokeCursor;
     smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
     smokePosX[idx] = wx;
@@ -510,7 +519,8 @@ export function createVFXManager(scene) {
   function spawnCollisionSparks(contactPos, contactNormal, count = 14, intensity = 1.0) {
     if (!contactPos) return;
     const nVec = contactNormal || _up;
-    const burstCount = Math.min(18, Math.max(6, Math.round(count * 0.55)));
+    const rawCount = Math.min(18, Math.max(6, Math.round(count * 0.55)));
+    const burstCount = Math.max(2, Math.round(rawCount * particleBudgetScale));
     const speedMag = 0.085 + 0.095 * THREE.MathUtils.clamp(intensity, 0.3, 1.3);
 
     for (let i = 0; i < burstCount; i++) {
@@ -1180,6 +1190,7 @@ export function createVFXManager(scene) {
     spawnCollisionSparks,
     spawnLandingBurst,
     emitRainSpray,
+    setParticleQuality,
     update,
     reset,
     setVisible,

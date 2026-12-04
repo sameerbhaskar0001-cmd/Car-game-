@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createCosmoCarInstance } from './CosmoCarLoader.js';
-import { normalizeCarId } from '../types/game';
+import { BODY_KITS, normalizeCarId } from '../types/game';
 
 /**
  * Builds the 1:87 HO Micro-Coaster Racing Go-Kart (18mm x 12mm x 8mm)
@@ -960,13 +960,16 @@ export function buildMicroKart() {
         0.92 +
         0.14 * Math.sin(tSec * 78.0 + phase) +
         0.09 * Math.cos(tSec * 124.0 - phase * 1.4);
+      const nitroLevelBoost = 1.0 + Math.max(0, ((currentUpgradeLevels?.nitro || 1) - 1)) * 0.085;
       const rScale =
         ((isShockwave ? 1.02 : 0.88) + kickPop * 0.18 + 0.05 * Math.sin(tSec * 60.0 + phase)) *
-        (0.65 + 0.35 * smoothFlameEnv);
+        (0.65 + 0.35 * smoothFlameEnv) *
+        (0.95 + nitroLevelBoost * 0.08);
       const zScale =
         (smoothFlameSpeedLen + kickPop * 0.28) *
         (0.88 + 0.16 * crackle) *
-        smoothFlameEnv;
+        smoothFlameEnv *
+        nitroLevelBoost;
       pGroup.scale.set(rScale, rScale, Math.max(0.12, zScale));
       if (pGroup.userData.jetMat) {
         pGroup.userData.jetMat.uniforms.uTime.value = tSec;
@@ -978,7 +981,7 @@ export function buildMicroKart() {
           pGroup.userData.jetMat.uniforms.uMaxUpgradeMix.value = state.isMaxUpgraded ? 1.0 : 0.0;
         }
         pGroup.userData.jetMat.uniforms.uIntensity.value =
-          (isShockwave ? 1.55 : 1.35) * (0.88 + kickPop * 0.35) * crackle * smoothFlameEnv;
+          (isShockwave ? 1.55 : 1.35) * nitroLevelBoost * (0.88 + kickPop * 0.35) * crackle * smoothFlameEnv;
       }
     }
 
@@ -989,7 +992,8 @@ export function buildMicroKart() {
     const isSpinOrImpact = !isIdleShowroom && (state.carImpactTimer || 0) > 0;
     const isNitroBackfire = showFlames && nitroKickTimer > 0.12;
     const isEmitting = !isIdleShowroom && !state.countdownLocked && (isSpinOrImpact || isNitroBackfire);
-    const emitCount = isSpinOrImpact ? 5 : isNitroBackfire ? 4 : 0;
+    const baseEmitCount = isSpinOrImpact ? 5 : isNitroBackfire ? 4 : 0;
+    const emitCount = baseEmitCount > 0 ? Math.max(1, Math.round(baseEmitCount * sparkQualityScale)) : 0;
 
     if (driftSmokeMesh.visible) {
       driftSmokeMesh.visible = false;
@@ -1096,6 +1100,8 @@ export function buildMicroKart() {
   let currentRimId = 'rim0';
   let currentSpoilerId = 'spoiler0';
   let currentPaintHex = null;
+  let currentPaintFinish = null;
+  let currentUpgradeLevels = { engine: 1, turbo: 1, tires: 1, nitro: 1 };
   let attachedGlbScene = null;
   let attachedS64Car = null;
   let cockpitRoadOnly = false;
@@ -1150,6 +1156,8 @@ export function buildMicroKart() {
   }
 
   let attachedCosmoCar = null;
+  const cachedCosmoCars = new Map();
+  const inflightCosmoLoads = new Map();
   let cosmoLoadReqId = 0;
   let s64LazyLoaderFn = null;
   let s64LazyLoadRequested = false;
@@ -1169,6 +1177,13 @@ export function buildMicroKart() {
       currentBodyKit === 'kit2' ||
       currentBodyKit === 'kit3';
 
+    // Keep all non-active cached car instances hidden via instant O(1) visibility toggle (zero disposal/rebuild!)
+    for (const cachedCar of cachedCosmoCars.values()) {
+      if (cachedCar && cachedCar.assemblyRoot && cachedCar !== attachedCosmoCar) {
+        cachedCar.assemblyRoot.visible = false;
+      }
+    }
+
     if (isS64Selected && attachedS64Car) {
       attachedS64Car.carAssemblyRoot.visible = !cockpitRoadOnly;
       if (attachedCosmoCar) {
@@ -1180,14 +1195,16 @@ export function buildMicroKart() {
       placeholderGroup.visible = false;
     } else if (attachedCosmoCar) {
       attachedCosmoCar.assemblyRoot.visible = !cockpitRoadOnly;
-      attachedCosmoCar.assemblyRoot.traverse((c) => {
-        if (c.userData && c.userData.isContactShadow) {
-          // In race mode, kartShadowQuad on kartRoot renders the road-locked contact shadow so it never tilts with chassis roll
-          c.visible = isIdleShowroom && !isOnTurntable && !cockpitRoadOnly;
-        } else {
-          c.visible = true;
-        }
-      });
+      const showInternalShadow = isIdleShowroom && !isOnTurntable && !cockpitRoadOnly;
+      if (attachedCosmoCar.contactShadowMesh) {
+        attachedCosmoCar.contactShadowMesh.visible = showInternalShadow;
+      } else {
+        attachedCosmoCar.assemblyRoot.traverse((c) => {
+          if (c.userData && c.userData.isContactShadow) {
+            c.visible = showInternalShadow;
+          }
+        });
+      }
       if (attachedS64Car) {
         attachedS64Car.carAssemblyRoot.visible = false;
       }
@@ -1265,9 +1282,95 @@ export function buildMicroKart() {
     }
   }
 
+  function getOrCreateCachedCosmoCar(targetCarId, paintHex = null) {
+    const existing = cachedCosmoCars.get(targetCarId);
+    if (existing) {
+      return Promise.resolve(existing);
+    }
+    const pending = inflightCosmoLoads.get(targetCarId);
+    if (pending) {
+      return pending;
+    }
+    const loadPromise = createCosmoCarInstance(targetCarId, paintHex)
+      .then((instance) => {
+        inflightCosmoLoads.delete(targetCarId);
+        // Cache contact shadow node once so syncActiveCarVisibility never traverses the mesh hierarchy per click
+        let contactShadowNode = null;
+        instance.assemblyRoot.traverse((c) => {
+          if (c.userData && c.userData.isContactShadow) {
+            contactShadowNode = c;
+          }
+        });
+        instance.contactShadowMesh = contactShadowNode;
+        instance.lastAppliedPaint = paintHex ?? null;
+        instance.assemblyRoot.visible = false;
+        cachedCosmoCars.set(targetCarId, instance);
+        chassisGroup.add(instance.assemblyRoot);
+        return instance;
+      })
+      .catch((err) => {
+        inflightCosmoLoads.delete(targetCarId);
+        throw err;
+      });
+    inflightCosmoLoads.set(targetCarId, loadPromise);
+    return loadPromise;
+  }
+
+  async function prewarmAllGarageCars(carIds = null) {
+    const ids = Array.isArray(carIds) && carIds.length > 0
+      ? carIds
+      : BODY_KITS.map((k) => normalizeCarId(k.id)).filter((id) => id !== 's64');
+    const uniqueIds = Array.from(new Set(ids));
+    const results = await Promise.allSettled(
+      uniqueIds.map((id) => getOrCreateCachedCosmoCar(id, null))
+    );
+    syncActiveCarVisibility();
+    return results
+      .filter((r) => r.status === 'fulfilled' && r.value)
+      .map((r) => r.value);
+  }
+
+  function setAllCachedCarsVisibleForCompile(visible) {
+    if (visible) {
+      for (const cachedCar of cachedCosmoCars.values()) {
+        if (cachedCar && cachedCar.assemblyRoot) {
+          cachedCar.assemblyRoot.visible = true;
+        }
+      }
+    } else {
+      syncActiveCarVisibility();
+    }
+  }
+
+  function syncCosmoCustomVisuals(carInstance, paintHex, paintFinish, rimId, spoilerId, upgrades) {
+    if (!carInstance) return;
+    const paintKey = `${paintHex ?? 'factory'}|${paintFinish?.id ?? paintFinish?.finish ?? 'default'}`;
+    if (carInstance.lastAppliedPaintKey !== paintKey) {
+      carInstance.setPaint?.(paintHex, paintFinish || null);
+      carInstance.lastAppliedPaintKey = paintKey;
+      carInstance.lastAppliedPaint = paintHex ?? null;
+    }
+    if (carInstance.setRim && carInstance.lastAppliedRim !== rimId) {
+      carInstance.setRim(rimId);
+      carInstance.lastAppliedRim = rimId;
+    }
+    if (carInstance.setSpoiler && carInstance.lastAppliedSpoiler !== spoilerId) {
+      carInstance.setSpoiler(spoilerId);
+      carInstance.lastAppliedSpoiler = spoilerId;
+    }
+    if (carInstance.setUpgrades && upgrades) {
+      const upgKey = `${upgrades.engine || 1}_${upgrades.turbo || 1}_${upgrades.tires || 1}_${upgrades.nitro || 1}`;
+      if (carInstance.lastAppliedUpgradesKey !== upgKey) {
+        carInstance.setUpgrades(upgrades);
+        carInstance.lastAppliedUpgradesKey = upgKey;
+      }
+    }
+  }
+
   async function attachCosmoCar(carId = 'coupe', paintHex = null) {
     const normId = normalizeCarId(carId);
     const reqId = ++cosmoLoadReqId;
+    const resolvedPaint = paintHex !== undefined ? paintHex : currentPaintHex;
 
     if (normId === 's64') {
       if (attachedS64Car) {
@@ -1275,7 +1378,7 @@ export function buildMicroKart() {
           bodyId: 'kit1',
           rimId: currentRimId,
           spoilerId: currentSpoilerId,
-          paintHex: paintHex !== undefined ? paintHex : currentPaintHex,
+          paintHex: resolvedPaint,
         });
         syncActiveCarVisibility();
         return;
@@ -1288,28 +1391,44 @@ export function buildMicroKart() {
 
     const targetCarId = normId === 's64' ? 'coupe' : normId;
 
-    // Fast synchronous reuse if this exact Cosmo car is already attached
-    if (attachedCosmoCar && attachedCosmoCar.carId === targetCarId) {
-      attachedCosmoCar.setPaint(paintHex !== undefined ? paintHex : currentPaintHex);
+    // Instant synchronous O(1) visibility switch when car model is already pre-instantiated & cached!
+    const cached = cachedCosmoCars.get(targetCarId);
+    if (cached) {
+      if (attachedCosmoCar && attachedCosmoCar !== cached) {
+        attachedCosmoCar.assemblyRoot.visible = false;
+      }
+      attachedCosmoCar = cached;
+      syncCosmoCustomVisuals(
+        cached,
+        resolvedPaint,
+        currentPaintFinish,
+        currentRimId,
+        currentSpoilerId,
+        currentUpgradeLevels
+      );
       syncActiveCarVisibility();
-      return attachedCosmoCar;
+      return cached;
     }
 
     try {
-      const cosmoInstance = await createCosmoCarInstance(
-        targetCarId,
-        paintHex !== undefined ? paintHex : currentPaintHex
-      );
+      const cosmoInstance = await getOrCreateCachedCosmoCar(targetCarId, resolvedPaint);
       if (reqId !== cosmoLoadReqId) {
-        if (cosmoInstance.dispose) cosmoInstance.dispose();
-        return;
+        // Keep the pre-instantiated model cached & hidden for instant future switches!
+        cosmoInstance.assemblyRoot.visible = false;
+        return cosmoInstance;
       }
-      if (attachedCosmoCar) {
-        chassisGroup.remove(attachedCosmoCar.assemblyRoot);
-        if (attachedCosmoCar.dispose) attachedCosmoCar.dispose();
+      if (attachedCosmoCar && attachedCosmoCar !== cosmoInstance) {
+        attachedCosmoCar.assemblyRoot.visible = false;
       }
       attachedCosmoCar = cosmoInstance;
-      chassisGroup.add(cosmoInstance.assemblyRoot);
+      syncCosmoCustomVisuals(
+        cosmoInstance,
+        resolvedPaint,
+        currentPaintFinish,
+        currentRimId,
+        currentSpoilerId,
+        currentUpgradeLevels
+      );
       syncActiveCarVisibility();
       return cosmoInstance;
     } catch (err) {
@@ -1317,11 +1436,20 @@ export function buildMicroKart() {
     }
   }
 
-  function setCustomParts({ bodyId, rimId, spoilerId, paintHex } = {}) {
+  function setCustomParts({ bodyId, rimId, spoilerId, paintHex, paintFinish, upgradeLevels } = {}) {
     if (bodyId) currentBodyKit = bodyId;
     if (rimId) currentRimId = rimId;
     if (spoilerId !== undefined) currentSpoilerId = spoilerId;
     if (paintHex !== undefined) currentPaintHex = paintHex;
+    if (paintFinish !== undefined) currentPaintFinish = paintFinish;
+    if (upgradeLevels !== undefined && upgradeLevels !== null) {
+      currentUpgradeLevels = {
+        engine: upgradeLevels.engine || 1,
+        turbo: upgradeLevels.turbo || 1,
+        tires: upgradeLevels.tires || 1,
+        nitro: upgradeLevels.nitro || 1,
+      };
+    }
 
     applyProceduralRimAndSpoiler();
     attachCosmoCar(currentBodyKit, currentPaintHex);
@@ -1347,18 +1475,38 @@ export function buildMicroKart() {
       customOverrides?.spoilerId !== undefined ? customOverrides.spoilerId : (def?.spoilerId || 'spoiler0');
     const nextPaint =
       customOverrides?.paintHex !== undefined ? customOverrides.paintHex : currentPaintHex;
+    const nextPaintFinish =
+      customOverrides?.paintFinish !== undefined ? customOverrides.paintFinish : (nextPaint === null ? null : currentPaintFinish);
+    const nextUpgrades = customOverrides?.upgradeLevels
+      ? {
+          engine: customOverrides.upgradeLevels.engine || 1,
+          turbo: customOverrides.upgradeLevels.turbo || 1,
+          tires: customOverrides.upgradeLevels.tires || 1,
+          nitro: customOverrides.upgradeLevels.nitro || 1,
+        }
+      : currentUpgradeLevels;
 
     const targetNorm = normalizeCarId(nextKit);
     const alreadyLoadedTarget =
       (targetNorm === 's64' && attachedS64Car) ||
       (targetNorm !== 's64' && attachedCosmoCar && attachedCosmoCar.carId === targetNorm);
 
+    const prevPaintFinishId = currentPaintFinish?.id ?? currentPaintFinish?.finish ?? null;
+    const nextPaintFinishId = nextPaintFinish?.id ?? nextPaintFinish?.finish ?? null;
+    const sameUpgrades =
+      currentUpgradeLevels.engine === nextUpgrades.engine &&
+      currentUpgradeLevels.turbo === nextUpgrades.turbo &&
+      currentUpgradeLevels.tires === nextUpgrades.tires &&
+      currentUpgradeLevels.nitro === nextUpgrades.nitro;
+
     if (
       alreadyLoadedTarget &&
       currentBodyKit === nextKit &&
       currentRimId === nextRim &&
       currentSpoilerId === nextSpoiler &&
-      currentPaintHex === nextPaint
+      currentPaintHex === nextPaint &&
+      prevPaintFinishId === nextPaintFinishId &&
+      sameUpgrades
     ) {
       syncActiveCarVisibility();
       return;
@@ -1368,6 +1516,8 @@ export function buildMicroKart() {
     currentRimId = nextRim;
     currentSpoilerId = nextSpoiler;
     currentPaintHex = nextPaint;
+    currentPaintFinish = nextPaintFinish;
+    currentUpgradeLevels = nextUpgrades;
 
     attachCosmoCar(currentBodyKit, currentPaintHex);
 
@@ -1583,12 +1733,20 @@ export function buildMicroKart() {
     }
   }
 
+  let sparkQualityScale = 1.0;
+  function setParticleQuality(tier) {
+    if (tier === 'low') sparkQualityScale = 0.3;
+    else if (tier === 'medium') sparkQualityScale = 0.65;
+    else sparkQualityScale = 1.0;
+  }
+
   return {
     kartRoot,
     chassisGroup,
     sparkPoints,
     driftSmokeMesh,
     sparkFireLight,
+    setParticleQuality,
     setFireLightMultiplier,
     setHeadlightIntensity,
     setCockpitRoadOnly,
@@ -1601,5 +1759,7 @@ export function buildMicroKart() {
     attachGlbKart,
     attachS64ModularCar,
     attachCosmoCar,
+    prewarmAllGarageCars,
+    setAllCachedCarsVisibleForCompile,
   };
 }

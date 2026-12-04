@@ -45,6 +45,7 @@ canvas {
   right: 0 !important;
   bottom: 0 !important;
   background-color: #04070f;
+  color-scheme: dark;
   touch-action: none;
   overscroll-behavior: none;
 }

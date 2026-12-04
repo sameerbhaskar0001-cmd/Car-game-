@@ -16,6 +16,7 @@ interface MainMenuProps {
   dailyStreak: DailyStreakState;
   onClaimDailyReward: () => void;
   selectedMapId: MapId;
+  selectedTrackName?: string;
   selectedModeId: RaceModeId;
   equippedKit: BodyKitSpec;
   equippedStats: {
@@ -41,6 +42,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   dailyStreak,
   onClaimDailyReward,
   selectedMapId,
+  selectedTrackName,
   selectedModeId,
   equippedKit,
   equippedStats,
@@ -54,6 +56,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenSettings,
 }) => {
   const activeMap = MAP_SPECS.find((m) => m.id === selectedMapId) || MAP_SPECS[0];
+  const activeTrackLabel = selectedTrackName || activeMap.name;
   const activeMode = RACE_MODES.find((m) => m.id === selectedModeId) || RACE_MODES[0];
 
   // Interactive horizontal touch/mouse drag to rotate the hero car in the Dark Red/Cyan Neon Showroom
@@ -93,10 +96,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     claimableMissionsCount + (!dailyStreak.claimedToday ? 1 : 0);
   const displayRewardCount = Math.max(1, readyRewardCount);
 
-  const carDisplayName =
-    equippedKit.id === 'scion_gt'
-      ? "APEX GT-86 'KAIJU'"
-      : equippedKit.fullLabel || equippedKit.name;
+  const carDisplayName = equippedKit.name;
 
   const handleMissionsClick = () => {
     if (!dailyStreak.claimedToday) {
@@ -136,9 +136,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       />
 
       {/* SINGLE-ROW TOP HEADER: Compact Slanted CHASE MASTER Title (Left) | Coins Pill & Settings Button (Right) */}
-      <header className="relative z-10 pointer-events-none flex items-center justify-between gap-3 w-full shrink-0">
+      <header className="relative z-10 pointer-events-none flex items-center justify-between gap-3 w-full shrink-0 mb-1.5 sm:mb-2">
         {/* Top-Left: Compact Slanted CHASE / MASTER Racing Title matching reference proportions */}
-        <div className="pointer-events-auto flex flex-col justify-center select-none pl-1">
+        <div className="pointer-events-auto flex flex-col justify-center select-none pl-4 sm:pl-5">
           <div
             className="font-['Orbitron'] italic font-black text-base sm:text-xl tracking-[0.06em] uppercase leading-[0.88]"
             style={{
@@ -236,11 +236,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       </header>
 
-      {/* MIDDLE ROW: Compact Left Stack of 3 Skewed Translucent Dark Glass Cards matching reference 24338 */}
-      <div className="relative z-10 flex-1 min-h-0 flex items-start sm:items-center justify-start pt-2 sm:pt-1 pb-1">
+      {/* MIDDLE ROW: Compact Left Stack of 3 Skewed Translucent Dark Glass Cards with clean top breathing room & left-edge drawer clearance */}
+      <div className="relative z-10 flex-1 min-h-0 flex items-start justify-start pt-3 sm:pt-4 pb-1 pl-4 sm:pl-5">
         <nav
           aria-label="Lobby Navigation"
-          className="pointer-events-auto flex flex-col gap-1.5 sm:gap-2 w-[176px] sm:w-[202px] pl-0.5"
+          className="pointer-events-auto flex flex-col gap-1.5 w-[176px] sm:w-[200px]"
         >
           {/* CARD 1: 1) CAREER / LEVELS (Cyan Strip) */}
           <button
@@ -534,7 +534,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <img
               src={activeMap.previewImage}
-              alt={activeMap.name}
+              alt={activeTrackLabel}
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-300"
             />
@@ -550,7 +550,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               className="relative z-10 w-full h-full flex flex-col justify-end px-2 pb-1 text-left"
             >
               <span className="font-['Orbitron'] italic font-extrabold text-[8.5px] sm:text-[9.5px] tracking-wider uppercase text-white drop-shadow truncate">
-                {activeMap.name}
+                {activeTrackLabel}
               </span>
             </div>
           </button>

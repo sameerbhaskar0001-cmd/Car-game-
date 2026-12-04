@@ -12,19 +12,21 @@ import {
 interface EventsScreenProps {
   coins: number;
   selectedMapId: MapId;
+  selectedTrackId?: string;
   selectedModeId: RaceModeId;
   weatherMode: WeatherMode;
   autoRotateMaps: boolean;
   trackRecords: Record<MapId, TrackRecord>;
   onSelectMap: (mapId: MapId) => void;
+  onSelectTrackEntry?: (entry: TrackTestEntry) => void;
   onSelectMode: (modeId: RaceModeId) => void;
   onToggleAutoRotate: () => void;
   onOpenGarage: () => void;
   onBackToMenu: () => void;
-  onStartRace: (mapId: MapId) => void;
+  onStartRace: (mapId: MapId, trackEntry?: TrackTestEntry) => void;
 }
 
-interface TrackTestEntry {
+export interface TrackTestEntry {
   id: string;
   num: string;
   name: string;
@@ -35,7 +37,7 @@ interface TrackTestEntry {
   accentHex: string;
 }
 
-const EIGHTEEN_TRACKS: TrackTestEntry[] = [
+export const EIGHTEEN_TRACKS: TrackTestEntry[] = [
   // 01 & 02: Custom 3D GLB Circuits
   {
     id: 'drift-glb',
@@ -229,45 +231,44 @@ const EIGHTEEN_TRACKS: TrackTestEntry[] = [
 
 export const EventsScreen: React.FC<EventsScreenProps> = ({
   selectedMapId,
+  selectedTrackId,
   trackRecords,
   onSelectMap,
+  onSelectTrackEntry,
   onOpenGarage,
   onBackToMenu,
   onStartRace,
 }) => {
-  const [selectedEntryId, setSelectedEntryId] = useState<string>(() => {
+  const [localSelectedId, setLocalSelectedId] = useState<string>(() => {
+    if (selectedTrackId && EIGHTEEN_TRACKS.some((t) => t.id === selectedTrackId)) {
+      return selectedTrackId;
+    }
     const match = EIGHTEEN_TRACKS.find((t) => t.mapId === selectedMapId);
     return match ? match.id : EIGHTEEN_TRACKS[0].id;
   });
 
+  const effectiveSelectedId = selectedTrackId || localSelectedId;
   const activeEntry =
-    EIGHTEEN_TRACKS.find((t) => t.id === selectedEntryId) || EIGHTEEN_TRACKS[0];
-
-  const applyTrackEnv = (entry: TrackTestEntry) => {
-    const sync = () => {
-      const engine = window.__theRaceEngine;
-      if (!engine) return;
-      engine.setSeason?.(entry.season);
-      engine.setTimeOfDay?.(entry.timeOfDay);
-    };
-    sync();
-    window.requestAnimationFrame(sync);
-  };
+    EIGHTEEN_TRACKS.find((t) => t.id === effectiveSelectedId) || EIGHTEEN_TRACKS[0];
 
   const handleSelectTrack = (entry: TrackTestEntry) => {
-    setSelectedEntryId(entry.id);
-    onSelectMap(entry.mapId);
-    // Apply exact Season x Time-of-Day preset immediately after map switch
-    applyTrackEnv(entry);
+    setLocalSelectedId(entry.id);
+    if (onSelectTrackEntry) {
+      onSelectTrackEntry(entry);
+    } else {
+      onSelectMap(entry.mapId);
+    }
   };
 
   const handleLaunchRace = () => {
-    onStartRace(activeEntry.mapId);
-    applyTrackEnv(activeEntry);
+    onStartRace(activeEntry.mapId, activeEntry);
   };
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-auto flex flex-col select-none overflow-hidden font-['Plus_Jakarta_Sans'] bg-[#060912]/96">
+    <div
+      className="fixed inset-0 z-30 pointer-events-auto flex flex-col select-none overflow-hidden font-['Plus_Jakarta_Sans']"
+      style={{ backgroundColor: 'rgba(6, 9, 18, 0.97)' }}
+    >
       {/* TOP BAR */}
       <header
         className="relative z-20 w-full shrink-0 bg-[#080c17] border-b border-white/10"
@@ -325,12 +326,15 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 onClick={() => handleSelectTrack(track)}
                 style={{
                   touchAction: 'manipulation',
-                  borderColor: isSelected ? track.accentHex : undefined,
+                  backgroundColor: isSelected
+                    ? 'rgba(18, 28, 46, 0.96)'
+                    : 'rgba(12, 18, 28, 0.92)',
+                  borderColor: isSelected ? track.accentHex : 'rgba(255, 255, 255, 0.1)',
                 }}
-                className={`relative rounded-xl border p-3 text-left transition-all duration-150 cursor-pointer flex flex-col justify-between gap-2.5 active:scale-[0.98] ${
+                className={`relative rounded-xl border p-3 text-left transition-colors duration-100 cursor-pointer flex flex-col justify-between gap-2.5 active:scale-[0.98] ${
                   isSelected
-                    ? 'bg-[#10182b] text-white'
-                    : 'bg-[#0b101d] border-white/10 text-slate-300 hover:border-white/25 hover:bg-[#0e1526]'
+                    ? 'text-white'
+                    : 'text-slate-300 hover:border-white/25'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">

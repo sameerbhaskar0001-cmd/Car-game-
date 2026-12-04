@@ -419,32 +419,12 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
     }
   }
 
-  // Attach sleek flush front white/ice-blue LED strips and rear red LED lightbar
-  // so front vs rear lighting is 100% unmistakable from every camera angle.
-  const frontLedMat = new THREE.MeshStandardMaterial({
-    name: 'Cosmo_FrontHeadlight_LED',
-    color: new THREE.Color(0xe0f7ff),
-    emissive: new THREE.Color(0xbae6fd),
-    emissiveIntensity: 2.35,
-    roughness: 0.06,
-    metalness: 0.1,
-    toneMapped: false,
-  });
-  materials.push(frontLedMat, rearTailLightMat);
+  // Preserve each GLB model's own sculpted headlight geometry (no floating rectangular white boxes!)
+  materials.push(rearTailLightMat);
 
   const halfCarW = Math.max(0.75, rawSize.x * 0.44);
-  const frontZ = rawBox.max.z - 0.05;
   const rearZ = rawBox.min.z + 0.05;
-  const headlampY = rawBox.min.y + rawSize.y * 0.42;
   const taillampY = rawBox.min.y + rawSize.y * 0.48;
-
-  const frontStripGeo = new THREE.BoxGeometry(halfCarW * 0.42, 0.065, 0.09);
-  for (const side of [-1, 1]) {
-    const fStrip = new THREE.Mesh(frontStripGeo, frontLedMat);
-    fStrip.position.set(rawCenter.x + side * (halfCarW * 0.58), headlampY, frontZ);
-    fStrip.rotation.y = side * -0.14;
-    carScene.add(fStrip);
-  }
 
   const rearBarGeo = new THREE.BoxGeometry(halfCarW * 1.48, 0.075, 0.08);
   const rearBarMesh = new THREE.Mesh(rearBarGeo, rearTailLightMat);

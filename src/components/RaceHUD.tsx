@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Sun, Volume2, VolumeX } from 'lucide-react';
 import {
+  AppSettings,
   BodyKitSpec,
+  DEFAULT_APP_SETTINGS,
   MapSpec,
   RaceModeId,
   RaceTelemetry,
-  SeasonMode,
-  TimeOfDayMode,
   formatRaceTime,
 } from '../types/game';
 
@@ -15,6 +14,7 @@ interface RaceHUDProps {
   equippedKit: BodyKitSpec;
   currentMap?: MapSpec;
   raceMode?: RaceModeId;
+  appSettings?: AppSettings;
   onOpenMenu: () => void;
   onOpenSettings: () => void;
   onTriggerFinishDemo: () => void;
@@ -24,6 +24,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   telemetry,
   currentMap,
   raceMode,
+  appSettings = DEFAULT_APP_SETTINGS,
   onOpenMenu,
   onOpenSettings,
 }) => {
@@ -43,29 +44,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     drift: false,
     nitro: false,
   });
-  const [stylePanelOpen, setStylePanelOpen] = useState(false);
-  const styleContainerRef = useRef<HTMLDivElement | null>(null);
-  const activeSeason: SeasonMode = telemetry.season || 'summer';
-  const activeTimeOfDay: TimeOfDayMode = telemetry.timeOfDay || 'day';
-
-  // Close STYLE popup automatically when tapping anywhere outside its container
-  useEffect(() => {
-    if (!stylePanelOpen) return;
-    const handleOutsidePointerDown = (e: PointerEvent | MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (
-        styleContainerRef.current &&
-        target &&
-        !styleContainerRef.current.contains(target)
-      ) {
-        setStylePanelOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', handleOutsidePointerDown, true);
-    return () => {
-      window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
-    };
-  }, [stylePanelOpen]);
 
   // Clear all touch controls when unmounting
   useEffect(() => {
@@ -92,10 +70,172 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     }
   }, []);
 
+  const [tiltSteerNormalized, setTiltSteerNormalized] = useState<number>(0);
+  const lastRawTiltDegRef = useRef<number>(0);
+  const tiltZeroOffsetDegRef = useRef<number>(0);
+  const hasInitializedZeroRef = useRef<boolean>(false);
+  const lastOrientationEventMsRef = useRef<number>(0);
+  const manualTouchTiltActiveRef = useRef<boolean>(false);
+
+  const recenterGyro = useCallback(() => {
+    tiltZeroOffsetDegRef.current = lastRawTiltDegRef.current;
+    setTiltSteerNormalized(0);
+    window.__theRaceEngine?.setAnalogSteer?.(0);
+  }, []);
+
+  // Multi-sensor Tilt / Gyro steering listener (DeviceOrientation + DeviceMotion Accelerometer fallback)
+  useEffect(() => {
+    if (appSettings.controlMode !== 'tilt') {
+      window.__theRaceEngine?.setAnalogSteer?.(null);
+      setTiltSteerNormalized(0);
+      hasInitializedZeroRef.current = false;
+      return;
+    }
+
+    const sensScale = Math.max(0.5, Math.min(1.5, (appSettings.steeringSensitivity || 100) / 100));
+
+    const applyTiltDegrees = (rawDeg: number) => {
+      if (!Number.isFinite(rawDeg) || manualTouchTiltActiveRef.current) return;
+      lastRawTiltDegRef.current = rawDeg;
+
+      if (!hasInitializedZeroRef.current) {
+        hasInitializedZeroRef.current = true;
+        // Auto-zero subtle resting offset if held reasonably level within ±18 deg
+        if (Math.abs(rawDeg) <= 18) {
+          tiltZeroOffsetDegRef.current = rawDeg;
+        } else {
+          tiltZeroOffsetDegRef.current = 0;
+        }
+      }
+
+      const calibratedDeg = rawDeg - tiltZeroOffsetDegRef.current;
+      // Responsive arcade steering curve: 1.2° deadzone, full lock at ~14° tilt (scaled by sensitivity)
+      const deadzone = 1.2;
+      const maxTilt = 14.5 / sensScale;
+      const absTilt = Math.abs(calibratedDeg);
+      let norm = 0;
+      if (absTilt > deadzone) {
+        const linear = Math.min(1.0, (absTilt - deadzone) / Math.max(4.0, maxTilt - deadzone));
+        norm = Math.sign(calibratedDeg) * Math.pow(linear, 0.72);
+      }
+      setTiltSteerNormalized(norm);
+      window.__theRaceEngine?.setAnalogSteer?.(norm);
+    };
+
+    const getScreenOrientationAngle = (): number => {
+      if (typeof window.screen?.orientation?.angle === 'number') {
+        return window.screen.orientation.angle;
+      }
+      const legacyOrient = (window as unknown as { orientation?: number }).orientation;
+      if (typeof legacyOrient === 'number') {
+        return Number(legacyOrient);
+      }
+      return 0;
+    };
+
+    const handleOrientation = (event: DeviceOrientationEvent) => {
+      if (event.beta === null && event.gamma === null) return;
+      const beta = Number(event.beta) || 0; // -180..180 (short-axis tilt; steering wheel angle in landscape!)
+      const gamma = Number(event.gamma) || 0; // -90..90 (long-axis pitch; viewing pitch in landscape!)
+      if (beta === 0 && gamma === 0) return;
+
+      lastOrientationEventMsRef.current = performance.now();
+      const screenAngle = getScreenOrientationAngle();
+      const isLandscapeViewport = window.innerWidth >= window.innerHeight;
+
+      let rawDeg = 0;
+      if (screenAngle === 90) {
+        rawDeg = beta;
+      } else if (screenAngle === -90 || screenAngle === 270) {
+        rawDeg = -beta;
+      } else if (isLandscapeViewport || Math.abs(gamma) > 22) {
+        // Phone held horizontally in landscape even when Android Portrait Lock is ON (screenAngle === 0):
+        // gamma < 0 means top of phone is in left hand (+beta steers right); gamma > 0 means top is in right hand (-beta steers right)
+        rawDeg = gamma > 5 ? -beta : beta;
+      } else {
+        // Upright portrait mode
+        rawDeg = gamma;
+      }
+
+      applyTiltDegrees(rawDeg);
+    };
+
+    const handleMotion = (event: DeviceMotionEvent) => {
+      // Use hardware accelerometer gravity vector whenever DeviceOrientation didn't fire recently
+      if (performance.now() - lastOrientationEventMsRef.current < 180) return;
+      const ag = event.accelerationIncludingGravity;
+      if (!ag || (ag.x === null && ag.y === null)) return;
+      const gx = Number(ag.x) || 0;
+      const gy = Number(ag.y) || 0;
+      if (gx === 0 && gy === 0) return;
+
+      const screenAngle = getScreenOrientationAngle();
+      const isLandscapeViewport = window.innerWidth >= window.innerHeight;
+
+      // Detect iOS vs Android accelerometer sign convention
+      const isIOS =
+        typeof navigator !== 'undefined' &&
+        /iPad|iPhone|iPod/.test(navigator.userAgent || '');
+      const signFix = isIOS ? -1 : 1;
+
+      let tiltG = 0;
+      if (screenAngle === 90) {
+        tiltG = gy * signFix;
+      } else if (screenAngle === -90 || screenAngle === 270) {
+        tiltG = -gy * signFix;
+      } else if (isLandscapeViewport || Math.abs(gx) > Math.abs(gy) * 0.85) {
+        // Phone held sideways in landscape (with Portrait Lock ON): sign of gx tells which hand holds the top of the phone
+        tiltG = (gx * signFix > 1.0 ? -gy : gy) * signFix;
+      } else {
+        tiltG = -gx * signFix;
+      }
+
+      const approxDeg = THREE.MathUtils_radToDegFallback(Math.asin(Math.max(-1, Math.min(1, tiltG / 9.81))));
+      applyTiltDegrees(approxDeg);
+    };
+
+    const THREE_MathUtils_radToDeg = (rad: number) => rad * (180 / Math.PI);
+    const THREE = { MathUtils_radToDegFallback: THREE_MathUtils_radToDeg };
+
+    // Auto-request permission on first touch if required by mobile browser
+    const requestSensorPermOnTouch = () => {
+      try {
+        const DevOrient = (window as unknown as {
+          DeviceOrientationEvent?: { requestPermission?: () => Promise<string> };
+        }).DeviceOrientationEvent;
+        if (DevOrient && typeof DevOrient.requestPermission === 'function') {
+          DevOrient.requestPermission().catch(() => {});
+        }
+        const DevMotion = (window as unknown as {
+          DeviceMotionEvent?: { requestPermission?: () => Promise<string> };
+        }).DeviceMotionEvent;
+        if (DevMotion && typeof DevMotion.requestPermission === 'function') {
+          DevMotion.requestPermission().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener('deviceorientation', handleOrientation, true);
+    window.addEventListener('deviceorientationabsolute' as 'deviceorientation', handleOrientation, true);
+    window.addEventListener('devicemotion', handleMotion, true);
+    window.addEventListener('touchstart', requestSensorPermOnTouch, { once: true, passive: true });
+
+    return () => {
+      window.removeEventListener('deviceorientation', handleOrientation, true);
+      window.removeEventListener('deviceorientationabsolute' as 'deviceorientation', handleOrientation, true);
+      window.removeEventListener('devicemotion', handleMotion, true);
+      window.removeEventListener('touchstart', requestSensorPermOnTouch);
+      window.__theRaceEngine?.setAnalogSteer?.(null);
+    };
+  }, [appSettings.controlMode, appSettings.steeringSensitivity]);
+
   const isBoosting = telemetry.boostActive > 0.05;
   const isShockwave = Boolean(telemetry.shockwaveActive);
   const isSlipstreaming = Boolean(telemetry.slipstreamActive);
-  const autoGasEnabled = telemetry.autoGas ?? true;
+  const autoGasEnabled = appSettings.autoAccelerate ?? telemetry.autoGas ?? true;
+  const showSpeedLines = appSettings.speedLinesAndShake !== false;
   const driftCharge = telemetry.driftCharge ?? 0;
   const driftBoostTier =
     telemetry.driftBoostTier ??
@@ -105,7 +245,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const shockwaveReady = nitroPercent >= 75;
   const nitroReady = nitroPercent >= 15;
   const rank = telemetry.positionRank || 1;
-  const audioOn = Boolean(telemetry.audioEnabled);
 
   // Mode-specific live HUD metrics
   const elimTimer = telemetry.eliminationTimer ?? 20.0;
@@ -149,7 +288,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       }}
     >
       {/* NITRO / SHOCKWAVE ONLY: SCREEN-EDGE SPEED LINES & SUBTLE PERIPHERAL MOTION BLUR */}
-      {(isBoosting || isShockwave) && (
+      {showSpeedLines && (isBoosting || isShockwave) && (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
           {/* 1. Subtle edge-only peripheral motion blur (center 60% remains 100% razor-sharp) */}
           <div
@@ -289,130 +428,23 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             ←
           </button>
 
-          {/* Unified Quick Controls & Atmosphere Drawer (Audio Mute, Auto/Pedal, Season/Time, Full Settings) */}
-          <div ref={styleContainerRef} className="relative">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setStylePanelOpen((v) => !v);
-              }}
-              style={{ touchAction: 'manipulation' }}
-              title="Quick Controls & Environment"
-              aria-label="Quick Controls and Environment"
-              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm text-sm sm:text-base ${
-                stylePanelOpen
-                  ? 'bg-cyan-950/90 border-cyan-400 text-cyan-200'
-                  : 'bg-slate-950/80 border-white/20 text-slate-200'
-              }`}
-            >
-              ⚙
-            </button>
-
-            {stylePanelOpen && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="absolute left-0 top-10 sm:top-11 z-50 w-60 sm:w-64 rounded-2xl bg-slate-950/95 border border-white/20 p-3 shadow-2xl flex flex-col gap-2.5 backdrop-blur-md"
-              >
-                {/* Row 1: Quick Audio & Drive Mode Toggles */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.__theRaceEngine?.toggleAudio();
-                    }}
-                    className={`h-8 px-2 rounded-lg border flex items-center justify-center gap-1.5 font-['Orbitron'] font-bold text-[9px] tracking-wider uppercase cursor-pointer transition-colors ${
-                      audioOn
-                        ? 'bg-cyan-950/70 border-cyan-400/70 text-cyan-200'
-                        : 'bg-rose-950/70 border-rose-400/60 text-rose-200'
-                    }`}
-                  >
-                    {audioOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                    <span>{audioOn ? 'SOUND ON' : 'MUTED'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.__theRaceEngine?.setAutoGas(!autoGasEnabled);
-                    }}
-                    className={`h-8 px-2 rounded-lg border flex items-center justify-center font-['Orbitron'] font-bold text-[9px] tracking-wider uppercase cursor-pointer transition-colors ${
-                      autoGasEnabled
-                        ? 'bg-emerald-950/75 border-emerald-400/70 text-emerald-200'
-                        : 'bg-amber-950/75 border-amber-400/70 text-amber-200'
-                    }`}
-                  >
-                    {autoGasEnabled ? 'AUTO GAS' : 'MANUAL PEDAL'}
-                  </button>
-                </div>
-
-                {/* Row 2: Season */}
-                <div>
-                  <div className="text-[8px] font-['Orbitron'] tracking-widest text-slate-400 uppercase mb-1 flex items-center gap-1">
-                    <Sun className="w-2.5 h-2.5 text-amber-300" />
-                    <span>Season</span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1">
-                    {(['spring', 'summer', 'autumn', 'winter'] as SeasonMode[]).map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => {
-                          window.__theRaceEngine?.setSeason?.(s);
-                          setStylePanelOpen(false);
-                        }}
-                        className={`py-1 rounded-md text-[8px] sm:text-[9px] font-['Orbitron'] font-bold uppercase cursor-pointer border transition-colors ${
-                          activeSeason === s
-                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                            : 'bg-slate-900 border-white/10 text-slate-300 hover:border-white/30'
-                        }`}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Row 3: Time of Day */}
-                <div>
-                  <div className="text-[8px] font-['Orbitron'] tracking-widest text-slate-400 uppercase mb-1">
-                    Time of Day
-                  </div>
-                  <div className="grid grid-cols-4 gap-1">
-                    {(['dawn', 'day', 'sunset', 'night'] as TimeOfDayMode[]).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => {
-                          window.__theRaceEngine?.setTimeOfDay?.(t);
-                          setStylePanelOpen(false);
-                        }}
-                        className={`py-1 rounded-md text-[8px] sm:text-[9px] font-['Orbitron'] font-bold uppercase cursor-pointer border transition-colors ${
-                          activeTimeOfDay === t
-                            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                            : 'bg-slate-900 border-white/10 text-slate-300 hover:border-white/30'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Row 4: Full Settings Modal Link */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStylePanelOpen(false);
-                    onOpenSettings();
-                  }}
-                  className="w-full py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-white/15 font-['Orbitron'] font-bold text-[9px] tracking-wider uppercase text-slate-200 cursor-pointer transition-colors"
-                >
-                  All Settings & Controls
-                </button>
-              </div>
-            )}
-          </div>
+          {/* Direct Full-Screen Pause / Settings Button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.__theRaceEngine?.playUiClick('click');
+              window.__theRaceEngine?.clearTouchControls();
+              onOpenSettings();
+            }}
+            style={{ touchAction: 'manipulation' }}
+            title="Pause & Full-Screen Settings"
+            aria-label="Pause and Open Settings"
+            className="h-8 sm:h-9 px-2.5 rounded-xl bg-slate-950/80 border border-white/20 hover:border-cyan-400 text-slate-100 flex items-center justify-center gap-1 cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm text-xs font-['Orbitron'] font-bold"
+          >
+            <span>⚙</span>
+            <span className="hidden sm:inline text-[10px] tracking-wider">SETTINGS</span>
+          </button>
 
           {/* DYNAMIC POSITION RANK BADGE (or SOLO badge in Time Attack) */}
           {activeModeId === 'time_attack' ? (
@@ -626,98 +658,161 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* ASPHALT 9 CLEAN ERGONOMIC MOBILE CONTROLS (ZERO OVERLAP EVEN ON 340PX PORTRAIT!) */}
       <div className="w-full flex items-end justify-between pb-1.5 sm:pb-2 pointer-events-none">
-        {/* BOTTOM-LEFT: CLEAN STEERING ARROWS */}
-        <div
-          className="pointer-events-auto flex items-center gap-2 sm:gap-3"
-          role="group"
-          aria-label="Steering Controls"
-        >
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('left', true);
+        {/* BOTTOM-LEFT: CLEAN STEERING ARROWS (Touch Mode) OR TILT / GYRO INDICATOR (Tilt Mode) */}
+        {appSettings.controlMode === 'tilt' ? (
+          <div
+            className="pointer-events-auto flex flex-col items-start gap-1.5 px-3 py-2 rounded-2xl bg-slate-950/70 border border-cyan-400/40 backdrop-blur-sm shadow-lg select-none"
+            role="status"
+            aria-label="Tilt Steering Active"
+            onPointerDown={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const norm = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2.2));
+              manualTouchTiltActiveRef.current = true;
+              setTiltSteerNormalized(norm);
+              window.__theRaceEngine?.setAnalogSteer?.(norm);
+              e.currentTarget.setPointerCapture?.(e.pointerId);
             }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('left', false);
+            onPointerMove={(e) => {
+              if (!manualTouchTiltActiveRef.current) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const norm = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2.2));
+              setTiltSteerNormalized(norm);
+              window.__theRaceEngine?.setAnalogSteer?.(norm);
             }}
-            onTouchCancel={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('left', false);
+            onPointerUp={() => {
+              manualTouchTiltActiveRef.current = false;
+              setTiltSteerNormalized(0);
+              window.__theRaceEngine?.setAnalogSteer?.(0);
             }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              setDirectionState('left', true);
+            onPointerCancel={() => {
+              manualTouchTiltActiveRef.current = false;
+              setTiltSteerNormalized(0);
+              window.__theRaceEngine?.setAnalogSteer?.(0);
             }}
-            onMouseUp={() => setDirectionState('left', false)}
-            onMouseLeave={() => setDirectionState('left', false)}
-            aria-label="Steer Left"
-            className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
-              activeControls.left
-                ? 'bg-cyan-400/50 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
-                : 'bg-slate-950/45 border-white/25 text-white/95 shadow-lg'
-            }`}
           >
-            <svg
-              className="w-8 h-8 sm:w-10 sm:h-10"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <div className="w-28 sm:w-32 flex items-center justify-between gap-2">
+              <span className="font-['Orbitron'] italic font-bold text-[10px] sm:text-xs text-cyan-300 uppercase tracking-wider">
+                GYRO
+              </span>
+              <span className="font-mono text-[10px] text-slate-300 tabular-nums">
+                {Math.round(tiltSteerNormalized * 100)}%
+              </span>
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  recenterGyro();
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-[9px] font-semibold text-cyan-300 cursor-pointer"
+              >
+                Center
+              </button>
+            </div>
+            <div className="w-28 sm:w-32 h-2 rounded-full bg-slate-900 border border-white/15 relative overflow-hidden">
+              <div className="absolute inset-y-0 left-1/2 w-[1px] bg-white/25" />
+              <div
+                className="absolute top-0 bottom-0 w-3.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)] transition-transform duration-75"
+                style={{
+                  left: '50%',
+                  transform: `translateX(${(tiltSteerNormalized * 50 - 7).toFixed(1)}px)`,
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div
+            className="pointer-events-auto flex items-center gap-2 sm:gap-3"
+            role="group"
+            aria-label="Steering Controls"
+          >
+            <button
+              type="button"
+              onTouchStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('left', true);
+              }}
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('left', false);
+              }}
+              onTouchCancel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('left', false);
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setDirectionState('left', true);
+              }}
+              onMouseUp={() => setDirectionState('left', false)}
+              onMouseLeave={() => setDirectionState('left', false)}
+              aria-label="Steer Left"
+              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
+                activeControls.left
+                  ? 'bg-cyan-400/50 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
+                  : 'bg-slate-950/45 border-white/25 text-white/95 shadow-lg'
+              }`}
             >
-              <path d="M15.5 18.5L8.5 12l7-6.5" />
-            </svg>
-          </button>
+              <svg
+                className="w-8 h-8 sm:w-10 sm:h-10"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M15.5 18.5L8.5 12l7-6.5" />
+              </svg>
+            </button>
 
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('right', true);
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('right', false);
-            }}
-            onTouchCancel={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('right', false);
-            }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              setDirectionState('right', true);
-            }}
-            onMouseUp={() => setDirectionState('right', false)}
-            onMouseLeave={() => setDirectionState('right', false)}
-            aria-label="Steer Right"
-            className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
-              activeControls.right
-                ? 'bg-cyan-400/50 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
-                : 'bg-slate-950/45 border-white/25 text-white/95 shadow-lg'
-            }`}
-          >
-            <svg
-              className="w-8 h-8 sm:w-10 sm:h-10"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <button
+              type="button"
+              onTouchStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('right', true);
+              }}
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('right', false);
+              }}
+              onTouchCancel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('right', false);
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setDirectionState('right', true);
+              }}
+              onMouseUp={() => setDirectionState('right', false)}
+              onMouseLeave={() => setDirectionState('right', false)}
+              aria-label="Steer Right"
+              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
+                activeControls.right
+                  ? 'bg-cyan-400/50 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
+                  : 'bg-slate-950/45 border-white/25 text-white/95 shadow-lg'
+              }`}
             >
-              <path d="M8.5 18.5L15.5 12l-7-6.5" />
-            </svg>
-          </button>
-        </div>
+              <svg
+                className="w-8 h-8 sm:w-10 sm:h-10"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M8.5 18.5L15.5 12l-7-6.5" />
+              </svg>
+            </button>
+          </div>
+        )}
 
         {/* BOTTOM-CENTER: ULTRA-CLEAN SLIM DRIFT CHARGE BAR (Zero flashing text clutter) */}
         {telemetry.isDrifting && (
