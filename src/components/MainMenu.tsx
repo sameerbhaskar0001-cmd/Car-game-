@@ -1,13 +1,16 @@
 import React, { useRef } from 'react';
 import {
+  AVATAR_EMBLEMS,
   BODY_KITS,
   BodyKitSpec,
   DailyStreakState,
+  DriverProfileState,
   MAP_SPECS,
   MapId,
   RACE_MODES,
   RaceModeId,
 } from '../types/game';
+import { DriverAvatarIcon } from './DriverAvatarIcon';
 
 interface MainMenuProps {
   coins: number;
@@ -28,11 +31,15 @@ interface MainMenuProps {
   driverLevel: number;
   driverLevelProgressPct: number;
   totalWins: number;
+  driverProfile: DriverProfileState;
+  nextRewardProgressPct: number;
+  claimableAchievementsCount: number;
   onStartRace: () => void;
   onOpenEvents: () => void;
   onOpenGarage: () => void;
   onOpenMissions: () => void;
   onOpenSettings: () => void;
+  onOpenProfile: () => void;
 }
 
 export const MainMenu: React.FC<MainMenuProps> = ({
@@ -49,15 +56,22 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   driverLevel,
   driverLevelProgressPct,
   totalWins,
+  driverProfile,
+  nextRewardProgressPct,
+  claimableAchievementsCount,
   onStartRace,
   onOpenEvents,
   onOpenGarage,
   onOpenMissions,
   onOpenSettings,
+  onOpenProfile,
 }) => {
   const activeMap = MAP_SPECS.find((m) => m.id === selectedMapId) || MAP_SPECS[0];
   const activeTrackLabel = selectedTrackName || activeMap.name;
   const activeMode = RACE_MODES.find((m) => m.id === selectedModeId) || RACE_MODES[0];
+  const avatarSpec =
+    AVATAR_EMBLEMS.find((e) => e.id === driverProfile.avatarId) ?? AVATAR_EMBLEMS[0];
+  const clampedRewardPct = Math.max(4, Math.min(100, Math.round(nextRewardProgressPct || 0)));
 
   // Interactive horizontal touch/mouse drag to rotate the hero car in the Dark Red/Cyan Neon Showroom
   const dragStateRef = useRef<{ active: boolean; lastX: number }>({
@@ -163,6 +177,52 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             MASTER
           </div>
+        </div>
+
+        {/* Top-Center: Sleek Dark-Glass Driver Pill with Avatar, Driver Name & Cyan-to-Gold Reward Progress Bar */}
+        <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 z-20">
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label="Open Driver Profile"
+            title="Driver Profile & Achievements"
+            style={{
+              touchAction: 'manipulation',
+              background:
+                'linear-gradient(135deg, rgba(12, 18, 30, 0.88) 0%, rgba(6, 10, 18, 0.94) 100%)',
+              boxShadow:
+                'inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 22px rgba(0, 0, 0, 0.72)',
+            }}
+            className="relative overflow-hidden h-9 sm:h-10 pl-1.5 pr-4 rounded-full border border-white/20 hover:border-[#22D3EE]/70 flex items-center gap-2.5 transition-all active:scale-95 cursor-pointer group"
+          >
+            <span
+              className="w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full flex items-center justify-center border border-white/15 shrink-0"
+              style={{ backgroundColor: avatarSpec.bgHex }}
+            >
+              <DriverAvatarIcon avatarId={driverProfile.avatarId} size={16} />
+            </span>
+
+            <span
+              className="text-[11px] sm:text-xs font-black uppercase tracking-[0.14em] text-white group-hover:text-[#22D3EE] transition-colors whitespace-nowrap max-w-[116px] sm:max-w-[140px] truncate"
+              style={{ fontFamily: "'Orbitron', sans-serif" }}
+            >
+              {driverProfile.driverName || 'RACER'}
+            </span>
+
+            {claimableAchievementsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#FACC15] text-slate-950 text-[10px] font-black tabular-nums leading-none shadow-[0_0_10px_rgba(250,204,21,0.6)]">
+                {claimableAchievementsCount}
+              </span>
+            )}
+
+            {/* Slim Cyan-to-Gold Progress Bar along bottom edge */}
+            <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/10">
+              <span
+                className="block h-full bg-gradient-to-r from-[#22D3EE] to-[#FACC15] transition-all duration-300"
+                style={{ width: `${clampedRewardPct}%` }}
+              />
+            </span>
+          </button>
         </div>
 
         {/* Top-Right: Skewed Dark Glass Coins Pill + Settings Gear Button aligned on the same row */}

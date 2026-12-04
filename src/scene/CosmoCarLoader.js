@@ -6,6 +6,7 @@ import {
   loadSupercarGlb,
   createSupercarInstance,
 } from './SupercarLoader.js';
+import { createRearLicensePlateMesh } from './CarCosmetics3D.js';
 
 const gltfLoader = getSharedGltfLoader();
 const rawGlbCache = new Map();
@@ -430,6 +431,10 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
   const rearBarMesh = new THREE.Mesh(rearBarGeo, rearTailLightMat);
   rearBarMesh.position.set(rawCenter.x, taillampY, rearZ);
   carScene.add(rearBarMesh);
+
+  const cosmoRearPlate = createRearLicensePlateMesh(0.00245, 0.00076);
+  cosmoRearPlate.position.set(0, Math.max(0.0014, rawSize.y * scaleY * 0.32), (rawBox.min.z - rawCenter.z) * scaleZ - 0.00012);
+  assemblyRoot.add(cosmoRearPlate);
 
   // Sort & classify the 4 extracted wheel meshes into front (steerable + spinning) and rear (spinning)
   let avgZ = 0;

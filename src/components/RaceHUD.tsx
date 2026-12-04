@@ -3,6 +3,9 @@ import {
   AppSettings,
   BodyKitSpec,
   DEFAULT_APP_SETTINGS,
+  DEFAULT_DRIVER_PROFILE,
+  DRIVER_TITLES,
+  DriverProfileState,
   MapSpec,
   RaceModeId,
   RaceTelemetry,
@@ -19,6 +22,7 @@ interface RaceHUDProps {
   currentMap?: MapSpec;
   raceMode?: RaceModeId;
   appSettings?: AppSettings;
+  driverProfile?: DriverProfileState;
   onOpenMenu: () => void;
   onOpenSettings: () => void;
   onTriggerFinishDemo: () => void;
@@ -29,10 +33,13 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   currentMap,
   raceMode,
   appSettings = DEFAULT_APP_SETTINGS,
+  driverProfile = DEFAULT_DRIVER_PROFILE,
   onOpenMenu,
   onOpenSettings,
 }) => {
   const activeModeId: RaceModeId = telemetry.modeId || raceMode || 'circuit';
+  const equippedTitleSpec =
+    DRIVER_TITLES.find((t) => t.id === driverProfile.equippedTitleId) || DRIVER_TITLES[0];
   const [activeControls, setActiveControls] = useState<{
     left: boolean;
     right: boolean;
@@ -272,38 +279,94 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* MINIMAL 3D-PROJECTED RIVAL CHEVRON MARKERS (Zero text clutter over cars during close racing!) */}
-      {activeModeId !== 'time_attack' &&
-        telemetry.countdownStep === 0 &&
-        Array.isArray(telemetry.rivals) &&
-        telemetry.rivals.length > 0 && (
-          <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
-            {telemetry.rivals.map((rival) => {
-              if (!rival.onScreen || rival.eliminated) return null;
-              const dist = Math.abs(rival.distMeters ?? 0);
-              // Hide marker when right next to the player (< 3m) or very far (> 45m) so close racing stays 100% clean
-              if (dist < 3 || dist > 45) return null;
-              return (
-                <div
-                  key={rival.id}
-                  style={{
-                    left: `${rival.screenX}%`,
-                    top: `${rival.screenY}%`,
-                    transform: 'translate(-50%, -100%)',
-                  }}
-                  className="absolute flex flex-col items-center transition-[left,top] duration-75 ease-out opacity-80"
+      {/* NFS-STYLE FLOATING OVERHEAD ROOF TAGS (Player Achievement Title + AI Rival Name & Distance Gap) */}
+      <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
+        {/* 1. Player Car Overhead Achievement Title Tag (Fades to 45% opacity above 140 KMH) */}
+        {telemetry.cameraMode !== 3 &&
+          (telemetry.playerRoofTag?.onScreen ?? true) && (
+            <div
+              style={{
+                left: `${telemetry.playerRoofTag?.screenX ?? 50}%`,
+                top: `${telemetry.playerRoofTag?.screenY ?? 60}%`,
+                transform: 'translate(-50%, -100%)',
+                opacity: telemetry.speedKmh > 140 ? 0.45 : 0.92,
+              }}
+              className="absolute flex flex-col items-center transition-opacity duration-300 ease-out"
+            >
+              <div
+                className="px-2.5 py-0.5 rounded-full bg-slate-950/75 border backdrop-blur-md shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center gap-1"
+                style={{
+                  borderColor: `${equippedTitleSpec.accentHex}75`,
+                }}
+              >
+                <span
+                  className="text-[9px] sm:text-[10px] leading-none"
+                  style={{ color: equippedTitleSpec.accentHex }}
                 >
-                  <div
-                    className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[6px] border-l-transparent border-r-transparent drop-shadow"
-                    style={{
-                      borderTopColor: rival.isLeader ? '#fb7185' : rival.color,
-                    }}
+                  ★
+                </span>
+                <span
+                  className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-[0.14em] uppercase whitespace-nowrap leading-none"
+                  style={{ color: equippedTitleSpec.accentHex }}
+                >
+                  {equippedTitleSpec.label}
+                </span>
+              </div>
+              <div
+                className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5"
+                style={{
+                  borderTopColor: equippedTitleSpec.accentHex,
+                }}
+              />
+            </div>
+          )}
+
+        {/* 2. AI Rival Cars Overhead Roof Tags (e.g. VIPER • 38m) */}
+        {activeModeId !== 'time_attack' &&
+          Array.isArray(telemetry.rivals) &&
+          telemetry.rivals.map((rival) => {
+            if (!rival.onScreen || rival.eliminated) return null;
+            const dist = Math.max(1, Math.abs(Math.round(rival.distMeters ?? 0)));
+            if (dist > 85) return null;
+            const rivalAccent = rival.isLeader ? '#fb7185' : rival.color || '#38bdf8';
+            return (
+              <div
+                key={rival.id}
+                style={{
+                  left: `${rival.screenX}%`,
+                  top: `${rival.screenY}%`,
+                  transform: 'translate(-50%, -100%)',
+                }}
+                className="absolute flex flex-col items-center transition-[left,top] duration-75 ease-out opacity-90"
+              >
+                <div
+                  className="px-2 py-0.5 rounded-full bg-slate-950/80 border backdrop-blur-sm shadow-[0_2px_8px_rgba(0,0,0,0.65)] flex items-center gap-1 whitespace-nowrap"
+                  style={{
+                    borderColor: `${rivalAccent}80`,
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: rivalAccent }}
                   />
+                  <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider text-white uppercase leading-none">
+                    {rival.name}
+                  </span>
+                  <span className="text-[9px] text-slate-400 leading-none">•</span>
+                  <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tabular-nums text-cyan-300 leading-none">
+                    {dist}m
+                  </span>
                 </div>
-              );
-            })}
-          </div>
-        )}
+                <div
+                  className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5 drop-shadow"
+                  style={{
+                    borderTopColor: rivalAccent,
+                  }}
+                />
+              </div>
+            );
+          })}
+      </div>
 
       {/* TOP BAR: Single-Line Sleek Asphalt HUD (Fits cleanly on 360px portrait mobile without clipping!) */}
       <header className="flex items-center justify-between gap-1 sm:gap-2 w-full min-w-0">

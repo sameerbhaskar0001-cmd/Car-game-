@@ -1,7 +1,10 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import {
+  AVATAR_EMBLEMS,
+  AchievementSpec,
   AppSettings,
+  AvatarId,
   BODY_KITS,
   BodyKitId,
   BodyKitSpec,
@@ -10,7 +13,11 @@ import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_CAREER_STATE,
   DEFAULT_CAR_UPGRADES,
+  DEFAULT_DRIVER_PROFILE,
+  DRIVER_TITLES,
   DailyStreakState,
+  DriverProfileState,
+  DriverTitleId,
   GameState,
   MAP_SPECS,
   MISSIONS_LIST,
@@ -18,6 +25,8 @@ import {
   MapSpec,
   MissionSpec,
   PAINT_OPTIONS,
+  PLATE_STYLES,
+  PlateStyleId,
   PlayerCareerState,
   RACE_MODES,
   RIM_OPTIONS,
@@ -28,17 +37,22 @@ import {
   SPOILER_OPTIONS,
   SpoilerId,
   TheRaceEngineBridge,
+  UNDERBODY_NEONS,
+  UnderbodyNeonId,
   UpgradePartKey,
   WeatherMode,
   findPaintSpec,
   getDriverLevelInfo,
   getEffectiveCarPerformance,
   getNextRotatedMapId,
+  getNextUnlockableProgress,
   getUpgradeCost,
   normalizeCarId,
   normalizeMapId,
   normalizeWeatherMode,
   pickAutoWeatherForMap,
+  sanitizeDriverNameInput,
+  sanitizePlateTextInput,
 } from './types/game';
 import { SplashScreen } from './components/SplashScreen';
 import { MainMenu } from './components/MainMenu';
@@ -48,6 +62,7 @@ import { MissionsScreen } from './components/MissionsScreen';
 import { RaceHUD } from './components/RaceHUD';
 import { GameOverScreen } from './components/GameOverScreen';
 import { SettingsModal } from './components/SettingsModal';
+import { DriverProfileModal } from './components/DriverProfileModal';
 
 const STORAGE_COINS_KEY = 'the_race_3d_coins_v1';
 const STORAGE_ECONOMY_V2_KEY = 'the_race_3d_economy_v2';
@@ -69,8 +84,105 @@ const STORAGE_UPGRADES_KEY = 'the_race_3d_car_upgrades_v1';
 const STORAGE_CAREER_KEY = 'the_race_3d_career_v1';
 const STORAGE_DAILY_STREAK_KEY = 'the_race_3d_daily_streak_v1';
 const STORAGE_APP_SETTINGS_KEY = 'chase_master_settings_v1';
+const STORAGE_DRIVER_PROFILE_KEY = 'chase_master_driver_profile_v1';
 
 const DEFAULT_COINS = 25000;
+
+function loadDriverProfileState(): DriverProfileState {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_DRIVER_PROFILE_KEY);
+    if (!raw) return DEFAULT_DRIVER_PROFILE;
+    const parsed = JSON.parse(raw) as Partial<DriverProfileState>;
+    const validAvatarIds = new Set(AVATAR_EMBLEMS.map((e) => e.id));
+    const validTitleIds = new Set(DRIVER_TITLES.map((t) => t.id));
+    const validPlateIds = new Set(PLATE_STYLES.map((p) => p.id));
+    const validUnderbodyIds = new Set(UNDERBODY_NEONS.map((u) => u.id));
+
+    const driverName =
+      typeof parsed.driverName === 'string' && parsed.driverName.trim()
+        ? sanitizeDriverNameInput(parsed.driverName.trim()) || 'RACER'
+        : 'RACER';
+    const plateTextCustom = Boolean(parsed.plateTextCustom);
+    const plateText =
+      typeof parsed.plateText === 'string' && parsed.plateText.trim()
+        ? sanitizePlateTextInput(parsed.plateText.trim()) || sanitizePlateTextInput(driverName)
+        : sanitizePlateTextInput(driverName);
+
+    const unlockedTitleIds: DriverTitleId[] = Array.from(
+      new Set<DriverTitleId>([
+        'street_rookie',
+        ...(Array.isArray(parsed.unlockedTitleIds)
+          ? parsed.unlockedTitleIds.filter((id): id is DriverTitleId => validTitleIds.has(id))
+          : []),
+      ])
+    );
+    const unlockedPlateStyleIds: PlateStyleId[] = Array.from(
+      new Set<PlateStyleId>([
+        'classic_white',
+        ...(Array.isArray(parsed.unlockedPlateStyleIds)
+          ? parsed.unlockedPlateStyleIds.filter((id): id is PlateStyleId => validPlateIds.has(id))
+          : []),
+      ])
+    );
+    const unlockedUnderbodyIds: UnderbodyNeonId[] = Array.from(
+      new Set<UnderbodyNeonId>([
+        'none',
+        'electric_cyan',
+        ...(Array.isArray(parsed.unlockedUnderbodyIds)
+          ? parsed.unlockedUnderbodyIds.filter((id): id is UnderbodyNeonId =>
+              validUnderbodyIds.has(id)
+            )
+          : []),
+      ])
+    );
+
+    const avatarId: AvatarId =
+      parsed.avatarId && validAvatarIds.has(parsed.avatarId) ? parsed.avatarId : 'helmet';
+    const equippedTitleId: DriverTitleId =
+      parsed.equippedTitleId && unlockedTitleIds.includes(parsed.equippedTitleId)
+        ? parsed.equippedTitleId
+        : 'street_rookie';
+    const equippedPlateStyleId: PlateStyleId =
+      parsed.equippedPlateStyleId && unlockedPlateStyleIds.includes(parsed.equippedPlateStyleId)
+        ? parsed.equippedPlateStyleId
+        : 'classic_white';
+    const equippedUnderbodyId: UnderbodyNeonId =
+      parsed.equippedUnderbodyId && unlockedUnderbodyIds.includes(parsed.equippedUnderbodyId)
+        ? parsed.equippedUnderbodyId
+        : 'electric_cyan';
+
+    const claimedAchievementIds = Array.isArray(parsed.claimedAchievementIds)
+      ? Array.from(
+          new Set(parsed.claimedAchievementIds.filter((id): id is string => typeof id === 'string'))
+        )
+      : [];
+
+    const rawStats = parsed.stats || ({} as Partial<DriverProfileState['stats']>);
+    return {
+      driverName,
+      plateText,
+      plateTextCustom,
+      avatarId,
+      equippedTitleId,
+      equippedPlateStyleId,
+      equippedUnderbodyId,
+      unlockedTitleIds,
+      unlockedPlateStyleIds,
+      unlockedUnderbodyIds,
+      claimedAchievementIds,
+      stats: {
+        totalNitroUsed: Math.max(0, Number(rawStats.totalNitroUsed) || 0),
+        totalShockwaves: Math.max(0, Number(rawStats.totalShockwaves) || 0),
+        topSpeedKmh: Math.max(0, Number(rawStats.topSpeedKmh) || 0),
+        totalDriftMeters: Math.max(0, Number(rawStats.totalDriftMeters) || 0),
+        longestDriftSec: Math.max(0, Number(rawStats.longestDriftSec) || 0),
+        cleanWins: Math.max(0, Number(rawStats.cleanWins) || 0),
+      },
+    };
+  } catch {
+    return DEFAULT_DRIVER_PROFILE;
+  }
+}
 
 function getLocalDateStamp(dateObj: Date = new Date()): string {
   const y = dateObj.getFullYear();
@@ -492,6 +604,35 @@ export default function App() {
     return m.getProgress(career, unlockedKits.length) >= m.target;
   }).length;
 
+  // Persistent Driver Profile & 16 Tiered Achievements State
+  const [driverProfile, setDriverProfile] = useState<DriverProfileState>(() =>
+    loadDriverProfileState()
+  );
+  const [profileOpen, setProfileOpen] = useState<boolean>(false);
+  const raceStatSyncRef = useRef<{ nitro: number; shockwaves: number; driftMeters: number }>({
+    nitro: 0,
+    shockwaves: 0,
+    driftMeters: 0,
+  });
+
+  const maxedCarsCount = unlockedKits.filter((kitId) => {
+    const lvls = carUpgradesMap[kitId];
+    return (
+      Boolean(lvls) &&
+      lvls.engine >= 5 &&
+      lvls.turbo >= 5 &&
+      lvls.tires >= 5 &&
+      lvls.nitro >= 5
+    );
+  }).length;
+
+  const nextRewardProgress = getNextUnlockableProgress(
+    driverProfile,
+    career,
+    unlockedKits.length,
+    maxedCarsCount
+  );
+
   // Live Race Telemetry State
   const [telemetry, setTelemetry] = useState<RaceTelemetry>({
     speedKmh: 0,
@@ -557,6 +698,15 @@ export default function App() {
       // ignore
     }
   }, [career]);
+
+  // Persist driver profile & achievements state
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_DRIVER_PROFILE_KEY, JSON.stringify(driverProfile));
+    } catch {
+      // ignore
+    }
+  }, [driverProfile]);
 
   // Persist unlocked paints, rims, spoilers
   useEffect(() => {
@@ -682,12 +832,13 @@ export default function App() {
     }
   }, [gameState, getEngine]);
 
-  // Pause background 3D render loop while Full-Screen Settings is open for crisp 60-120 FPS UI
+  // Pause background 3D render loop while Full-Screen Settings or Driver Profile is open for crisp 60-120 FPS UI
   useEffect(() => {
+    const shouldPause = settingsOpen || profileOpen;
     const syncPause = () => {
       const engine = getEngine();
       if (!engine || !engine.setPaused) return false;
-      engine.setPaused(settingsOpen);
+      engine.setPaused(shouldPause);
       return true;
     };
 
@@ -699,7 +850,7 @@ export default function App() {
       }, 80);
       return () => window.clearInterval(interval);
     }
-  }, [settingsOpen, getEngine]);
+  }, [settingsOpen, profileOpen, getEngine]);
 
   // Persist AppSettings in localStorage and sync live with 3D Engine
   useEffect(() => {
@@ -748,6 +899,65 @@ export default function App() {
     setAppSettings(DEFAULT_APP_SETTINGS);
   }, []);
 
+  const claimedAchievementsRef = useRef<Set<string>>(
+    new Set(driverProfile.claimedAchievementIds)
+  );
+  claimedAchievementsRef.current = new Set(driverProfile.claimedAchievementIds);
+
+  const handleClaimAchievement = useCallback(
+    (ach: AchievementSpec) => {
+      if (claimedAchievementsRef.current.has(ach.id)) {
+        return;
+      }
+      claimedAchievementsRef.current.add(ach.id);
+
+      setDriverProfile((prev) => {
+        if (prev.claimedAchievementIds.includes(ach.id)) {
+          return prev;
+        }
+        const nextClaimed = [...prev.claimedAchievementIds, ach.id];
+        let nextTitles = prev.unlockedTitleIds;
+        let nextPlates = prev.unlockedPlateStyleIds;
+        let nextUnderbodies = prev.unlockedUnderbodyIds;
+
+        if (ach.rewardCosmetic) {
+          if (
+            ach.rewardCosmetic.type === 'title' &&
+            !nextTitles.includes(ach.rewardCosmetic.id)
+          ) {
+            nextTitles = [...nextTitles, ach.rewardCosmetic.id];
+          } else if (
+            ach.rewardCosmetic.type === 'plate' &&
+            !nextPlates.includes(ach.rewardCosmetic.id)
+          ) {
+            nextPlates = [...nextPlates, ach.rewardCosmetic.id];
+          } else if (
+            ach.rewardCosmetic.type === 'underbody' &&
+            !nextUnderbodies.includes(ach.rewardCosmetic.id)
+          ) {
+            nextUnderbodies = [...nextUnderbodies, ach.rewardCosmetic.id];
+          }
+        }
+
+        if (nextClaimed.length >= 12 && !nextUnderbodies.includes('emerald_venom')) {
+          nextUnderbodies = [...nextUnderbodies, 'emerald_venom'];
+        }
+
+        return {
+          ...prev,
+          claimedAchievementIds: nextClaimed,
+          unlockedTitleIds: nextTitles,
+          unlockedPlateStyleIds: nextPlates,
+          unlockedUnderbodyIds: nextUnderbodies,
+        };
+      });
+
+      setCoins((prev) => prev + ach.rewardCoins);
+      getEngine()?.playUiClick('equip');
+    },
+    [getEngine]
+  );
+
   // Synchronize Equipped Car Kit / Upgraded Physics / Visual Parts
   useEffect(() => {
     const syncKit = () => {
@@ -784,6 +994,35 @@ export default function App() {
     getEngine,
   ]);
 
+  // Synchronize Driver Profile 3D Cosmetics (Live 3D Rear Number Plate & Ground-Projected Underbody Neon)
+  useEffect(() => {
+    const syncCosmetics = () => {
+      const engine = getEngine();
+      if (!engine || !engine.setDriverProfileCosmetics) return false;
+      engine.setDriverProfileCosmetics({
+        plateText: driverProfile.plateText || driverProfile.driverName || 'RACER',
+        plateStyleId: driverProfile.equippedPlateStyleId || 'classic_white',
+        underbodyId: driverProfile.equippedUnderbodyId || 'electric_cyan',
+      });
+      return true;
+    };
+
+    if (!syncCosmetics()) {
+      const interval = window.setInterval(() => {
+        if (syncCosmetics()) {
+          window.clearInterval(interval);
+        }
+      }, 100);
+      return () => window.clearInterval(interval);
+    }
+  }, [
+    driverProfile.plateText,
+    driverProfile.driverName,
+    driverProfile.equippedPlateStyleId,
+    driverProfile.equippedUnderbodyId,
+    getEngine,
+  ]);
+
   // Subscribe to 3D Engine Telemetry & Race Finish Events
   useEffect(() => {
     let unsubscribeTelemetry: (() => void) | null = null;
@@ -795,6 +1034,56 @@ export default function App() {
 
       unsubscribeTelemetry = engine.onTelemetry((data) => {
         setTelemetry(data);
+
+        const rNitro = Math.max(0, data.raceNitroCount || 0);
+        const rShock = Math.max(0, data.raceShockwaveCount || 0);
+        const rDrift = Math.max(0, data.raceDriftMeters || 0);
+        const rLongDrift = Math.max(0, data.raceLongestDriftSec || 0);
+        const rTopKmh = Math.max(0, data.raceTopSpeedKmh || 0, data.speedKmh || 0);
+
+        // Reset local race delta tracker whenever physics resets per-race counters for a new race
+        if (
+          rNitro < raceStatSyncRef.current.nitro ||
+          rShock < raceStatSyncRef.current.shockwaves ||
+          rDrift + 1 < raceStatSyncRef.current.driftMeters
+        ) {
+          raceStatSyncRef.current = { nitro: 0, shockwaves: 0, driftMeters: 0 };
+        }
+
+        const dNitro = Math.max(0, rNitro - raceStatSyncRef.current.nitro);
+        const dShock = Math.max(0, rShock - raceStatSyncRef.current.shockwaves);
+        const dDrift = Math.max(0, rDrift - raceStatSyncRef.current.driftMeters);
+
+        if (dNitro > 0 || dShock > 0 || dDrift >= 1 || rLongDrift > 0 || rTopKmh > 0) {
+          raceStatSyncRef.current.nitro = rNitro;
+          raceStatSyncRef.current.shockwaves = rShock;
+          raceStatSyncRef.current.driftMeters = rDrift;
+
+          setDriverProfile((prev) => {
+            const nextTopSpeed = Math.max(prev.stats.topSpeedKmh, rTopKmh);
+            const nextLongestDrift = Math.max(prev.stats.longestDriftSec, rLongDrift);
+            if (
+              dNitro === 0 &&
+              dShock === 0 &&
+              dDrift < 1 &&
+              nextTopSpeed === prev.stats.topSpeedKmh &&
+              nextLongestDrift === prev.stats.longestDriftSec
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              stats: {
+                ...prev.stats,
+                totalNitroUsed: prev.stats.totalNitroUsed + dNitro,
+                totalShockwaves: prev.stats.totalShockwaves + dShock,
+                totalDriftMeters: prev.stats.totalDriftMeters + dDrift,
+                topSpeedKmh: nextTopSpeed,
+                longestDriftSec: nextLongestDrift,
+              },
+            };
+          });
+        }
       });
 
       unsubscribeFinish = engine.onRaceFinish((finishData) => {
@@ -957,6 +1246,36 @@ export default function App() {
           };
         });
 
+        // Commit any final per-race achievement deltas + Clean Driver win check
+        const finalNitro = Math.max(0, finishData.raceNitroCount || 0);
+        const finalShock = Math.max(0, finishData.raceShockwaveCount || 0);
+        const finalDrift = Math.max(0, finishData.raceDriftMeters || 0);
+        const finalLongDrift = Math.max(0, finishData.raceLongestDriftSec || 0);
+        const finalTopKmh = Math.max(0, finishData.raceTopSpeedKmh || 0);
+        const heavyImpacts = Math.max(0, finishData.raceHeavyWallImpacts || 0);
+        const isCleanWin = isWin && !isEliminated && heavyImpacts === 0;
+
+        const dFinishNitro = Math.max(0, finalNitro - raceStatSyncRef.current.nitro);
+        const dFinishShock = Math.max(0, finalShock - raceStatSyncRef.current.shockwaves);
+        const dFinishDrift = Math.max(0, finalDrift - raceStatSyncRef.current.driftMeters);
+        raceStatSyncRef.current = {
+          nitro: Math.max(raceStatSyncRef.current.nitro, finalNitro),
+          shockwaves: Math.max(raceStatSyncRef.current.shockwaves, finalShock),
+          driftMeters: Math.max(raceStatSyncRef.current.driftMeters, finalDrift),
+        };
+
+        setDriverProfile((prev) => ({
+          ...prev,
+          stats: {
+            totalNitroUsed: prev.stats.totalNitroUsed + dFinishNitro,
+            totalShockwaves: prev.stats.totalShockwaves + dFinishShock,
+            totalDriftMeters: prev.stats.totalDriftMeters + dFinishDrift,
+            topSpeedKmh: Math.max(prev.stats.topSpeedKmh, finalTopKmh),
+            longestDriftSec: Math.max(prev.stats.longestDriftSec, finalLongDrift),
+            cleanWins: prev.stats.cleanWins + (isCleanWin ? 1 : 0),
+          },
+        }));
+
         setRaceResult({
           totalTime: finishData.totalTime,
           bestLap: currentRaceBestLap,
@@ -1012,6 +1331,10 @@ export default function App() {
     let listenerPromise: ReturnType<typeof CapacitorApp.addListener> | null = null;
 
     const handleBackAction = () => {
+      if (profileOpen) {
+        setProfileOpen(false);
+        return;
+      }
       if (settingsOpen) {
         setSettingsOpen(false);
         return;
@@ -1062,6 +1385,7 @@ export default function App() {
       }
     };
   }, [
+    profileOpen,
     settingsOpen,
     gameState,
     equippedKit,
@@ -1552,11 +1876,18 @@ export default function App() {
           driverLevel={driverLevel.level}
           driverLevelProgressPct={driverLevel.progressPct}
           totalWins={career.totalWins}
+          driverProfile={driverProfile}
+          nextRewardProgressPct={nextRewardProgress.progressPct}
+          claimableAchievementsCount={nextRewardProgress.claimableCount}
           onStartRace={() => handleStartRace()}
           onOpenEvents={handleOpenEvents}
           onOpenGarage={handleOpenGarage}
           onOpenMissions={handleOpenMissions}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenProfile={() => {
+            getEngine()?.playUiClick('click');
+            setProfileOpen(true);
+          }}
         />
       )}
 
@@ -1640,6 +1971,7 @@ export default function App() {
           currentMap={activeMapSpec}
           raceMode={selectedModeId}
           appSettings={appSettings}
+          driverProfile={driverProfile}
           onOpenMenu={() => setGameState('MENU')}
           onOpenSettings={() => setSettingsOpen(true)}
           onTriggerFinishDemo={handleTriggerFinishDemo}
@@ -1686,6 +2018,21 @@ export default function App() {
             setGameState('MENU');
           }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {/* GLOBAL FULL-SCREEN DRIVER PROFILE & 16 TIERED ACHIEVEMENTS */}
+      {profileOpen && (
+        <DriverProfileModal
+          profile={driverProfile}
+          career={career}
+          coins={coins}
+          ownedCarsCount={unlockedKits.length}
+          maxedCarsCount={maxedCarsCount}
+          onUpdateProfile={setDriverProfile}
+          onClaimAchievement={handleClaimAchievement}
+          onClose={() => setProfileOpen(false)}
+          onPlayClick={(variant) => getEngine()?.playUiClick(variant || 'click')}
         />
       )}
     </div>

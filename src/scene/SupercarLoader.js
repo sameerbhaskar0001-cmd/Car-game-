@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getSharedGltfLoader, getMaxPbrAnisotropy } from './PbrAssetManager.js';
+import { createRearLicensePlateMesh } from './CarCosmetics3D.js';
 
 /**
  * Universal AAA High-Poly Supercar Loader (Draco GLB + Royal Asphalt Material Pipeline).
@@ -1053,6 +1054,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   let rearDeckMinZ = Infinity;
   let rearDeckSamples = 0;
   let rearDiffuserMinZ = Infinity;
+  let rearPlateMinZ = Infinity;
 
   clonedScene.traverse((node) => {
     if (!node.isMesh || !node.geometry) return;
@@ -1116,6 +1118,17 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
         _scanVtx.y < carHeight * 0.36
       ) {
         if (_scanVtx.z < rearDiffuserMinZ) rearDiffuserMinZ = _scanVtx.z;
+      }
+
+      // Measure rear bumper center fascia for flush 3D rear license plate mounting
+      if (
+        !isWheelMesh &&
+        _scanVtx.z < -carLen * 0.36 &&
+        Math.abs(_scanVtx.x) < carWidth * 0.16 &&
+        _scanVtx.y > carHeight * 0.22 &&
+        _scanVtx.y < carHeight * 0.46
+      ) {
+        if (_scanVtx.z < rearPlateMinZ) rearPlateMinZ = _scanVtx.z;
       }
     }
   });
@@ -1610,6 +1623,18 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   const exhaustBaseY = Math.max(0.00085, carHeight * 0.195);
   exhaustMountGroup.position.set(0, exhaustBaseY, exhaustBaseZ);
   assemblyRoot.add(exhaustMountGroup);
+
+  // Mount live 3D rear number plate onto the center rear bumper fascia
+  const plateW = Math.max(0.0024, carWidth * 0.255);
+  const plateH = plateW * 0.3125;
+  const rearPlateMesh = createRearLicensePlateMesh(plateW, plateH);
+  const plateY = Math.max(0.00145, carHeight * 0.325);
+  const plateZ =
+    rearPlateMinZ < Infinity
+      ? Math.max(-carLen * 0.514, rearPlateMinZ - 0.00010)
+      : exhaustBaseZ - 0.00012;
+  rearPlateMesh.position.set(0, plateY, plateZ);
+  assemblyRoot.add(rearPlateMesh);
 
   const exhaustBarrelMat = new THREE.MeshPhysicalMaterial({
     name: 'Upgrade_ExhaustBarrel',

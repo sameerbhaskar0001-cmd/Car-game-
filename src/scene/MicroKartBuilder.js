@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { createCosmoCarInstance } from './CosmoCarLoader.js';
 import { BODY_KITS, normalizeCarId } from '../types/game';
+import {
+  createUnderbodyNeonController,
+  drawLicensePlateCanvas,
+} from './CarCosmetics3D.js';
 
 /**
  * Builds the 1:87 HO Micro-Coaster Racing Go-Kart (18mm x 12mm x 8mm)
@@ -134,6 +138,10 @@ export function buildMicroKart() {
   kartShadowQuad.castShadow = false;
   kartShadowQuad.receiveShadow = false;
   kartRoot.add(kartShadowQuad);
+
+  // Ground-Projected Soft-Edged Underbody Neon Glow (Visible in Garage Showroom & Race)
+  const underbodyNeon = createUnderbodyNeonController();
+  kartRoot.add(underbodyNeon.neonMesh);
 
   // Clean low-poly coupe placeholder (only visible if GLTF hasn't finished loading yet)
   const placeholderGroup = new THREE.Group();
@@ -752,6 +760,19 @@ export function buildMicroKart() {
     if (attachedS64Car && attachedS64Car.carAssemblyRoot && attachedS64Car.carAssemblyRoot.visible && attachedS64Car.updateWheels) {
       attachedS64Car.updateWheels(dt, speed, steerAngle);
     }
+    if (isIdleShowroom) {
+      underbodyNeon.updateUnderbodyPulse({
+        tSec: performance.now() * 0.001,
+        isBoosting: false,
+        isShockwave: false,
+        isShowroom: true,
+        cockpitRoadOnly,
+        hasAnyCarModel: Boolean(attachedCosmoCar || attachedS64Car || attachedGlbScene),
+        hopHeight: 0,
+        kScale: kartRoot.scale.y || 0.98,
+        driftYaw: 0,
+      });
+    }
   }
 
   function updateKartVisuals(dt, state) {
@@ -923,6 +944,18 @@ export function buildMicroKart() {
       ((state.boostActive || 0) > 0 || (state.driftExitBoostTimer || 0) > 0 || isShockwave);
     const showFlames = !isIdleShowroom && isMoving && isBoosting;
     const tSec = performance.now() * 0.001;
+
+    underbodyNeon.updateUnderbodyPulse({
+      tSec,
+      isBoosting,
+      isShockwave,
+      isShowroom: isIdleShowroom,
+      cockpitRoadOnly,
+      hasAnyCarModel: Boolean(attachedCosmoCar || attachedS64Car || attachedGlbScene),
+      hopHeight: hopH,
+      kScale: kScaleCurrent,
+      driftYaw: smoothDriftYaw,
+    });
 
     // Detect fresh Nitro ignition edge for explosive afterburner shock-kick & backfire sparks
     const wasBoostingPrev = Boolean(kartRoot.userData._wasBoostingPrev);
@@ -1171,6 +1204,17 @@ export function buildMicroKart() {
     // Keep road-locked pitch-black radial contact shadow active on kartRoot for ALL cars during racing
     // so the shadow stays 100% flush with the road plane even when chassisGroup rolls or squats!
     kartShadowQuad.visible = !cockpitRoadOnly && !isIdleShowroom && hasAnyCarModel;
+    underbodyNeon.updateUnderbodyPulse({
+      tSec: performance.now() * 0.001,
+      isBoosting: false,
+      isShockwave: false,
+      isShowroom: isIdleShowroom,
+      cockpitRoadOnly,
+      hasAnyCarModel,
+      hopHeight: 0,
+      kScale: kartRoot.scale.y || 0.56,
+      driftYaw: smoothDriftYaw,
+    });
     const isS64Selected =
       currentBodyKit === 's64' ||
       currentBodyKit === 'kit1' ||
@@ -1740,6 +1784,26 @@ export function buildMicroKart() {
     else sparkQualityScale = 1.0;
   }
 
+  function setDriverProfileCosmetics({
+    plateText = 'RACER',
+    plateStyleId = 'classic_white',
+    underbodyId = 'electric_cyan',
+  } = {}) {
+    drawLicensePlateCanvas(plateText, plateStyleId);
+    underbodyNeon.setUnderbodyNeonId(underbodyId);
+    underbodyNeon.updateUnderbodyPulse({
+      tSec: performance.now() * 0.001,
+      isBoosting: false,
+      isShockwave: false,
+      isShowroom: isIdleShowroom,
+      cockpitRoadOnly,
+      hasAnyCarModel: Boolean(attachedCosmoCar || attachedS64Car || attachedGlbScene),
+      hopHeight: 0,
+      kScale: kartRoot.scale.y || 0.56,
+      driftYaw: smoothDriftYaw,
+    });
+  }
+
   return {
     kartRoot,
     chassisGroup,
@@ -1753,6 +1817,7 @@ export function buildMicroKart() {
     setIdleShowroomMode,
     setBodyKit,
     setCustomParts,
+    setDriverProfileCosmetics,
     setS64LazyLoader,
     updateWheels,
     updateKartVisuals,

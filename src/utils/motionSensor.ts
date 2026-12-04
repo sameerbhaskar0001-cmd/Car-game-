@@ -4,8 +4,8 @@ export interface TiltSteeringState {
   sensorActive: boolean;
 }
 
-const DEADZONE_DEG = 4.0;
-const MAX_TILT_DEG = 28.0;
+const DEADZONE_DEG = 3.0;
+const MAX_TILT_DEG = 18.0;
 const SMOOTH_ALPHA = 0.18;
 
 /**
@@ -68,8 +68,8 @@ function readRawTiltDegrees(event: DeviceOrientationEvent): number | null {
 /**
  * Subscribes to calibrated, landscape-aware DeviceOrientationEvent Tilt Steering:
  * - Auto-calibrates baseline angle on mount / race start (and resettable via `recenter()`).
- * - ±4° center deadzone so holding the phone steady drives dead straight.
- * - Maps up to ±28° tilt using a smooth quadratic curve scaled by Steering Sensitivity.
+ * - ±3° center deadzone so holding the phone steady drives dead straight.
+ * - Maps up to ±18° tilt using a responsive pow(u, 1.25) * 1.35 curve scaled by Steering Sensitivity.
  * - Applies exponential low-pass smoothing (alpha = 0.18) to eliminate hand jitter.
  */
 export function subscribeTiltSteering(
@@ -138,9 +138,9 @@ export function subscribeTiltSteering(
 
     let targetNorm = 0;
     if (absDeg > DEADZONE_DEG) {
-      const effectiveSpan = Math.max(8.0, (MAX_TILT_DEG - DEADZONE_DEG) / sensScale);
+      const effectiveSpan = Math.max(6.0, (MAX_TILT_DEG - DEADZONE_DEG) / sensScale);
       const u = Math.min(1.0, (absDeg - DEADZONE_DEG) / effectiveSpan);
-      targetNorm = Math.sign(deltaDeg) * (u * u);
+      targetNorm = Math.sign(deltaDeg) * Math.min(1.0, Math.pow(u, 1.25) * 1.35);
     }
 
     // Exponential low-pass filter (alpha = 0.18) eliminates hand jitter & oscillation

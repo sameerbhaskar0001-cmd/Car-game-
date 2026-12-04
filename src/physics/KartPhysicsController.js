@@ -421,6 +421,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     normal: new THREE.Vector3(0, 1, 0),
     quaternion: new THREE.Quaternion(),
     postLandingGraceTimer: 0.0,
+    raceNitroCount: 0,
+    raceShockwaveCount: 0,
+    raceDriftMeters: 0.0,
+    raceLongestDriftSec: 0.0,
+    raceTopSpeedKmh: 0,
+    raceHeavyWallImpacts: 0,
   };
 
   let onLapCompleteCallback = null;
@@ -575,6 +581,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.railScrapeGraceTimer = 0.0;
       state.propScrapeCooldown = 0.0;
       state.postLandingGraceTimer = 0.0;
+      state.raceNitroCount = 0;
+      state.raceShockwaveCount = 0;
+      state.raceDriftMeters = 0.0;
+      state.raceLongestDriftSec = 0.0;
+      state.raceTopSpeedKmh = 0;
+      state.raceHeavyWallImpacts = 0;
       if (state.speed < 0.10) {
         state.speed = 0.187;
       }
@@ -695,6 +707,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.currentDriftPoints = 0;
     state.driftCombo = 1;
     state.driftChainTimer = 0.0;
+    state.raceNitroCount = 0;
+    state.raceShockwaveCount = 0;
+    state.raceDriftMeters = 0.0;
+    state.raceLongestDriftSec = 0.0;
+    state.raceTopSpeedKmh = 0;
+    state.raceHeavyWallImpacts = 0;
     kbKeys.forward = false;
     kbKeys.backward = false;
     kbKeys.left = false;
@@ -807,6 +825,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       const isShockwaveReady =
         state.boostCharge >= 0.75 || (state.boostActive > 0.15 && state.boostCharge >= 0.25);
       if (isShockwaveReady) {
+        state.raceNitroCount = (state.raceNitroCount || 0) + 1;
+        state.raceShockwaveCount = (state.raceShockwaveCount || 0) + 1;
         const shockDur = 2.35 * nitroDurMult;
         state.shockwaveTimer = shockDur;
         state.boostActive = Math.max(state.boostActive, shockDur);
@@ -820,6 +840,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         );
         state.cameraShake = Math.max(state.cameraShake || 0.0, 0.28);
       } else {
+        state.raceNitroCount = (state.raceNitroCount || 0) + 1;
         const boostDur = Math.max(1.25, state.boostCharge * 1.85) * nitroDurMult;
         state.boostActive = Math.max(state.boostActive, boostDur);
         state.boostCharge = Math.max(0.0, state.boostCharge - 0.30);
@@ -1283,7 +1304,24 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
             );
           }
         } else if (throttle < 0) {
-          if (state.speed > 0.012) {
+          const AUTO_GAS_BRAKE_MIN_SPEED = 65.0 / (240.0 * 3.6); // 65 KMH rolling arcade floor when Auto-Accelerate is ON
+          if (state.autoGas) {
+            if (state.speed > AUTO_GAS_BRAKE_MIN_SPEED) {
+              // Scrub corner speed smoothly when holding BRAKE, never dropping below 65 KMH
+              const highSpeedBrakeSoftener = state.speed > manualMaxSpeed * 0.62 ? 0.52 : 0.88;
+              engineAccel = 1.05 * highSpeedBrakeSoftener * throttle;
+              state.speed = Math.max(
+                AUTO_GAS_BRAKE_MIN_SPEED,
+                state.speed + (engineAccel + gravitySlopeAccel) * clampedDt
+              );
+            } else {
+              // Keep rolling forward at 65 KMH if Auto-Accelerate is ON (never dead-stop at 0 KMH)
+              state.speed = Math.min(
+                AUTO_GAS_BRAKE_MIN_SPEED,
+                state.speed + manualAccel * 0.85 * clampedDt
+              );
+            }
+          } else if (state.speed > 0.012) {
             // Progressive carbon-ceramic braking: controlled speed trim at high speed without harsh bog-down
             const highSpeedBrakeSoftener = state.speed > manualMaxSpeed * 0.62 ? 0.52 : 0.88;
             engineAccel = 1.05 * highSpeedBrakeSoftener * throttle;
@@ -1499,6 +1537,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         }
         state.driftDuration = (state.driftDuration || 0.0) + clampedDt;
         state.driftChainTimer = 2.4;
+        if (!state.countdownLocked && !state.raceFinished) {
+          state.raceDriftMeters = (state.raceDriftMeters || 0.0) + Math.abs(state.speed) * 240.0 * clampedDt;
+          state.raceLongestDriftSec = Math.max(state.raceLongestDriftSec || 0.0, state.driftDuration);
+        }
 
         // Drift charge scales strictly to the 1.5s intentional drift-exit boost threshold
         const pushingIntoDrift = turnSign === state.driftDir || manualBrakeToDrift || doubleTapDrift;
@@ -1612,6 +1654,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.cornerCleanTimer = 0.0;
         } else {
           state.cornerCleanTimer = Math.max(0.0, state.cornerCleanTimer - clampedDt * 2.0);
+        }
+      }
+      if (!state.countdownLocked && !state.raceFinished) {
+        const curKmh = Math.round(Math.abs(state.speed) * 240.0 * 3.6);
+        if (curKmh > (state.raceTopSpeedKmh || 0)) {
+          state.raceTopSpeedKmh = curKmh;
         }
       }
     }
@@ -1787,8 +1835,15 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           const curSpeedAbs = Math.abs(state.speed);
 
           // Record entry speed once per guardrail scrape so continuous contact never stacks speed drops
+          // (Also anchor to driftEntrySpeed if scraping mid-drift so drift speed never collapses!)
           if ((state.railScrapeGraceTimer || 0.0) <= 0.0 || (state.railScrapeEntrySpeed || 0.0) <= 0.0) {
-            state.railScrapeEntrySpeed = Math.max(curSpeedAbs, 0.03);
+            const driftAnchor = state.isDrifting ? (state.driftEntrySpeed || 0.0) * 0.96 : 0.0;
+            state.railScrapeEntrySpeed = Math.max(curSpeedAbs, driftAnchor, 0.03);
+          } else if (state.isDrifting && (state.driftEntrySpeed || 0.0) > 0.0) {
+            state.railScrapeEntrySpeed = Math.max(
+              state.railScrapeEntrySpeed,
+              state.driftEntrySpeed * 0.96
+            );
           }
           state.railScrapeGraceTimer = 1.15;
           const minAllowedScrapeSpeed = state.railScrapeEntrySpeed * 0.80;
@@ -1840,6 +1895,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               0.30,
               0.95
             );
+            if (hitSeverity >= 0.55 && !state.countdownLocked && !state.raceFinished) {
+              state.raceHeavyWallImpacts = (state.raceHeavyWallImpacts || 0) + 1;
+            }
             if (state.pendingImpactCount < state.pendingImpacts.length) {
               const slot = state.pendingImpacts[state.pendingImpactCount++];
               slot.pos.copy(_impactPos);
@@ -1881,6 +1939,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               1.0 - Math.exp(-24.0 * clampedDt)
             );
             state.velocityHeading = state.headingYaw;
+          }
+
+          // Enforce 80% entry-speed floor unconditionally during drifts & normal driving while scraping a guardrail
+          if (state.speed > 0 && (state.isDrifting || throttle > 0 || state.autoGas)) {
+            state.speed = Math.max(minAllowedScrapeSpeed, state.speed);
           }
         } else {
           state.lateralOffset = signLat * (postRailLimitLat - 0.0001);

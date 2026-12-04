@@ -2770,6 +2770,12 @@ async function initApp() {
         driftScore: Math.round(physics.state.driftScore || 0),
         eliminated: false,
         modeId: currentRaceMode,
+        raceNitroCount: physics.state.raceNitroCount || 0,
+        raceShockwaveCount: physics.state.raceShockwaveCount || 0,
+        raceDriftMeters: Math.round(physics.state.raceDriftMeters || 0),
+        raceLongestDriftSec: Number((physics.state.raceLongestDriftSec || 0).toFixed(2)),
+        raceTopSpeedKmh: physics.state.raceTopSpeedKmh || 0,
+        raceHeavyWallImpacts: physics.state.raceHeavyWallImpacts || 0,
       };
       triggerImmediateModeFinish(payload, true);
     } else {
@@ -3995,6 +4001,11 @@ async function initApp() {
       }
       showroomPreviewBounce = 1.0;
     },
+    setDriverProfileCosmetics(cosmetics) {
+      if (microKart.setDriverProfileCosmetics) {
+        microKart.setDriverProfileCosmetics(cosmetics);
+      }
+    },
     setGarageDrawerOpen(isOpen) {
       garageDrawerOpen = Boolean(isOpen);
     },
@@ -4678,6 +4689,12 @@ async function initApp() {
                 driftScore: Math.round(st.driftScore || 0),
                 eliminated: true,
                 modeId: 'elimination',
+                raceNitroCount: st.raceNitroCount || 0,
+                raceShockwaveCount: st.raceShockwaveCount || 0,
+                raceDriftMeters: Math.round(st.raceDriftMeters || 0),
+                raceLongestDriftSec: Number((st.raceLongestDriftSec || 0).toFixed(2)),
+                raceTopSpeedKmh: st.raceTopSpeedKmh || 0,
+                raceHeavyWallImpacts: st.raceHeavyWallImpacts || 0,
               },
               false
             );
@@ -4702,6 +4719,12 @@ async function initApp() {
                   driftScore: Math.round(st.driftScore || 0),
                   eliminated: false,
                   modeId: 'elimination',
+                  raceNitroCount: st.raceNitroCount || 0,
+                  raceShockwaveCount: st.raceShockwaveCount || 0,
+                  raceDriftMeters: Math.round(st.raceDriftMeters || 0),
+                  raceLongestDriftSec: Number((st.raceLongestDriftSec || 0).toFixed(2)),
+                  raceTopSpeedKmh: st.raceTopSpeedKmh || 0,
+                  raceHeavyWallImpacts: st.raceHeavyWallImpacts || 0,
                 },
                 true
               );
@@ -4925,7 +4948,7 @@ async function initApp() {
               const inFront = _rivalProjVec.z > -1.0 && _rivalProjVec.z < 1.0;
               const sx = (_rivalProjVec.x * 0.5 + 0.5) * 100;
               const sy = (-_rivalProjVec.y * 0.5 + 0.5) * 100;
-              if (inFront && worldDist < 0.24 && sx >= 6 && sx <= 94 && sy >= 12 && sy <= 82) {
+              if (inFront && worldDist < 0.36 && sx >= 4 && sx <= 96 && sy >= 8 && sy <= 88) {
                 screenX = Number(sx.toFixed(1));
                 screenY = Number(sy.toFixed(1));
                 onScreen = true;
@@ -4941,6 +4964,24 @@ async function initApp() {
               mapY,
             };
           });
+
+          // Project player car roof to screen-space coordinates for NFS-style overhead title badge
+          let playerRoofTag = { screenX: 50, screenY: 60, onScreen: false };
+          if (activeCameraMode !== 3) {
+            const roofLift = 0.0053 * (microKart.kartRoot.scale.y || 0.49);
+            _rivalProjVec.copy(st.position).addScaledVector(st.normal, roofLift);
+            _rivalProjVec.project(camera);
+            const inFront = _rivalProjVec.z > -1.0 && _rivalProjVec.z < 1.0;
+            const px = (_rivalProjVec.x * 0.5 + 0.5) * 100;
+            const py = (-_rivalProjVec.y * 0.5 + 0.5) * 100;
+            if (inFront && px >= 5 && px <= 95 && py >= 10 && py <= 92) {
+              playerRoofTag = {
+                screenX: Number(px.toFixed(1)),
+                screenY: Number(py.toFixed(1)),
+                onScreen: true,
+              };
+            }
+          }
 
           const playerMapPos = projectWorldToHudMap(st.position.x, st.position.z);
           const ghostMapPos =
@@ -4986,6 +5027,7 @@ async function initApp() {
             audioEnabled: audioSynth.isEnabled ? audioSynth.isEnabled() : false,
             positionRank: currentRaceMode === 'time_attack' ? 1 : currentRank,
             rivals: projectedRivals,
+            playerRoofTag,
             minimapPath: hudMinimapPath,
             playerMapPos,
             ghostMapPos,
@@ -4995,6 +5037,12 @@ async function initApp() {
             stuntCamActive: stuntCamState.active,
             actionBanner: st.actionBanner || null,
             actionBannerColor: st.actionBannerColor || '#00f0ff',
+            raceNitroCount: st.raceNitroCount || 0,
+            raceShockwaveCount: st.raceShockwaveCount || 0,
+            raceDriftMeters: Math.round(st.raceDriftMeters || 0),
+            raceLongestDriftSec: Number((st.raceLongestDriftSec || 0).toFixed(2)),
+            raceTopSpeedKmh: st.raceTopSpeedKmh || 0,
+            raceHeavyWallImpacts: st.raceHeavyWallImpacts || 0,
           };
           for (const cb of telemetryListeners) {
             cb(payload);

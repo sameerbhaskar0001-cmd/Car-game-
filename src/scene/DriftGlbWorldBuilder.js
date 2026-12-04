@@ -1142,25 +1142,26 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
         // limits speed reduction to 12%-14% max and NEVER drops below 72% of entry speed!
         const isBarrier = p.kind === 'barrier';
         const curSpd = Math.abs(playerState.speed || 0);
+        const driftAnchor = playerState.isDrifting ? (playerState.driftEntrySpeed || 0) * 0.96 : 0;
         const entrySpd =
           (playerState.railScrapeGraceTimer || 0) > 0 && (playerState.railScrapeEntrySpeed || 0) > 0
-            ? Math.max(playerState.railScrapeEntrySpeed, curSpd)
-            : curSpd;
+            ? Math.max(playerState.railScrapeEntrySpeed, curSpd, driftAnchor)
+            : Math.max(curSpd, driftAnchor);
         playerState.railScrapeEntrySpeed = entrySpd;
         playerState.railScrapeGraceTimer = Math.max(playerState.railScrapeGraceTimer || 0, 1.15);
 
         if ((playerState.propScrapeCooldown || 0) <= 0.0) {
           playerState.propScrapeCooldown = 0.55;
           const speedRetention = isBarrier ? 0.87 : 0.88;
-          const minScrapeSpeed = entrySpd * 0.72;
+          const minScrapeSpeed = entrySpd * 0.80;
           playerState.speed = Math.max(minScrapeSpeed, playerState.speed * speedRetention);
           playerState.cameraShake = Math.max(playerState.cameraShake || 0.0, isBarrier ? 0.22 : 0.18);
           if (audioSynth && typeof audioSynth.playRailImpact === 'function') {
             audioSynth.playRailImpact(0.60);
           }
         } else {
-          // Already sliding along a barrier sequence: maintain >= 72% of entry speed with zero extra penalty
-          playerState.speed = Math.max(playerState.speed, entrySpd * 0.72);
+          // Already sliding along a barrier sequence: maintain >= 80% of entry speed with zero extra penalty
+          playerState.speed = Math.max(playerState.speed, entrySpd * 0.80);
         }
 
         if (!playerState.onRampSurface) {
