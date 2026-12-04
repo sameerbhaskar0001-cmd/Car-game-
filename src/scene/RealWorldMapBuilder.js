@@ -440,16 +440,16 @@ function createHighResRoadTexture(safeMapId) {
   ctx.fillRect(46, 0, 7, size);
   ctx.fillRect(size - 53, 0, 7, size);
 
-  // Sleek dashed center & lane lines
-  ctx.fillStyle = safeMapId === 'city' ? '#38bdf8' : 'rgba(248, 250, 252, 0.88)';
-  for (let y = 36; y < size; y += 256) {
-    ctx.fillRect(size * 0.5 - 7, y, 14, 118);
+  // Crisp highway multi-lane dashed markings (3.5-lane highway scale so 3-4 cars fit side-by-side)
+  ctx.fillStyle = safeMapId === 'city' ? '#38bdf8' : 'rgba(248, 250, 252, 0.90)';
+  for (let y = 32; y < size; y += 256) {
+    ctx.fillRect(size * 0.5 - 6, y, 12, 124);
   }
   ctx.fillStyle =
-    safeMapId === 'city' ? 'rgba(0, 240, 255, 0.32)' : 'rgba(248, 250, 252, 0.24)';
-  for (let y = 148; y < size; y += 256) {
-    ctx.fillRect(284, y, 6, 72);
-    ctx.fillRect(size - 290, y, 6, 72);
+    safeMapId === 'city' ? 'rgba(0, 240, 255, 0.72)' : 'rgba(241, 245, 249, 0.78)';
+  for (let y = 32; y < size; y += 256) {
+    ctx.fillRect(Math.round(size * 0.295) - 4, y, 8, 118);
+    ctx.fillRect(Math.round(size * 0.705) - 4, y, 8, 118);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1259,9 +1259,6 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene, initialEnv
   const safeMapId = resolveTrackThemeKey(mapId);
   if (safeMapId === 'drift') {
     return buildDriftGlbWorld(splineData, scene, initialEnv);
-  }
-  if (safeMapId === 'canyon') {
-    return buildSnowGlbWorldScene(safeMapId, splineData, scene, initialEnv);
   }
   return buildSlowRoadsWorld(safeMapId, splineData, scene, initialEnv);
 }

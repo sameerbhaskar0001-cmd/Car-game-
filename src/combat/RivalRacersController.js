@@ -30,7 +30,7 @@ export function createRivalRacersController(splineData, scene) {
     right: new THREE.Vector3(),
     normal: new THREE.Vector3(),
     tangent: new THREE.Vector3(),
-    halfWidth: 0.01705,
+    halfWidth: 0.03049,
     racingLineOffset: 0.0,
     racingLineSpeedFactor: 1.0,
   };
@@ -39,7 +39,7 @@ export function createRivalRacersController(splineData, scene) {
     right: new THREE.Vector3(),
     normal: new THREE.Vector3(),
     tangent: new THREE.Vector3(),
-    halfWidth: 0.01705,
+    halfWidth: 0.03049,
     racingLineOffset: 0.0,
     racingLineSpeedFactor: 1.0,
   };
@@ -78,8 +78,8 @@ export function createRivalRacersController(splineData, scene) {
       .lerp(_t1.fromArray(s1.tangent), alpha)
       .normalize();
     out.halfWidth = THREE.MathUtils.lerp(
-      s0.half_width_m || 0.01705,
-      s1.half_width_m || 0.01705,
+      s0.half_width_m || 0.03049,
+      s1.half_width_m || 0.03049,
       alpha
     );
     out.racingLineOffset = THREE.MathUtils.lerp(
@@ -110,7 +110,7 @@ export function createRivalRacersController(splineData, scene) {
       carId: 'lemans_proto',
       bodyId: 'lemans_proto',
       startGridOffset: 0.092, // Pole position fierce pack leader (cleanly spaced ahead)
-      laneOffset: -0.0095,
+      laneOffset: -0.0135,
       baseSpeed: 0.174,
       personality: 'cornering',
     },
@@ -122,7 +122,7 @@ export function createRivalRacersController(splineData, scene) {
       carId: 'apex_g82',
       bodyId: 'apex_g82',
       startGridOffset: 0.058, // Fast mid-pack apex hunter
-      laneOffset: 0.0095,
+      laneOffset: 0.0135,
       baseSpeed: 0.168,
       personality: 'speed',
     },
@@ -134,7 +134,7 @@ export function createRivalRacersController(splineData, scene) {
       carId: 'razor_f82',
       bodyId: 'razor_f82',
       startGridOffset: 0.026, // Close-quarters technical racer
-      laneOffset: 0.0,
+      laneOffset: -0.0045,
       baseSpeed: 0.163,
       personality: 'aggressive',
     },
@@ -312,7 +312,7 @@ export function createRivalRacersController(splineData, scene) {
     rootGroup.add(kart);
 
     const gridSlot = resolveRivalGridSlot(idx, cfg);
-    const laneBias = idx === 0 ? -0.0038 : idx === 1 ? 0.0038 : 0.0;
+    const laneBias = idx === 0 ? -0.0085 : idx === 1 ? 0.0085 : -0.0022;
 
     return {
       id: cfg.id,
@@ -550,7 +550,7 @@ export function createRivalRacersController(splineData, scene) {
       if (isRacing) {
         const currFrame = samplePoint(rival.s, _sampleFrame);
         const lookAheadFrame = samplePoint(rival.s + 0.032, _lookAheadFrame);
-        const safeHalfW = Math.max(0.0125, (currFrame.halfWidth || 0.01705) - 0.0028);
+        const safeHalfW = Math.max(0.0125, (currFrame.halfWidth || 0.03049) - 0.0042);
 
         // Balanced Smart AI Pacing: competitive pack racing without unfair rubber-band slingshots
         const isFinalLap = (playerState.lapCount || 1) >= 3 || (rival.lapCount || 1) >= 3;
@@ -735,7 +735,7 @@ export function createRivalRacersController(splineData, scene) {
           const rA = rivals[i];
           if (rA.eliminated) continue;
           const frameA = samplePoint(rA.s, _sampleFrame);
-          const safeHalfW = Math.max(0.0115, (frameA.halfWidth || 0.01705) - 0.0024);
+          const safeHalfW = Math.max(0.0115, (frameA.halfWidth || 0.03049) - 0.0042);
 
           for (let j = i + 1; j < rivals.length; j++) {
             const rB = rivals[j];
@@ -879,7 +879,9 @@ export function createRivalRacersController(splineData, scene) {
             (playerState.boostActive || 0) > 0.05 ||
             (playerState.shockwaveTimer || 0) > 0.0 ||
             (playerState.isDrifting && playerState.speed > 0.13);
-          const isWallSlam = Math.abs(rival.lateralOffset) >= 0.0115;
+          const isWallSlam =
+            Math.abs(rival.lateralOffset) >=
+            Math.max(0.0115, (playerState.halfWidth || 0.03049) - 0.0082);
           const canTakedown = (isBoostAttack || isWallSlam) && (rival.spinoutTimer || 0) <= 0.0;
 
           if (canTakedown && rival.bumpCooldown <= 0) {
@@ -892,7 +894,7 @@ export function createRivalRacersController(splineData, scene) {
             rival.hopVel = 0.0;
             rival.hopHeight = 0.0;
             rival.lateralVel = -pushDir * 0.028;
-            const maxPushLat = Math.max(0.0068, (playerState.halfWidth || 0.026) - 0.0038);
+            const maxPushLat = Math.max(0.0068, (playerState.halfWidth || 0.03049) - 0.0044);
             rival.lateralOffset = THREE.MathUtils.clamp(
               playerState.lateralOffset - pushDir * (minDLat + 0.0014),
               -maxPushLat,
@@ -934,7 +936,7 @@ export function createRivalRacersController(splineData, scene) {
             }
           } else {
             const isLongitudinalRam = absDLat < 0.0036 && absDS > 0.0078;
-            const maxPushLat = Math.max(0.0068, (playerState.halfWidth || 0.026) - 0.0038);
+            const maxPushLat = Math.max(0.0068, (playerState.halfWidth || 0.03049) - 0.0044);
             const softResolve = 1.0 - Math.exp(-22.0 * dt);
 
             if (isLongitudinalRam) {

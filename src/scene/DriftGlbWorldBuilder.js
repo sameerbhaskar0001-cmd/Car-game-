@@ -1168,15 +1168,15 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           playerState.hopVel = 0.0;
           playerState.isAirborne = false;
         }
-        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0014 : 0.0011);
+        playerState.lateralOffset += latPushSign * (isBarrier ? 0.0004 : 0.0004);
         if ((playerState.lateralVel || 0) * latPushSign < 0) {
-          playerState.lateralVel = latPushSign * 0.0022;
+          playerState.lateralVel = 0.0;
         }
-        playerState.knockbackLateralVel = latPushSign * (isBarrier ? 0.0022 : 0.0018);
+        playerState.knockbackLateralVel = 0.0;
         playerState.headingYaw = THREE.MathUtils.lerp(
           playerState.headingYaw || 0.0,
           0.0,
-          0.72
+          0.85
         );
         playerState.velocityHeading = playerState.headingYaw;
         playerState.carImpactTimer = Math.max(playerState.carImpactTimer || 0.0, 0.24);

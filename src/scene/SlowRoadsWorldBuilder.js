@@ -321,22 +321,22 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   }
   ctx.putImageData(img, 0, 0);
 
-  // 3. Soft longitudinal wheel-track polish + realistic rubber tire marks along left & right carriageways
-  for (const laneCenter of [0.29, 0.71]) {
+  // 3. Soft longitudinal wheel-track polish + realistic rubber tire marks across 3.5-lane highway lanes
+  for (const laneCenter of [0.19, 0.395, 0.605, 0.81]) {
     const gx = laneCenter * w;
-    const grad = ctx.createLinearGradient(gx - 125, 0, gx + 125, 0);
+    const grad = ctx.createLinearGradient(gx - 85, 0, gx + 85, 0);
     grad.addColorStop(0.0, 'rgba(10, 12, 16, 0.0)');
-    grad.addColorStop(0.32, 'rgba(10, 12, 16, 0.18)');
-    grad.addColorStop(0.5, 'rgba(20, 24, 32, 0.05)');
-    grad.addColorStop(0.68, 'rgba(10, 12, 16, 0.18)');
+    grad.addColorStop(0.32, 'rgba(10, 12, 16, 0.16)');
+    grad.addColorStop(0.5, 'rgba(20, 24, 32, 0.04)');
+    grad.addColorStop(0.68, 'rgba(10, 12, 16, 0.16)');
     grad.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(gx - 125, 0, 250, h);
+    ctx.fillRect(gx - 85, 0, 170, h);
 
     // Subtle rubber tire-groove streaks inside each wheel track
-    ctx.fillStyle = 'rgba(8, 10, 14, 0.16)';
-    ctx.fillRect(Math.round(gx - 46), 0, 16, h);
-    ctx.fillRect(Math.round(gx + 30), 0, 16, h);
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.14)';
+    ctx.fillRect(Math.round(gx - 34), 0, 12, h);
+    ctx.fillRect(Math.round(gx + 22), 0, 12, h);
   }
 
   // Longitudinal tar seam repair lines & faint corner braking rubber streaks
@@ -344,7 +344,7 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   ctx.fillRect(Math.round(w * 0.5 - 16), 0, 3, h);
   for (let s = 0; s < 14; s++) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-    const sx = Math.round(w * (0.18 + ((rng >>> 16) / 65535) * 0.64));
+    const sx = Math.round(w * (0.14 + ((rng >>> 16) / 65535) * 0.72));
     const sy = Math.round(((rng & 0xffff) / 65535) * (h - 220));
     const sh = 110 + (s % 4) * 35;
     ctx.fillStyle = 'rgba(9, 11, 16, 0.14)';
@@ -372,8 +372,8 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   ctx.fillRect(Math.round(w * 0.088), 0, 14, h);
   ctx.fillRect(Math.round(w * 0.912) - 14, 0, 14, h);
 
-  // 6. Crisp highway dashed double-centerline (slowroads.io iconic mountain highway centerline)
-  ctx.fillStyle = isNeonHighway ? 'rgba(224, 242, 254, 0.90)' : 'rgba(244, 247, 252, 0.86)';
+  // 6. Crisp highway dashed double-centerline (3.5-lane wide highway divider)
+  ctx.fillStyle = isNeonHighway ? 'rgba(224, 242, 254, 0.92)' : 'rgba(244, 247, 252, 0.88)';
   const dashCount = 4;
   const dashStep = h / dashCount;
   const dashLen = dashStep * 0.48;
@@ -383,12 +383,12 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
     ctx.fillRect(Math.round(w * 0.5) + 3, y0, 6, Math.round(dashLen));
   }
 
-  // Faint secondary lane hints for wide overtaking reference
-  ctx.fillStyle = isNeonHighway ? 'rgba(125, 211, 252, 0.24)' : 'rgba(226, 232, 240, 0.18)';
+  // Crisp secondary dashed highway lane markings for 3.5-4 car side-by-side overtaking & future traffic lanes
+  ctx.fillStyle = isNeonHighway ? 'rgba(165, 243, 252, 0.82)' : 'rgba(238, 243, 249, 0.78)';
   for (let i = 0; i < dashCount; i++) {
-    const y0 = Math.round(i * dashStep + dashStep * 0.18);
-    ctx.fillRect(Math.round(w * 0.295) - 2, y0, 4, Math.round(dashLen * 0.68));
-    ctx.fillRect(Math.round(w * 0.705) - 2, y0, 4, Math.round(dashLen * 0.68));
+    const y0 = Math.round(i * dashStep + dashStep * 0.15);
+    ctx.fillRect(Math.round(w * 0.295) - 4, y0, 8, Math.round(dashLen * 0.76));
+    ctx.fillRect(Math.round(w * 0.705) - 4, y0, 8, Math.round(dashLen * 0.76));
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -785,7 +785,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
   const _roadQueryOut = {
     dist: 999,
-    halfW: 0.022,
+    halfW: 0.0305,
     roadY: BASE_GROUND_Y,
     signedLat: 0,
     bankY: 0,
@@ -797,7 +797,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const bucket = segGrid.get(gridKey(cx, cz));
 
     let bestDistSq = Infinity;
-    let bestHalfW = 0.022;
+    let bestHalfW = 0.0305;
     let bestRoadY = BASE_GROUND_Y;
     let bestSignedLat = 0;
     let bestBankY = 0;
@@ -825,7 +825,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         const dSq = dx * dx + dz * dz;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
-          bestHalfW = (s0.half_width_m || 0.022) * (1.0 - t) + (s1.half_width_m || 0.022) * t;
+          bestHalfW = (s0.half_width_m || 0.0305) * (1.0 - t) + (s1.half_width_m || 0.0305) * t;
           bestRoadY = s0.position[1] * (1.0 - t) + s1.position[1] * t;
           const rx = s0.right[0] * (1.0 - t) + s1.right[0] * t;
           const ry = s0.right[1] * (1.0 - t) + s1.right[1] * t;
@@ -844,7 +844,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         const dSq = dx * dx + dz * dz;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
-          bestHalfW = s0.half_width_m || 0.022;
+          bestHalfW = s0.half_width_m || 0.0305;
           bestRoadY = s0.position[1];
           bestSignedLat = dx * s0.right[0] + dz * s0.right[2];
           bestBankY = bestSignedLat * s0.right[1];
@@ -1097,7 +1097,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const roadEdgeDistArr = new Float32Array(vCount);
   const elevNormArr = new Float32Array(vCount);
 
-  const qLocal = { dist: 0, halfW: 0.022, roadY: BASE_GROUND_Y, signedLat: 0, bankY: 0 };
+  const qLocal = { dist: 0, halfW: 0.0305, roadY: BASE_GROUND_Y, signedLat: 0, bankY: 0 };
   for (let i = 0; i < vCount; i++) {
     const vx = tPos.getX(i) + centerX;
     const vz = tPos.getZ(i) + centerZ;
@@ -1184,7 +1184,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
     for (let i = 0; i <= N; i++) {
       const s = samples[i % N];
-      const hw = s.half_width_m || 0.022;
+      const hw = s.half_width_m || 0.0305;
       const px = s.position[0];
       const py = s.position[1];
       const pz = s.position[2];
@@ -1309,7 +1309,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         s.position[2] - prev.position[2]
       );
     }
-    const hw = s.half_width_m || 0.022;
+    const hw = s.half_width_m || 0.0305;
     const px = s.position[0];
     const py = s.position[1];
     const pz = s.position[2];
@@ -1400,7 +1400,9 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         if (uSnowMix > 0.01) {
           float edgeBand = max(smoothstep(0.18, 0.02, vSrRoadUv.x), smoothstep(0.82, 0.98, vSrRoadUv.x));
           float centerFrost = (1.0 - smoothstep(0.0, 0.09, abs(vSrRoadUv.x - 0.5))) * 0.42;
-          float wheelTrackClear = smoothstep(0.04, 0.14, min(abs(vSrRoadUv.x - 0.29), abs(vSrRoadUv.x - 0.71)));
+          float laneClearL = min(abs(vSrRoadUv.x - 0.19), abs(vSrRoadUv.x - 0.395));
+          float laneClearR = min(abs(vSrRoadUv.x - 0.605), abs(vSrRoadUv.x - 0.81));
+          float wheelTrackClear = smoothstep(0.035, 0.12, min(laneClearL, laneClearR));
           float snowMask = clamp((edgeBand + centerFrost * wheelTrackClear) * uSnowMix, 0.0, 0.88);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), snowMask);
         }
@@ -1411,7 +1413,9 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         `#include <roughnessmap_fragment>
         // Icy wheel-rut specular sheen in Winter + wet-road mirror reflection response
         if (uSnowMix > 0.01) {
-          float rutIce = 1.0 - smoothstep(0.0, 0.11, min(abs(vSrRoadUv.x - 0.29), abs(vSrRoadUv.x - 0.71)));
+          float laneClearL = min(abs(vSrRoadUv.x - 0.19), abs(vSrRoadUv.x - 0.395));
+          float laneClearR = min(abs(vSrRoadUv.x - 0.605), abs(vSrRoadUv.x - 0.81));
+          float rutIce = 1.0 - smoothstep(0.0, 0.09, min(laneClearL, laneClearR));
           roughnessFactor = mix(roughnessFactor, 0.26, rutIce * uSnowMix * 0.65);
         }
         roughnessFactor = mix(roughnessFactor, 0.18, uWetness * 0.78);`
@@ -1425,7 +1429,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   roadMesh.renderOrder = 2;
   rootGroup.add(roadMesh);
 
-  // Red-White Painted Racing Kerbs (FIA Apex Rumble Curbs) along high-curvature corner shoulders
+  // Red-White Painted Racing Kerbs (FIA Apex Rumble Curbs) on the 2-3 wide cinematic drift corners per lap
   const kerbPos = [];
   const kerbNorm = [];
   const kerbUv = [];
@@ -1438,16 +1442,16 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const sNext = samples[(i + 3) % N];
     const crossY = sPrev.tangent[2] * sNext.tangent[0] - sPrev.tangent[0] * sNext.tangent[2];
     const turnMag = Math.abs(crossY);
-    if (turnMag < 0.046) continue;
+    if (turnMag < 0.064) continue;
 
     const sStep = samples[(i + 1) % N];
-    // Place apex kerb on both inner apex and outer exit shoulder of significant turns
-    const sides = turnMag > 0.078 ? [-1, 1] : [crossY > 0 ? 1 : -1];
+    // Place apex kerb on both inner apex and outer exit shoulder of wide cinematic drift corners
+    const sides = turnMag > 0.095 ? [-1, 1] : [crossY > 0 ? 1 : -1];
     for (let sIdx = 0; sIdx < sides.length; sIdx++) {
       const side = sides[sIdx];
-      const hw0 = (sCur.half_width_m || 0.022) * 0.91;
-      const hw1 = (sStep.half_width_m || 0.022) * 0.91;
-      const kw = 0.0022;
+      const hw0 = (sCur.half_width_m || 0.0305) * 0.91;
+      const hw1 = (sStep.half_width_m || 0.0305) * 0.91;
+      const kw = 0.0027;
       const klift = 0.00028;
 
       const p0In = [
@@ -1531,7 +1535,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const startIdx = Math.min(splineData?.startFinishIdx || 1, Math.max(0, N - 1));
   const startSample = samples[startIdx] || samples[0];
   if (startSample) {
-    const lineW = (startSample.half_width_m || 0.022) * 1.72;
+    const lineW = (startSample.half_width_m || 0.0305) * 1.72;
     const lineGeo = trackGeo(new THREE.PlaneGeometry(lineW, 0.0052));
     const lineTex = trackTex(createStartLineStripeTexture());
     const lineMat = trackMat(
@@ -1671,12 +1675,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         s.position[2] - _vNorm.z * deckDrop
       );
       _dummy.quaternion.setFromRotationMatrix(_vRot);
-      const capWidthScale = Math.min(1.0, ((s.half_width_m || 0.022) * 1.24) / 0.026);
+      const capWidthScale = Math.min(1.55, ((s.half_width_m || 0.0305) * 1.24) / 0.026);
       _dummy.scale.set(capWidthScale, 1, 1);
       _dummy.updateMatrix();
       vCapsInst.setMatrixAt(idx, _dummy.matrix);
 
-      const colOffset = (s.half_width_m || 0.022) * 0.56;
+      const colOffset = (s.half_width_m || 0.0305) * 0.58;
       for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
         const side = sideIdx === 0 ? -1 : 1;
         const cx = s.position[0] + s.right[0] * side * colOffset - _vNorm.x * (deckDrop + 0.0008);
@@ -1739,7 +1743,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const stride = biome.hasHighwayLights ? 14 : 28;
     for (let i = 0; i < N; i += stride) {
       const s = samples[i];
-      const hw = (s.half_width_m || 0.022) + 0.0044;
+      const hw = (s.half_width_m || 0.0305) + 0.0044;
       const side = ((i / stride) | 0) % 2 === 0 ? 1 : -1;
       const rx = s.right[0];
       const ry = s.right[1];
@@ -1806,7 +1810,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const bollardStride = 9;
     for (let i = 3; i < N; i += bollardStride) {
       const s = samples[i];
-      const hw = (s.half_width_m || 0.022) + 0.0025;
+      const hw = (s.half_width_m || 0.0305) + 0.0025;
       const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
       for (const side of [-1, 1]) {
         const bx = s.position[0] + s.right[0] * side * hw;
@@ -1860,7 +1864,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     for (let i = 16; i < N; i += signStride) {
       const s = samples[i];
       const side = ((i / signStride) | 0) % 2 === 0 ? 1 : -1;
-      const distOut = (s.half_width_m || 0.022) + 0.0056;
+      const distOut = (s.half_width_m || 0.0305) + 0.0056;
       const sx = s.position[0] + s.right[0] * side * distOut;
       const sy = s.position[1] + s.right[1] * side * distOut - 0.0005;
       const sz = s.position[2] + s.right[2] * side * distOut;
@@ -1909,12 +1913,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const sNext = samples[(i + 3) % N];
     const crossY = sPrev.tangent[2] * sNext.tangent[0] - sPrev.tangent[0] * sNext.tangent[2];
     const turnMag = Math.abs(crossY);
-    if (turnMag < 0.068) continue;
+    if (turnMag < 0.064) continue;
 
     const outerSide = crossY > 0 ? -1 : 1;
-    const hw0 = (sCur.half_width_m || 0.022) + 0.0028;
+    const hw0 = (sCur.half_width_m || 0.0305) + 0.0028;
     const sStep = samples[(i + 1) % N];
-    const hw1 = (sStep.half_width_m || 0.022) + 0.0028;
+    const hw1 = (sStep.half_width_m || 0.0305) + 0.0028;
 
     _pA.set(
       sCur.position[0] + sCur.right[0] * outerSide * hw0,
@@ -2366,7 +2370,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     gantryAnchor.quaternion.setFromRotationMatrix(rotMat);
   }
 
-  const gantryHalfSpan = (startSample?.half_width_m || 0.022) + 0.0068;
+  const gantryHalfSpan = (startSample?.half_width_m || 0.0305) + 0.0068;
   const gantryHeight = 0.0245;
   const gantryMetalMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -2592,7 +2596,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       transparent: true,
       depthWrite: false,
       uniforms: {
-        uOpacity: { value: currentSeason === 'winter' ? 0.78 : 0.0 },
+        uOpacity: { value: currentSeason === 'winter' || safeMapId === 'canyon' ? 0.78 : 0.0 },
       },
       vertexShader: /* glsl */ `
         void main() {
@@ -2616,7 +2620,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const snowPoints = new THREE.Points(snowGeo, snowMat);
   snowPoints.name = 'SlowRoadsWinterSnow';
   snowPoints.frustumCulled = false;
-  snowPoints.visible = currentSeason === 'winter';
+  snowPoints.visible = currentSeason === 'winter' || safeMapId === 'canyon';
   rootGroup.add(snowPoints);
 
   // Target states for smooth live lerping when switching Season / Time of Day
@@ -2668,8 +2672,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     applyForestSeasonColors(next);
     syncSkyTargets();
 
-    snowPoints.visible = next === 'winter';
-    snowMat.uniforms.uOpacity.value = next === 'winter' ? 0.78 : 0.0;
+    snowPoints.visible = next === 'winter' || safeMapId === 'canyon';
+    snowMat.uniforms.uOpacity.value = next === 'winter' || safeMapId === 'canyon' ? 0.78 : 0.0;
 
     if (snapImmediate) {
       terrainUniforms.uGrassA.value.copy(targetGrassA);
@@ -2770,8 +2774,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       skyDome.position.set(anchorPos.x, BASE_GROUND_Y, anchorPos.z);
     }
 
-    // Hard-gate winter snowfall strictly to winter season
-    const isWinterNow = currentSeason === 'winter';
+    // Hard-gate snowfall strictly to winter season or alpine glacier circuit
+    const isWinterNow = currentSeason === 'winter' || safeMapId === 'canyon';
     snowPoints.visible = isWinterNow;
     snowMat.uniforms.uOpacity.value = isWinterNow ? 0.78 : 0.0;
 

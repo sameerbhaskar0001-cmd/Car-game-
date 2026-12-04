@@ -137,7 +137,7 @@ export default function App() {
           return {
             controlMode:
               parsed.controlMode === 'tilt' || parsed.controlMode === 'gyro'
-                ? parsed.controlMode
+                ? 'tilt'
                 : 'touch',
             autoAccelerate:
               typeof parsed.autoAccelerate === 'boolean'

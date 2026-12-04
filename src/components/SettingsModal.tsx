@@ -127,7 +127,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSelectControlMode = async (mode: ControlMode) => {
     window.__theRaceEngine?.playUiClick('click');
     triggerSettingHaptic(18);
-    if (mode === 'tilt' || mode === 'gyro') {
+    if (mode === 'tilt') {
       await requestMotionSensorPermissions();
     }
     onUpdateSettings({ controlMode: mode });
@@ -307,7 +307,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             className="w-full h-full overflow-y-auto pt-3.5 pb-6 px-1.5 sm:px-2 flex flex-col justify-start gap-3.5"
             style={{ touchAction: 'pan-y' }}
           >
-            {/* Card 1: Control Mode (Touch Buttons | Tilt | Gyro) */}
+            {/* Card 1: Control Mode (Touch Buttons | Tilt Steering) */}
             <section className="rounded-2xl bg-slate-900/80 border border-white/15 p-4 sm:p-5 shadow-xl shrink-0">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div>
@@ -319,15 +319,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </p>
                 </div>
                 <span className="text-xs font-mono font-semibold text-cyan-300 uppercase shrink-0">
-                  {settings.controlMode === 'touch'
-                    ? 'Touch Buttons'
-                    : settings.controlMode === 'tilt'
-                      ? 'Tilt'
-                      : 'Gyro'}
+                  {settings.controlMode === 'touch' ? 'Touch Buttons' : 'Tilt Steering'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
                 {/* 1. Touch Buttons */}
                 <button
                   type="button"
@@ -341,7 +337,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-['Orbitron'] italic font-bold text-xs sm:text-sm text-white uppercase">
-                      Touch Buttons
+                      TOUCH BUTTONS
                     </div>
                     <div
                       className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
@@ -356,11 +352,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-snug">
-                    Steer left and right using on-screen arrow buttons
+                    Steer left and right with on-screen arrows; hold Brake or double-tap to drift
                   </p>
                 </button>
 
-                {/* 2. Tilt (Separate Button) */}
+                {/* 2. Calibrated Tilt Steering */}
                 <button
                   type="button"
                   onClick={() => handleSelectControlMode('tilt')}
@@ -373,7 +369,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-['Orbitron'] italic font-bold text-xs sm:text-sm text-white uppercase">
-                      Tilt
+                      TILT STEERING
                     </div>
                     <div
                       className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
@@ -388,39 +384,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-snug">
-                    Steer smoothly by tilting your phone left or right like a wheel
-                  </p>
-                </button>
-
-                {/* 3. Gyro (Separate Button) */}
-                <button
-                  type="button"
-                  onClick={() => handleSelectControlMode('gyro')}
-                  style={{ touchAction: 'manipulation' }}
-                  className={`p-3.5 sm:p-4 rounded-xl border text-left transition-all cursor-pointer active:scale-[0.99] flex flex-col justify-between gap-2 ${
-                    settings.controlMode === 'gyro'
-                      ? 'bg-cyan-500/15 border-cyan-400 shadow-[0_0_18px_rgba(34,211,238,0.2)]'
-                      : 'bg-slate-950/70 border-white/10 hover:border-white/25'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-['Orbitron'] italic font-bold text-xs sm:text-sm text-white uppercase">
-                      Gyro
-                    </div>
-                    <div
-                      className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                        settings.controlMode === 'gyro'
-                          ? 'border-cyan-400 bg-cyan-400/20'
-                          : 'border-slate-600'
-                      }`}
-                    >
-                      {settings.controlMode === 'gyro' && (
-                        <div className="w-2 h-2 rounded-full bg-cyan-400" />
-                      )}
-                    </div>
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-snug">
-                    Steer using fast 360° gyroscope wrist rotation &amp; turning
+                    Calibrated phone tilt steering with center deadzone and smooth handling
                   </p>
                 </button>
               </div>

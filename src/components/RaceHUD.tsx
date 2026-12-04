@@ -10,7 +10,7 @@ import {
 } from '../types/game';
 import {
   requestMotionSensorPermissions,
-  subscribeTiltOrGyroSteering,
+  subscribeTiltSteering,
 } from '../utils/motionSensor';
 
 interface RaceHUDProps {
@@ -75,29 +75,39 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   }, []);
 
   const [tiltSteerNormalized, setTiltSteerNormalized] = useState<number>(0);
-  const manualTouchTiltActiveRef = useRef<boolean>(false);
   const recenterSensorRef = useRef<(() => void) | null>(null);
+  const prevCountdownRef = useRef<number>(telemetry.countdownStep);
 
-  const recenterGyro = useCallback(() => {
+  const recenterTilt = useCallback(() => {
+    window.__theRaceEngine?.playUiClick?.('click');
     recenterSensorRef.current?.();
     setTiltSteerNormalized(0);
     window.__theRaceEngine?.setAnalogSteer?.(0);
   }, []);
 
-  // Multi-sensor Tilt & Gyro steering subscription
+  // Auto-calibrate tilt baseline when the race countdown finishes (lights out -> GO)
   useEffect(() => {
-    if (appSettings.controlMode !== 'tilt' && appSettings.controlMode !== 'gyro') {
+    const prev = prevCountdownRef.current;
+    prevCountdownRef.current = telemetry.countdownStep;
+    if (appSettings.controlMode === 'tilt' && prev > 0 && telemetry.countdownStep === 0) {
+      recenterSensorRef.current?.();
+      setTiltSteerNormalized(0);
+      window.__theRaceEngine?.setAnalogSteer?.(0);
+    }
+  }, [telemetry.countdownStep, appSettings.controlMode]);
+
+  // Calibrated landscape-aware Tilt Steering subscription
+  useEffect(() => {
+    if (appSettings.controlMode !== 'tilt') {
       window.__theRaceEngine?.setAnalogSteer?.(null);
       setTiltSteerNormalized(0);
       recenterSensorRef.current = null;
       return;
     }
 
-    const sub = subscribeTiltOrGyroSteering(
-      appSettings.controlMode,
+    const sub = subscribeTiltSteering(
       appSettings.steeringSensitivity,
       ({ steerNormalized }) => {
-        if (manualTouchTiltActiveRef.current) return;
         setTiltSteerNormalized(steerNormalized);
         window.__theRaceEngine?.setAnalogSteer?.(steerNormalized);
       }
@@ -544,55 +554,28 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* ASPHALT 9 CLEAN ERGONOMIC MOBILE CONTROLS (ZERO OVERLAP EVEN ON 340PX PORTRAIT!) */}
       <div className="w-full flex items-end justify-between pb-1.5 sm:pb-2 pointer-events-none">
-        {/* BOTTOM-LEFT: Tilt Mode = Completely Clean (Zero UI, Pure Phone Rotation) | Gyro Mode = Gyro Bar | Touch Mode = Arrow Buttons */}
+        {/* BOTTOM-LEFT: Calibrated Tilt Steering Gauge + Center Button | Touch Arrow Buttons */}
         {appSettings.controlMode === 'tilt' ? (
-          <div />
-        ) : appSettings.controlMode === 'gyro' ? (
           <div
             className="pointer-events-auto flex flex-col items-start gap-1.5 px-3 py-2 rounded-2xl bg-slate-950/70 border border-cyan-400/40 backdrop-blur-sm shadow-lg select-none"
             role="status"
-            aria-label="Gyro Steering Active"
-            onPointerDown={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const norm = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2.2));
-              manualTouchTiltActiveRef.current = true;
-              setTiltSteerNormalized(norm);
-              window.__theRaceEngine?.setAnalogSteer?.(norm);
-              e.currentTarget.setPointerCapture?.(e.pointerId);
-            }}
-            onPointerMove={(e) => {
-              if (!manualTouchTiltActiveRef.current) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const norm = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2.2));
-              setTiltSteerNormalized(norm);
-              window.__theRaceEngine?.setAnalogSteer?.(norm);
-            }}
-            onPointerUp={() => {
-              manualTouchTiltActiveRef.current = false;
-              setTiltSteerNormalized(0);
-              window.__theRaceEngine?.setAnalogSteer?.(0);
-            }}
-            onPointerCancel={() => {
-              manualTouchTiltActiveRef.current = false;
-              setTiltSteerNormalized(0);
-              window.__theRaceEngine?.setAnalogSteer?.(0);
-            }}
+            aria-label="Tilt Steering Active"
           >
             <div className="w-28 sm:w-32 flex items-center justify-between gap-2">
               <span className="font-['Orbitron'] italic font-bold text-[10px] sm:text-xs text-cyan-300 uppercase tracking-wider">
-                GYRO
+                TILT
               </span>
               <span className="font-mono text-[10px] text-slate-300 tabular-nums">
                 {Math.round(tiltSteerNormalized * 100)}%
               </span>
               <button
                 type="button"
-                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  recenterGyro();
+                  recenterTilt();
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-white/15 text-[9px] font-semibold text-cyan-300 cursor-pointer"
+                style={{ touchAction: 'manipulation' }}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 active:scale-95 border border-white/15 text-[9px] font-semibold text-cyan-300 cursor-pointer"
               >
                 Center
               </button>
