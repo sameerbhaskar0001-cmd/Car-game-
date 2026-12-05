@@ -86,7 +86,7 @@ export interface MapSpec {
   description: string;
 }
 
-export const MAP_ORDER: MapId[] = ['coast', 'city', 'canyon', 'drift', 'desert', 'forest'];
+export const MAP_ORDER: MapId[] = ['coast', 'city', 'drift', 'desert', 'forest'];
 
 export const MAP_SPECS: MapSpec[] = [
   {
@@ -205,18 +205,19 @@ export function normalizeMapId(id: string | undefined | null): MapId {
   if (
     cleaned === 'coast' ||
     cleaned === 'city' ||
-    cleaned === 'canyon' ||
     cleaned === 'drift' ||
     cleaned === 'desert' ||
     cleaned === 'forest'
   ) {
     return cleaned;
   }
+  if (cleaned === 'canyon' || cleaned.includes('snow') || cleaned.includes('alpine') || cleaned.includes('glacier')) {
+    return 'forest';
+  }
   if (cleaned.includes('drift') || cleaned.includes('autodrome')) return 'drift';
   if (cleaned.includes('desert') || cleaned.includes('mojave')) return 'desert';
   if (cleaned.includes('forest') || cleaned.includes('hakone') || cleaned.includes('touge')) return 'forest';
   if (cleaned.includes('neon') || cleaned.includes('city') || cleaned.includes('shibuya')) return 'city';
-  if (cleaned.includes('snow') || cleaned.includes('canyon') || cleaned.includes('alpine') || cleaned.includes('glacier')) return 'canyon';
   if (cleaned.includes('asphalt') || cleaned.includes('coast') || cleaned.includes('riviera')) return 'coast';
   return 'coast';
 }
@@ -798,17 +799,41 @@ export interface RivalRacerData {
   id: string;
   name: string;
   color: string;
+  carId?: string;
+  carName?: string;
   rank: number;
   isLeader?: boolean;
   eliminated?: boolean;
+  totalDistanceTraveled?: number;
   speedKmh: number;
   position: [number, number, number];
+  roofWorldPos?: [number, number, number];
   screenX?: number;
   screenY?: number;
   onScreen?: boolean;
   distMeters?: number;
   mapX?: number;
   mapY?: number;
+}
+
+export interface OverheadTagScreenItem {
+  id: string;
+  name: string;
+  color: string;
+  isLeader: boolean;
+  xPx: number;
+  yPx: number;
+  visible: boolean;
+  distMeters: number;
+}
+
+export interface OverheadTagsFramePayload {
+  player: {
+    xPx: number;
+    yPx: number;
+    visible: boolean;
+  };
+  rivals: OverheadTagScreenItem[];
 }
 
 export interface DailyStreakState {
@@ -951,7 +976,7 @@ export interface RaceTelemetry {
   cameraMode: number;
   autopilot: boolean;
   audioEnabled: boolean;
-  positionRank: number; // 1st, 2nd, 3rd, 4th
+  positionRank: number; // 1st..6th
   rivals: RivalRacerData[];
   minimapPath?: [number, number][];
   playerMapPos?: [number, number];
@@ -1359,14 +1384,14 @@ export const MISSIONS_LIST: MissionSpec[] = [
   },
   {
     id: 'm_alpine_snow',
-    title: 'Glacier Conqueror',
-    description: 'Complete a race at Chamonix Glacier pass.',
+    title: 'Alpine Conqueror',
+    description: 'Complete a race on an Alpine Mountain Pass circuit.',
     category: 'Career',
     actionTarget: 'events',
     rewardCoins: 12000,
     rewardXp: 120,
     target: 1,
-    getProgress: (c) => (c.mapsRaced.includes('canyon') ? 1 : 0),
+    getProgress: (c) => (c.mapsRaced.includes('forest') ? 1 : 0),
   },
   {
     id: 'm_drift_arena',
@@ -1382,13 +1407,13 @@ export const MISSIONS_LIST: MissionSpec[] = [
   {
     id: 'm_world_tour',
     title: 'World Championship Tour',
-    description: 'Race across all 6 global circuits.',
+    description: 'Race across all 5 global circuit regions.',
     category: 'Career',
     actionTarget: 'events',
     rewardCoins: 45000,
     rewardXp: 350,
-    target: 6,
-    getProgress: (c) => c.mapsRaced.length,
+    target: 5,
+    getProgress: (c) => c.mapsRaced.filter((m) => m !== 'canyon').length,
   },
   {
     id: 'm_car_collector',
@@ -1414,6 +1439,17 @@ export const MISSIONS_LIST: MissionSpec[] = [
   },
 ];
 
+export interface RivalStandingSnapshot {
+  id: string;
+  name: string;
+  carId?: string;
+  carName?: string;
+  color: string;
+  rank: number;
+  eliminated?: boolean;
+  totalDistanceTraveled?: number;
+}
+
 export interface RaceFinishResult {
   totalTime: number;
   bestLap: number;
@@ -1421,11 +1457,12 @@ export interface RaceFinishResult {
   coinsEarned: number;
   xpEarned?: number;
   starsEarned?: number;
-  finishRank: number; // 1, 2, 3, or 4
+  finishRank: number; // 1..6
   mapId?: MapId;
   modeId?: RaceModeId;
   driftScore?: number;
   eliminated?: boolean;
+  rivalStandings?: RivalStandingSnapshot[];
 }
 
 export type ControlMode = 'touch' | 'tilt';
@@ -1465,8 +1502,9 @@ export interface TheRaceEngineBridge {
   startRace: (modeId?: RaceModeId) => void;
   setRaceMode?: (modeId: RaceModeId) => void;
   getRaceMode?: () => RaceModeId;
-  setMap?: (mapId: MapId) => void;
+  setMap?: (mapId: MapId, trackId?: string) => void;
   getMap?: () => MapId;
+  getTrackId?: () => string;
   setWeather?: (mode: WeatherMode) => WeatherMode;
   getWeather?: () => WeatherMode;
   cycleWeather?: () => WeatherMode;
@@ -1556,6 +1594,7 @@ export interface TheRaceEngineBridge {
   };
   completeRaceDemo: () => void;
   onTelemetry: (cb: (data: RaceTelemetry) => void) => () => void;
+  onOverheadTagsFrame?: (cb: (frame: OverheadTagsFramePayload) => void) => () => void;
   onRaceFinish: (
     cb: (res: {
       totalTime: number;
@@ -1565,6 +1604,7 @@ export interface TheRaceEngineBridge {
       driftScore?: number;
       eliminated?: boolean;
       modeId?: RaceModeId;
+      rivalStandings?: RivalStandingSnapshot[];
       raceNitroCount?: number;
       raceShockwaveCount?: number;
       raceDriftMeters?: number;

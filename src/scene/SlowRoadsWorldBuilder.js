@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BASE_GROUND_Y } from './WorldTrackRegistry.js';
+import { buildCornerWarningChevrons } from './CornerChevronBuilder.js';
+import { buildTrackLandmarks } from './TrackLandmarkBuilder.js';
 
 /**
  * SlowRoads-Style Procedural Rolling Hills & Wide Sweeping Racing World Builder (Step 1 Overhaul).
@@ -34,6 +36,21 @@ export const DEFAULT_MAP_ENVIRONMENT = {
   forest: { season: 'spring', timeOfDay: 'day' },
 };
 
+export const TRACK_ENVIRONMENT_BY_ID = {
+  'drift-glb': { season: 'summer', timeOfDay: 'day' },
+  'sr-spring-sunset': { season: 'spring', timeOfDay: 'sunset' },
+  'sr-spring-night': { season: 'spring', timeOfDay: 'night' },
+  'sr-summer-day': { season: 'summer', timeOfDay: 'day' },
+  'sr-summer-sunset': { season: 'summer', timeOfDay: 'sunset' },
+  'sr-summer-night': { season: 'summer', timeOfDay: 'night' },
+  'sr-autumn-day': { season: 'autumn', timeOfDay: 'day' },
+  'sr-autumn-night': { season: 'autumn', timeOfDay: 'night' },
+  'sr-winter-dawn': { season: 'winter', timeOfDay: 'dawn' },
+  'sr-winter-day': { season: 'winter', timeOfDay: 'day' },
+  'sr-winter-sunset': { season: 'autumn', timeOfDay: 'sunset' },
+  'sr-winter-night': { season: 'summer', timeOfDay: 'night' },
+};
+
 export function normalizeSeasonMode(mode) {
   const m = String(mode || '').trim().toLowerCase();
   return SEASON_MODES.includes(m) ? m : 'summer';
@@ -44,47 +61,57 @@ export function normalizeTimeOfDayMode(mode) {
   return TIME_OF_DAY_MODES.includes(m) ? m : 'day';
 }
 
-export function getDefaultEnvironmentForMap(mapId) {
+export function getDefaultEnvironmentForMap(mapId, trackId = null) {
+  if (trackId && TRACK_ENVIRONMENT_BY_ID[trackId]) {
+    return TRACK_ENVIRONMENT_BY_ID[trackId];
+  }
+  if (mapId && TRACK_ENVIRONMENT_BY_ID[mapId]) {
+    return TRACK_ENVIRONMENT_BY_ID[mapId];
+  }
   return DEFAULT_MAP_ENVIRONMENT[mapId] || { season: 'summer', timeOfDay: 'day' };
 }
 
-// Painterly per-season terrain + foliage palettes inspired by slowroads.io
+// Painterly per-season terrain + foliage palettes calibrated for rich biome-accurate mountains
+// (Zero chalky/pale albedo that blows out into fake snow caps on Spring/Summer/Sunset/Night tracks!)
 const SEASON_PALETTES = {
   spring: {
-    grassA: new THREE.Color(0x528d45),
-    grassB: new THREE.Color(0x7ab052),
-    grassDry: new THREE.Color(0x98b55d),
-    dirt: new THREE.Color(0x786855),
-    cliff: new THREE.Color(0x6e757a),
+    grassA: new THREE.Color(0x285a2b),
+    grassB: new THREE.Color(0x3e7836),
+    grassDry: new THREE.Color(0x35692f),
+    dirt: new THREE.Color(0x5c4f3e),
+    cliff: new THREE.Color(0x334739),
+    peak: new THREE.Color(0x204a26),
     snowMix: 0.0,
-    pineColors: [0x2a5c3c, 0x346b46, 0x224f33, 0x3e774e],
-    decidColors: [0x60a645, 0x80c455, 0x4e8f3c, 0x98cf62, 0x6cb04b],
-    skyFogTint: new THREE.Color(0xdcebfa),
-    skyTintStrength: 0.12,
+    pineColors: [0x1f4d30, 0x285c3a, 0x184027, 0x316641],
+    decidColors: [0x3d7d2e, 0x529438, 0x316927, 0x64a142, 0x468532],
+    skyFogTint: new THREE.Color(0x88b8d6),
+    skyTintStrength: 0.14,
   },
   summer: {
-    grassA: new THREE.Color(0x457338),
-    grassB: new THREE.Color(0x658e40),
-    grassDry: new THREE.Color(0x8e964b),
-    dirt: new THREE.Color(0x73634f),
-    cliff: new THREE.Color(0x676d73),
+    grassA: new THREE.Color(0x244f26),
+    grassB: new THREE.Color(0x386b30),
+    grassDry: new THREE.Color(0x3f692c),
+    dirt: new THREE.Color(0x594b3b),
+    cliff: new THREE.Color(0x314235),
+    peak: new THREE.Color(0x1c4222),
     snowMix: 0.0,
-    pineColors: [0x224a2f, 0x2d5b3a, 0x1c4028, 0x356640],
-    decidColors: [0x427532, 0x56883a, 0x37642a, 0x6f9842, 0x4c7e36],
-    skyFogTint: new THREE.Color(0xdbe8f5),
-    skyTintStrength: 0.06,
+    pineColors: [0x1c4228, 0x255232, 0x163821, 0x2d5c38],
+    decidColors: [0x316125, 0x42732d, 0x28521f, 0x548234, 0x3a6929],
+    skyFogTint: new THREE.Color(0x8bbad9),
+    skyTintStrength: 0.10,
   },
   autumn: {
-    grassA: new THREE.Color(0x767a36),
-    grassB: new THREE.Color(0xa1843d),
-    grassDry: new THREE.Color(0xb87436),
-    dirt: new THREE.Color(0x755941),
-    cliff: new THREE.Color(0x736a63),
+    grassA: new THREE.Color(0x525725),
+    grassB: new THREE.Color(0x7d5e28),
+    grassDry: new THREE.Color(0x915323),
+    dirt: new THREE.Color(0x5e4632),
+    cliff: new THREE.Color(0x524236),
+    peak: new THREE.Color(0x633f20),
     snowMix: 0.0,
-    pineColors: [0x2a452d, 0x365232, 0x233b27, 0x435b34],
-    decidColors: [0xd25c24, 0xe3872a, 0xb33f1e, 0xeab038, 0x994e22, 0xc76d26],
-    skyFogTint: new THREE.Color(0xf5dcba),
-    skyTintStrength: 0.18,
+    pineColors: [0x243d26, 0x2f4a2b, 0x1d3320, 0x3a522c],
+    decidColors: [0xb84a1c, 0xc97122, 0x9c3416, 0xd4962a, 0x85401a, 0xb05b1e],
+    skyFogTint: new THREE.Color(0xd99b66),
+    skyTintStrength: 0.20,
   },
   winter: {
     grassA: new THREE.Color(0xd0dce8),
@@ -92,6 +119,7 @@ const SEASON_PALETTES = {
     grassDry: new THREE.Color(0xa6b5c6),
     dirt: new THREE.Color(0x616973),
     cliff: new THREE.Color(0x56606d),
+    peak: new THREE.Color(0xf2f7fc),
     snowMix: 1.0,
     pineColors: [0x2e494a, 0x3f5e5e, 0x7f98a3, 0x263f42],
     decidColors: [0xcad8e5, 0xa2b3c4, 0xdfe9f2, 0x8d9fb0],
@@ -103,11 +131,12 @@ const SEASON_PALETTES = {
 // Per-track biome overrides blended gently onto seasonal palette so every map has an unmistakable identity
 const BIOME_OVERRIDES = {
   forest: {
-    // Green Highlands: classic pastoral rolling hills
-    terrainBlend: 0.0,
-    grassA: new THREE.Color(0x4f8a42),
-    grassB: new THREE.Color(0x7bb252),
-    cliff: new THREE.Color(0x6c747a),
+    // Green Highlands: classic lush forested hills
+    terrainBlend: 0.25,
+    grassA: new THREE.Color(0x255427),
+    grassB: new THREE.Color(0x3a7031),
+    cliff: new THREE.Color(0x334739),
+    peak: new THREE.Color(0x1e4623),
     hillAmp: 0.165,
     ridgeAmp: 0.068,
     pineRatio: 0.45,
@@ -121,6 +150,7 @@ const BIOME_OVERRIDES = {
     grassA: new THREE.Color(0xd6e2ee),
     grassB: new THREE.Color(0xf0f6fc),
     cliff: new THREE.Color(0x4b5666),
+    peak: new THREE.Color(0xf4f8fc),
     hillAmp: 0.235,
     ridgeAmp: 0.098,
     pineRatio: 0.84,
@@ -131,9 +161,10 @@ const BIOME_OVERRIDES = {
   drift: {
     // Autumn Touge: sculpted mountain ridges & warm foliage
     terrainBlend: 0.22,
-    grassA: new THREE.Color(0x7c7a34),
-    grassB: new THREE.Color(0xad8238),
-    cliff: new THREE.Color(0x6d635c),
+    grassA: new THREE.Color(0x545926),
+    grassB: new THREE.Color(0x806029),
+    cliff: new THREE.Color(0x524438),
+    peak: new THREE.Color(0x5e4122),
     hillAmp: 0.175,
     ridgeAmp: 0.072,
     pineRatio: 0.26,
@@ -142,11 +173,12 @@ const BIOME_OVERRIDES = {
     accentHex: '#f59e0b',
   },
   coast: {
-    // Sunset Coast: golden headland cliffs overlooking shimmering ocean water
-    terrainBlend: 0.24,
-    grassA: new THREE.Color(0x557a3c),
-    grassB: new THREE.Color(0x8a9548),
-    cliff: new THREE.Color(0x887664),
+    // Coastal Headlands: lush green ridges in day, warm golden-terracotta at sunset
+    terrainBlend: 0.28,
+    grassA: new THREE.Color(0x275428),
+    grassB: new THREE.Color(0x3e6e32),
+    cliff: new THREE.Color(0x4a453b),
+    peak: new THREE.Color(0x214825),
     hillAmp: 0.155,
     ridgeAmp: 0.062,
     pineRatio: 0.62,
@@ -155,11 +187,12 @@ const BIOME_OVERRIDES = {
     accentHex: '#fb923c',
   },
   desert: {
-    // Sunset Red Canyon: red sandstone mesas, terracotta earth, warm desert rock
-    terrainBlend: 0.78,
-    grassA: new THREE.Color(0xb86d42),
-    grassB: new THREE.Color(0xd18a54),
-    cliff: new THREE.Color(0x944830),
+    // Sunset Red Canyon: warm golden-terracotta peaks, red sandstone mesas, sienna earth
+    terrainBlend: 0.85,
+    grassA: new THREE.Color(0x783c1e),
+    grassB: new THREE.Color(0xa65226),
+    cliff: new THREE.Color(0x7d361b),
+    peak: new THREE.Color(0xb85224),
     hillAmp: 0.205,
     ridgeAmp: 0.088,
     pineRatio: 0.72,
@@ -168,11 +201,12 @@ const BIOME_OVERRIDES = {
     accentHex: '#f97316',
   },
   city: {
-    // Midnight Neon Highway: sweeping expressway lined with sleek LED streetlights
-    terrainBlend: 0.25,
-    grassA: new THREE.Color(0x243642),
-    grassB: new THREE.Color(0x314a56),
-    cliff: new THREE.Color(0x384354),
+    // Midnight Neon Highway: dark midnight-blue city & mountain silhouettes
+    terrainBlend: 0.82,
+    grassA: new THREE.Color(0x0b1629),
+    grassB: new THREE.Color(0x11223d),
+    cliff: new THREE.Color(0x162947),
+    peak: new THREE.Color(0x0d1b33),
     hillAmp: 0.145,
     ridgeAmp: 0.056,
     pineRatio: 0.68,
@@ -185,9 +219,9 @@ const BIOME_OVERRIDES = {
 // Sky dome + sun direction presets synchronized bit-for-bit with GoldenHourAtmosphere.js
 export const SLOWROADS_SKY_PRESETS = {
   dawn: {
-    zenith: new THREE.Color(0x284369),
-    mid: new THREE.Color(0x6c8ca8),
-    horizon: new THREE.Color(0xd8b8a4),
+    zenith: new THREE.Color(0x243e63),
+    mid: new THREE.Color(0x6485a3),
+    horizon: new THREE.Color(0xcfa78e),
     sunGlow: new THREE.Color(0xffd7b0),
     sunDir: new THREE.Vector3(-0.78, 0.22, -0.59).normalize(),
     sunDiskStrength: 0.88,
@@ -196,54 +230,60 @@ export const SLOWROADS_SKY_PRESETS = {
     cloudColor: new THREE.Color(0xe6cfc0),
   },
   day: {
-    zenith: new THREE.Color(0x4b85c2),
-    mid: new THREE.Color(0x8dbce0),
-    horizon: new THREE.Color(0xd2e3f0),
-    sunGlow: new THREE.Color(0xfff9ea),
+    zenith: new THREE.Color(0x2f6aa8),
+    mid: new THREE.Color(0x67a2cf),
+    horizon: new THREE.Color(0x9bc2de),
+    sunGlow: new THREE.Color(0xfff6e0),
     sunDir: new THREE.Vector3(0.42, 0.76, -0.48).normalize(),
     sunDiskStrength: 0.58,
     starStrength: 0.0,
-    cloudStrength: 0.50,
-    cloudColor: new THREE.Color(0xf4f8fc),
+    cloudStrength: 0.46,
+    cloudColor: new THREE.Color(0xeaf3fa),
   },
   sunset: {
-    zenith: new THREE.Color(0x2d2952),
-    mid: new THREE.Color(0x8e526b),
-    horizon: new THREE.Color(0xe8a06e),
-    sunGlow: new THREE.Color(0xffca8a),
+    zenith: new THREE.Color(0x262147),
+    mid: new THREE.Color(0x87485e),
+    horizon: new THREE.Color(0xd98752),
+    sunGlow: new THREE.Color(0xffc27d),
     sunDir: new THREE.Vector3(-0.84, 0.18, 0.52).normalize(),
     sunDiskStrength: 0.96,
     starStrength: 0.05,
     cloudStrength: 0.48,
-    cloudColor: new THREE.Color(0xf5bc90),
+    cloudColor: new THREE.Color(0xf0b182),
   },
   night: {
-    zenith: new THREE.Color(0x050b19),
-    mid: new THREE.Color(0x0b1933),
-    horizon: new THREE.Color(0x162c4d),
-    sunGlow: new THREE.Color(0x7ca2d6),
+    zenith: new THREE.Color(0x040915),
+    mid: new THREE.Color(0x08142b),
+    horizon: new THREE.Color(0x0e1f3d),
+    sunGlow: new THREE.Color(0x6e95cc),
     sunDir: new THREE.Vector3(0.35, 0.52, -0.78).normalize(),
-    sunDiskStrength: 0.34,
+    sunDiskStrength: 0.32,
     starStrength: 1.0,
-    cloudStrength: 0.14,
-    cloudColor: new THREE.Color(0x1d3354),
+    cloudStrength: 0.12,
+    cloudColor: new THREE.Color(0x162947),
   },
 };
 
 /**
  * Computes the exact horizon color shared between SlowRoadsSkyDome and Three.js FogExp2.
- * Guarantees pixel-identical fog-to-sky dissolution at the horizon under ACES Filmic tone mapping.
+ * Guarantees biome-accurate horizon haze (lush atmospheric blue-green for Spring/Summer,
+ * warm golden-terracotta for Sunset/Dusk, dark midnight-blue for Night, and crisp mist ONLY on actual Snow tracks).
  */
 export function computeSlowRoadsHorizonColor(timeOfDay = 'day', season = 'summer', outColor = new THREE.Color()) {
   const safeTod = normalizeTimeOfDayMode(timeOfDay);
   const safeSea = normalizeSeasonMode(season);
   const skyP = SLOWROADS_SKY_PRESETS[safeTod] || SLOWROADS_SKY_PRESETS.day;
-  const seaP = SEASON_PALETTES[safeSea] || SEASON_PALETTES.summer;
+  const isSnowHorizon = safeSea === 'winter' && safeTod !== 'sunset' && safeTod !== 'night';
+  const effSea = isSnowHorizon ? 'winter' : safeSea === 'winter' ? 'autumn' : safeSea;
+  const seaP = SEASON_PALETTES[effSea] || SEASON_PALETTES.summer;
 
   outColor.copy(skyP.horizon);
-  if (safeTod !== 'night') {
-    const tintW = safeTod === 'sunset' ? seaP.skyTintStrength * 0.42 : seaP.skyTintStrength;
-    outColor.lerp(seaP.skyFogTint, tintW);
+  if (safeTod === 'night') {
+    outColor.setHex(0x0d1d38);
+  } else if (safeTod === 'sunset') {
+    outColor.setHex(0xd98650);
+  } else {
+    outColor.lerp(seaP.skyFogTint, seaP.skyTintStrength);
   }
   return outColor;
 }
@@ -718,14 +758,25 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
   const samples = splineData?.samples || [];
   const N = samples.length;
+  const activeTrackId = String(splineData?.trackId || '');
 
-  const mapDefault = getDefaultEnvironmentForMap(safeMapId);
+  const mapDefault = getDefaultEnvironmentForMap(safeMapId, activeTrackId);
   let currentSeason = normalizeSeasonMode(initialEnv?.season || mapDefault.season);
   let currentTimeOfDay = normalizeTimeOfDayMode(initialEnv?.timeOfDay || mapDefault.timeOfDay);
   let currentWetness = 0.0;
   let isLowPower = false;
 
-  // Deterministic hill noise seed per map
+  // Strictly gate snow ONLY to actual Snow/Glacier tracks (sr-winter-dawn, sr-winter-day, or legacy canyon);
+  // NEVER show snow caps on Spring, Summer, Autumn, Sunset, Dusk, Desert, City, or Night tracks!
+  function isActualSnowTrack(seasonKey = currentSeason, todKey = currentTimeOfDay) {
+    if (safeMapId === 'canyon') return true;
+    if (safeMapId === 'city' || safeMapId === 'desert' || safeMapId === 'coast') return false;
+    if (todKey === 'sunset' || todKey === 'night') return false;
+    if (activeTrackId === 'sr-winter-sunset' || activeTrackId === 'sr-winter-night') return false;
+    return seasonKey === 'winter';
+  }
+
+  // Deterministic hill noise seed per map + per unique trackId so every circuit has distinct surrounding hills
   const MAP_SEEDS = {
     coast: { sx: 14.2, sz: 29.6 },
     city: { sx: 47.8, sz: 18.4 },
@@ -734,7 +785,16 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     desert: { sx: 33.4, sz: 89.2 },
     forest: { sx: 62.7, sz: 43.5 },
   };
-  const seedCfg = MAP_SEEDS[safeMapId] || MAP_SEEDS.forest;
+  const baseSeed = MAP_SEEDS[safeMapId] || MAP_SEEDS.forest;
+  let trackHash = 0;
+  const tidStr = String(splineData?.trackId || safeMapId);
+  for (let i = 0; i < tidStr.length; i++) {
+    trackHash = (Math.imul(trackHash, 31) + tidStr.charCodeAt(i)) | 0;
+  }
+  const seedCfg = {
+    sx: baseSeed.sx + ((Math.abs(trackHash) % 97) * 0.73),
+    sz: baseSeed.sz + ((Math.abs(trackHash >> 7) % 89) * 0.61),
+  };
 
   // -------------------------------------------------------------------------
   // 1. TRACK BOUNDING BOX & HIGH-ACCURACY 2D SPATIAL HASH FOR ROAD DISTANCE
@@ -943,27 +1003,74 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
   // -------------------------------------------------------------------------
   // 2. UNIFIED PAINTERLY TERRAIN SHADER (Shared by Terrain Grid + Embankments + Horizon Skirt)
+  //    Strictly biome-accurate distant mountain colors & zero fake white snow caps on non-snow tracks!
   // -------------------------------------------------------------------------
-  function computeBiomeSeasonPalette(seasonKey) {
-    const sPal = SEASON_PALETTES[seasonKey] || SEASON_PALETTES.summer;
-    const bWeight = seasonKey === 'winter' ? biome.terrainBlend * 0.25 : biome.terrainBlend;
+  function computeBiomeSeasonPalette(seasonKey = currentSeason, todKey = currentTimeOfDay) {
+    const snowActive = isActualSnowTrack(seasonKey, todKey);
+    const effSeasonKey = snowActive ? 'winter' : seasonKey === 'winter' ? 'autumn' : seasonKey;
+    const sPal = SEASON_PALETTES[effSeasonKey] || SEASON_PALETTES.summer;
+
+    // 1. Night tracks: Dark midnight-blue city & mountain silhouettes
+    if (todKey === 'night' || (safeMapId === 'city' && !snowActive)) {
+      return {
+        grassA: new THREE.Color(0x0a1526),
+        grassB: new THREE.Color(0x10213b),
+        grassDry: new THREE.Color(0x142847),
+        dirt: new THREE.Color(0x132036),
+        cliff: new THREE.Color(0x162a4a),
+        peak: new THREE.Color(0x0c1930),
+        snowMix: 0.0,
+      };
+    }
+
+    // 2. Sunset / Dusk tracks (and Desert Canyon): Warm golden-terracotta peaks & sienna ridges
+    if (todKey === 'sunset' || safeMapId === 'desert') {
+      const isDesert = safeMapId === 'desert';
+      return {
+        grassA: new THREE.Color(isDesert ? 0x6e351a : 0x3b4d24),
+        grassB: new THREE.Color(isDesert ? 0x994922 : 0x6e5426),
+        grassDry: new THREE.Color(0xa65426),
+        dirt: new THREE.Color(0x693a22),
+        cliff: new THREE.Color(0x823b1e),
+        peak: new THREE.Color(0xb85226),
+        snowMix: 0.0,
+      };
+    }
+
+    // 3. Actual Snow / Glacier tracks (Winter Dawn & Winter Day)
+    if (snowActive) {
+      return {
+        grassA: sPal.grassA.clone(),
+        grassB: sPal.grassB.clone(),
+        grassDry: sPal.grassDry.clone(),
+        dirt: sPal.dirt.clone(),
+        cliff: sPal.cliff.clone(),
+        peak: sPal.peak.clone(),
+        snowMix: 1.0,
+      };
+    }
+
+    // 4. Spring / Summer / Autumn Day & Dawn tracks: Lush deep greens and forested ridges
+    const bWeight = biome.terrainBlend;
     return {
       grassA: sPal.grassA.clone().lerp(biome.grassA, bWeight),
       grassB: sPal.grassB.clone().lerp(biome.grassB, bWeight),
-      grassDry: sPal.grassDry.clone().lerp(biome.grassB, bWeight * 0.65),
+      grassDry: sPal.grassDry.clone().lerp(biome.grassB, bWeight * 0.55),
       dirt: sPal.dirt.clone(),
       cliff: sPal.cliff.clone().lerp(biome.cliff, Math.max(0.35, bWeight)),
-      snowMix: safeMapId === 'canyon' && seasonKey === 'winter' ? 1.0 : sPal.snowMix,
+      peak: (sPal.peak || sPal.grassA).clone().lerp(biome.peak || biome.grassA, bWeight),
+      snowMix: 0.0,
     };
   }
 
-  const initTerrainPal = computeBiomeSeasonPalette(currentSeason);
+  const initTerrainPal = computeBiomeSeasonPalette(currentSeason, currentTimeOfDay);
   const terrainUniforms = {
     uGrassA: { value: initTerrainPal.grassA.clone() },
     uGrassB: { value: initTerrainPal.grassB.clone() },
     uGrassDry: { value: initTerrainPal.grassDry.clone() },
     uDirtCol: { value: initTerrainPal.dirt.clone() },
     uCliffCol: { value: initTerrainPal.cliff.clone() },
+    uPeakCol: { value: initTerrainPal.peak.clone() },
     uSnowMix: { value: initTerrainPal.snowMix },
     uWetness: { value: currentWetness },
   };
@@ -971,18 +1078,19 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const terrainMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.92,
-      metalness: 0.01,
-      envMapIntensity: 0.42,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
     })
   );
-  terrainMat.customProgramCacheKey = () => 'slowroads-terrain-painterly-v2';
+  terrainMat.customProgramCacheKey = () => 'slowroads-terrain-painterly-v3';
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrassA = terrainUniforms.uGrassA;
     shader.uniforms.uGrassB = terrainUniforms.uGrassB;
     shader.uniforms.uGrassDry = terrainUniforms.uGrassDry;
     shader.uniforms.uDirtCol = terrainUniforms.uDirtCol;
     shader.uniforms.uCliffCol = terrainUniforms.uCliffCol;
+    shader.uniforms.uPeakCol = terrainUniforms.uPeakCol;
     shader.uniforms.uSnowMix = terrainUniforms.uSnowMix;
     shader.uniforms.uWetness = terrainUniforms.uWetness;
 
@@ -1015,6 +1123,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         uniform vec3 uGrassDry;
         uniform vec3 uDirtCol;
         uniform vec3 uCliffCol;
+        uniform vec3 uPeakCol;
         uniform float uSnowMix;
         uniform float uWetness;
         varying vec3 vSrWorldPos;
@@ -1050,7 +1159,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         float nearTurf = (srNoise(wp * 42.0) - 0.5) * 0.14 * nearFade;
 
         vec3 meadowCol = mix(uGrassA, uGrassB, smoothstep(0.24, 0.78, broadField));
-        meadowCol = mix(meadowCol, uGrassDry, smoothstep(0.52, 0.92, vSrElevNorm * 0.62 + midContour * 0.42) * 0.44);
+        meadowCol = mix(meadowCol, uGrassDry, smoothstep(0.45, 0.88, midContour) * 0.36);
         meadowCol *= (1.0 + nearTurf);
 
         // Clean warm gravel/earth shoulder verge immediately hugging the asphalt bevel
@@ -1060,12 +1169,17 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
         // Soft stratified rock faces on steeper mountain/canyon slopes
         float slope = 1.0 - clamp(vSrWorldNormal.y, 0.0, 1.0);
-        float strata = 0.92 + 0.14 * sin(vSrWorldPos.y * 125.0 + broadField * 4.0);
-        float rockMask = smoothstep(0.18, 0.44, slope + (midContour - 0.5) * 0.06);
+        float strata = 0.88 + 0.12 * sin(vSrWorldPos.y * 125.0 + broadField * 4.0);
+        float rockMask = smoothstep(0.20, 0.48, slope + (midContour - 0.5) * 0.06);
         vec3 rockCol = uCliffCol * strata;
-        baseCol = mix(baseCol, rockCol, rockMask * 0.84);
+        baseCol = mix(baseCol, rockCol, rockMask * 0.76);
 
-        // Winter snow blanket across rolling hills while preserving rocky cliff striations
+        // Biome-accurate distant mountain ridge & peak shading (lush green in Spring/Summer,
+        // warm golden-terracotta at Sunset/Dusk, dark midnight-blue at Night — ZERO fake snow caps!)
+        float peakMask = smoothstep(0.32, 0.88, vSrElevNorm + (broadField - 0.5) * 0.16) * (1.0 - vergeMask);
+        baseCol = mix(baseCol, uPeakCol * (0.90 + 0.16 * broadField), peakMask * 0.74);
+
+        // Winter snow blanket strictly on actual Snow/Glacier tracks (uSnowMix > 0.01)
         if (uSnowMix > 0.01) {
           float snowCover = smoothstep(0.06, 0.32, 1.0 - slope * 1.48 + (broadField - 0.32) * 0.32);
           vec3 snowCol = mix(vec3(0.80, 0.86, 0.93), vec3(0.96, 0.98, 1.0), 0.58 + 0.25 * broadField);
@@ -1081,6 +1195,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.78, uSnowMix * 0.50);
         roughnessFactor = mix(roughnessFactor, 0.50, uWetness * 0.62);`
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        // Suppress dielectric Fresnel white sky-glare on distant mountain crests so non-snow hills never look white-capped
+        material.specularColor *= 0.14;`
       );
   };
 
@@ -1703,44 +1823,139 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     rootGroup.add(vColsInst, vCapsInst);
   }
 
-  // Roadside Variety 3A: Curved Highway Streetlights across all Slow Roads tracks
-  // (Dense on 'city', scenic spacing on mountain highways, glowing brightly at Night & Sunset!)
+  // Roadside Variety 3A: Realistic Angled LED Highway Streetlamps
+  //   - Tapered base pedestal + cylindrical mast + diagonal gusset + curved/angled outreach arm
+  //   - Dark sleek die-cast aluminum cobra-head LED fixture housing (NEVER a crude white box!)
+  //   - Recessed emissive LED lens strip underneath the angled hood
+  //   - Subtle warm/cool downward volumetric light cone glow on Dusk/Sunset, Dawn & Night tracks
+  //     (zero heavy PointLights -> 60-120 FPS rock-solid!)
   let lampMat = null;
+  let lampConeInst = null;
+  let lampConeMat = null;
   {
     const poleParts = [];
-    const mast = new THREE.CylinderGeometry(0.00046, 0.00066, 0.022, 6);
-    mast.translate(0, 0.011, 0);
+    // 1. Octagonal concrete/steel foundation collar + tapered lower & upper pole mast
+    const baseCollar = new THREE.CylinderGeometry(0.00072, 0.00088, 0.0032, 8);
+    baseCollar.translate(0, 0.0016, 0);
+    poleParts.push(baseCollar);
+
+    const mast = new THREE.CylinderGeometry(0.00038, 0.00062, 0.0195, 8);
+    mast.translate(0, 0.0112, 0);
     poleParts.push(mast);
-    const arm = new THREE.BoxGeometry(0.0056, 0.00052, 0.00062);
-    arm.translate(0.0025, 0.0218, 0);
-    poleParts.push(arm);
+
+    // 2. Diagonal structural gusset strut under the curved Davit arm
+    const gusset = new THREE.CylinderGeometry(0.00020, 0.00024, 0.0034, 6);
+    gusset.rotateZ(-0.62);
+    gusset.translate(0.0010, 0.0192, 0);
+    poleParts.push(gusset);
+
+    // 3. Multi-segment curved/angled outreach arm sweeping up at ~22° over the road shoulder
+    const armLower = new THREE.CylinderGeometry(0.00028, 0.00036, 0.0034, 6);
+    armLower.rotateZ(-1.12);
+    armLower.translate(0.0014, 0.0214, 0);
+    poleParts.push(armLower);
+
+    const armUpper = new THREE.CylinderGeometry(0.00022, 0.00028, 0.0032, 6);
+    armUpper.rotateZ(-1.36);
+    armUpper.translate(0.0042, 0.0226, 0);
+    poleParts.push(armUpper);
+
+    // 4. Sleek dark die-cast LED luminaire cobra-head housing (tilted 10° inward toward road)
+    const headHood = new THREE.BoxGeometry(0.0032, 0.00048, 0.00125);
+    headHood.rotateZ(0.16);
+    headHood.translate(0.0064, 0.0233, 0);
+    poleParts.push(headHood);
+
+    const headFinCap = new THREE.BoxGeometry(0.0024, 0.00026, 0.00095);
+    headFinCap.rotateZ(0.16);
+    headFinCap.translate(0.0063, 0.02365, 0);
+    poleParts.push(headFinCap);
+
     const mergedPoleGeo = trackGeo(mergeGeometries(poleParts, false));
     for (const p of poleParts) p.dispose();
 
-    const lampHeadGeo = trackGeo(new THREE.BoxGeometry(0.0034, 0.00042, 0.0010));
-    lampHeadGeo.translate(0.0041, 0.0214, 0);
+    // 5. Recessed emissive LED lens strip sitting flush underneath the dark cobra-head hood
+    const lampHeadGeo = trackGeo(new THREE.BoxGeometry(0.0024, 0.00018, 0.00092));
+    lampHeadGeo.rotateZ(0.16);
+    lampHeadGeo.translate(0.00645, 0.02302, 0);
+
+    // 6. Subtle downward volumetric light cone glow beneath the angled LED fixture
+    const coneH = 0.0195;
+    const lampConeGeo = trackGeo(new THREE.CylinderGeometry(0.00065, 0.0054, coneH, 12, 1, true));
+    lampConeGeo.translate(0, -coneH * 0.5, 0);
+    lampConeGeo.rotateZ(0.12);
+    lampConeGeo.translate(0.0065, 0.0228, 0);
 
     const poleMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.42,
-        metalness: 0.74,
+        color: 0x1e2736,
+        roughness: 0.36,
+        metalness: 0.82,
+        envMapIntensity: 0.90,
       })
     );
-    const isLitTod = currentTimeOfDay === 'night' || currentTimeOfDay === 'sunset' || currentTimeOfDay === 'dawn';
+    const isLitTod =
+      currentTimeOfDay === 'night' || currentTimeOfDay === 'sunset' || currentTimeOfDay === 'dawn';
     const lampGlowHex = biome.hasHighwayLights ? 0x38bdf8 : 0xffd584;
     lampMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
+        color: isLitTod ? 0xfff7ed : 0x1e293b,
         emissive: new THREE.Color(lampGlowHex),
-        emissiveIntensity: currentTimeOfDay === 'night' ? 3.8 : isLitTod ? 1.8 : 0.15,
-        roughness: 0.22,
+        emissiveIntensity: currentTimeOfDay === 'night' ? 3.8 : isLitTod ? 1.9 : 0.0,
+        roughness: 0.25,
+        metalness: 0.2,
         toneMapped: false,
       })
     );
 
+    lampConeMat = trackMat(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uConeColor: { value: new THREE.Color(lampGlowHex) },
+          uConeOpacity: {
+            value:
+              currentTimeOfDay === 'night'
+                ? 0.16
+                : currentTimeOfDay === 'sunset' || currentTimeOfDay === 'dawn'
+                  ? 0.085
+                  : 0.0,
+          },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            vUv = uv;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uConeColor;
+          uniform float uConeOpacity;
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            if (uConeOpacity <= 0.002) discard;
+            float fresnel = pow(max(0.0, abs(dot(vNormal, vViewDir))), 1.35);
+            float vertFade = smoothstep(0.0, 0.72, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
+            float alpha = fresnel * vertFade * uConeOpacity;
+            gl_FragColor = vec4(uConeColor, alpha);
+          }
+        `,
+      })
+    );
+
     const lampMatrices = [];
-    const stride = biome.hasHighwayLights ? 14 : 28;
+    const stride = biome.hasHighwayLights ? 14 : 26;
     for (let i = 0; i < N; i += stride) {
       const s = samples[i];
       const hw = (s.half_width_m || 0.0305) + 0.0044;
@@ -1767,17 +1982,24 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     if (lampMatrices.length > 0) {
       const poleInst = new THREE.InstancedMesh(mergedPoleGeo, poleMat, lampMatrices.length);
       const headInst = new THREE.InstancedMesh(lampHeadGeo, lampMat, lampMatrices.length);
+      lampConeInst = new THREE.InstancedMesh(lampConeGeo, lampConeMat, lampMatrices.length);
       poleInst.name = 'SlowRoadsHighwayLightPoles';
       headInst.name = 'SlowRoadsHighwayLightHeads';
+      lampConeInst.name = 'SlowRoadsHighwayLightCones';
+      lampConeInst.renderOrder = 3;
+      lampConeInst.visible = isLitTod;
       for (let i = 0; i < lampMatrices.length; i++) {
         poleInst.setMatrixAt(i, lampMatrices[i]);
         headInst.setMatrixAt(i, lampMatrices[i]);
+        lampConeInst.setMatrixAt(i, lampMatrices[i]);
       }
       poleInst.instanceMatrix.needsUpdate = true;
       headInst.instanceMatrix.needsUpdate = true;
+      lampConeInst.instanceMatrix.needsUpdate = true;
       poleInst.computeBoundingSphere();
       headInst.computeBoundingSphere();
-      rootGroup.add(poleInst, headInst);
+      lampConeInst.computeBoundingSphere();
+      rootGroup.add(poleInst, headInst, lampConeInst);
     }
   }
 
@@ -1974,6 +2196,22 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     postsInst.receiveShadow = true;
     rootGroup.add(postsInst);
   }
+
+  // Glowing `>>>` / `<<<` Corner Warning Chevrons along outer barriers before sharp bends & hairpins
+  const cornerChevrons = buildCornerWarningChevrons(splineData, rootGroup, {
+    mapId: safeMapId,
+    timeOfDay: currentTimeOfDay,
+    turnThreshold: 0.155,
+    shoulderExtra: 0.0046,
+    panelScale: 1.0,
+  });
+
+  // Signature Track Architectural Trademarks & Living Overhead Crossing Highway Flyovers
+  const trackLandmarks = buildTrackLandmarks(splineData, rootGroup, {
+    trackId: activeTrackId,
+    mapId: safeMapId,
+    timeOfDay: currentTimeOfDay,
+  });
 
   // -------------------------------------------------------------------------
   // 7. 4-TYPE INSTANCED VEGETATION (Pine, Cypress/Broadleaf, Bushes, Grass Tufts)
@@ -2307,8 +2545,15 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   }
 
   const _tmpCol = new THREE.Color();
-  function applyForestSeasonColors(seasonKey) {
-    const pal = SEASON_PALETTES[seasonKey] || SEASON_PALETTES.summer;
+  function applyForestSeasonColors(seasonKey, todKey = currentTimeOfDay) {
+    const actualSnow = isActualSnowTrack(seasonKey, todKey);
+    const effectiveSeasonKey =
+      seasonKey === 'winter' && !actualSnow
+        ? todKey === 'sunset'
+          ? 'autumn'
+          : 'summer'
+        : seasonKey;
+    const pal = SEASON_PALETTES[effectiveSeasonKey] || SEASON_PALETTES.summer;
     if (pineCanopyInst) {
       for (let i = 0; i < pinePlacements.length; i++) {
         const hex = pal.pineColors[pinePlacements[i].tintIdx % pal.pineColors.length];
@@ -2349,11 +2594,11 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       if (grassTuftInst.instanceColor) grassTuftInst.instanceColor.needsUpdate = true;
     }
     if (rockOutcropMat) {
-      const bPal = computeBiomeSeasonPalette(seasonKey);
+      const bPal = computeBiomeSeasonPalette(seasonKey, todKey);
       rockOutcropMat.color.copy(bPal.cliff);
     }
   }
-  applyForestSeasonColors(currentSeason);
+  applyForestSeasonColors(currentSeason, currentTimeOfDay);
 
   // -------------------------------------------------------------------------
   // 8. SLEEK MINIMAL START / FINISH GANTRY ARCH WITH 5x F1 COUNTDOWN LIGHTS
@@ -2591,221 +2836,254 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   }
   const snowGeo = trackGeo(new THREE.BufferGeometry());
   snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
-  const snowMat = trackMat(
-    new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: {
-        uOpacity: { value: currentSeason === 'winter' || safeMapId === 'canyon' ? 0.78 : 0.0 },
-      },
-      vertexShader: /* glsl */ `
-        void main() {
-          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = projectionMatrix * mvPos;
-          gl_PointSize = clamp(2.8 / max(0.06, -mvPos.z), 1.5, 5.5);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uOpacity;
-        void main() {
-          vec2 uv = gl_PointCoord - vec2(0.5);
-          float r = length(uv);
-          if (r > 0.5) discard;
-          float a = smoothstep(0.5, 0.12, r) * uOpacity;
-          gl_FragColor = vec4(0.95, 0.98, 1.0, a);
-        }
-      `,
-    })
-  );
-  const snowPoints = new THREE.Points(snowGeo, snowMat);
-  snowPoints.name = 'SlowRoadsWinterSnow';
-  snowPoints.frustumCulled = false;
-  snowPoints.visible = currentSeason === 'winter' || safeMapId === 'canyon';
-  rootGroup.add(snowPoints);
-
-  // Target states for smooth live lerping when switching Season / Time of Day
-  const targetGrassA = initTerrainPal.grassA.clone();
-  const targetGrassB = initTerrainPal.grassB.clone();
-  const targetGrassDry = initTerrainPal.grassDry.clone();
-  const targetDirt = initTerrainPal.dirt.clone();
-  const targetCliff = initTerrainPal.cliff.clone();
-  let targetSnowMix = initTerrainPal.snowMix;
-
-  const targetZenith = initSky.zenith.clone();
-  const targetMid = initSky.mid.clone();
-  const targetHorizon = initHorizonCol.clone();
-  const targetSunGlow = initSky.sunGlow.clone();
-  const targetCloudCol = initSky.cloudColor.clone();
-  const targetSunDir = initSky.sunDir.clone();
-  let targetSunDisk = initSky.sunDiskStrength;
-  let targetStars = initSky.starStrength;
-  let targetClouds = initSky.cloudStrength;
-
-  function syncSkyTargets() {
-    const skyP = SLOWROADS_SKY_PRESETS[currentTimeOfDay] || SLOWROADS_SKY_PRESETS.day;
-    targetZenith.copy(skyP.zenith);
-    targetMid.copy(skyP.mid);
-    computeSlowRoadsHorizonColor(currentTimeOfDay, currentSeason, targetHorizon);
-    targetSunGlow.copy(skyP.sunGlow);
-    targetCloudCol.copy(skyP.cloudColor);
-    targetSunDir.copy(skyP.sunDir);
-    targetSunDisk = skyP.sunDiskStrength;
-    targetStars = skyP.starStrength;
-    targetClouds = THREE.MathUtils.clamp(
-      skyP.cloudStrength + (currentSeason === 'winter' ? 0.22 : 0.0) + currentWetness * 0.25,
-      0.0,
-      0.95
+    const initSnowOn = isActualSnowTrack(currentSeason, currentTimeOfDay);
+    const snowMat = trackMat(
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          uOpacity: { value: initSnowOn ? 0.78 : 0.0 },
+        },
+        vertexShader: /* glsl */ `
+          void main() {
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mvPos;
+            gl_PointSize = clamp(2.8 / max(0.06, -mvPos.z), 1.5, 5.5);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uOpacity;
+          void main() {
+            vec2 uv = gl_PointCoord - vec2(0.5);
+            float r = length(uv);
+            if (r > 0.5) discard;
+            float a = smoothstep(0.5, 0.12, r) * uOpacity;
+            gl_FragColor = vec4(0.95, 0.98, 1.0, a);
+          }
+        `,
+      })
     );
-  }
-  syncSkyTargets();
+    const snowPoints = new THREE.Points(snowGeo, snowMat);
+    snowPoints.name = 'SlowRoadsWinterSnow';
+    snowPoints.frustumCulled = false;
+    snowPoints.visible = initSnowOn;
+    rootGroup.add(snowPoints);
 
-  function setSeason(seasonMode, snapImmediate = false) {
-    const next = normalizeSeasonMode(seasonMode);
-    currentSeason = next;
-    const pal = computeBiomeSeasonPalette(next);
-    targetGrassA.copy(pal.grassA);
-    targetGrassB.copy(pal.grassB);
-    targetGrassDry.copy(pal.grassDry);
-    targetDirt.copy(pal.dirt);
-    targetCliff.copy(pal.cliff);
-    targetSnowMix = pal.snowMix;
-    applyForestSeasonColors(next);
+    // Target states for smooth live lerping when switching Season / Time of Day
+    const targetGrassA = initTerrainPal.grassA.clone();
+    const targetGrassB = initTerrainPal.grassB.clone();
+    const targetGrassDry = initTerrainPal.grassDry.clone();
+    const targetDirt = initTerrainPal.dirt.clone();
+    const targetCliff = initTerrainPal.cliff.clone();
+    const targetPeak = initTerrainPal.peak.clone();
+    let targetSnowMix = initTerrainPal.snowMix;
+
+    const targetZenith = initSky.zenith.clone();
+    const targetMid = initSky.mid.clone();
+    const targetHorizon = initHorizonCol.clone();
+    const targetSunGlow = initSky.sunGlow.clone();
+    const targetCloudCol = initSky.cloudColor.clone();
+    const targetSunDir = initSky.sunDir.clone();
+    let targetSunDisk = initSky.sunDiskStrength;
+    let targetStars = initSky.starStrength;
+    let targetClouds = initSky.cloudStrength;
+
+    function syncSkyTargets() {
+      const skyP = SLOWROADS_SKY_PRESETS[currentTimeOfDay] || SLOWROADS_SKY_PRESETS.day;
+      targetZenith.copy(skyP.zenith);
+      targetMid.copy(skyP.mid);
+      computeSlowRoadsHorizonColor(currentTimeOfDay, currentSeason, targetHorizon);
+      targetSunGlow.copy(skyP.sunGlow);
+      targetCloudCol.copy(skyP.cloudColor);
+      targetSunDir.copy(skyP.sunDir);
+      targetSunDisk = skyP.sunDiskStrength;
+      targetStars = skyP.starStrength;
+      targetClouds = THREE.MathUtils.clamp(
+        skyP.cloudStrength + (isActualSnowTrack(currentSeason, currentTimeOfDay) ? 0.22 : 0.0) + currentWetness * 0.25,
+        0.0,
+        0.95
+      );
+    }
     syncSkyTargets();
 
-    snowPoints.visible = next === 'winter' || safeMapId === 'canyon';
-    snowMat.uniforms.uOpacity.value = next === 'winter' || safeMapId === 'canyon' ? 0.78 : 0.0;
+    function syncBiomePaletteTargets(snapImmediate = false) {
+      const pal = computeBiomeSeasonPalette(currentSeason, currentTimeOfDay);
+      targetGrassA.copy(pal.grassA);
+      targetGrassB.copy(pal.grassB);
+      targetGrassDry.copy(pal.grassDry);
+      targetDirt.copy(pal.dirt);
+      targetCliff.copy(pal.cliff);
+      targetPeak.copy(pal.peak);
+      targetSnowMix = pal.snowMix;
+      applyForestSeasonColors(currentSeason, currentTimeOfDay);
+      syncSkyTargets();
 
-    if (snapImmediate) {
-      terrainUniforms.uGrassA.value.copy(targetGrassA);
-      terrainUniforms.uGrassB.value.copy(targetGrassB);
-      terrainUniforms.uGrassDry.value.copy(targetGrassDry);
-      terrainUniforms.uDirtCol.value.copy(targetDirt);
-      terrainUniforms.uCliffCol.value.copy(targetCliff);
-      terrainUniforms.uSnowMix.value = targetSnowMix;
-      skyUniforms.uHorizonColor.value.copy(targetHorizon);
-    }
-    return currentSeason;
-  }
+      const snowNow = isActualSnowTrack(currentSeason, currentTimeOfDay);
+      snowPoints.visible = snowNow;
+      snowMat.uniforms.uOpacity.value = snowNow ? 0.78 : 0.0;
 
-  function setTimeOfDay(timeMode, snapImmediate = true) {
-    const next = normalizeTimeOfDayMode(timeMode);
-    currentTimeOfDay = next;
-    syncSkyTargets();
-    if (lampMat) {
-      const isLit = next === 'night' || next === 'sunset' || next === 'dawn';
-      lampMat.emissiveIntensity = next === 'night' ? 3.8 : isLit ? 1.8 : 0.15;
-    }
-    if (reflBandMat) {
-      reflBandMat.emissiveIntensity = next === 'night' ? 2.6 : next === 'sunset' ? 1.2 : 0.35;
-    }
-    if (snapImmediate) {
-      skyUniforms.uZenithColor.value.copy(targetZenith);
-      skyUniforms.uMidColor.value.copy(targetMid);
-      skyUniforms.uHorizonColor.value.copy(targetHorizon);
-      skyUniforms.uSunGlowColor.value.copy(targetSunGlow);
-      skyUniforms.uCloudColor.value.copy(targetCloudCol);
-      skyUniforms.uSunDir.value.copy(targetSunDir);
-      skyUniforms.uSunDiskStrength.value = targetSunDisk;
-      skyUniforms.uStarStrength.value = targetStars;
-      skyUniforms.uCloudStrength.value = targetClouds;
-    }
-    return currentTimeOfDay;
-  }
-
-  function setWetness(wet01) {
-    currentWetness = THREE.MathUtils.clamp(Number(wet01) || 0.0, 0.0, 1.0);
-    terrainUniforms.uWetness.value = currentWetness;
-    syncSkyTargets();
-  }
-
-  function setDetailLevel(lowPower) {
-    isLowPower = Boolean(lowPower);
-    if (pineTrunkInst && pineCanopyInst) {
-      const c = isLowPower ? Math.floor(pinePlacements.length * 0.55) : pinePlacements.length;
-      pineTrunkInst.count = c;
-      pineCanopyInst.count = c;
-    }
-    if (decidTrunkInst && decidCanopyInst) {
-      const c = isLowPower ? Math.floor(decidPlacements.length * 0.55) : decidPlacements.length;
-      decidTrunkInst.count = c;
-      decidCanopyInst.count = c;
-    }
-    if (bushInst) {
-      bushInst.count = isLowPower ? Math.floor(bushPlacements.length * 0.5) : bushPlacements.length;
-    }
-    if (grassTuftInst) {
-      grassTuftInst.count = isLowPower ? Math.floor(grassTuftPlacements.length * 0.45) : grassTuftPlacements.length;
-    }
-  }
-
-  let lastUpdateSec = -1;
-  function update(elapsedSec = 0, anchorPos = null) {
-    const dt = lastUpdateSec < 0 ? 0.016 : Math.min(0.08, Math.max(0.001, elapsedSec - lastUpdateSec));
-    lastUpdateSec = elapsedSec;
-    const lerpT = 1.0 - Math.exp(-dt * 4.2);
-
-    // Smooth seasonal terrain morphing
-    terrainUniforms.uGrassA.value.lerp(targetGrassA, lerpT);
-    terrainUniforms.uGrassB.value.lerp(targetGrassB, lerpT);
-    terrainUniforms.uGrassDry.value.lerp(targetGrassDry, lerpT);
-    terrainUniforms.uDirtCol.value.lerp(targetDirt, lerpT);
-    terrainUniforms.uCliffCol.value.lerp(targetCliff, lerpT);
-    terrainUniforms.uSnowMix.value = THREE.MathUtils.lerp(terrainUniforms.uSnowMix.value, targetSnowMix, lerpT);
-
-    // Smooth sky dome time-of-day morphing
-    skyUniforms.uTime.value = elapsedSec;
-    skyUniforms.uZenithColor.value.lerp(targetZenith, lerpT);
-    skyUniforms.uMidColor.value.lerp(targetMid, lerpT);
-    skyUniforms.uHorizonColor.value.lerp(targetHorizon, lerpT);
-    skyUniforms.uSunGlowColor.value.lerp(targetSunGlow, lerpT);
-    skyUniforms.uCloudColor.value.lerp(targetCloudCol, lerpT);
-    skyUniforms.uSunDir.value.lerp(targetSunDir, lerpT).normalize();
-    skyUniforms.uSunDiskStrength.value = THREE.MathUtils.lerp(skyUniforms.uSunDiskStrength.value, targetSunDisk, lerpT);
-    skyUniforms.uStarStrength.value = THREE.MathUtils.lerp(skyUniforms.uStarStrength.value, targetStars, lerpT);
-    skyUniforms.uCloudStrength.value = THREE.MathUtils.lerp(skyUniforms.uCloudStrength.value, targetClouds, lerpT);
-
-    if (oceanUniforms) {
-      oceanUniforms.uTime.value = elapsedSec;
-      oceanUniforms.uSunDir.value.copy(skyUniforms.uSunDir.value);
-    }
-
-    // Keep sky dome centered on camera/car so horizon mist never clips
-    if (anchorPos) {
-      skyDome.position.set(anchorPos.x, BASE_GROUND_Y, anchorPos.z);
-    }
-
-    // Hard-gate snowfall strictly to winter season or alpine glacier circuit
-    const isWinterNow = currentSeason === 'winter' || safeMapId === 'canyon';
-    snowPoints.visible = isWinterNow;
-    snowMat.uniforms.uOpacity.value = isWinterNow ? 0.78 : 0.0;
-
-    // Animate gentle winter snowfall around the player car
-    if (isWinterNow) {
-      const ax = anchorPos ? anchorPos.x : centerX;
-      const ay = anchorPos ? anchorPos.y : BASE_GROUND_Y;
-      const az = anchorPos ? anchorPos.z : centerZ;
-      snowPoints.position.set(ax, ay - 0.01, az);
-      const posAttr = snowGeo.attributes.position;
-      const arr = posAttr.array;
-      const halfBox = SNOW_BOX * 0.5;
-      for (let i = 0; i < SNOW_COUNT; i++) {
-        let sx = arr[i * 3 + 0] + Math.sin(elapsedSec * 1.4 + snowPhases[i]) * 0.008 * dt;
-        let sy = arr[i * 3 + 1] - snowSpeeds[i] * dt;
-        let sz = arr[i * 3 + 2] + Math.cos(elapsedSec * 1.1 + snowPhases[i]) * 0.006 * dt;
-        if (sy < 0.0) sy += SNOW_H;
-        if (sx < -halfBox) sx += SNOW_BOX;
-        if (sx > halfBox) sx -= SNOW_BOX;
-        if (sz < -halfBox) sz += SNOW_BOX;
-        if (sz > halfBox) sz -= SNOW_BOX;
-        arr[i * 3 + 0] = sx;
-        arr[i * 3 + 1] = sy;
-        arr[i * 3 + 2] = sz;
+      if (snapImmediate) {
+        terrainUniforms.uGrassA.value.copy(targetGrassA);
+        terrainUniforms.uGrassB.value.copy(targetGrassB);
+        terrainUniforms.uGrassDry.value.copy(targetGrassDry);
+        terrainUniforms.uDirtCol.value.copy(targetDirt);
+        terrainUniforms.uCliffCol.value.copy(targetCliff);
+        terrainUniforms.uPeakCol.value.copy(targetPeak);
+        terrainUniforms.uSnowMix.value = targetSnowMix;
+        skyUniforms.uHorizonColor.value.copy(targetHorizon);
       }
-      posAttr.needsUpdate = true;
     }
-  }
 
-  function dispose() {
+    function setSeason(seasonMode, snapImmediate = false) {
+      currentSeason = normalizeSeasonMode(seasonMode);
+      syncBiomePaletteTargets(snapImmediate);
+      return currentSeason;
+    }
+
+    function setTimeOfDay(timeMode, snapImmediate = true) {
+      const next = normalizeTimeOfDayMode(timeMode);
+      currentTimeOfDay = next;
+      syncBiomePaletteTargets(snapImmediate);
+      const isLit = next === 'night' || next === 'sunset' || next === 'dawn';
+      if (lampMat) {
+        lampMat.color.setHex(isLit ? 0xfff7ed : 0x1e293b);
+        lampMat.emissiveIntensity = next === 'night' ? 3.8 : isLit ? 1.9 : 0.0;
+      }
+      if (lampConeInst && lampConeMat) {
+        lampConeInst.visible = isLit;
+        lampConeMat.uniforms.uConeOpacity.value =
+          next === 'night' ? 0.16 : isLit ? 0.085 : 0.0;
+      }
+      if (reflBandMat) {
+        reflBandMat.emissiveIntensity = next === 'night' ? 2.6 : next === 'sunset' ? 1.2 : 0.35;
+      }
+      if (cornerChevrons && cornerChevrons.setTimeOfDay) {
+        cornerChevrons.setTimeOfDay(next);
+      }
+      if (trackLandmarks && trackLandmarks.setTimeOfDay) {
+        trackLandmarks.setTimeOfDay(next);
+      }
+      if (snapImmediate) {
+        skyUniforms.uZenithColor.value.copy(targetZenith);
+        skyUniforms.uMidColor.value.copy(targetMid);
+        skyUniforms.uHorizonColor.value.copy(targetHorizon);
+        skyUniforms.uSunGlowColor.value.copy(targetSunGlow);
+        skyUniforms.uCloudColor.value.copy(targetCloudCol);
+        skyUniforms.uSunDir.value.copy(targetSunDir);
+        skyUniforms.uSunDiskStrength.value = targetSunDisk;
+        skyUniforms.uStarStrength.value = targetStars;
+        skyUniforms.uCloudStrength.value = targetClouds;
+      }
+      return currentTimeOfDay;
+    }
+
+    function setWetness(wet01) {
+      currentWetness = THREE.MathUtils.clamp(Number(wet01) || 0.0, 0.0, 1.0);
+      terrainUniforms.uWetness.value = currentWetness;
+      syncSkyTargets();
+    }
+
+    function setDetailLevel(lowPower) {
+      isLowPower = Boolean(lowPower);
+      if (pineTrunkInst && pineCanopyInst) {
+        const c = isLowPower ? Math.floor(pinePlacements.length * 0.55) : pinePlacements.length;
+        pineTrunkInst.count = c;
+        pineCanopyInst.count = c;
+      }
+      if (decidTrunkInst && decidCanopyInst) {
+        const c = isLowPower ? Math.floor(decidPlacements.length * 0.55) : decidPlacements.length;
+        decidTrunkInst.count = c;
+        decidCanopyInst.count = c;
+      }
+      if (bushInst) {
+        bushInst.count = isLowPower ? Math.floor(bushPlacements.length * 0.50) : bushPlacements.length;
+      }
+      if (grassTuftInst) {
+        grassTuftInst.count = isLowPower ? Math.floor(grassTuftPlacements.length * 0.45) : grassTuftPlacements.length;
+      }
+    }
+
+    let lastUpdateSec = -1;
+    function update(elapsedSec = 0, anchorPos = null) {
+      const dt = lastUpdateSec < 0 ? 0.016 : Math.min(0.08, Math.max(0.001, elapsedSec - lastUpdateSec));
+      lastUpdateSec = elapsedSec;
+      const lerpT = 1.0 - Math.exp(-dt * 4.2);
+
+      // Smooth seasonal & time-of-day terrain morphing
+      terrainUniforms.uGrassA.value.lerp(targetGrassA, lerpT);
+      terrainUniforms.uGrassB.value.lerp(targetGrassB, lerpT);
+      terrainUniforms.uGrassDry.value.lerp(targetGrassDry, lerpT);
+      terrainUniforms.uDirtCol.value.lerp(targetDirt, lerpT);
+      terrainUniforms.uCliffCol.value.lerp(targetCliff, lerpT);
+      terrainUniforms.uPeakCol.value.lerp(targetPeak, lerpT);
+      terrainUniforms.uSnowMix.value = THREE.MathUtils.lerp(terrainUniforms.uSnowMix.value, targetSnowMix, lerpT);
+
+      // Smooth sky dome time-of-day morphing
+      skyUniforms.uTime.value = elapsedSec;
+      skyUniforms.uZenithColor.value.lerp(targetZenith, lerpT);
+      skyUniforms.uMidColor.value.lerp(targetMid, lerpT);
+      skyUniforms.uHorizonColor.value.lerp(targetHorizon, lerpT);
+      skyUniforms.uSunGlowColor.value.lerp(targetSunGlow, lerpT);
+      skyUniforms.uCloudColor.value.lerp(targetCloudCol, lerpT);
+      skyUniforms.uSunDir.value.lerp(targetSunDir, lerpT).normalize();
+      skyUniforms.uSunDiskStrength.value = THREE.MathUtils.lerp(skyUniforms.uSunDiskStrength.value, targetSunDisk, lerpT);
+      skyUniforms.uStarStrength.value = THREE.MathUtils.lerp(skyUniforms.uStarStrength.value, targetStars, lerpT);
+      skyUniforms.uCloudStrength.value = THREE.MathUtils.lerp(skyUniforms.uCloudStrength.value, targetClouds, lerpT);
+
+      if (oceanUniforms) {
+        oceanUniforms.uTime.value = elapsedSec;
+        oceanUniforms.uSunDir.value.copy(skyUniforms.uSunDir.value);
+      }
+
+      // Keep sky dome centered on camera/car so horizon mist never clips
+      if (anchorPos) {
+        skyDome.position.set(anchorPos.x, BASE_GROUND_Y, anchorPos.z);
+      }
+
+      // Hard-gate snowfall strictly to actual Snow/Glacier circuits
+      const isWinterNow = isActualSnowTrack(currentSeason, currentTimeOfDay);
+      snowPoints.visible = isWinterNow;
+      snowMat.uniforms.uOpacity.value = isWinterNow ? 0.78 : 0.0;
+
+      // Animate gentle winter snowfall around the player car
+      if (isWinterNow) {
+        const ax = anchorPos ? anchorPos.x : centerX;
+        const ay = anchorPos ? anchorPos.y : BASE_GROUND_Y;
+        const az = anchorPos ? anchorPos.z : centerZ;
+        snowPoints.position.set(ax, ay - 0.01, az);
+        const posAttr = snowGeo.attributes.position;
+        const arr = posAttr.array;
+        const halfBox = SNOW_BOX * 0.5;
+        for (let i = 0; i < SNOW_COUNT; i++) {
+          let sx = arr[i * 3 + 0] + Math.sin(elapsedSec * 1.4 + snowPhases[i]) * 0.008 * dt;
+          let sy = arr[i * 3 + 1] - snowSpeeds[i] * dt;
+          let sz = arr[i * 3 + 2] + Math.cos(elapsedSec * 1.1 + snowPhases[i]) * 0.006 * dt;
+          if (sy < 0.0) sy += SNOW_H;
+          if (sx < -halfBox) sx += SNOW_BOX;
+          if (sx > halfBox) sx -= SNOW_BOX;
+          if (sz < -halfBox) sz += SNOW_BOX;
+          if (sz > halfBox) sz -= SNOW_BOX;
+          arr[i * 3 + 0] = sx;
+          arr[i * 3 + 1] = sy;
+          arr[i * 3 + 2] = sz;
+        }
+        posAttr.needsUpdate = true;
+      }
+      if (cornerChevrons && cornerChevrons.update) {
+        cornerChevrons.update(elapsedSec);
+      }
+      if (trackLandmarks && trackLandmarks.update) {
+        trackLandmarks.update(elapsedSec);
+      }
+    }
+
+    function dispose() {
+      if (cornerChevrons && cornerChevrons.dispose) {
+        cornerChevrons.dispose();
+      }
+      if (trackLandmarks && trackLandmarks.dispose) {
+        trackLandmarks.dispose();
+      }
     for (const g of disposableGeos) {
       if (g && typeof g.dispose === 'function') g.dispose();
     }

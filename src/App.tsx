@@ -531,7 +531,7 @@ export default function App() {
     return null;
   });
 
-  // Persistent Selected Circuit Map ('coast' | 'city' | 'canyon' | 'drift' | 'desert' | 'forest')
+  // Persistent Selected Circuit Map ('coast' | 'city' | 'drift' | 'desert' | 'forest')
   const [selectedMapId, setSelectedMapId] = useState<MapId>(() => {
     try {
       const savedTrack = window.localStorage.getItem(STORAGE_TRACK_ID_KEY);
@@ -540,14 +540,17 @@ export default function App() {
         if (entry) return entry.mapId;
       }
       const saved = window.localStorage.getItem(STORAGE_MAP_KEY);
-      return normalizeMapId(saved);
+      const normalized = normalizeMapId(saved);
+      if (EIGHTEEN_TRACKS.some((t) => t.mapId === normalized)) {
+        return normalized;
+      }
     } catch {
       // ignore
     }
-    return 'coast';
+    return EIGHTEEN_TRACKS[0].mapId;
   });
 
-  // Persistent Exact Track Entry ID from the 18-track selector (syncs Lobby card name + season/timeOfDay)
+  // Persistent Exact Track Entry ID from the 12-track curated selector (syncs Lobby card name + unique circuit shape + season/timeOfDay)
   const [selectedTrackId, setSelectedTrackId] = useState<string>(() => {
     try {
       const savedTrack = window.localStorage.getItem(STORAGE_TRACK_ID_KEY);
@@ -593,9 +596,11 @@ export default function App() {
   );
 
   const selectedMapIdRef = useRef<MapId>(selectedMapId);
+  const selectedTrackIdRef = useRef<string>(selectedTrackId);
   const selectedModeIdRef = useRef<RaceModeId>(selectedModeId);
   const autoRotateMapsRef = useRef<boolean>(autoRotateMaps);
   selectedMapIdRef.current = selectedMapId;
+  selectedTrackIdRef.current = selectedTrackId;
   selectedModeIdRef.current = selectedModeId;
   autoRotateMapsRef.current = autoRotateMaps;
 
@@ -1107,17 +1112,17 @@ export default function App() {
         const driftScore = Math.round(finishData.driftScore || 0);
         const isEliminated = Boolean(finishData.eliminated);
 
-        let effectiveRank = Math.min(4, Math.max(1, finishData.finishRank || 1));
+        let effectiveRank = Math.min(6, Math.max(1, finishData.finishRank || 1));
         let starsEarned = 1;
         let isWin = false;
 
         if (activeMode.id === 'elimination') {
           if (isEliminated) {
-            effectiveRank = Math.min(4, Math.max(2, finishData.finishRank || 4));
+            effectiveRank = Math.min(6, Math.max(2, finishData.finishRank || 6));
             starsEarned = effectiveRank === 2 ? 1 : 0;
             isWin = false;
           } else {
-            effectiveRank = finishData.finishRank || 1;
+            effectiveRank = Math.min(6, Math.max(1, finishData.finishRank || 1));
             starsEarned = effectiveRank === 1 ? 3 : effectiveRank === 2 ? 2 : 1;
             isWin = effectiveRank === 1;
           }
@@ -1161,13 +1166,15 @@ export default function App() {
             isWin = false;
           }
         } else {
-          // Circuit Race
+          // Circuit Race (6 cars: 1st..6th)
           starsEarned =
             effectiveRank === 1 && finishData.totalTime <= mapSpec.goldTargetSec + 10
               ? 3
               : effectiveRank <= 2
                 ? 2
-                : 1;
+                : effectiveRank <= 3
+                  ? 1
+                  : 0;
           isWin = effectiveRank === 1;
         }
 
@@ -1184,7 +1191,11 @@ export default function App() {
               ? 8000
               : effectiveRank === 3
                 ? 5000
-                : 2500;
+                : effectiveRank === 4
+                  ? 3200
+                  : effectiveRank === 5
+                    ? 2200
+                    : 1500;
         const speedBonus =
           activeMode.id === 'drift'
             ? Math.min(4500, Math.floor(driftScore * 0.75))
@@ -1197,7 +1208,17 @@ export default function App() {
           (rankReward + speedBonus) * activeMode.rewardMultiplier
         );
         const xpEarned =
-          effectiveRank === 1 ? 140 : effectiveRank === 2 ? 105 : effectiveRank === 3 ? 80 : 55;
+          effectiveRank === 1
+            ? 140
+            : effectiveRank === 2
+              ? 105
+              : effectiveRank === 3
+                ? 80
+                : effectiveRank === 4
+                  ? 60
+                  : effectiveRank === 5
+                    ? 45
+                    : 35;
 
         const validRaceLaps = Array.isArray(finishData.lapTimes)
           ? finishData.lapTimes.filter((t) => typeof t === 'number' && Number.isFinite(t) && t > 3.0)
@@ -1297,17 +1318,22 @@ export default function App() {
           modeId: activeMode.id,
           driftScore,
           eliminated: isEliminated,
+          rivalStandings: finishData.rivalStandings,
         });
 
         if (autoRotateMapsRef.current) {
-          const nextMapId = getNextRotatedMapId(completedMapId);
-          setSelectedMapId(nextMapId);
-          const nextTrack = EIGHTEEN_TRACKS.find((t) => t.mapId === nextMapId);
-          if (nextTrack) {
-            setSelectedTrackId(nextTrack.id);
-          }
+          const curIdx = EIGHTEEN_TRACKS.findIndex((t) => t.id === selectedTrackIdRef.current);
+          const nextTrack =
+            curIdx >= 0
+              ? EIGHTEEN_TRACKS[(curIdx + 1) % EIGHTEEN_TRACKS.length]
+              : EIGHTEEN_TRACKS.find((t) => t.mapId === getNextRotatedMapId(completedMapId)) ||
+                EIGHTEEN_TRACKS[0];
+          setSelectedMapId(nextTrack.mapId);
+          setSelectedTrackId(nextTrack.id);
           weatherSeedRef.current += 1;
-          setWeatherMode(pickAutoWeatherForMap(nextMapId, weatherSeedRef.current));
+          setWeatherMode(
+            pickAutoWeatherForMap(nextTrack.mapId, weatherSeedRef.current, nextTrack.season)
+          );
         }
 
         setGameState('GAMEOVER');
@@ -1524,8 +1550,9 @@ export default function App() {
         setSelectedTrackId(targetEntry.id);
       }
       if (engine) {
-        if (engine.getMap?.() !== targetMapId) {
-          engine.setMap?.(targetMapId);
+        const targetTrackId = targetEntry?.id || selectedTrackId;
+        if (engine.getMap?.() !== targetMapId || engine.getTrackId?.() !== targetTrackId) {
+          engine.setMap?.(targetMapId, targetTrackId);
         }
         if (targetEntry) {
           engine.setSeason?.(targetEntry.season);

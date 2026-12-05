@@ -40,12 +40,13 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
   onOpenGarage,
   onMainMenu,
 }) => {
-  const rank = Math.min(4, Math.max(1, result.finishRank || 1));
+  const rank = Math.min(6, Math.max(1, result.finishRank || 1));
   const isNextMapQueued = autoRotateMaps && nextMap.id !== currentMap.id;
   const modeSpec =
     RACE_MODES.find((m) => m.id === result.modeId) || RACE_MODES[0];
-  const starsEarned = result.starsEarned ?? (rank === 1 ? 3 : rank === 2 ? 2 : 1);
-  const xpEarned = result.xpEarned ?? (rank === 1 ? 120 : rank === 2 ? 90 : 65);
+  const starsEarned = result.starsEarned ?? (rank === 1 ? 3 : rank === 2 ? 2 : rank === 3 ? 1 : 0);
+  const xpEarned =
+    result.xpEarned ?? (rank === 1 ? 140 : rank === 2 ? 105 : rank === 3 ? 80 : rank === 4 ? 60 : rank === 5 ? 45 : 35);
   const driftScore = Math.round(result.driftScore ?? 0);
   const isEliminated = Boolean(result.eliminated);
   const goldTargetSec = currentMap.goldTargetSec;
@@ -55,28 +56,42 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
   let statusMeta = [
     {
       posLabel: '1ST',
-      badgeSub: 'POS / 04',
+      badgeSub: 'POS / 06',
       title: 'Race Victory',
       subtitle: 'Checkered Flag Leader',
       accentHex: '#f59e0b',
     },
     {
       posLabel: '2ND',
-      badgeSub: 'POS / 04',
+      badgeSub: 'POS / 06',
       title: 'Runner-Up Finish',
       subtitle: 'Front Row Qualifier',
       accentHex: '#06b6d4',
     },
     {
       posLabel: '3RD',
-      badgeSub: 'POS / 04',
+      badgeSub: 'POS / 06',
       title: 'Podium Finish',
       subtitle: 'Top 3 Classification',
       accentHex: '#fb923c',
     },
     {
       posLabel: '4TH',
-      badgeSub: 'POS / 04',
+      badgeSub: 'POS / 06',
+      title: 'Race Completed',
+      subtitle: 'Official Classification',
+      accentHex: '#94a3b8',
+    },
+    {
+      posLabel: '5TH',
+      badgeSub: 'POS / 06',
+      title: 'Race Completed',
+      subtitle: 'Official Classification',
+      accentHex: '#94a3b8',
+    },
+    {
+      posLabel: '6TH',
+      badgeSub: 'POS / 06',
       title: 'Race Completed',
       subtitle: 'Official Classification',
       accentHex: '#94a3b8',
@@ -175,16 +190,34 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
   const lapValues = [0, 1, 2].map((idx) => result.lapTimes[idx] ?? playerTime / 3);
   const fastestLapVal = Math.min(...lapValues);
 
-  const aiRoster = [
-    { driver: 'VIPER', carName: 'BOLT V12', accentHex: '#ef4444' },
-    { driver: 'KIRA', carName: 'BLAZE V8', accentHex: '#06b6d4' },
-    { driver: 'REAPER', carName: 'PATROL GT', accentHex: '#a855f7' },
+  const fallbackAiRoster = [
+    { driver: 'DADDY', carName: 'LE MANS HYPER-X', accentHex: '#ef4444', rank: 1, eliminated: false },
+    { driver: 'KIRA', carName: 'SHADOW R35', accentHex: '#06b6d4', rank: 2, eliminated: false },
+    { driver: 'GHOST', carName: 'BLAZE M4', accentHex: '#a855f7', rank: 3, eliminated: false },
+    { driver: 'GOKU', carName: 'FURY 458', accentHex: '#f59e0b', rank: 4, eliminated: false },
+    { driver: 'ERWIN', carName: 'APEX VALKYR', accentHex: '#10b981', rank: 5, eliminated: false },
   ];
+
+  const liveRivalsSorted =
+    Array.isArray(result.rivalStandings) && result.rivalStandings.length > 0
+      ? [...result.rivalStandings]
+          .sort((a, b) => (a.rank || 99) - (b.rank || 99))
+          .map((r) => ({
+            driver: r.name,
+            carName: r.carName || 'SUPERCAR',
+            accentHex: r.color || '#38bdf8',
+            rank: r.rank || 6,
+            eliminated: Boolean(r.eliminated),
+          }))
+      : fallbackAiRoster;
+
+  const totalGridSize = liveRivalsSorted.length + 1;
+  const clampedPlayerPos = Math.min(totalGridSize, Math.max(1, rank));
 
   const standings: StandingsEntry[] = [];
   let aiCursor = 0;
-  for (let p = 1; p <= 4; p++) {
-    if (p === rank) {
+  for (let p = 1; p <= totalGridSize; p++) {
+    if (p === clampedPlayerPos) {
       standings.push({
         pos: p,
         driver: 'YOU',
@@ -195,12 +228,12 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
         accentHex: statusMeta.accentHex,
       });
     } else {
-      const ai = aiRoster[aiCursor++];
-      const relPos = p - rank;
+      const ai = liveRivalsSorted[aiCursor++] || fallbackAiRoster[0];
+      const relPos = p - clampedPlayerPos;
       const computedTime =
         relPos < 0
-          ? Math.max(10.0, playerTime + relPos * 1.14 - aiCursor * 0.19)
-          : playerTime + relPos * 1.28 + aiCursor * 0.23;
+          ? Math.max(10.0, playerTime + relPos * 0.92 - aiCursor * 0.14)
+          : playerTime + relPos * 1.05 + aiCursor * 0.18;
       standings.push({
         pos: p,
         driver: ai.driver,
@@ -467,6 +500,10 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
 
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: row.accentHex }}
+                          />
                           <span
                             className={`font-['Orbitron'] italic font-black text-xs tracking-wide uppercase truncate ${
                               row.isPlayer ? 'text-white' : 'text-slate-200'

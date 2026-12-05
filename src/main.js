@@ -22,7 +22,11 @@ import {
   normalizeWeatherMode,
   getNextWeatherMode,
 } from './scene/WeatherSystem.js';
-import { getTrackSplineForMap } from './scene/WorldTrackRegistry.js';
+import {
+  getTrackSplineForMap,
+  resolveCircuitTrackId,
+  resolveTrackThemeKey,
+} from './scene/WorldTrackRegistry.js';
 import { buildPitLaneGarage } from './scene/PitLaneGarageBuilder.js';
 import { buildRealWorldMap } from './scene/RealWorldMapBuilder.js';
 import {
@@ -356,15 +360,21 @@ async function initApp() {
   orbitControls.enabled = false;
 
   // -------------------------------------------------------------------------
-  // 2. INITIALIZE REAL-WORLD MAP REGISTRY & SPLINE DATA ('coast' | 'city' | 'canyon')
+  // 2. INITIALIZE REAL-WORLD MAP REGISTRY & UNIQUE PER-TRACK SPLINE DATA
   // -------------------------------------------------------------------------
   let currentMapId = 'coast';
+  let currentTrackId = resolveCircuitTrackId('coast', null);
   let currentWeather = 'clear';
   let initialSavedKitId = 'scion_gt';
   let initialSavedPaintHex = null;
   try {
     const savedMap = window.localStorage.getItem('the_race_3d_selected_map_v1');
+    const savedTrack = window.localStorage.getItem('the_race_3d_selected_track_v1');
     if (savedMap) currentMapId = normalizeMapId(savedMap);
+    currentTrackId = resolveCircuitTrackId(currentMapId, savedTrack);
+    currentMapId = normalizeMapId(resolveTrackThemeKey(currentTrackId));
+    window.localStorage.setItem('the_race_3d_selected_map_v1', currentMapId);
+    window.localStorage.setItem('the_race_3d_selected_track_v1', currentTrackId);
     const savedWeather = window.localStorage.getItem('the_race_3d_weather_v2');
     if (savedWeather) currentWeather = normalizeWeatherMode(savedWeather);
     const heroMigrated = window.localStorage.getItem('the_race_3d_kaiju_hero_v1');
@@ -384,7 +394,7 @@ async function initApp() {
     // ignore storage read error
   }
 
-  const initialEnv = getDefaultEnvironmentForMap(currentMapId);
+  const initialEnv = getDefaultEnvironmentForMap(currentMapId, currentTrackId);
   let currentSeason = initialEnv.season;
   let currentTimeOfDay = initialEnv.timeOfDay;
 
@@ -394,7 +404,7 @@ async function initApp() {
     return tod === 'night' ? 1.0 : 0.0;
   }
 
-  let splineData = getTrackSplineForMap(currentMapId);
+  let splineData = getTrackSplineForMap(currentMapId, currentTrackId);
   const sectorNames = {};
   function syncSectorNames(sData) {
     for (const k of Object.keys(sectorNames)) {
@@ -651,7 +661,10 @@ async function initApp() {
   let turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
   let manualTurntableCooldown = 0.0;
   const telemetryListeners = new Set();
+  const overheadTagListeners = new Set();
   const raceFinishListeners = new Set();
+  let currentPlayerCarId = 'scion_gt';
+  let currentPlayerPaintHex = null;
 
   // Dedicated post-Bokeh scene for 3D Drift & Boost Sparks so airborne sparks
   // flying off the edge of the track in front of distant background walls use
@@ -1175,6 +1188,8 @@ async function initApp() {
     initialSavedKitId === 's64' ? ensureS64Loaded() : Promise.resolve(),
   ]);
 
+  currentPlayerCarId = initialSavedKitId || 'scion_gt';
+  currentPlayerPaintHex = initialSavedPaintHex || null;
   if (microKart.setBodyKit) {
     microKart.setBodyKit(initialSavedKitId, { paintHex: initialSavedPaintHex });
   }
@@ -1193,13 +1208,19 @@ async function initApp() {
   updateGlbBadge();
 
   if (rivalsController && rivalsController.attachCosmoRivalModels) {
-    await rivalsController.attachCosmoRivalModels();
+    await rivalsController.attachCosmoRivalModels({
+      playerCarId: currentPlayerCarId,
+      playerPaintHex: currentPlayerPaintHex,
+    });
   }
 
-  // Pre-compile Showroom (with all 9 cached Garage cars) + Race shaders ONCE during startup so zero stutter ever occurs!
+  // Pre-compile Showroom (with all 9 cached Garage cars) + Race shaders (with all 9 pooled Rival cars) ONCE during startup!
   try {
     if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = true;
     if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = true;
+    if (rivalsController && rivalsController.setAllPoolCarsVisibleForCompile) {
+      rivalsController.setAllPoolCarsVisibleForCompile(true);
+    }
     if (vfxManager) vfxManager.setVisible(true);
     showroomGroup.visible = true;
     pitGarage.rootGroup.visible = true;
@@ -1210,6 +1231,9 @@ async function initApp() {
     if (microKart.setAllCachedCarsVisibleForCompile) {
       microKart.setAllCachedCarsVisibleForCompile(false);
     }
+    if (rivalsController && rivalsController.setAllPoolCarsVisibleForCompile) {
+      rivalsController.setAllPoolCarsVisibleForCompile(false);
+    }
     showroomGroup.visible = false;
     pitGarage.rootGroup.visible = false;
     if (vfxManager) vfxManager.setVisible(false);
@@ -1218,6 +1242,9 @@ async function initApp() {
   } catch (_err) {
     if (microKart.setAllCachedCarsVisibleForCompile) {
       microKart.setAllCachedCarsVisibleForCompile(false);
+    }
+    if (rivalsController && rivalsController.setAllPoolCarsVisibleForCompile) {
+      rivalsController.setAllPoolCarsVisibleForCompile(false);
     }
   }
 
@@ -2691,7 +2718,7 @@ async function initApp() {
   let currentRaceMode = 'circuit';
   const eliminationState = {
     timer: 20.0,
-    remainingRacers: 4,
+    remainingRacers: 6,
     triggeredFinish: false,
   };
 
@@ -2770,6 +2797,10 @@ async function initApp() {
         driftScore: Math.round(physics.state.driftScore || 0),
         eliminated: false,
         modeId: currentRaceMode,
+        rivalStandings:
+          currentRaceMode === 'time_attack' || !rivalsController
+            ? []
+            : rivalsController.getRivalsData(),
         raceNitroCount: physics.state.raceNitroCount || 0,
         raceShockwaveCount: physics.state.raceShockwaveCount || 0,
         raceDriftMeters: Math.round(physics.state.raceDriftMeters || 0),
@@ -3201,11 +3232,16 @@ async function initApp() {
     hideFinishOverlay();
     hideLapSplit();
     eliminationState.timer = 20.0;
-    eliminationState.remainingRacers = currentRaceMode === 'time_attack' ? 1 : 4;
+    eliminationState.remainingRacers = currentRaceMode === 'time_attack' ? 1 : 6;
     eliminationState.triggeredFinish = false;
     if (vfxManager) vfxManager.reset();
     if (powerupManager) powerupManager.reset();
-    if (rivalsController) rivalsController.reset();
+    if (rivalsController) {
+      rivalsController.reset({
+        playerCarId: currentPlayerCarId,
+        playerPaintHex: currentPlayerPaintHex,
+      });
+    }
     if (ghostManager) ghostManager.resetRace();
     startF1StartCountdown();
     // Hard-snap chase camera & damping directly onto the start grid so it never interpolates across empty space
@@ -3560,15 +3596,22 @@ async function initApp() {
     camera.lookAt(camCurrentLookAt);
   }
 
-  function switchActiveWorldMap(nextRawMapId) {
+  function switchActiveWorldMap(nextRawMapId, nextRawTrackId = null) {
     const nextMapId = normalizeMapId(nextRawMapId);
+    const nextTrackId = resolveCircuitTrackId(nextMapId, nextRawTrackId);
     cancelCinematicFinish();
-    if (nextMapId === currentMapId && activeWorldMap) {
-      // Even if same map, ensure clean physics/camera hard-snap when requested
+    if (nextMapId === currentMapId && nextTrackId === currentTrackId && activeWorldMap) {
+      // Even if same map & track, ensure clean physics/camera hard-snap when requested
       physics.clearTouchKeys();
       physics.resetToStart();
       if (vfxManager) vfxManager.reset();
-      if (rivalsController) rivalsController.reset();
+      if (rivalsController) {
+        rivalsController.reset({
+          playerCarId: currentPlayerCarId,
+          playerPaintHex: currentPlayerPaintHex,
+          skipRandomize: true,
+        });
+      }
       if (powerupManager) powerupManager.reset();
       if (currentAppScreen === 'MENU' || currentAppScreen === 'SPLASH') {
         snapHomeStartGridCamera();
@@ -3579,8 +3622,10 @@ async function initApp() {
     }
 
     currentMapId = nextMapId;
+    currentTrackId = nextTrackId;
     try {
       window.localStorage.setItem('the_race_3d_selected_map_v1', currentMapId);
+      window.localStorage.setItem('the_race_3d_selected_track_v1', currentTrackId);
     } catch (_e) {
       // ignore storage write error
     }
@@ -3596,10 +3641,10 @@ async function initApp() {
     vfxManager.setVisible(currentAppScreen === 'RACE');
 
     // 2. Build new map spline & 3D outdoor world with its default Season & Time-of-Day
-    const nextEnv = getDefaultEnvironmentForMap(currentMapId);
+    const nextEnv = getDefaultEnvironmentForMap(currentMapId, currentTrackId);
     currentSeason = nextEnv.season;
     currentTimeOfDay = nextEnv.timeOfDay;
-    splineData = getTrackSplineForMap(currentMapId);
+    splineData = getTrackSplineForMap(currentMapId, currentTrackId);
     syncSectorNames(splineData);
     activeWorldMap = buildRealWorldMap(currentMapId, splineData, scene, {
       season: currentSeason,
@@ -3927,11 +3972,14 @@ async function initApp() {
         resumeRenderLoop();
       }
     },
-    setMap(mapId) {
-      switchActiveWorldMap(mapId);
+    setMap(mapId, trackId = null) {
+      switchActiveWorldMap(mapId, trackId);
     },
     getMap() {
       return currentMapId;
+    },
+    getTrackId() {
+      return currentTrackId;
     },
     setWeather(mode) {
       return setActiveWeather(mode);
@@ -3981,6 +4029,12 @@ async function initApp() {
       dismissWelcomeAndStartRace(modeId);
     },
     setBodyKit(kitId, stats, customOverrides) {
+      if (kitId) {
+        currentPlayerCarId = String(kitId).trim().toLowerCase();
+      }
+      if (customOverrides && customOverrides.paintHex !== undefined) {
+        currentPlayerPaintHex = customOverrides.paintHex || null;
+      }
       if (microKart.setBodyKit) {
         microKart.setBodyKit(kitId, customOverrides);
       }
@@ -3996,6 +4050,12 @@ async function initApp() {
       showroomPreviewBounce = 1.0;
     },
     setCustomParts(parts) {
+      if (parts && parts.bodyId) {
+        currentPlayerCarId = String(parts.bodyId).trim().toLowerCase();
+      }
+      if (parts && parts.paintHex !== undefined) {
+        currentPlayerPaintHex = parts.paintHex || null;
+      }
       if (microKart.setCustomParts) {
         microKart.setCustomParts(parts);
       }
@@ -4286,12 +4346,20 @@ async function initApp() {
           driftScore: Math.round(physics.state.driftScore || 5400),
           eliminated: false,
           modeId: currentRaceMode,
+          rivalStandings:
+            currentRaceMode === 'time_attack' || !rivalsController
+              ? []
+              : rivalsController.getRivalsData(),
         });
       }
     },
     onTelemetry(cb) {
       telemetryListeners.add(cb);
       return () => telemetryListeners.delete(cb);
+    },
+    onOverheadTagsFrame(cb) {
+      overheadTagListeners.add(cb);
+      return () => overheadTagListeners.delete(cb);
     },
     onRaceFinish(cb) {
       raceFinishListeners.add(cb);
@@ -4689,6 +4757,7 @@ async function initApp() {
                 driftScore: Math.round(st.driftScore || 0),
                 eliminated: true,
                 modeId: 'elimination',
+                rivalStandings: rivalsController ? rivalsController.getRivalsData() : [],
                 raceNitroCount: st.raceNitroCount || 0,
                 raceShockwaveCount: st.raceShockwaveCount || 0,
                 raceDriftMeters: Math.round(st.raceDriftMeters || 0),
@@ -4719,6 +4788,7 @@ async function initApp() {
                   driftScore: Math.round(st.driftScore || 0),
                   eliminated: false,
                   modeId: 'elimination',
+                  rivalStandings: rivalsController ? rivalsController.getRivalsData() : [],
                   raceNitroCount: st.raceNitroCount || 0,
                   raceShockwaveCount: st.raceShockwaveCount || 0,
                   raceDriftMeters: Math.round(st.raceDriftMeters || 0),
@@ -4909,6 +4979,112 @@ async function initApp() {
       }
       updateHUD(st);
 
+      // 4c. EVERY-FRAME Zero-Lag 3D-to-2D Roof Tag Projection (camera.updateMatrixWorld BEFORE projecting!)
+      // Drives direct DOM translate3d(xPx, yPx, 0) transforms at full 60/120 FPS with ZERO drift or lag!
+      camera.updateMatrixWorld(true);
+      if (currentAppScreen === 'RACE' && overheadTagListeners.size > 0) {
+        const vw = renderer.domElement.clientWidth || window.innerWidth || 1;
+        const vh = renderer.domElement.clientHeight || window.innerHeight || 1;
+
+        // Project player roof-center anchor
+        let playerTagFrame = { xPx: vw * 0.5, yPx: vh * 0.6, visible: false };
+        if (activeCameraMode !== 3) {
+          const roofLift = 0.0053 * (microKart.kartRoot.scale.y || 0.49);
+          _rivalProjVec.copy(st.position).addScaledVector(st.normal, roofLift);
+          _rivalProjVec.project(camera);
+          const inFront = _rivalProjVec.z > -1.0 && _rivalProjVec.z < 1.0;
+          const px = (_rivalProjVec.x * 0.5 + 0.5) * vw;
+          const py = (-_rivalProjVec.y * 0.5 + 0.5) * vh;
+          if (inFront && px >= 16 && px <= vw - 16 && py >= 16 && py <= vh - 16) {
+            playerTagFrame = { xPx: px, yPx: py, visible: true };
+          }
+        }
+
+        // Project ALL 5 AI rivals' exact roof-center 3D world anchors within 95m
+        const rivalFrames = [];
+        const visibleIndices = [];
+        const activeRivals = currentRaceMode === 'time_attack' ? [] : rivalsController.rivals;
+        for (let i = 0; i < activeRivals.length; i++) {
+          const r = activeRivals[i];
+          const distMeters = Math.round(
+            ((r.totalDistanceTraveled || 0) - (st.totalDistanceTraveled || 0)) * 220
+          );
+          let visible = false;
+          let xPx = -200;
+          let yPx = -200;
+          let camDist = 999;
+
+          if (!r.eliminated && Math.abs(distMeters) <= 95) {
+            _rivalProjVec.copy(r.roofWorldPos);
+            camDist = camera.position.distanceTo(_rivalProjVec);
+            _rivalProjVec.project(camera);
+            const inFront = _rivalProjVec.z > -1.0 && _rivalProjVec.z < 1.0;
+            const sxPx = (_rivalProjVec.x * 0.5 + 0.5) * vw;
+            const syPx = (-_rivalProjVec.y * 0.5 + 0.5) * vh;
+            if (
+              inFront &&
+              camDist <= 0.48 &&
+              sxPx >= 12 &&
+              sxPx <= vw - 12 &&
+              syPx >= 14 &&
+              syPx <= vh - 16
+            ) {
+              xPx = sxPx;
+              yPx = syPx;
+              visible = true;
+            }
+          }
+
+          rivalFrames.push({
+            id: r.id,
+            name: r.name,
+            color: r.color,
+            isLeader: r.rank === 1 && !r.eliminated,
+            xPx,
+            yPx,
+            visible,
+            distMeters,
+            _camDist: camDist,
+          });
+          if (visible) {
+            visibleIndices.push(i);
+          }
+        }
+
+        // Vertical-only anti-overlap nudge (keeps horizontal X 100% rigidly locked to each car's roof!)
+        // Sort closest-to-camera first so near cars stay dead-locked on their roof and colliding farther tags step up cleanly
+        visibleIndices.sort((a, b) => rivalFrames[a]._camDist - rivalFrames[b]._camDist);
+        const placedBoxes = [];
+        if (playerTagFrame.visible) {
+          placedBoxes.push({ x: playerTagFrame.xPx, y: playerTagFrame.yPx });
+        }
+        for (let k = 0; k < visibleIndices.length; k++) {
+          const item = rivalFrames[visibleIndices[k]];
+          let adjustedY = item.yPx;
+          for (let pass = 0; pass < 4; pass++) {
+            let collided = false;
+            for (let p = 0; p < placedBoxes.length; p++) {
+              const box = placedBoxes[p];
+              if (Math.abs(item.xPx - box.x) < 92 && Math.abs(adjustedY - box.y) < 23) {
+                adjustedY = box.y - 24;
+                collided = true;
+              }
+            }
+            if (!collided) break;
+          }
+          item.yPx = Math.max(28, adjustedY);
+          placedBoxes.push({ x: item.xPx, y: item.yPx });
+        }
+
+        const tagPayload = {
+          player: playerTagFrame,
+          rivals: rivalFrames,
+        };
+        for (const cb of overheadTagListeners) {
+          cb(tagPayload);
+        }
+      }
+
       // Emit telemetry to React HUD at ~15Hz (every 65ms) or immediately when countdown/lap state changes
       if (telemetryListeners.size > 0) {
         const nowMs = performance.now();
@@ -4931,7 +5107,6 @@ async function initApp() {
           const speedKmh = isGridLocked ? 0 : Math.round(absSpeed * 240.0 * 3.6);
 
           // Project active rivals to screen-space floating tag coordinates + minimap dots
-          camera.updateMatrixWorld();
           const rawRivals = currentRaceMode === 'time_attack' ? [] : rivalsController.getRivalsData();
           const projectedRivals = rawRivals.map((r) => {
             const [mapX, mapY] = projectWorldToHudMap(r.position[0], r.position[2]);
@@ -4941,14 +5116,15 @@ async function initApp() {
             const distMeters = Math.round(
               ((r.totalDistanceTraveled || 0) - (st.totalDistanceTraveled || 0)) * 220
             );
-            if (!r.eliminated) {
-              _rivalProjVec.set(r.position[0], r.position[1] + 0.0046, r.position[2]);
+            if (!r.eliminated && Math.abs(distMeters) <= 95) {
+              const rPos = r.roofWorldPos || [r.position[0], r.position[1] + 0.0046, r.position[2]];
+              _rivalProjVec.set(rPos[0], rPos[1], rPos[2]);
               const worldDist = camera.position.distanceTo(_rivalProjVec);
               _rivalProjVec.project(camera);
               const inFront = _rivalProjVec.z > -1.0 && _rivalProjVec.z < 1.0;
               const sx = (_rivalProjVec.x * 0.5 + 0.5) * 100;
               const sy = (-_rivalProjVec.y * 0.5 + 0.5) * 100;
-              if (inFront && worldDist < 0.36 && sx >= 4 && sx <= 96 && sy >= 8 && sy <= 88) {
+              if (inFront && worldDist <= 0.48 && sx >= 2 && sx <= 98 && sy >= 4 && sy <= 92) {
                 screenX = Number(sx.toFixed(1));
                 screenY = Number(sy.toFixed(1));
                 onScreen = true;
@@ -5012,7 +5188,7 @@ async function initApp() {
                 ? eliminationState.remainingRacers
                 : currentRaceMode === 'time_attack'
                   ? 1
-                  : 4,
+                  : 6,
             driftScore: Math.round(st.driftScore || 0),
             currentDriftPoints: Math.round(st.currentDriftPoints || 0),
             driftCombo: st.driftCombo || 1,

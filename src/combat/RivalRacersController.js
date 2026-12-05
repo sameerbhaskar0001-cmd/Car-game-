@@ -43,6 +43,29 @@ export function createRivalRacersController(splineData, scene) {
     racingLineOffset: 0.0,
     racingLineSpeedFactor: 1.0,
   };
+  const _frontAxleFrame = {
+    pos: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    halfWidth: 0.03049,
+    racingLineOffset: 0.0,
+    racingLineSpeedFactor: 1.0,
+  };
+  const _rearAxleFrame = {
+    pos: new THREE.Vector3(),
+    right: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    halfWidth: 0.03049,
+    racingLineOffset: 0.0,
+    racingLineSpeedFactor: 1.0,
+  };
+  const _frontAxlePos = new THREE.Vector3();
+  const _rearAxlePos = new THREE.Vector3();
+  const _wbTangent = new THREE.Vector3();
+  const _wbNormal = new THREE.Vector3();
+  const RIVAL_WHEELBASE_HALF = 0.0046;
 
   function samplePoint(sVal, out = _sampleFrame) {
     const wrappedS = ((sVal % totalLength) + totalLength) % totalLength;
@@ -96,22 +119,51 @@ export function createRivalRacersController(splineData, scene) {
   }
 
   // -------------------------------------------------------------------------
-  // BUILD 3 DISTINCT AAA SUPERCAR AI OPPONENTS (all lightweight Draco supercars):
-  // 1. VIPER  - Le Mans LMP-X (Endurance Prototype, Crimson)
-  // 2. KIRA   - Apex G82 Adro (Carbon Widebody GT, Electric Cyan)
-  // 3. REAPER - Razor F82 (Street Widebody GT, Royal Ultraviolet)
+  // BUILD 5 DISTINCT AAA SUPERCAR AI OPPONENTS (6-CAR STAGGERED 2x3 GRID):
+  //   DADDY, KIRA, GHOST, GOKU, ERWIN
+  // Every match shuffles all 5 rivals into 5 UNIQUE car models & 5 UNIQUE colors
+  // (never matching each other, never matching the player's car, and never
+  // repeating the same car or color from the previous match).
   // -------------------------------------------------------------------------
+  const RIVAL_CAR_POOL = [
+    { id: 'lemans_proto', name: 'LE MANS HYPER-X' },
+    { id: 'apex_g82', name: 'SHADOW R35' },
+    { id: 'razor_f82', name: 'BLAZE M4' },
+    { id: 'ferrari', name: 'FURY 458' },
+    { id: 'valkyr_aero', name: 'APEX VALKYR' },
+    { id: 'solstice_ie', name: 'VIPER GTS' },
+    { id: 'silver_arrow', name: 'PHANTOM P1' },
+    { id: 'v12_goblin', name: 'VENOM V12' },
+    { id: 'scion_gt', name: 'NITRO GT-86' },
+  ];
+  const RIVAL_CAR_NAME_BY_ID = Object.fromEntries(RIVAL_CAR_POOL.map((c) => [c.id, c.name]));
+
+  const RIVAL_COLOR_PALETTE = [
+    '#ef4444', // Crimson Red
+    '#06b6d4', // Electric Cyan
+    '#a855f7', // Royal Ultraviolet
+    '#f59e0b', // Solar Amber
+    '#10b981', // Emerald Venom
+    '#ec4899', // Hot Magenta
+    '#3b82f6', // Cobalt Blue
+    '#84cc16', // Acid Lime
+    '#f97316', // Blaze Orange
+    '#e2e8f0', // Pearl Titanium
+    '#14b8a6', // Hyper Teal
+    '#eab308', // Championship Gold
+  ];
+
   const RIVAL_CONFIGS = [
     {
-      id: 'bot_viper',
-      name: 'VIPER',
+      id: 'bot_daddy',
+      name: 'DADDY',
       color: '#ef4444',
       paintHex: 0xef4444,
       carId: 'lemans_proto',
       bodyId: 'lemans_proto',
-      startGridOffset: 0.092, // Pole position fierce pack leader (cleanly spaced ahead)
+      startGridOffset: 0.125, // Row 1 Left (P1)
       laneOffset: -0.0135,
-      baseSpeed: 0.174,
+      baseSpeed: 0.175,
       personality: 'cornering',
     },
     {
@@ -121,25 +173,108 @@ export function createRivalRacersController(splineData, scene) {
       paintHex: 0x06b6d4,
       carId: 'apex_g82',
       bodyId: 'apex_g82',
-      startGridOffset: 0.058, // Fast mid-pack apex hunter
+      startGridOffset: 0.102, // Row 1 Right (P2)
       laneOffset: 0.0135,
-      baseSpeed: 0.168,
+      baseSpeed: 0.171,
       personality: 'speed',
     },
     {
-      id: 'bot_reaper',
-      name: 'REAPER',
+      id: 'bot_ghost',
+      name: 'GHOST',
       color: '#a855f7',
-      paintHex: 0x9333ea,
+      paintHex: 0xa855f7,
       carId: 'razor_f82',
       bodyId: 'razor_f82',
-      startGridOffset: 0.026, // Close-quarters technical racer
-      laneOffset: -0.0045,
-      baseSpeed: 0.163,
+      startGridOffset: 0.078, // Row 2 Left (P3)
+      laneOffset: -0.0135,
+      baseSpeed: 0.168,
       personality: 'aggressive',
+    },
+    {
+      id: 'bot_goku',
+      name: 'GOKU',
+      color: '#f59e0b',
+      paintHex: 0xf59e0b,
+      carId: 'ferrari',
+      bodyId: 'ferrari',
+      startGridOffset: 0.054, // Row 2 Right (P4)
+      laneOffset: 0.0135,
+      baseSpeed: 0.165,
+      personality: 'speed',
+    },
+    {
+      id: 'bot_erwin',
+      name: 'ERWIN',
+      color: '#10b981',
+      paintHex: 0x10b981,
+      carId: 'valkyr_aero',
+      bodyId: 'valkyr_aero',
+      startGridOffset: 0.030, // Row 3 Left (P5, right ahead of Player at P6)
+      laneOffset: -0.0135,
+      baseSpeed: 0.162,
+      personality: 'cornering',
     },
   ];
   let globalCollisionAudioCooldown = 0.0;
+
+  // Shared 9-supercar pool for instant zero-hitch unique model swaps every match
+  const rivalCarPool = new Map();
+  const rivalCarRoofLocalY = new Map();
+  const hiddenPoolGroup = new THREE.Group();
+  hiddenPoolGroup.name = 'RivalCarHiddenPool';
+  hiddenPoolGroup.visible = false;
+  rootGroup.add(hiddenPoolGroup);
+
+  const lastMatchCarByRival = new Map();
+  const lastMatchColorByRival = new Map();
+  let lastPlayerContext = { playerCarId: 'scion_gt', playerPaintHex: null };
+
+  function normalizeHexColor(hex) {
+    if (!hex || typeof hex !== 'string') return '';
+    return hex.trim().toLowerCase();
+  }
+
+  function shuffleArray(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
+  function pickUniqueDistinctAssignment(candidates, rivalList, prevMap) {
+    const count = rivalList.length;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const shuffled = shuffleArray(candidates);
+      if (shuffled.length < count) break;
+      let valid = true;
+      for (let i = 0; i < count; i++) {
+        const prevVal = prevMap.get(rivalList[i].id);
+        if (prevVal && shuffled[i] === prevVal) {
+          valid = false;
+          break;
+        }
+      }
+      if (valid) {
+        return shuffled.slice(0, count);
+      }
+    }
+    // Deterministic derangement fallback if random retries miss
+    const pool = shuffleArray(candidates).slice(0, count);
+    for (let i = 0; i < count; i++) {
+      const prevVal = prevMap.get(rivalList[i].id);
+      if (prevVal && pool[i] === prevVal) {
+        const swapIdx = (i + 1) % count;
+        const tmp = pool[i];
+        pool[i] = pool[swapIdx];
+        pool[swapIdx] = tmp;
+      }
+    }
+    return pool;
+  }
 
   // Sculpted aerodynamic coupe profile (extruded side silhouette) as instant fallback until S64 FBX clones attach
   const coupeShape = new THREE.Shape();
@@ -287,8 +422,8 @@ export function createRivalRacersController(splineData, scene) {
   let rivalsEnabled = true;
 
   function resolveRivalGridSlot(idx, cfg) {
-    // Place rivals in gridSlots[2], [1], [0] (AHEAD of player at gridSlots[3])!
-    const slotIdx = Math.max(0, 2 - idx);
+    // Place the 5 AI rivals in gridSlots[0..4] (P1..P5 of staggered 2x3 grid, AHEAD of Player at gridSlots[5]!)
+    const slotIdx = Math.min(Math.max(0, idx), Math.max(0, gridSlots.length - 2));
     const slot = gridSlots[slotIdx];
     if (slot) {
       return {
@@ -307,23 +442,29 @@ export function createRivalRacersController(splineData, scene) {
     };
   }
 
+  const RIVAL_LANE_BIASES = [-0.0112, 0.0112, -0.0056, 0.0056, 0.0];
+
   const rivals = RIVAL_CONFIGS.map((cfg, idx) => {
     const { kart, fallbackGroup, paintMat, wheels } = buildFallbackCarMesh(cfg);
     rootGroup.add(kart);
 
     const gridSlot = resolveRivalGridSlot(idx, cfg);
-    const laneBias = idx === 0 ? -0.0085 : idx === 1 ? 0.0085 : -0.0022;
+    const laneBias = RIVAL_LANE_BIASES[idx] ?? 0.0;
 
     return {
       id: cfg.id,
       name: cfg.name,
       color: cfg.color,
+      carId: cfg.carId,
+      carName: RIVAL_CAR_NAME_BY_ID[cfg.carId] || cfg.carId.toUpperCase(),
       cfg,
       mesh: kart,
       fallbackGroup,
       fallbackPaintMat: paintMat,
       wheels,
+      cosmoCar: null,
       s64WheelUpdater: null,
+      roofLiftWorld: 0.0046,
       s: gridSlot.s,
       totalDistanceTraveled: gridSlot.signedOffsetFromStart,
       lateralOffset: gridSlot.lateralOffset,
@@ -342,16 +483,100 @@ export function createRivalRacersController(splineData, scene) {
       hopVel: 0.0,
       hopHeight: 0.0,
       heldItem: null,
-      itemCooldown: 6.5 + idx * 2.0,
+      itemCooldown: 6.5 + idx * 1.6,
       position: new THREE.Vector3(),
-      rank: idx + 2,
+      normal: new THREE.Vector3(0, 1, 0),
+      roofWorldPos: new THREE.Vector3(),
+      rank: idx + 1,
       eliminated: false,
     };
   });
 
+  function applyRivalLoadoutAssignments(playerContext = null) {
+    if (playerContext && typeof playerContext === 'object') {
+      if (playerContext.playerCarId) {
+        lastPlayerContext.playerCarId = String(playerContext.playerCarId).trim().toLowerCase();
+      }
+      if (playerContext.playerPaintHex !== undefined) {
+        lastPlayerContext.playerPaintHex = playerContext.playerPaintHex;
+      }
+    }
+
+    const playerCarId = lastPlayerContext.playerCarId || 'scion_gt';
+    const playerPaintNorm = normalizeHexColor(lastPlayerContext.playerPaintHex);
+
+    // 1. Choose 5 UNIQUE car models excluding player's car and each rival's previous-match car
+    const availablePoolIds =
+      rivalCarPool.size >= rivals.length
+        ? Array.from(rivalCarPool.keys())
+        : RIVAL_CAR_POOL.map((c) => c.id);
+    const filteredCars = availablePoolIds.filter((id) => id !== playerCarId);
+    const carCandidates = filteredCars.length >= rivals.length ? filteredCars : availablePoolIds;
+    const assignedCars = pickUniqueDistinctAssignment(carCandidates, rivals, lastMatchCarByRival);
+
+    // 2. Choose 5 UNIQUE vibrant colors excluding player's paint and each rival's previous-match color
+    const filteredColors = RIVAL_COLOR_PALETTE.filter(
+      (hex) => normalizeHexColor(hex) !== playerPaintNorm
+    );
+    const colorCandidates =
+      filteredColors.length >= rivals.length ? filteredColors : RIVAL_COLOR_PALETTE;
+    const assignedColors = pickUniqueDistinctAssignment(
+      colorCandidates,
+      rivals,
+      lastMatchColorByRival
+    );
+
+    // Return any currently mounted pooled supercar meshes back to hiddenPoolGroup first
+    for (let i = 0; i < rivals.length; i++) {
+      const rival = rivals[i];
+      if (rival.cosmoCar && rival.cosmoCar.assemblyRoot) {
+        hiddenPoolGroup.add(rival.cosmoCar.assemblyRoot);
+        rival.cosmoCar.assemblyRoot.visible = false;
+        rival.cosmoCar = null;
+      }
+    }
+
+    // Mount the freshly assigned unique supercar & unique metallic paint onto each rival
+    for (let i = 0; i < rivals.length; i++) {
+      const rival = rivals[i];
+      const nextCarId = assignedCars[i] || RIVAL_CAR_POOL[i % RIVAL_CAR_POOL.length].id;
+      const nextColorHex = assignedColors[i] || RIVAL_COLOR_PALETTE[i % RIVAL_COLOR_PALETTE.length];
+
+      rival.carId = nextCarId;
+      rival.carName = RIVAL_CAR_NAME_BY_ID[nextCarId] || nextCarId.toUpperCase();
+      rival.color = nextColorHex;
+      lastMatchCarByRival.set(rival.id, nextCarId);
+      lastMatchColorByRival.set(rival.id, nextColorHex);
+
+      const pooledInst = rivalCarPool.get(nextCarId);
+      if (pooledInst) {
+        if (rival.fallbackGroup) {
+          rival.mesh.remove(rival.fallbackGroup);
+          if (rival.fallbackPaintMat) rival.fallbackPaintMat.dispose();
+          rival.fallbackGroup = null;
+        }
+        if (pooledInst.setPaint) {
+          pooledInst.setPaint(nextColorHex);
+        }
+        pooledInst.assemblyRoot.visible = true;
+        rival.mesh.add(pooledInst.assemblyRoot);
+        rival.cosmoCar = pooledInst;
+        rival.wheels = pooledInst.wheelNodes || [];
+        const localRoofY = rivalCarRoofLocalY.get(nextCarId) ?? 0.0068;
+        // Exact roof-center lift in world units (rival.mesh scale = 0.56) + tiny clearance
+        rival.roofLiftWorld = localRoofY * 0.56 + 0.00085;
+      } else if (rival.fallbackPaintMat) {
+        rival.fallbackPaintMat.color.set(nextColorHex);
+        rival.fallbackPaintMat.emissive.set(nextColorHex).multiplyScalar(0.15);
+        rival.fallbackPaintMat.needsUpdate = true;
+        rival.roofLiftWorld = 0.0044;
+      }
+    }
+  }
+
   /**
-   * Clones the player's S64 car chassis FBX model onto all 3 AI rivals with their distinct
-   * metallic colors (Crimson Red, Lime Green, Deep Violet) and disposes fallback meshes.
+   * Clones the player's S64 car chassis FBX model onto all AI rivals with their distinct
+   * metallic colors and disposes fallback meshes.
    */
   function attachS64RivalModels(s64Car) {
     if (!s64Car || !s64Car.createRivalCarClone) return;
@@ -382,26 +607,42 @@ export function createRivalRacersController(splineData, scene) {
     fallbackTireMat.dispose();
   }
 
-  async function attachCosmoRivalModels() {
-    for (let i = 0; i < rivals.length; i++) {
-      const rival = rivals[i];
+  async function attachCosmoRivalModels(playerContext = null) {
+    const _measureBox = new THREE.Box3();
+    for (let i = 0; i < RIVAL_CAR_POOL.length; i++) {
+      const carSpec = RIVAL_CAR_POOL[i];
+      if (rivalCarPool.has(carSpec.id)) continue;
       try {
-        const carInst = await createCosmoCarInstance(rival.cfg.carId, rival.cfg.paintHex);
-        if (rival.fallbackGroup) {
-          rival.mesh.remove(rival.fallbackGroup);
-          if (rival.fallbackPaintMat) rival.fallbackPaintMat.dispose();
-          rival.fallbackGroup = null;
-        }
-        rival.mesh.add(carInst.assemblyRoot);
-        rival.cosmoCar = carInst;
-        rival.wheels = carInst.wheelNodes || [];
+        const carInst = await createCosmoCarInstance(
+          carSpec.id,
+          RIVAL_COLOR_PALETTE[i % RIVAL_COLOR_PALETTE.length]
+        );
+        carInst.assemblyRoot.updateMatrixWorld(true);
+        _measureBox.setFromObject(carInst.assemblyRoot);
+        const roofY = Number.isFinite(_measureBox.max.y)
+          ? THREE.MathUtils.clamp(_measureBox.max.y, 0.0046, 0.0096)
+          : 0.0068;
+        rivalCarRoofLocalY.set(carSpec.id, roofY);
+        carInst.assemblyRoot.visible = false;
+        hiddenPoolGroup.add(carInst.assemblyRoot);
+        rivalCarPool.set(carSpec.id, carInst);
       } catch (err) {
-        console.warn(`Failed to attach Cosmo car ${rival.cfg.carId} to rival:`, err);
+        console.warn(`Failed to attach pooled Cosmo car ${carSpec.id} for rivals:`, err);
       }
     }
+    applyRivalLoadoutAssignments(playerContext);
   }
 
-  // Reusable scratch vectors & ranking array
+  function setAllPoolCarsVisibleForCompile(visible) {
+    hiddenPoolGroup.visible = Boolean(visible);
+    rivalCarPool.forEach((inst) => {
+      if (inst && inst.assemblyRoot && inst.assemblyRoot.parent === hiddenPoolGroup) {
+        inst.assemblyRoot.visible = Boolean(visible);
+      }
+    });
+  }
+
+  // Reusable scratch vectors & ranking array (6 racers total: Player + 5 AI Rivals)
   const _left = new THREE.Vector3();
   const _rotMat = new THREE.Matrix4();
   const _baseQuat = new THREE.Quaternion();
@@ -412,9 +653,7 @@ export function createRivalRacersController(splineData, scene) {
   const _contactNorm = new THREE.Vector3();
   const _rankEntries = [
     { isPlayer: true, dist: 0, rival: null, eliminated: false },
-    { isPlayer: false, dist: 0, rival: rivals[0], eliminated: false },
-    { isPlayer: false, dist: 0, rival: rivals[1], eliminated: false },
-    { isPlayer: false, dist: 0, rival: rivals[2], eliminated: false },
+    ...rivals.map((r) => ({ isPlayer: false, dist: 0, rival: r, eliminated: false })),
   ];
 
   /**
@@ -583,8 +822,19 @@ export function createRivalRacersController(splineData, scene) {
           0.42
         );
         const finalLapMult = isFinalLap ? 1.045 : 1.0;
+        const slopeSpeedFactor = THREE.MathUtils.clamp(
+          1.0 - (currFrame.tangent.y || 0.0) * (rival.boostTimer > 0 ? 0.14 : 0.42),
+          0.92,
+          1.08
+        );
         let targetSpeed =
-          rival.baseSpeed * 1.05 * finalLapMult * playerTierScale * racingLineSpeedScale * rubberBandMultiplier;
+          rival.baseSpeed *
+          1.05 *
+          finalLapMult *
+          playerTierScale *
+          racingLineSpeedScale *
+          slopeSpeedFactor *
+          rubberBandMultiplier;
 
         if (rival.boostTimer > 0) {
           targetSpeed *= 1.14;
@@ -1065,18 +1315,40 @@ export function createRivalRacersController(splineData, scene) {
       const rival = rivals[idx];
       if (rival.eliminated) continue;
 
-      const frame = samplePoint(rival.s);
+      const frame = samplePoint(rival.s, _sampleFrame);
+      const frontF = samplePoint(rival.s + RIVAL_WHEELBASE_HALF, _frontAxleFrame);
+      const rearF = samplePoint(rival.s - RIVAL_WHEELBASE_HALF, _rearAxleFrame);
+
+      _frontAxlePos.copy(frontF.pos).addScaledVector(frontF.right, rival.lateralOffset);
+      _rearAxlePos.copy(rearF.pos).addScaledVector(rearF.right, rival.lateralOffset);
+      _wbTangent.subVectors(_frontAxlePos, _rearAxlePos);
+      if (_wbTangent.lengthSq() > 1e-10) {
+        _wbTangent.normalize();
+      } else {
+        _wbTangent.copy(frame.tangent);
+      }
+      _wbNormal.copy(frame.normal).add(frontF.normal).add(rearF.normal).normalize();
+      _left.crossVectors(_wbNormal, _wbTangent).normalize();
+      _wbNormal.crossVectors(_wbTangent, _left).normalize();
+
+      const midAxleY = 0.5 * (_frontAxlePos.y + _rearAxlePos.y);
+      const centerRoadY = frame.pos.y + frame.right.y * rival.lateralOffset;
+      const crestLift = Math.max(0.0, centerRoadY - midAxleY) * 0.5;
+
+      rival.normal.copy(_wbNormal);
       rival.position
         .copy(frame.pos)
         .addScaledVector(frame.right, rival.lateralOffset)
-        .addScaledVector(frame.normal, 0.0003 + rival.hopHeight);
+        .addScaledVector(_wbNormal, 0.00025 + crestLift + rival.hopHeight);
+      rival.roofWorldPos
+        .copy(rival.position)
+        .addScaledVector(_wbNormal, rival.roofLiftWorld || 0.0046);
 
       rival.mesh.position.copy(rival.position);
 
-      _left.crossVectors(frame.normal, frame.tangent).normalize();
-      _rotMat.makeBasis(_left, frame.normal, frame.tangent);
+      _rotMat.makeBasis(_left, _wbNormal, _wbTangent);
       _baseQuat.setFromRotationMatrix(_rotMat);
-      _yawQuat.setFromAxisAngle(frame.normal, rival.headingYaw);
+      _yawQuat.setFromAxisAngle(_wbNormal, rival.headingYaw);
       rival.mesh.quaternion.copy(_yawQuat.multiply(_baseQuat));
 
       if ((rival.spinoutTimer || 0) > 0) {
@@ -1105,7 +1377,12 @@ export function createRivalRacersController(splineData, scene) {
     return getPlayerRank(playerState);
   }
 
-  function reset() {
+  function reset(options = null) {
+    const shouldRandomize = options !== false && !(options && options.skipRandomize);
+    if (shouldRandomize) {
+      applyRivalLoadoutAssignments(options && typeof options === 'object' ? options : null);
+    }
+
     for (let idx = 0; idx < rivals.length; idx++) {
       const rival = rivals[idx];
       const cfg = RIVAL_CONFIGS[idx];
@@ -1126,22 +1403,39 @@ export function createRivalRacersController(splineData, scene) {
       rival.hopHeight = 0.0;
       rival.hopVel = 0.0;
       rival.heldItem = null;
-      rival.itemCooldown = 6.5 + idx * 2.0;
-      rival.rank = idx + 2;
+      rival.itemCooldown = 6.5 + idx * 1.6;
+      rival.rank = idx + 1;
       rival.eliminated = false;
       rival.mesh.visible = rivalsEnabled;
 
-      const frame = samplePoint(rival.s);
+      const frame = samplePoint(rival.s, _sampleFrame);
+      const frontF = samplePoint(rival.s + RIVAL_WHEELBASE_HALF, _frontAxleFrame);
+      const rearF = samplePoint(rival.s - RIVAL_WHEELBASE_HALF, _rearAxleFrame);
+      _frontAxlePos.copy(frontF.pos).addScaledVector(frontF.right, rival.lateralOffset);
+      _rearAxlePos.copy(rearF.pos).addScaledVector(rearF.right, rival.lateralOffset);
+      _wbTangent.subVectors(_frontAxlePos, _rearAxlePos);
+      if (_wbTangent.lengthSq() > 1e-10) {
+        _wbTangent.normalize();
+      } else {
+        _wbTangent.copy(frame.tangent);
+      }
+      _wbNormal.copy(frame.normal).add(frontF.normal).add(rearF.normal).normalize();
+      _left.crossVectors(_wbNormal, _wbTangent).normalize();
+      _wbNormal.crossVectors(_wbTangent, _left).normalize();
+
+      rival.normal.copy(_wbNormal);
       rival.position
         .copy(frame.pos)
         .addScaledVector(frame.right, rival.lateralOffset)
-        .addScaledVector(frame.normal, 0.0003);
+        .addScaledVector(_wbNormal, 0.00025);
+      rival.roofWorldPos
+        .copy(rival.position)
+        .addScaledVector(_wbNormal, rival.roofLiftWorld || 0.0046);
       rival.mesh.position.copy(rival.position);
 
-      _left.crossVectors(frame.normal, frame.tangent).normalize();
-      _rotMat.makeBasis(_left, frame.normal, frame.tangent);
+      _rotMat.makeBasis(_left, _wbNormal, _wbTangent);
       _baseQuat.setFromRotationMatrix(_rotMat);
-      _yawQuat.setFromAxisAngle(frame.normal, rival.headingYaw);
+      _yawQuat.setFromAxisAngle(_wbNormal, rival.headingYaw);
       rival.mesh.quaternion.copy(_yawQuat.multiply(_baseQuat));
     }
   }
@@ -1154,11 +1448,11 @@ export function createRivalRacersController(splineData, scene) {
     gridSlots = Array.isArray(newSplineData.gridSlots) ? newSplineData.gridSlots : [];
     startFinishArc = samples[Math.min(newSplineData.startFinishIdx ?? 1, N - 1)].arc_length_m;
     gridStartBase = startFinishArc;
-    reset();
+    reset({ skipRandomize: true });
   }
 
   // Initialize exact starting grid transforms at boot
-  reset();
+  reset({ skipRandomize: true });
 
   return {
     rootGroup,
@@ -1168,6 +1462,8 @@ export function createRivalRacersController(splineData, scene) {
     setSplineData,
     attachS64RivalModels,
     attachCosmoRivalModels,
+    setAllPoolCarsVisibleForCompile,
+    randomizeRivalLoadouts: applyRivalLoadoutAssignments,
     getPlayerRank,
     getActiveRacersCount,
     eliminateLastPlace,
@@ -1177,12 +1473,15 @@ export function createRivalRacersController(splineData, scene) {
         id: r.id,
         name: r.name,
         color: r.color,
+        carId: r.carId,
+        carName: r.carName,
         rank: r.rank,
         isLeader: r.rank === 1 && !r.eliminated,
         eliminated: Boolean(r.eliminated),
         totalDistanceTraveled: r.totalDistanceTraveled || 0,
         speedKmh: Math.round(Math.abs(r.speed) * 240.0 * 3.6),
         position: [r.position.x, r.position.y, r.position.z],
+        roofWorldPos: [r.roofWorldPos.x, r.roofWorldPos.y, r.roofWorldPos.z],
       })),
   };
 }

@@ -39,10 +39,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     N = samples.length;
     totalLength = nextSplineData.total_length_m || 3.2825;
     trackCheckpoints = Array.isArray(nextSplineData.checkpoints) ? nextSplineData.checkpoints : [];
-    // Place player at the back of the 4-car pack (gridSlots[3] = 4th place) so rivals start right ahead!
+    // Place player at the back of the 6-car 2x3 staggered grid (gridSlots[5] = 6th place) so all 5 rivals start ahead!
     playerGridSlot =
       Array.isArray(nextSplineData.gridSlots) && nextSplineData.gridSlots.length > 0
-        ? nextSplineData.gridSlots[Math.min(3, nextSplineData.gridSlots.length - 1)]
+        ? nextSplineData.gridSlots[Math.min(5, nextSplineData.gridSlots.length - 1)]
         : null;
 
     // Keep smoothPositions 1:1 locked to the GLB centerLine vertices so the car never sinks under
@@ -1138,9 +1138,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     const throttleCadenceWave =
       0.032 * Math.sin(sWrapped * 11.2) + 0.021 * Math.cos(sWrapped * 18.7);
     const slopeSpeedDelta = THREE.MathUtils.clamp(
-      frame.slope > 0 ? -frame.slope * 0.45 : -frame.slope * 0.35,
-      -0.16,
-      0.16
+      frame.slope > 0 ? -frame.slope * 0.48 : -frame.slope * 0.56,
+      -0.14,
+      0.14
     );
 
     if (isAiCruise) {
@@ -1166,11 +1166,19 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.speed += (autoAccel + gravitySlopeAccel) * clampedDt;
       state.speed = THREE.MathUtils.clamp(state.speed, 0.0, boostMaxSpeed);
     } else {
-      // Manual mode: Need for Speed: Assemble Corner Speed Retention (~78%-85% of entry speed)
+      // Manual mode: Subtle realistic slope physics — natural speed gain on downhill drops,
+      // fair uphill resistance so Nitro feels punchy and rewarding on climbs!
+      const isNitroBoosting = state.boostActive > 0.0;
+      const effectiveSlopeTopDelta =
+        frame.slope > 0
+          ? isNitroBoosting
+            ? 0.0
+            : -Math.min(0.068, frame.slope * 0.46)
+          : Math.min(0.085, -frame.slope * 0.56);
       const dynamicManualTopFactor = THREE.MathUtils.clamp(
-        1.0 + slopeSpeedDelta * 0.35,
-        0.94,
-        1.10
+        1.0 + effectiveSlopeTopDelta,
+        0.925,
+        1.09
       );
       const shockwaveBonus = state.shockwaveTimer > 0 ? 1.12 : 1.03;
       const slipstreamBonus = state.slipstreamTimer > 0 ? 1.06 : 1.0;
@@ -1178,7 +1186,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
       // Corner Speed Retention: retain ~82%-85% of entry/top speed during active drifts (up to 96% when boosting)
       const driftSpeedFactor = state.isDrifting
-        ? state.boostActive > 0
+        ? isNitroBoosting
           ? 0.96
           : 0.845
         : 1.0;
@@ -1187,28 +1195,35 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         : 0.0;
       const currentManualMaxSpeed = Math.max(
         baseDriftFloor,
-        (state.boostActive > 0
+        (isNitroBoosting
           ? boostMaxSpeed * shockwaveBonus
           : manualMaxSpeed * slipstreamBonus * exitSurgeBonus) *
           dynamicManualTopFactor *
           driftSpeedFactor
       );
-      if (throttle === 0 && state.boostActive <= 0.0) {
-        // Heavy momentum coasting friction (feels like 1,650 kg rolling mass, not an instant brake!)
+      if (throttle === 0 && !isNitroBoosting) {
+        // Heavy momentum coasting friction + natural downhill roll / uphill drag
+        const coastSlopeAccel = -frame.slope * 0.16;
         const coastDecel = (0.048 + Math.abs(state.speed) * 0.20) * clampedDt;
+        state.speed += coastSlopeAccel * clampedDt;
         if (Math.abs(state.speed) <= coastDecel) {
           state.speed = 0.0;
         } else {
           state.speed -= Math.sign(state.speed) * coastDecel;
         }
-        if (Math.abs(state.speed) < 0.004) {
+        if (Math.abs(state.speed) < 0.004 && Math.abs(frame.slope) < 0.03) {
           state.speed = 0.0;
         }
       } else {
-        const gravitySlopeAccel = -frame.slope * 0.14;
+        // Realistic grade gravity: boosts downhill acceleration slightly, adds climb resistance
+        // when off-Nitro, and cuts uphill drag by 70% while Nitro/Shockwave is firing!
+        const gravitySlopeAccel =
+          frame.slope > 0
+            ? -frame.slope * (isNitroBoosting ? 0.065 : 0.215)
+            : -frame.slope * 0.22;
         let engineAccel = 0.0;
-        if (throttle > 0 || state.boostActive > 0.0) {
-          const effThrottle = Math.max(throttle, state.boostActive > 0 ? 1.0 : 0.0);
+        if (throttle > 0 || isNitroBoosting) {
+          const effThrottle = Math.max(throttle, isNitroBoosting ? 1.0 : 0.0);
           const normSpeed = THREE.MathUtils.clamp(Math.abs(state.speed) / manualMaxSpeed, 0.0, 1.2);
 
           const lowToMidRamp = THREE.MathUtils.smoothstep(normSpeed, 0.0, 0.45);
@@ -1218,13 +1233,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
           const nitroPowerMult = state.nitroPowerMultiplier || 1.0;
           let baseEngine =
-            (state.boostActive > 0
-              ? (state.isDrifting ? 0.185 : 0.228) * nitroPowerMult
+            (isNitroBoosting
+              ? (state.isDrifting ? 0.190 : 0.236) * nitroPowerMult
               : manualAccel * progressiveCurveFactor * cornerExitTorqueMult) * effThrottle;
 
-          // Strong hill-assist torque on inclines so the car climbs hills effortlessly
+          // Keep a clean low-speed hill-start torque floor so the car never stalls on steep grades
           if (frame.slope > 0) {
-            baseEngine = Math.max(baseEngine, Math.abs(gravitySlopeAccel) + 0.10);
+            baseEngine = Math.max(baseEngine, Math.abs(gravitySlopeAccel) + 0.055);
           }
 
           if (state.speed > currentManualMaxSpeed) {

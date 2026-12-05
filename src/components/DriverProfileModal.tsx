@@ -122,6 +122,8 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
   const [activeCategory, setActiveCategory] = useState<AchievementFilter>('all');
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const leftColScrollRef = useRef<HTMLDivElement | null>(null);
+  const rightColScrollRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const achievementMeta = useMemo(() => {
@@ -181,6 +183,12 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     setActiveTab(tab);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
+    }
+    if (leftColScrollRef.current) {
+      leftColScrollRef.current.scrollTop = 0;
+    }
+    if (rightColScrollRef.current) {
+      rightColScrollRef.current.scrollTop = 0;
     }
   };
 
@@ -379,17 +387,26 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
         </nav>
       </div>
 
-      {/* Smooth Scrollable Content Area with generous bottom padding (28px) */}
+      {/* Smooth Scrollable Content Area with independent column scroll on Identity tab */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 min-h-0 w-full max-w-6xl mx-auto overflow-y-auto overscroll-contain pt-0.5 pr-1 pb-[28px]"
+        className={`flex-1 min-h-0 w-full max-w-6xl mx-auto overscroll-contain pt-0.5 pr-1 ${
+          activeTab === 'identity'
+            ? 'overflow-y-auto md:overflow-hidden pb-[28px] md:pb-0'
+            : 'overflow-y-auto pb-[28px]'
+        }`}
         style={{ touchAction: 'pan-y' }}
       >
         {activeTab === 'identity' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-            {/* LEFT CARD — DRIVER IDENTITY (Balanced Flex Height with Right Card) */}
-            <section className="h-full rounded-2xl bg-[#0B1220]/95 border border-white/12 p-5 flex flex-col justify-between gap-5">
-              <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start md:h-full">
+            {/* LEFT COLUMN — DRIVER IDENTITY (Pinned / Independently Scrollable, Zero Empty Void) */}
+            <div
+              ref={leftColScrollRef}
+              className="md:h-full md:overflow-y-auto md:overscroll-contain md:pr-1 md:pb-[28px]"
+              style={{ touchAction: 'pan-y' }}
+            >
+              <section className="rounded-2xl bg-[#0B1220]/95 border border-white/12 p-4 sm:p-5 flex flex-col gap-4">
+                <div className="flex flex-col gap-4">
                 {/* Card Header */}
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div>
@@ -616,11 +633,17 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                   </div>
                 </div>
               </div>
-            </section>
+              </section>
+            </div>
 
-            {/* RIGHT CARD — EQUIPPED FLEX & LIFETIME STATS (Spacious 2-Column Wide Cards, Zero Truncation) */}
-            <section className="h-full rounded-2xl bg-[#0B1220]/95 border border-white/12 p-5 flex flex-col justify-between gap-5">
-              <div className="flex flex-col gap-5">
+            {/* RIGHT COLUMN — EQUIPPED FLEX & LIFETIME STATS (Independently Scrollable, Zero Truncation) */}
+            <div
+              ref={rightColScrollRef}
+              className="md:h-full md:overflow-y-auto md:overscroll-contain md:pr-1 md:pb-[28px]"
+              style={{ touchAction: 'pan-y' }}
+            >
+              <section className="rounded-2xl bg-[#0B1220]/95 border border-white/12 p-4 sm:p-5 flex flex-col gap-5">
+                <div className="flex flex-col gap-5">
                 <div>
                   <h2
                     className="text-[16px] sm:text-[18px] font-bold uppercase tracking-[0.14em] text-white"
@@ -851,7 +874,8 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                   </div>
                 </div>
               </div>
-            </section>
+              </section>
+            </div>
           </div>
         ) : (
           <div className="flex flex-col gap-4">

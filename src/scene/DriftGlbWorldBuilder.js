@@ -12,6 +12,8 @@ import {
   normalizeSeasonMode,
   normalizeTimeOfDayMode,
 } from './SlowRoadsWorldBuilder.js';
+import { buildCornerWarningChevrons } from './CornerChevronBuilder.js';
+import { buildTrackLandmarks } from './TrackLandmarkBuilder.js';
 
 /**
  * Dedicated Model-Previewer PBR World Builder for /models/env/track_drift.glb
@@ -821,6 +823,25 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
   }
   rootGroup.add(gantryAnchor);
 
+  // Glowing `>>>` / `<<<` Corner Warning Chevrons before sharp Drift Arena hairpins
+  const cornerChevrons = buildCornerWarningChevrons(splineData, rootGroup, {
+    mapId: 'drift',
+    neonHex: '#ffb703',
+    timeOfDay: currentTimeOfDay,
+    turnThreshold: 0.21,
+    shoulderExtra: 0.0040,
+    panelScale: 0.84,
+  });
+
+  // Signature architectural trademark for Drift Circuit (Giant Neon Gantry)
+  const trackLandmarks = buildTrackLandmarks(splineData, rootGroup, {
+    mapId: 'drift',
+    trackId: splineData?.trackId || 'drift-glb',
+    timeOfDay: currentTimeOfDay,
+    season: currentSeason,
+    accentHex: '#f43f5e',
+  });
+
   function setF1StartLights(litCount) {
     for (let i = 0; i < f1LightMats.length; i++) {
       const m = f1LightMats[i];
@@ -996,6 +1017,12 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       skyUniforms.uStarStrength.value = targetStars;
       skyUniforms.uCloudStrength.value = targetClouds;
       skirtMat.color.copy(targetSkirtCol);
+    }
+    if (cornerChevrons && cornerChevrons.setTimeOfDay) {
+      cornerChevrons.setTimeOfDay(currentTimeOfDay);
+    }
+    if (trackLandmarks && trackLandmarks.setTimeOfDay) {
+      trackLandmarks.setTimeOfDay(currentTimeOfDay);
     }
     return currentTimeOfDay;
   }
@@ -1234,10 +1261,22 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
     if (playerState) {
       updateTrackProps(dt, playerState, audioSynth);
     }
+    if (cornerChevrons && cornerChevrons.update) {
+      cornerChevrons.update(elapsedSec);
+    }
+    if (trackLandmarks && trackLandmarks.update) {
+      trackLandmarks.update(elapsedSec);
+    }
   }
 
   function dispose() {
     isDisposed = true;
+    if (cornerChevrons && cornerChevrons.dispose) {
+      cornerChevrons.dispose();
+    }
+    if (trackLandmarks && trackLandmarks.dispose) {
+      trackLandmarks.dispose();
+    }
     if (mountedGlbRoot && mountedGlbRoot.parent) {
       mountedGlbRoot.parent.remove(mountedGlbRoot);
     }

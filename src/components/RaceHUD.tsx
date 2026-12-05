@@ -134,6 +134,81 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     };
   }, [appSettings.controlMode, appSettings.steeringSensitivity]);
 
+  const playerTagRef = useRef<HTMLDivElement | null>(null);
+  const rivalTagRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const rivalDistRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const rivalDotRefs = useRef<Record<string, HTMLSpanElement | null>>({});
+  const rivalBoxRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const rivalArrowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // Subscribe to per-frame 60/120FPS 3D-to-2D roof anchor projection (ZERO lag, ZERO CSS transition!)
+  useEffect(() => {
+    const engine = window.__theRaceEngine;
+    if (!engine?.onOverheadTagsFrame) return;
+
+    const unsubscribe = engine.onOverheadTagsFrame((frame) => {
+      const pEl = playerTagRef.current;
+      if (pEl) {
+        if (frame.player.visible) {
+          pEl.style.visibility = 'visible';
+          pEl.style.transform = `translate3d(${frame.player.xPx.toFixed(1)}px, ${frame.player.yPx.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        } else {
+          pEl.style.visibility = 'hidden';
+        }
+      }
+
+      const activeIds = new Set<string>();
+      for (let i = 0; i < frame.rivals.length; i++) {
+        const tag = frame.rivals[i];
+        activeIds.add(tag.id);
+        const el = rivalTagRefs.current[tag.id];
+        if (!el) continue;
+
+        if (!tag.visible) {
+          el.style.visibility = 'hidden';
+          continue;
+        }
+
+        el.style.visibility = 'visible';
+        el.style.transform = `translate3d(${tag.xPx.toFixed(1)}px, ${tag.yPx.toFixed(1)}px, 0) translate(-50%, -100%)`;
+
+        const distSpan = rivalDistRefs.current[tag.id];
+        if (distSpan) {
+          const distText = `${Math.max(1, Math.abs(Math.round(tag.distMeters)))}m`;
+          if (distSpan.textContent !== distText) {
+            distSpan.textContent = distText;
+          }
+        }
+
+        const accent = tag.isLeader ? '#fb7185' : tag.color || '#38bdf8';
+        const dotEl = rivalDotRefs.current[tag.id];
+        if (dotEl && dotEl.style.backgroundColor !== accent) {
+          dotEl.style.backgroundColor = accent;
+        }
+        const boxEl = rivalBoxRefs.current[tag.id];
+        if (boxEl) {
+          boxEl.style.borderColor = `${accent}90`;
+        }
+        const arrowEl = rivalArrowRefs.current[tag.id];
+        if (arrowEl) {
+          arrowEl.style.borderTopColor = accent;
+        }
+      }
+
+      // Hide any stale rival tag elements not present in this frame (e.g. Time Attack)
+      for (const id of Object.keys(rivalTagRefs.current)) {
+        if (!activeIds.has(id)) {
+          const staleEl = rivalTagRefs.current[id];
+          if (staleEl) staleEl.style.visibility = 'hidden';
+        }
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
   const isBoosting = telemetry.boostActive > 0.05;
   const isShockwave = Boolean(telemetry.shockwaveActive);
   const isSlipstreaming = Boolean(telemetry.slipstreamActive);
@@ -152,7 +227,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   // Mode-specific live HUD metrics
   const elimTimer = telemetry.eliminationTimer ?? 20.0;
   const elimDanger = activeModeId === 'elimination' && elimTimer <= 5.0 && telemetry.countdownStep === 0;
-  const remainingRacers = telemetry.remainingRacers ?? 4;
+  const remainingRacers = telemetry.remainingRacers ?? 6;
   const totalDriftScore = telemetry.driftScore ?? 0;
   const currentDriftPts = telemetry.currentDriftPoints ?? 0;
   const driftCombo = telemetry.driftCombo ?? 1;
@@ -279,125 +354,112 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* NFS-STYLE FLOATING OVERHEAD ROOF TAGS (Player Achievement Title + Closest 1-2 AI Rivals Ahead Within 45m) */}
+      {/* RIGIDLY ROOF-LOCKED FLOATING OVERHEAD TAGS (Player Title + All 5 AI Rivals Within 95m, 60FPS Direct translate3d, ZERO Transition Lag) */}
       <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
         {/* 1. Player Car Overhead Achievement Title Tag (Clean text only, fades to 45% opacity above 140 KMH) */}
-        {telemetry.cameraMode !== 3 &&
-          (telemetry.playerRoofTag?.onScreen ?? true) && (
+        {telemetry.cameraMode !== 3 && (
+          <div
+            ref={playerTagRef}
+            style={{
+              left: 0,
+              top: 0,
+              visibility: 'hidden',
+              willChange: 'transform',
+              opacity: telemetry.speedKmh > 140 ? 0.45 : 0.92,
+            }}
+            className="absolute flex flex-col items-center transition-opacity duration-300 ease-out"
+          >
             <div
+              className="px-2.5 py-0.5 rounded-full bg-slate-950/88 border shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center"
               style={{
-                left: `${telemetry.playerRoofTag?.screenX ?? 50}%`,
-                top: `${telemetry.playerRoofTag?.screenY ?? 60}%`,
-                transform: 'translate(-50%, -100%)',
-                opacity: telemetry.speedKmh > 140 ? 0.45 : 0.92,
+                borderColor: `${equippedTitleSpec.accentHex}75`,
               }}
-              className="absolute flex flex-col items-center transition-opacity duration-300 ease-out"
             >
-              <div
-                className="px-2.5 py-0.5 rounded-full bg-slate-950/78 border backdrop-blur-md shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center"
-                style={{
-                  borderColor: `${equippedTitleSpec.accentHex}75`,
-                }}
+              <span
+                className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-[0.14em] uppercase whitespace-nowrap leading-none"
+                style={{ color: equippedTitleSpec.accentHex }}
               >
-                <span
-                  className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-[0.14em] uppercase whitespace-nowrap leading-none"
-                  style={{ color: equippedTitleSpec.accentHex }}
-                >
-                  {equippedTitleSpec.label}
-                </span>
-              </div>
-              <div
-                className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5"
-                style={{
-                  borderTopColor: equippedTitleSpec.accentHex,
-                }}
-              />
+                {equippedTitleSpec.label}
+              </span>
             </div>
-          )}
+            <div
+              className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5"
+              style={{
+                borderTopColor: equippedTitleSpec.accentHex,
+              }}
+            />
+          </div>
+        )}
 
-        {/* 2. AI Rival Cars Overhead Roof Tags (Closest 1-2 Rivals Ahead Within 45m + Anti-Overlap Vertical Offset) */}
+        {/* 2. ALL 5 AI Rival Cars Overhead Roof Tags (DADDY, KIRA, GHOST, GOKU, ERWIN within 95m, rigidly locked with zero transform transition) */}
         {activeModeId !== 'time_attack' &&
-          Array.isArray(telemetry.rivals) &&
-          (() => {
-            const playerX = telemetry.playerRoofTag?.screenX ?? 50;
-            const playerY = telemetry.playerRoofTag?.screenY ?? 60;
-            const visibleRivals = telemetry.rivals
-              .filter((r) => {
-                if (!r.onScreen || r.eliminated) return false;
-                const signedDist = r.distMeters ?? 0;
-                const absDist = Math.abs(signedDist);
-                return signedDist >= -2 && absDist <= 45;
-              })
-              .sort((a, b) => Math.abs(a.distMeters ?? 0) - Math.abs(b.distMeters ?? 0))
-              .slice(0, 2);
-
-            let prevTagX: number | null = null;
-            let prevTagY: number | null = null;
-            let prevOffsetPx = 0;
-
-            return visibleRivals.map((rival) => {
-              const dist = Math.max(1, Math.abs(Math.round(rival.distMeters ?? 0)));
-              const rivalAccent = rival.isLeader ? '#fb7185' : rival.color || '#38bdf8';
-              const rx = rival.screenX ?? 50;
-              const ry = rival.screenY ?? 45;
-
-              let verticalLiftPx = 0;
-              // Offset vertically if screen projection is close to player's roof tag
-              if (Math.abs(rx - playerX) < 15 && Math.abs(ry - playerY) < 9) {
-                verticalLiftPx = 24;
-              }
-              // Offset vertically if screen projection is close to the first rival's roof tag
-              if (
-                prevTagX !== null &&
-                prevTagY !== null &&
-                Math.abs(rx - prevTagX) < 16 &&
-                Math.abs(ry - prevTagY) < 10
-              ) {
-                verticalLiftPx = Math.max(verticalLiftPx, prevOffsetPx + 26);
-              }
-
-              prevTagX = rx;
-              prevTagY = ry;
-              prevOffsetPx = verticalLiftPx;
-
-              return (
+          (Array.isArray(telemetry.rivals) && telemetry.rivals.length > 0
+            ? telemetry.rivals
+            : [
+                { id: 'bot_daddy', name: 'DADDY', color: '#ef4444', isLeader: true, distMeters: 25 },
+                { id: 'bot_kira', name: 'KIRA', color: '#06b6d4', isLeader: false, distMeters: 20 },
+                { id: 'bot_ghost', name: 'GHOST', color: '#a855f7', isLeader: false, distMeters: 15 },
+                { id: 'bot_goku', name: 'GOKU', color: '#f59e0b', isLeader: false, distMeters: 10 },
+                { id: 'bot_erwin', name: 'ERWIN', color: '#10b981', isLeader: false, distMeters: 5 },
+              ]
+          ).map((rival) => {
+            const rivalAccent = rival.isLeader ? '#fb7185' : rival.color || '#38bdf8';
+            const dist = Math.max(1, Math.abs(Math.round(rival.distMeters ?? 0)));
+            return (
+              <div
+                key={rival.id}
+                ref={(el) => {
+                  rivalTagRefs.current[rival.id] = el;
+                }}
+                style={{
+                  left: 0,
+                  top: 0,
+                  visibility: 'hidden',
+                  willChange: 'transform',
+                }}
+                className="absolute flex flex-col items-center opacity-95"
+              >
                 <div
-                  key={rival.id}
-                  style={{
-                    left: `${rx}%`,
-                    top: `${ry}%`,
-                    transform: `translate(-50%, calc(-100% - ${verticalLiftPx}px))`,
+                  ref={(el) => {
+                    rivalBoxRefs.current[rival.id] = el;
                   }}
-                  className="absolute flex flex-col items-center transition-[left,top,transform] duration-75 ease-out opacity-90"
+                  className="px-2 py-0.5 rounded-full bg-slate-950/88 border shadow-[0_2px_8px_rgba(0,0,0,0.7)] flex items-center gap-1 whitespace-nowrap"
+                  style={{
+                    borderColor: `${rivalAccent}90`,
+                  }}
                 >
-                  <div
-                    className="px-2 py-0.5 rounded-full bg-slate-950/80 border backdrop-blur-sm shadow-[0_2px_8px_rgba(0,0,0,0.65)] flex items-center gap-1 whitespace-nowrap"
-                    style={{
-                      borderColor: `${rivalAccent}80`,
+                  <span
+                    ref={(el) => {
+                      rivalDotRefs.current[rival.id] = el;
                     }}
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: rivalAccent }}
-                    />
-                    <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider text-white uppercase leading-none">
-                      {rival.name}
-                    </span>
-                    <span className="text-[9px] text-slate-400 leading-none">•</span>
-                    <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tabular-nums text-cyan-300 leading-none">
-                      {dist}m
-                    </span>
-                  </div>
-                  <div
-                    className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5 drop-shadow"
-                    style={{
-                      borderTopColor: rivalAccent,
-                    }}
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: rivalAccent }}
                   />
+                  <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider text-white uppercase leading-none">
+                    {rival.name}
+                  </span>
+                  <span className="text-[9px] text-slate-400 leading-none">•</span>
+                  <span
+                    ref={(el) => {
+                      rivalDistRefs.current[rival.id] = el;
+                    }}
+                    className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tabular-nums text-cyan-300 leading-none"
+                  >
+                    {dist}m
+                  </span>
                 </div>
-              );
-            });
-          })()}
+                <div
+                  ref={(el) => {
+                    rivalArrowRefs.current[rival.id] = el;
+                  }}
+                  className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5 drop-shadow"
+                  style={{
+                    borderTopColor: rivalAccent,
+                  }}
+                />
+              </div>
+            );
+          })}
       </div>
 
       {/* TOP BAR: Single-Line Sleek Asphalt HUD (Fits cleanly on 360px portrait mobile without clipping!) */}
@@ -468,7 +530,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 ELIM
               </span>
               <span className="font-mono font-bold text-[9px] sm:text-[10px] text-slate-300 mt-0.5">
-                {remainingRacers}/4
+                {remainingRacers}/6
               </span>
             </div>
             <div className="font-['Orbitron'] italic font-black text-sm sm:text-lg tabular-nums leading-none text-white border-l border-white/15 pl-1.5 sm:pl-2">

@@ -27,14 +27,60 @@ const ASPHALT_GLB_BUNDLED_URL = new URL('../../track_asphalt.glb', import.meta.u
 const NEON_GLB_BUNDLED_URL = new URL('../../track_neon.glb', import.meta.url).href;
 const SNOW_GLB_BUNDLED_URL = new URL('../../track_snow.glb', import.meta.url).href;
 
+export const REMOVED_TRACK_IDS = new Set([
+  'snow-glb',
+  'sr-spring-dawn',
+  'sr-spring-day',
+  'sr-summer-dawn',
+  'sr-autumn-dawn',
+  'sr-autumn-sunset',
+]);
+
+export const TRACK_ID_TO_MAP_ID = {
+  'drift-glb': 'drift',
+  'sr-spring-sunset': 'coast',
+  'sr-spring-night': 'city',
+  'sr-summer-day': 'coast',
+  'sr-summer-sunset': 'coast',
+  'sr-summer-night': 'city',
+  'sr-autumn-day': 'forest',
+  'sr-autumn-night': 'city',
+  'sr-winter-dawn': 'forest',
+  'sr-winter-day': 'forest',
+  'sr-winter-sunset': 'desert',
+  'sr-winter-night': 'city',
+};
+
+export const DEFAULT_TRACK_ID_BY_MAP = {
+  drift: 'drift-glb',
+  coast: 'sr-summer-day',
+  city: 'sr-summer-night',
+  forest: 'sr-autumn-day',
+  desert: 'sr-winter-sunset',
+};
+
 export function resolveTrackThemeKey(rawId = 'coast') {
   const s = String(rawId || 'coast').trim().toLowerCase();
+  if (TRACK_ID_TO_MAP_ID[s]) return TRACK_ID_TO_MAP_ID[s];
   if (s === 'drift' || s.includes('drift') || s.includes('autodrome')) return 'drift';
   if (s === 'desert' || s.includes('desert') || s.includes('mojave')) return 'desert';
   if (s === 'forest' || s.includes('forest') || s.includes('hakone') || s.includes('touge')) return 'forest';
   if (s.includes('neon') || s.includes('city') || s.includes('shibuya')) return 'city';
-  if (s.includes('snow') || s.includes('canyon') || s.includes('alpine') || s.includes('glacier')) return 'canyon';
+  if (s.includes('snow') || s.includes('canyon') || s.includes('alpine') || s.includes('glacier')) return 'forest';
   return 'coast';
+}
+
+export function resolveCircuitTrackId(rawMapId = 'coast', rawTrackId = null) {
+  const cleanTrack = String(rawTrackId || '').trim().toLowerCase();
+  if (cleanTrack && TRACK_ID_TO_MAP_ID[cleanTrack] && !REMOVED_TRACK_IDS.has(cleanTrack)) {
+    return cleanTrack;
+  }
+  const cleanMap = String(rawMapId || '').trim().toLowerCase();
+  if (cleanMap && TRACK_ID_TO_MAP_ID[cleanMap] && !REMOVED_TRACK_IDS.has(cleanMap)) {
+    return cleanMap;
+  }
+  const mapKey = resolveTrackThemeKey(rawMapId);
+  return DEFAULT_TRACK_ID_BY_MAP[mapKey] || 'sr-summer-day';
 }
 
 export const DRIFT_TARGET_GLB_SCALE = 1.65;
@@ -56,23 +102,27 @@ function buildSweepingElevationCircuitJson(cfg) {
     sampleCount = 840,
     maxBankDeg = 7.2,
     circuitScale = 0.43,
+    yScale = 0.72,
+    xzSmoothPasses = 24,
+    ySmoothPasses = 14,
   } = cfg;
 
   const ctrlVecs = controlPoints.map(
-    ([x, y, z]) => new THREE.Vector3(x * circuitScale, y * 0.65, z * circuitScale)
+    ([x, y, z]) => new THREE.Vector3(x * circuitScale, y * yScale, z * circuitScale)
   );
   const curve = new THREE.CatmullRomCurve3(ctrlVecs, true, 'centripetal', 0.5);
   const spaced = curve.getSpacedPoints(sampleCount);
   const N = sampleCount;
 
-  // Extract positions and apply cyclic binomial smoothing on XZ curvature (eliminating tight S-kinks)
-  // followed by Gaussian smoothing on elevation for silky-smooth hill crests/dips
+  // Extract positions and apply cyclic binomial smoothing on XZ curvature (eliminating tight 90-deg kinks
+  // while preserving each track's distinct circuit silhouette) followed by smooth Y-elevation filtering
+  // for silky-smooth hill crests and downhill dips.
   const pts = new Array(N);
   for (let i = 0; i < N; i++) {
     pts[i] = spaced[i].clone();
   }
 
-  for (let pass = 0; pass < 40; pass++) {
+  for (let pass = 0; pass < xzSmoothPasses; pass++) {
     const nextX = new Float32Array(N);
     const nextZ = new Float32Array(N);
     for (let i = 0; i < N; i++) {
@@ -88,16 +138,27 @@ function buildSweepingElevationCircuitJson(cfg) {
     }
   }
 
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < ySmoothPasses; pass++) {
     const nextY = new Float32Array(N);
+    const stride = pass < 8 ? 2 : 1;
     for (let i = 0; i < N; i++) {
-      const yPrev = pts[(i - 1 + N) % N].y;
+      const yPrev = pts[(i - stride + N) % N].y;
       const yCur = pts[i].y;
-      const yNext = pts[(i + 1) % N].y;
+      const yNext = pts[(i + stride) % N].y;
       nextY[i] = yPrev * 0.25 + yCur * 0.5 + yNext * 0.25;
     }
     for (let i = 0; i < N; i++) {
       pts[i].y = nextY[i];
+    }
+  }
+
+  // Smoothly level the Start/Finish straight corridor (around index 0) so all 6 grid slots sit flush on flat asphalt
+  const startBaseY = pts[0].y;
+  for (let i = 0; i < N; i++) {
+    const distFromStart = Math.min(i, N - i);
+    if (distFromStart < 38) {
+      const fade = THREE.MathUtils.smoothstep(distFromStart, 16, 38);
+      pts[i].y = THREE.MathUtils.lerp(startBaseY, pts[i].y, fade);
     }
   }
 
@@ -237,159 +298,304 @@ function buildSweepingElevationCircuitJson(cfg) {
   };
 }
 
-// 6 distinct long flowing 18.0m (3.5-lane) highway loops:
-// ~70% fast straights & sweeping high-speed curves + ~30% (3 wide cinematic drift corners per lap)
+// 11 distinct, unique 18.0m wide procedural circuit shapes with smooth continuous Y-axis elevation
+// (plus 'drift-glb' custom 3D GLB Arena -> 12 curated circuits total, zero repeated oval layouts!)
 const SWEEPING_CIRCUIT_CONFIGS = {
-  // 1. Sunset Coast (Amalfi Riviera) — long coastal straightaway + 3 wide headland drift corners
-  coast: {
+  // 02. Spring Sunset (Coast) — Amalfi Riviera Sweeping Cliff & Bay Kidney
+  'sr-spring-sunset': {
     surface: 'asphalt',
-    width: 18.0,
-    laps: 3,
-    lapTimeRacingLine: 19.0,
-    maxBankDeg: 6.8,
-    controlPoints: [
-      [590, 14, 0],
-      [590, 14, 240],
-      [585, 16, 460],
-      [440, 26, 620],
-      [160, 38, 600],
-      [-170, 32, 460],
-      [-510, 20, 280],
-      [-690, 10, 40],
-      [-615, 16, -210],
-      [-320, 32, -395],
-      [90, 44, -575],
-      [455, 28, -585],
-      [585, 16, -400],
-      [590, 14, -200],
-    ],
-  },
-  // 2. Green Highlands (Hakone Touge) — sweeping mountain straightaways & 3 wide touge drift bends
-  forest: {
-    surface: 'asphalt',
-    width: 18.0,
-    laps: 3,
-    lapTimeRacingLine: 20.0,
-    maxBankDeg: 7.2,
-    controlPoints: [
-      [605, 12, 0],
-      [605, 12, 245],
-      [600, 14, 465],
-      [445, 28, 645],
-      [145, 46, 630],
-      [-185, 38, 495],
-      [-515, 24, 320],
-      [-710, 14, 70],
-      [-655, 10, -180],
-      [-340, 24, -415],
-      [75, 42, -585],
-      [455, 26, -605],
-      [595, 14, -420],
-      [605, 12, -210],
-    ],
-  },
-  // 3. Alpine Snow (Chamonix Glacier) — fast high-altitude alpine summit highway & 3 wide glacial corners
-  canyon: {
-    surface: 'snow',
-    width: 18.0,
-    laps: 3,
-    lapTimeRacingLine: 20.5,
-    maxBankDeg: 7.4,
-    controlPoints: [
-      [620, 16, 0],
-      [620, 16, 255],
-      [615, 18, 480],
-      [460, 38, 665],
-      [155, 62, 660],
-      [-195, 56, 520],
-      [-535, 36, 330],
-      [-735, 18, 65],
-      [-650, 10, -215],
-      [-345, 24, -425],
-      [95, 44, -605],
-      [475, 28, -625],
-      [610, 18, -430],
-      [620, 16, -215],
-    ],
-  },
-  // 4. Autumn Touge (Golden Ridge) — wide mountain ridge sweepers & 3 flowing drift corners
-  drift: {
-    surface: 'asphalt',
-    width: 18.0,
-    laps: 3,
-    lapTimeRacingLine: 19.5,
-    maxBankDeg: 7.5,
-    controlPoints: [
-      [585, 10, 0],
-      [585, 10, 240],
-      [580, 12, 455],
-      [435, 24, 615],
-      [155, 40, 600],
-      [-175, 34, 460],
-      [-505, 22, 285],
-      [-685, 12, 45],
-      [-610, 14, -205],
-      [-315, 30, -395],
-      [85, 42, -570],
-      [450, 26, -580],
-      [580, 14, -395],
-      [585, 10, -195],
-    ],
-  },
-  // 5. Sunset Red Canyon (Mojave Gorge) — long desert straights & 3 wide red-rock drift bowls
-  desert: {
-    surface: 'canyon',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 19.5,
     maxBankDeg: 7.0,
+    xzSmoothPasses: 26,
+    yScale: 0.74,
     controlPoints: [
-      [635, 14, 0],
-      [635, 14, 280],
-      [630, 16, 520],
-      [455, 32, 700],
-      [110, 48, 685],
-      [-275, 40, 560],
-      [-585, 22, 365],
-      [-740, 12, 65],
-      [-670, 8, -225],
-      [-365, 24, -445],
-      [75, 44, -615],
-      [475, 28, -645],
-      [630, 16, -445],
-      [635, 14, -225],
+      [620, 12, 0],
+      [620, 12, 260],
+      [570, 22, 520],
+      [330, 46, 680],
+      [20, 58, 560],
+      [-190, 36, 320],
+      [-520, 20, 360],
+      [-740, 10, 140],
+      [-690, 16, -160],
+      [-420, 38, -340],
+      [-70, 52, -560],
+      [360, 32, -620],
+      [605, 16, -420],
+      [620, 12, -210],
     ],
   },
-  // 6. Midnight Neon Highway (Shibuya Expressway) — ultra-fast sweeping twin-straight expressway
-  city: {
+
+  // 03. Spring Night (City) — Metro Technical S-Chicane Circuit
+  'sr-spring-night': {
     surface: 'neon',
     width: 18.0,
     laps: 3,
-    lapTimeRacingLine: 18.5,
-    maxBankDeg: 6.5,
+    lapTimeRacingLine: 19.0,
+    maxBankDeg: 6.8,
+    xzSmoothPasses: 24,
+    yScale: 0.68,
     controlPoints: [
-      [650, 12, 0],
-      [650, 12, 310],
-      [645, 14, 575],
-      [450, 24, 755],
-      [70, 36, 735],
-      [-295, 32, 595],
-      [-605, 20, 395],
-      [-765, 12, 75],
-      [-695, 10, -210],
-      [-375, 22, -485],
-      [85, 36, -650],
-      [495, 24, -670],
-      [645, 14, -460],
-      [650, 12, -230],
+      [660, 10, 0],
+      [660, 10, 290],
+      [580, 26, 560],
+      [280, 40, 660],
+      [60, 28, 490],
+      [-180, 18, 620],
+      [-480, 38, 560],
+      [-720, 26, 260],
+      [-680, 12, -120],
+      [-410, 18, -320],
+      [-120, 44, -580],
+      [320, 34, -640],
+      [640, 14, -440],
+      [660, 10, -220],
+    ],
+  },
+
+  // 04. Summer Day (Coast) — High-Speed Ocean Highway Tri-Oval Peninsula
+  'sr-summer-day': {
+    surface: 'asphalt',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 18.5,
+    maxBankDeg: 7.4,
+    xzSmoothPasses: 28,
+    yScale: 0.72,
+    controlPoints: [
+      [680, 10, 0],
+      [680, 10, 340],
+      [620, 20, 640],
+      [260, 44, 780],
+      [-140, 52, 520],
+      [-480, 26, 240],
+      [-780, 14, -60],
+      [-660, 10, -380],
+      [-260, 30, -560],
+      [220, 46, -660],
+      [590, 24, -540],
+      [680, 10, -260],
+    ],
+  },
+
+  // 05. Summer Sunset (Coast) — Golden Headland L-Shape Cliffside Switchback
+  'sr-summer-sunset': {
+    surface: 'asphalt',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 20.0,
+    maxBankDeg: 7.5,
+    xzSmoothPasses: 22,
+    yScale: 0.78,
+    controlPoints: [
+      [620, 12, 0],
+      [620, 12, 310],
+      [540, 36, 620],
+      [200, 62, 720],
+      [-90, 66, 540],
+      [-80, 42, 180],
+      [-320, 24, -20],
+      [-680, 14, -60],
+      [-760, 10, -340],
+      [-480, 22, -620],
+      [60, 40, -660],
+      [480, 24, -560],
+      [620, 12, -280],
+    ],
+  },
+
+  // 06. Summer Night (City) — Midnight Twin-Straight Dog-Bone Expressway
+  'sr-summer-night': {
+    surface: 'neon',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 18.2,
+    maxBankDeg: 6.8,
+    xzSmoothPasses: 24,
+    yScale: 0.66,
+    controlPoints: [
+      [640, 10, 0],
+      [640, 10, 340],
+      [580, 26, 660],
+      [220, 40, 780],
+      [-180, 34, 720],
+      [-480, 16, 460],
+      [-340, 10, 100],
+      [-360, 14, -180],
+      [-580, 26, -480],
+      [-260, 44, -740],
+      [200, 36, -740],
+      [580, 18, -540],
+      [640, 10, -260],
+    ],
+  },
+
+  // 07. Autumn Day (Forest) — Hakone Mountain Touge Double-Hairpin Ridge
+  'sr-autumn-day': {
+    surface: 'asphalt',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 20.5,
+    maxBankDeg: 7.8,
+    xzSmoothPasses: 20,
+    yScale: 0.70,
+    controlPoints: [
+      [600, 12, 0],
+      [600, 12, 260],
+      [520, 34, 540],
+      [210, 60, 680],
+      [-60, 64, 480],
+      [-260, 40, 200],
+      [-580, 22, 340],
+      [-780, 14, 120],
+      [-660, 12, -200],
+      [-320, 38, -240],
+      [-160, 56, -560],
+      [240, 36, -640],
+      [560, 18, -460],
+      [600, 12, -220],
+    ],
+  },
+
+  // 08. Autumn Night (City) — Harbor Ring Technical 5-Corner Street Circuit
+  'sr-autumn-night': {
+    surface: 'neon',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 19.4,
+    maxBankDeg: 7.0,
+    xzSmoothPasses: 16,
+    yScale: 0.68,
+    controlPoints: [
+      [650, 10, 0],
+      [650, 10, 300],
+      [480, 28, 600],
+      [80, 46, 700],
+      [-240, 34, 460],
+      [-620, 18, 440],
+      [-740, 10, 100],
+      [-540, 22, -260],
+      [-580, 34, -580],
+      [-160, 42, -680],
+      [280, 24, -460],
+      [580, 16, -480],
+      [650, 10, -220],
+    ],
+  },
+
+  // 09. Winter Dawn (Forest) — Alpine Crescent Summit Pass (High Climb & Fast Plunge)
+  'sr-winter-dawn': {
+    surface: 'asphalt',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 20.2,
+    maxBankDeg: 7.6,
+    xzSmoothPasses: 24,
+    yScale: 0.66,
+    controlPoints: [
+      [640, 14, 0],
+      [640, 14, 280],
+      [520, 42, 580],
+      [140, 70, 760],
+      [-320, 66, 680],
+      [-680, 38, 400],
+      [-800, 16, 0],
+      [-640, 12, -380],
+      [-220, 24, -600],
+      [120, 40, -280],
+      [380, 28, -480],
+      [620, 16, -420],
+      [640, 14, -200],
+    ],
+  },
+
+  // 10. Winter Day (Forest) — Glacier Valley Twin-Lobe Boomerang Circuit
+  'sr-winter-day': {
+    surface: 'asphalt',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 20.4,
+    maxBankDeg: 7.6,
+    xzSmoothPasses: 24,
+    yScale: 0.62,
+    controlPoints: [
+      [610, 12, 0],
+      [610, 12, 280],
+      [460, 36, 580],
+      [80, 58, 680],
+      [-180, 36, 380],
+      [-480, 52, 520],
+      [-780, 66, 240],
+      [-640, 32, -80],
+      [-320, 14, -240],
+      [-440, 28, -560],
+      [-40, 46, -680],
+      [420, 28, -580],
+      [600, 14, -340],
+      [610, 12, -180],
+    ],
+  },
+
+  // 11. Winter Sunset (Desert) — Frozen Mesa Wide Canyon Tri-Loop
+  'sr-winter-sunset': {
+    surface: 'canyon',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 19.6,
+    maxBankDeg: 7.2,
+    xzSmoothPasses: 24,
+    yScale: 0.70,
+    controlPoints: [
+      [670, 12, 0],
+      [670, 12, 320],
+      [600, 38, 640],
+      [240, 62, 740],
+      [-260, 58, 680],
+      [-680, 44, 480],
+      [-820, 24, 120],
+      [-580, 10, -140],
+      [-280, 10, -280],
+      [-140, 26, -620],
+      [260, 42, -720],
+      [590, 24, -520],
+      [670, 12, -260],
+    ],
+  },
+
+  // 12. Winter Night (City) — Arctic Midnight Horseshoe & Glowing S-Finale
+  'sr-winter-night': {
+    surface: 'neon',
+    width: 18.0,
+    laps: 3,
+    lapTimeRacingLine: 18.8,
+    maxBankDeg: 7.0,
+    xzSmoothPasses: 18,
+    yScale: 0.70,
+    controlPoints: [
+      [640, 10, 0],
+      [640, 10, 320],
+      [560, 36, 620],
+      [200, 50, 720],
+      [-280, 44, 680],
+      [-660, 24, 460],
+      [-740, 10, 80],
+      [-720, 10, -260],
+      [-440, 22, -560],
+      [-80, 38, -420],
+      [180, 28, -680],
+      [540, 16, -540],
+      [640, 10, -240],
     ],
   },
 };
 
 const generatedCircuitJsonCache = new Map();
 
-function getSweepingCircuitJson(mapId) {
-  const key = SWEEPING_CIRCUIT_CONFIGS[mapId] ? mapId : 'coast';
+function getSweepingCircuitJson(mapId, trackId = null) {
+  const resolvedTrackId = resolveCircuitTrackId(mapId, trackId);
+  const key = SWEEPING_CIRCUIT_CONFIGS[resolvedTrackId] ? resolvedTrackId : 'sr-summer-day';
   if (!generatedCircuitJsonCache.has(key)) {
     generatedCircuitJsonCache.set(key, buildSweepingElevationCircuitJson(SWEEPING_CIRCUIT_CONFIGS[key]));
   }
@@ -407,13 +613,15 @@ const _LEGACY_JSON_REFS = {
 };
 void _LEGACY_JSON_REFS;
 
-export function getTrackAssetDescriptor(rawId = 'coast') {
-  const mapId = resolveTrackThemeKey(rawId);
-  const sweepingJson = getSweepingCircuitJson(mapId);
+export function getTrackAssetDescriptor(rawId = 'coast', rawTrackId = null) {
+  const trackId = resolveCircuitTrackId(rawId, rawTrackId);
+  const mapId = resolveTrackThemeKey(trackId || rawId);
+  const sweepingJson = getSweepingCircuitJson(mapId, trackId);
 
-  if (mapId === 'drift') {
+  if (mapId === 'drift' || trackId === 'drift-glb') {
     return {
       mapId: 'drift',
+      trackId: 'drift-glb',
       trackKey: 'track_drift',
       surface: 'asphalt',
       jsonData: trackDriftJson,
@@ -427,7 +635,8 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
   if (mapId === 'desert') {
     return {
       mapId: 'desert',
-      trackKey: 'track_desert',
+      trackId,
+      trackKey: `track_desert_${trackId}`,
       surface: 'canyon',
       jsonData: sweepingJson,
       useProcedural3DTrackMesh: true,
@@ -438,7 +647,8 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
   if (mapId === 'forest') {
     return {
       mapId: 'forest',
-      trackKey: 'track_forest',
+      trackId,
+      trackKey: `track_forest_${trackId}`,
       surface: 'asphalt',
       jsonData: sweepingJson,
       useProcedural3DTrackMesh: true,
@@ -449,7 +659,8 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
   if (mapId === 'city') {
     return {
       mapId: 'city',
-      trackKey: 'track_neon',
+      trackId,
+      trackKey: `track_neon_${trackId}`,
       surface: 'neon',
       jsonData: sweepingJson,
       useProcedural3DTrackMesh: true,
@@ -460,20 +671,10 @@ export function getTrackAssetDescriptor(rawId = 'coast') {
       jsonCandidateUrls: [],
     };
   }
-  if (mapId === 'canyon') {
-    return {
-      mapId: 'canyon',
-      trackKey: 'track_snow',
-      surface: 'snow',
-      jsonData: sweepingJson,
-      useProcedural3DTrackMesh: true,
-      glbCandidateUrls: ['/track_snow.glb', SNOW_GLB_BUNDLED_URL],
-      jsonCandidateUrls: [],
-    };
-  }
   return {
     mapId: 'coast',
-    trackKey: 'track_asphalt',
+    trackId,
+    trackKey: `track_asphalt_${trackId}`,
     surface: 'asphalt',
     jsonData: sweepingJson,
     useProcedural3DTrackMesh: true,
@@ -605,9 +806,10 @@ const JUMP_RAMP_CONFIGS_BY_MAP = {
  * Builds the complete C2-continuous 3D spline, banking frames, sequential checkpoints,
  * starting grid slots, and AI racing line speed/offset profile from the GameShipKit JSON data.
  */
-function buildSplineFromGameShipKitJson(rawId, rawJson) {
-  const descriptor = getTrackAssetDescriptor(rawId);
+function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
+  const descriptor = getTrackAssetDescriptor(rawId, rawTrackId);
   const mapId = descriptor.mapId;
+  const trackId = descriptor.trackId;
   const json = rawJson || descriptor.jsonData;
 
   const centerLine = Array.isArray(json.centerLine) ? json.centerLine : [];
@@ -962,6 +1164,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
 
   return {
     mapId,
+    trackId,
     trackKey: descriptor.trackKey,
     surface: json.surface || descriptor.surface,
     glbCandidateUrls: descriptor.glbCandidateUrls,
@@ -994,11 +1197,16 @@ function buildSplineFromGameShipKitJson(rawId, rawJson) {
 
 const cachedSplines = new Map();
 
-export function getTrackSplineForMap(mapId = 'coast') {
-  const safeId = resolveTrackThemeKey(mapId);
-  if (!cachedSplines.has(safeId)) {
-    const descriptor = getTrackAssetDescriptor(safeId);
-    cachedSplines.set(safeId, buildSplineFromGameShipKitJson(safeId, descriptor.jsonData));
+export function getTrackSplineForMap(mapId = 'coast', trackId = null) {
+  const resolvedTrackId = resolveCircuitTrackId(mapId, trackId);
+  const safeMapId = resolveTrackThemeKey(resolvedTrackId || mapId);
+  const cacheKey = `${safeMapId}::${resolvedTrackId}`;
+  if (!cachedSplines.has(cacheKey)) {
+    const descriptor = getTrackAssetDescriptor(safeMapId, resolvedTrackId);
+    cachedSplines.set(
+      cacheKey,
+      buildSplineFromGameShipKitJson(safeMapId, descriptor.jsonData, resolvedTrackId)
+    );
   }
-  return cachedSplines.get(safeId);
+  return cachedSplines.get(cacheKey);
 }

@@ -38,7 +38,7 @@ export interface TrackTestEntry {
 }
 
 export const EIGHTEEN_TRACKS: TrackTestEntry[] = [
-  // 01 & 02: Custom 3D GLB Circuits
+  // 01: Custom 3D GLB Arena
   {
     id: 'drift-glb',
     num: '01',
@@ -46,188 +46,130 @@ export const EIGHTEEN_TRACKS: TrackTestEntry[] = [
     mapId: 'drift',
     season: 'summer',
     timeOfDay: 'day',
-    meta: '3D GLB Circuit · Day · 3 Laps',
+    meta: '3D GLB Arena · Technical Drift',
     accentHex: '#f43f5e',
   },
-  {
-    id: 'snow-glb',
-    num: '02',
-    name: 'Snow Mountain',
-    mapId: 'canyon',
-    season: 'winter',
-    timeOfDay: 'day',
-    meta: '3D Snow GLB · Winter · Day',
-    accentHex: '#38bdf8',
-  },
 
-  // 03 - 06: Slow Roads — SPRING (4 Timings: Dawn, Day, Sunset, Night)
-  {
-    id: 'sr-spring-dawn',
-    num: '03',
-    name: 'Spring Dawn',
-    mapId: 'forest',
-    season: 'spring',
-    timeOfDay: 'dawn',
-    meta: 'Highlands · Spring · Dawn',
-    accentHex: '#4ade80',
-  },
-  {
-    id: 'sr-spring-day',
-    num: '04',
-    name: 'Spring Day',
-    mapId: 'forest',
-    season: 'spring',
-    timeOfDay: 'day',
-    meta: 'Highlands · Spring · Day',
-    accentHex: '#22c55e',
-  },
+  // 02 - 03: SPRING
   {
     id: 'sr-spring-sunset',
-    num: '05',
+    num: '02',
     name: 'Spring Sunset',
     mapId: 'coast',
     season: 'spring',
     timeOfDay: 'sunset',
-    meta: 'Riviera · Spring · Sunset',
+    meta: 'Riviera Cliffs · Sweeping Bends',
     accentHex: '#84cc16',
   },
   {
     id: 'sr-spring-night',
-    num: '06',
+    num: '03',
     name: 'Spring Night',
     mapId: 'city',
     season: 'spring',
     timeOfDay: 'night',
-    meta: 'Expressway · Spring · Night',
+    meta: 'Metro S-Chicane · Night',
     accentHex: '#10b981',
   },
 
-  // 07 - 10: Slow Roads — SUMMER (4 Timings: Dawn, Day, Sunset, Night)
-  {
-    id: 'sr-summer-dawn',
-    num: '07',
-    name: 'Summer Dawn',
-    mapId: 'coast',
-    season: 'summer',
-    timeOfDay: 'dawn',
-    meta: 'Coastline · Summer · Dawn',
-    accentHex: '#38bdf8',
-  },
+  // 04 - 06: SUMMER
   {
     id: 'sr-summer-day',
-    num: '08',
+    num: '04',
     name: 'Summer Day',
     mapId: 'coast',
     season: 'summer',
     timeOfDay: 'day',
-    meta: 'Coastline · Summer · Day',
+    meta: 'Ocean Highway · High-Speed',
     accentHex: '#0ea5e9',
   },
   {
     id: 'sr-summer-sunset',
-    num: '09',
+    num: '05',
     name: 'Summer Sunset',
     mapId: 'coast',
     season: 'summer',
     timeOfDay: 'sunset',
-    meta: 'Coastline · Summer · Sunset',
+    meta: 'Golden Headland · Hairpins',
     accentHex: '#fb923c',
   },
   {
     id: 'sr-summer-night',
-    num: '10',
+    num: '06',
     name: 'Summer Night',
     mapId: 'city',
     season: 'summer',
     timeOfDay: 'night',
-    meta: 'Expressway · Summer · Night',
+    meta: 'Twin-Straight Expressway · Night',
     accentHex: '#06b6d4',
   },
 
-  // 11 - 14: Slow Roads — AUTUMN (4 Timings: Dawn, Day, Sunset, Night)
-  {
-    id: 'sr-autumn-dawn',
-    num: '11',
-    name: 'Autumn Dawn',
-    mapId: 'desert',
-    season: 'autumn',
-    timeOfDay: 'dawn',
-    meta: 'Red Canyon · Autumn · Dawn',
-    accentHex: '#eab308',
-  },
+  // 07 - 08: AUTUMN
   {
     id: 'sr-autumn-day',
-    num: '12',
+    num: '07',
     name: 'Autumn Day',
     mapId: 'forest',
     season: 'autumn',
     timeOfDay: 'day',
-    meta: 'Highlands · Autumn · Day',
+    meta: 'Mountain Touge · Hairpins',
     accentHex: '#f59e0b',
   },
   {
-    id: 'sr-autumn-sunset',
-    num: '13',
-    name: 'Autumn Sunset',
-    mapId: 'desert',
-    season: 'autumn',
-    timeOfDay: 'sunset',
-    meta: 'Red Canyon · Autumn · Sunset',
-    accentHex: '#f97316',
-  },
-  {
     id: 'sr-autumn-night',
-    num: '14',
+    num: '08',
     name: 'Autumn Night',
     mapId: 'city',
     season: 'autumn',
     timeOfDay: 'night',
-    meta: 'Expressway · Autumn · Night',
+    meta: 'Harbor Ring · Technical Chicanes',
     accentHex: '#d97706',
   },
 
-  // 15 - 18: Slow Roads — WINTER (4 Timings: Dawn, Day, Sunset, Night)
+  // 09 - 12: WINTER
   {
     id: 'sr-winter-dawn',
-    num: '15',
+    num: '09',
     name: 'Winter Dawn',
     mapId: 'forest',
     season: 'winter',
     timeOfDay: 'dawn',
-    meta: 'Alpine Hills · Winter · Dawn',
+    meta: 'Alpine Crescent · Summit Pass',
     accentHex: '#93c5fd',
   },
   {
     id: 'sr-winter-day',
-    num: '16',
+    num: '10',
     name: 'Winter Day',
     mapId: 'forest',
     season: 'winter',
     timeOfDay: 'day',
-    meta: 'Alpine Hills · Winter · Day',
+    meta: 'Glacier Valley · Rolling Hills',
     accentHex: '#60a5fa',
   },
   {
     id: 'sr-winter-sunset',
-    num: '17',
+    num: '11',
     name: 'Winter Sunset',
     mapId: 'desert',
-    season: 'winter',
+    season: 'autumn',
     timeOfDay: 'sunset',
-    meta: 'Frozen Mesa · Winter · Sunset',
+    meta: 'Terracotta Mesa · Canyon Loop',
     accentHex: '#818cf8',
   },
   {
     id: 'sr-winter-night',
-    num: '18',
+    num: '12',
     name: 'Winter Night',
     mapId: 'city',
-    season: 'winter',
+    season: 'summer',
     timeOfDay: 'night',
-    meta: 'Icy Highway · Winter · Night',
+    meta: 'Midnight Expressway · S-Finale',
     accentHex: '#a5b4fc',
   },
 ];
+
+export const CURATED_TRACKS = EIGHTEEN_TRACKS;
 
 export const EventsScreen: React.FC<EventsScreenProps> = ({
   selectedMapId,
@@ -297,12 +239,12 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
           </div>
 
           <span className="text-xs font-mono text-slate-400 tabular-nums whitespace-nowrap shrink-0">
-            18 Tracks · 3 Laps
+            {EIGHTEEN_TRACKS.length} Tracks · 3 Laps
           </span>
         </div>
       </header>
 
-      {/* CLEAN 18-TRACK SELECTOR GRID */}
+      {/* CLEAN 12-TRACK SELECTOR GRID */}
       <main
         className="w-full min-h-0 flex-1 overflow-y-auto overscroll-contain"
         style={{
