@@ -1620,15 +1620,15 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     rearDiffuserMinZ < Infinity
       ? Math.max(-carLen * 0.505, rearDiffuserMinZ - carLen * 0.004)
       : -carLen * 0.482;
-  const exhaustBaseY = Math.max(0.00085, carHeight * 0.195);
+  const exhaustBaseY = Math.max(0.00058, carHeight * 0.125);
   exhaustMountGroup.position.set(0, exhaustBaseY, exhaustBaseZ);
   assemblyRoot.add(exhaustMountGroup);
 
-  // Mount live 3D rear number plate onto the center rear bumper fascia
+  // Mount live 3D rear number plate onto the center rear bumper fascia well above the lower diffuser tailpipes
   const plateW = Math.max(0.0024, carWidth * 0.255);
   const plateH = plateW * 0.3125;
   const rearPlateMesh = createRearLicensePlateMesh(plateW, plateH);
-  const plateY = Math.max(0.00145, carHeight * 0.325);
+  const plateY = Math.max(0.00155, carHeight * 0.34);
   const plateZ =
     rearPlateMinZ < Infinity
       ? Math.max(-carLen * 0.514, rearPlateMinZ - 0.00010)
@@ -1700,9 +1700,10 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   nitroCoreGeo.rotateY(Math.PI);
   ownedGeometries.push(pipeBarrelGeo, pipeLipGeo, pipeBoreGeo, nitroRingGeo, nitroCoreGeo);
 
+  const exhaustOffsetX = carWidth * 0.245;
   for (const sgn of [-1, 1]) {
     const tipGrp = new THREE.Group();
-    tipGrp.position.set(sgn * carWidth * 0.205, 0, 0);
+    tipGrp.position.set(sgn * exhaustOffsetX, 0, 0);
 
     const barrel = new THREE.Mesh(pipeBarrelGeo, exhaustBarrelMat);
     barrel.position.z = basePipeLen * 0.18;
@@ -2061,6 +2062,11 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     isSupercar: true,
     assemblyRoot,
     modelContainer,
+    exhaustNozzlePos: {
+      x: exhaustOffsetX,
+      y: exhaustBaseY,
+      z: exhaustBaseZ - basePipeLen * 0.28,
+    },
     wheelNodes: wheelRecords.map((r) => r.spinPivot),
     frontWheels: frontSteerPivots,
     rearWheels: wheelRecords.filter((r) => !r.isFront).map((r) => r.spinPivot),

@@ -1373,50 +1373,50 @@ export function createDeskRacerHybridAudio(options = {}) {
   }
 
   /**
-   * Plays Crisp Metallic Guardrail / Barrier Impact SFX
-   * on genuine guardrail impacts, indestructible rods, & rival Takedowns with 650ms anti-spam cooldown!
+   * Plays a Soft, Subtle, Low-Volume Arcade Thud/Bump on car/guardrail contact
+   * with a 0.6s (600ms) anti-spam cooldown so light scrapes never overpower the music or racing flow.
    */
   function playRailImpact(intensity = 1.0) {
     if (!ensureRunningForPlayback()) return;
     const nowMs = performance.now();
-    if (nowMs - lastRailImpactMs < 650) return;
+    if (nowMs - lastRailImpactMs < 600) return;
     lastRailImpactMs = nowMs;
 
-    const strength = Math.max(0.30, Math.min(1.15, Number(intensity) || 1.0));
+    const strength = Math.max(0.25, Math.min(1.0, Number(intensity) || 0.7));
     const now = ctx.currentTime;
 
-    if (misfireDuckGain) {
-      misfireDuckGain.gain.cancelScheduledValues(now);
-      misfireDuckGain.gain.setValueAtTime(1.0, now);
-      misfireDuckGain.gain.linearRampToValueAtTime(
-        Math.max(0.55, 1.0 - 0.25 * strength),
-        now + 0.012
-      );
-      misfireDuckGain.gain.linearRampToValueAtTime(1.0, now + 0.14);
-    }
-
-    const played = playBufferOneShot('crash', {
-      volume: Math.min(0.72, 0.36 + 0.32 * strength),
-      playbackRate: 0.98 + Math.random() * 0.16,
-      bus: 'sfx',
-      maxDuration: 0.52,
-      fadeOutSec: 0.16,
-    });
-
-    // Subtle low-end chassis thud for impact weight
     if (ctx && sfxBus) {
+      const thudFilter = ctx.createBiquadFilter();
+      thudFilter.type = 'lowpass';
+      thudFilter.frequency.setValueAtTime(210, now);
+      thudFilter.Q.value = 0.7;
+      thudFilter.connect(sfxBus);
+
       const thudOsc = ctx.createOscillator();
       const thudGain = ctx.createGain();
       thudOsc.type = 'sine';
-      thudOsc.frequency.setValueAtTime(106, now);
-      thudOsc.frequency.exponentialRampToValueAtTime(32, now + 0.11);
+      thudOsc.frequency.setValueAtTime(86, now);
+      thudOsc.frequency.exponentialRampToValueAtTime(34, now + 0.11);
       thudGain.gain.setValueAtTime(0.0001, now);
-      thudGain.gain.linearRampToValueAtTime((played ? 0.20 : 0.34) * strength, now + 0.005);
-      thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+      thudGain.gain.linearRampToValueAtTime(0.11 * strength, now + 0.008);
+      thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
       thudOsc.connect(thudGain);
-      thudGain.connect(sfxBus);
+      thudGain.connect(thudFilter);
       thudOsc.start(now);
-      thudOsc.stop(now + 0.14);
+      thudOsc.stop(now + 0.13);
+
+      const bodyOsc = ctx.createOscillator();
+      const bodyGain = ctx.createGain();
+      bodyOsc.type = 'triangle';
+      bodyOsc.frequency.setValueAtTime(128, now);
+      bodyOsc.frequency.exponentialRampToValueAtTime(48, now + 0.08);
+      bodyGain.gain.setValueAtTime(0.0001, now);
+      bodyGain.gain.linearRampToValueAtTime(0.055 * strength, now + 0.005);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+      bodyOsc.connect(bodyGain);
+      bodyGain.connect(thudFilter);
+      bodyOsc.start(now);
+      bodyOsc.stop(now + 0.10);
     }
   }
 

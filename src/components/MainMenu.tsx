@@ -179,7 +179,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </div>
 
-        {/* Top-Center: Sleek Dark-Glass Driver Pill with Avatar, Driver Name & Cyan-to-Gold Reward Progress Bar */}
+        {/* Top-Center: Compact, Balanced Dark-Glass Driver Pill with Avatar, Driver Name & Bottom Cyan-to-Gold Progress Bar */}
         <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 z-20">
           <button
             type="button"
@@ -189,21 +189,21 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             style={{
               touchAction: 'manipulation',
               background:
-                'linear-gradient(135deg, rgba(12, 18, 30, 0.88) 0%, rgba(6, 10, 18, 0.94) 100%)',
+                'linear-gradient(135deg, rgba(14, 21, 34, 0.92) 0%, rgba(7, 11, 20, 0.96) 100%)',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 22px rgba(0, 0, 0, 0.72)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 18px rgba(0, 0, 0, 0.75)',
             }}
-            className="relative overflow-hidden h-9 sm:h-10 pl-1.5 pr-4 rounded-full border border-white/20 hover:border-[#22D3EE]/70 flex items-center gap-2.5 transition-all active:scale-95 cursor-pointer group"
+            className="relative overflow-hidden h-8 sm:h-9 pl-1.5 pr-3 rounded-full border border-white/25 hover:border-[#22D3EE]/80 inline-flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer group"
           >
             <span
-              className="w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full flex items-center justify-center border border-white/15 shrink-0"
+              className="w-6 h-6 rounded-full flex items-center justify-center border border-[#22D3EE]/40 shrink-0 shadow-inner"
               style={{ backgroundColor: avatarSpec.bgHex }}
             >
-              <DriverAvatarIcon avatarId={driverProfile.avatarId} size={16} />
+              <DriverAvatarIcon avatarId={driverProfile.avatarId} size={14} />
             </span>
 
             <span
-              className="text-[11px] sm:text-xs font-black uppercase tracking-[0.14em] text-white group-hover:text-[#22D3EE] transition-colors whitespace-nowrap max-w-[116px] sm:max-w-[140px] truncate"
+              className="text-[11px] sm:text-xs font-black uppercase tracking-[0.1em] text-white group-hover:text-[#22D3EE] transition-colors whitespace-nowrap leading-none"
               style={{ fontFamily: "'Orbitron', sans-serif" }}
             >
               {driverProfile.driverName || 'RACER'}
@@ -216,10 +216,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             )}
 
             {/* Slim Cyan-to-Gold Progress Bar along bottom edge */}
-            <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/10">
+            <span className="absolute bottom-0 left-0 right-0 h-[3px] bg-slate-800/90">
               <span
                 className="block h-full bg-gradient-to-r from-[#22D3EE] to-[#FACC15] transition-all duration-300"
-                style={{ width: `${clampedRewardPct}%` }}
+                style={{ width: `${Math.max(18, clampedRewardPct)}%` }}
               />
             </span>
           </button>

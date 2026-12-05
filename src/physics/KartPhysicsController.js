@@ -718,9 +718,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     kbKeys.left = false;
     kbKeys.right = false;
     kbKeys.drift = false;
-    doubleTapDriftDir = 0;
-    lastSteerTapTime.left = 0;
-    lastSteerTapTime.right = 0;
     clearTouchKeys();
     teleportToSector(6);
   }
@@ -741,43 +738,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.activeKeysStr = computeActiveKeysStr();
   }
 
-  const DOUBLE_TAP_WINDOW_MS = 320;
-  const lastSteerTapTime = { left: 0, right: 0 };
-  let doubleTapDriftDir = 0;
-
-  function registerSteerKeyTransition(dir, prevDown, nextDown) {
-    if (dir !== 'left' && dir !== 'right') return;
-    const dirSign = dir === 'left' ? -1 : 1;
-    if (!prevDown && nextDown) {
-      const now = performance.now();
-      if (
-        !state.countdownLocked &&
-        !state.raceFinished &&
-        lastSteerTapTime[dir] > 0 &&
-        now - lastSteerTapTime[dir] <= DOUBLE_TAP_WINDOW_MS
-      ) {
-        doubleTapDriftDir = dirSign;
-        lastSteerTapTime[dir] = 0;
-      } else {
-        lastSteerTapTime[dir] = now;
-        if (doubleTapDriftDir !== 0 && doubleTapDriftDir !== dirSign) {
-          doubleTapDriftDir = 0;
-        }
-      }
-    } else if (prevDown && !nextDown) {
-      if (doubleTapDriftDir === dirSign) {
-        doubleTapDriftDir = 0;
-      }
-    }
-  }
-
   function setTouchKey(dir, isDown) {
     if (!(dir in touchKeys)) return;
-    const prevDown = Boolean(touchKeys[dir]);
     const nextDown = Boolean(isDown);
-    if (dir === 'left' || dir === 'right') {
-      registerSteerKeyTransition(dir, prevDown, nextDown);
-    }
     touchKeys[dir] = nextDown;
     if (nextDown && state.autopilot) {
       setAutopilot(false);
@@ -811,7 +774,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     touchKeys.left = false;
     touchKeys.right = false;
     touchKeys.drift = false;
-    doubleTapDriftDir = 0;
     syncCombinedKeys();
   }
 
@@ -932,11 +894,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         kbKeys.backward = true;
         if (state.autopilot) setAutopilot(false);
       } else if (code === 'KeyA' || code === 'ArrowLeft') {
-        if (!e.repeat) registerSteerKeyTransition('left', kbKeys.left, true);
         kbKeys.left = true;
         if (state.autopilot) setAutopilot(false);
       } else if (code === 'KeyD' || code === 'ArrowRight') {
-        if (!e.repeat) registerSteerKeyTransition('right', kbKeys.right, true);
         kbKeys.right = true;
         if (state.autopilot) setAutopilot(false);
       } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE') {
@@ -957,10 +917,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       if (code === 'KeyW' || code === 'ArrowUp') kbKeys.forward = false;
       else if (code === 'KeyS' || code === 'ArrowDown') kbKeys.backward = false;
       else if (code === 'KeyA' || code === 'ArrowLeft') {
-        registerSteerKeyTransition('left', kbKeys.left, false);
         kbKeys.left = false;
       } else if (code === 'KeyD' || code === 'ArrowRight') {
-        registerSteerKeyTransition('right', kbKeys.right, false);
         kbKeys.right = false;
       } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE') kbKeys.drift = false;
       syncCombinedKeys();
@@ -972,7 +930,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       kbKeys.left = false;
       kbKeys.right = false;
       kbKeys.drift = false;
-      doubleTapDriftDir = 0;
       clearTouchKeys();
     });
   }
@@ -1106,10 +1063,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       }
     }
 
-    const inCurvedSection = Math.abs(frame.signedCurvature) > 0.18;
-    const hasCornerSteerIntent =
-      turnRight !== 0 ||
-      (inCurvedSection && ((state.recentSteerTimer || 0) > 0 || Math.abs(state.steerSmooth) > 0.14));
+    const hasCornerSteerIntent = Math.abs(turnRight) > 0.08;
     const manualBrakeToDrift = Boolean(
       !isAiCruise &&
         !state.countdownLocked &&
@@ -1443,9 +1397,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       // STRICT HIGH-GRIP STEERING vs INTENTIONAL DRIFT SEPARATION:
       // - Normal Left/Right button steering or normal phone tilt NEVER triggers a drift, NEVER emits skid marks,
       //   and NEVER causes sudden speed drops.
-      // - Drift engages ONLY on:
-      //   1) Asphalt-style BRAKE + Steer (`manualBrakeToDrift`), OR
-      //   2) Double-tapping Left/Right steering button (`doubleTapDrift`).
+      // - Drift engages STRICTLY and ONLY on Asphalt-style BRAKE + Steer (`manualBrakeToDrift`).
       const speedFastEnough = state.speed > manualMaxSpeed * 0.36;
       const absCurv = Math.abs(frame.signedCurvature);
       const inCurve = absCurv > 0.17;
@@ -1463,26 +1415,17 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.steerHoldDir = 0;
       }
 
-      const doubleTapDrift = Boolean(
-        !state.countdownLocked &&
-          !state.raceFinished &&
-          speedFastEnough &&
-          doubleTapDriftDir !== 0 &&
-          ((doubleTapDriftDir < 0 && keys.left) || (doubleTapDriftDir > 0 && keys.right))
-      );
-
       const holdingDriftButton = Boolean(keys.drift || keys.backward);
-      const onStraightawayReleased = !inCurve && !holdingDriftButton && !doubleTapDrift;
+      const onStraightawayReleased = !inCurve && !holdingDriftButton;
 
-      // Once intentionally initiated via BRAKE + Steer or Double-Tap, allow holding the slide
-      // while Brake is held, Double-Tap is held, or while actively steering into a curve;
+      // Once intentionally initiated via BRAKE + Steer, allow holding the slide
+      // while Brake is held or while actively holding the same steering direction through the curve;
       // straightening out or counter-steering exits cleanly.
       const continueExistingDrift =
         state.isDrifting &&
         state.speed > manualMaxSpeed * 0.34 &&
         !onStraightawayReleased &&
         (manualBrakeToDrift ||
-          doubleTapDrift ||
           (holdingDriftButton && turnSign !== -state.driftDir) ||
           (inCurve && turnSign === state.driftDir));
 
@@ -1490,7 +1433,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         !state.countdownLocked &&
           !state.raceFinished &&
           speedFastEnough &&
-          (manualBrakeToDrift || doubleTapDrift || continueExistingDrift)
+          (manualBrakeToDrift || continueExistingDrift)
       );
 
       state.isBraking = Boolean(
@@ -1508,7 +1451,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.driftDuration = 0.0;
           state.driftEntrySpeed = Math.max(state.speed, manualMaxSpeed * 0.80);
           state.driftDir =
-            (doubleTapDrift ? doubleTapDriftDir : 0) ||
             turnSign ||
             state.lastSteerSign ||
             Math.sign(frame.signedCurvature) ||
@@ -1524,7 +1466,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         } else if (
           turnSign === state.driftDir ||
           manualBrakeToDrift ||
-          doubleTapDrift ||
           (holdingDriftButton && turnSign === 0)
         ) {
           state.driftReleaseGrace = 0.16;
@@ -1543,7 +1484,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         }
 
         // Drift charge scales strictly to the 1.5s intentional drift-exit boost threshold
-        const pushingIntoDrift = turnSign === state.driftDir || manualBrakeToDrift || doubleTapDrift;
+        const pushingIntoDrift = turnSign === state.driftDir || manualBrakeToDrift;
         const counterFeather = turnSign === -state.driftDir;
         state.driftChargeTimer = Math.min(1.0, (state.driftDuration || 0.0) / 1.5);
         state.driftBoostTier =
@@ -1561,7 +1502,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         const maxDriftRad = 0.611;
         const tierProgress = THREE.MathUtils.clamp((state.driftDuration || 0.0) / 1.5, 0.0, 1.0);
         const steerCommit =
-          manualBrakeToDrift || doubleTapDrift
+          manualBrakeToDrift
             ? 0.80 + 0.20 * tierProgress
             : pushingIntoDrift
               ? 0.62 + 0.38 * tierProgress

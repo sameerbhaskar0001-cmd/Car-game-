@@ -2,7 +2,6 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import {
   AVATAR_EMBLEMS,
-  AchievementSpec,
   AppSettings,
   AvatarId,
   BODY_KITS,
@@ -23,6 +22,7 @@ import {
   MISSIONS_LIST,
   MapId,
   MapSpec,
+  MasterAchievementTierSpec,
   MissionSpec,
   PAINT_OPTIONS,
   PLATE_STYLES,
@@ -157,6 +157,13 @@ function loadDriverProfileState(): DriverProfileState {
         )
       : [];
 
+    const claimedTiers: Record<string, number> =
+      parsed.claimedTiers && typeof parsed.claimedTiers === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.claimedTiers).map(([k, v]) => [k, Math.min(4, Math.max(0, Number(v) || 0))])
+          )
+        : {};
+
     const rawStats = parsed.stats || ({} as Partial<DriverProfileState['stats']>);
     return {
       driverName,
@@ -170,6 +177,7 @@ function loadDriverProfileState(): DriverProfileState {
       unlockedPlateStyleIds,
       unlockedUnderbodyIds,
       claimedAchievementIds,
+      claimedTiers,
       stats: {
         totalNitroUsed: Math.max(0, Number(rawStats.totalNitroUsed) || 0),
         totalShockwaves: Math.max(0, Number(rawStats.totalShockwaves) || 0),
@@ -899,60 +907,61 @@ export default function App() {
     setAppSettings(DEFAULT_APP_SETTINGS);
   }, []);
 
-  const claimedAchievementsRef = useRef<Set<string>>(
-    new Set(driverProfile.claimedAchievementIds)
-  );
-  claimedAchievementsRef.current = new Set(driverProfile.claimedAchievementIds);
+  const claimedTiersRef = useRef<Record<string, number>>(driverProfile.claimedTiers || {});
+  claimedTiersRef.current = driverProfile.claimedTiers || {};
 
-  const handleClaimAchievement = useCallback(
-    (ach: AchievementSpec) => {
-      if (claimedAchievementsRef.current.has(ach.id)) {
+  const handleClaimMasterTier = useCallback(
+    (cardId: string, tierIndex: number, tierSpec: MasterAchievementTierSpec) => {
+      const currentRefCount = Math.min(4, Math.max(0, Number(claimedTiersRef.current[cardId]) || 0));
+      if (tierIndex !== currentRefCount || currentRefCount >= 4) {
         return;
       }
-      claimedAchievementsRef.current.add(ach.id);
+      claimedTiersRef.current = {
+        ...claimedTiersRef.current,
+        [cardId]: currentRefCount + 1,
+      };
 
       setDriverProfile((prev) => {
-        if (prev.claimedAchievementIds.includes(ach.id)) {
+        const currentTiers = { ...(prev.claimedTiers || {}) };
+        const currentClaimedCount = Math.min(4, Math.max(0, Number(currentTiers[cardId]) || 0));
+        if (tierIndex !== currentClaimedCount || currentClaimedCount >= 4) {
           return prev;
         }
-        const nextClaimed = [...prev.claimedAchievementIds, ach.id];
+
+        currentTiers[cardId] = currentClaimedCount + 1;
         let nextTitles = prev.unlockedTitleIds;
         let nextPlates = prev.unlockedPlateStyleIds;
         let nextUnderbodies = prev.unlockedUnderbodyIds;
 
-        if (ach.rewardCosmetic) {
+        if (tierSpec.rewardCosmetic) {
           if (
-            ach.rewardCosmetic.type === 'title' &&
-            !nextTitles.includes(ach.rewardCosmetic.id)
+            tierSpec.rewardCosmetic.type === 'title' &&
+            !nextTitles.includes(tierSpec.rewardCosmetic.id)
           ) {
-            nextTitles = [...nextTitles, ach.rewardCosmetic.id];
+            nextTitles = [...nextTitles, tierSpec.rewardCosmetic.id];
           } else if (
-            ach.rewardCosmetic.type === 'plate' &&
-            !nextPlates.includes(ach.rewardCosmetic.id)
+            tierSpec.rewardCosmetic.type === 'plate' &&
+            !nextPlates.includes(tierSpec.rewardCosmetic.id)
           ) {
-            nextPlates = [...nextPlates, ach.rewardCosmetic.id];
+            nextPlates = [...nextPlates, tierSpec.rewardCosmetic.id];
           } else if (
-            ach.rewardCosmetic.type === 'underbody' &&
-            !nextUnderbodies.includes(ach.rewardCosmetic.id)
+            tierSpec.rewardCosmetic.type === 'underbody' &&
+            !nextUnderbodies.includes(tierSpec.rewardCosmetic.id)
           ) {
-            nextUnderbodies = [...nextUnderbodies, ach.rewardCosmetic.id];
+            nextUnderbodies = [...nextUnderbodies, tierSpec.rewardCosmetic.id];
           }
-        }
-
-        if (nextClaimed.length >= 12 && !nextUnderbodies.includes('emerald_venom')) {
-          nextUnderbodies = [...nextUnderbodies, 'emerald_venom'];
         }
 
         return {
           ...prev,
-          claimedAchievementIds: nextClaimed,
+          claimedTiers: currentTiers,
           unlockedTitleIds: nextTitles,
           unlockedPlateStyleIds: nextPlates,
           unlockedUnderbodyIds: nextUnderbodies,
         };
       });
 
-      setCoins((prev) => prev + ach.rewardCoins);
+      setCoins((prev) => prev + tierSpec.rewardCoins);
       getEngine()?.playUiClick('equip');
     },
     [getEngine]
@@ -2030,7 +2039,7 @@ export default function App() {
           ownedCarsCount={unlockedKits.length}
           maxedCarsCount={maxedCarsCount}
           onUpdateProfile={setDriverProfile}
-          onClaimAchievement={handleClaimAchievement}
+          onClaimMasterTier={handleClaimMasterTier}
           onClose={() => setProfileOpen(false)}
           onPlayClick={(variant) => getEngine()?.playUiClick(variant || 'click')}
         />

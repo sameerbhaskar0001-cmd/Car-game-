@@ -279,9 +279,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* NFS-STYLE FLOATING OVERHEAD ROOF TAGS (Player Achievement Title + AI Rival Name & Distance Gap) */}
+      {/* NFS-STYLE FLOATING OVERHEAD ROOF TAGS (Player Achievement Title + Closest 1-2 AI Rivals Ahead Within 45m) */}
       <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
-        {/* 1. Player Car Overhead Achievement Title Tag (Fades to 45% opacity above 140 KMH) */}
+        {/* 1. Player Car Overhead Achievement Title Tag (Clean text only, fades to 45% opacity above 140 KMH) */}
         {telemetry.cameraMode !== 3 &&
           (telemetry.playerRoofTag?.onScreen ?? true) && (
             <div
@@ -294,17 +294,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               className="absolute flex flex-col items-center transition-opacity duration-300 ease-out"
             >
               <div
-                className="px-2.5 py-0.5 rounded-full bg-slate-950/75 border backdrop-blur-md shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center gap-1"
+                className="px-2.5 py-0.5 rounded-full bg-slate-950/78 border backdrop-blur-md shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center"
                 style={{
                   borderColor: `${equippedTitleSpec.accentHex}75`,
                 }}
               >
-                <span
-                  className="text-[9px] sm:text-[10px] leading-none"
-                  style={{ color: equippedTitleSpec.accentHex }}
-                >
-                  ★
-                </span>
                 <span
                   className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-[0.14em] uppercase whitespace-nowrap leading-none"
                   style={{ color: equippedTitleSpec.accentHex }}
@@ -321,51 +315,89 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             </div>
           )}
 
-        {/* 2. AI Rival Cars Overhead Roof Tags (e.g. VIPER • 38m) */}
+        {/* 2. AI Rival Cars Overhead Roof Tags (Closest 1-2 Rivals Ahead Within 45m + Anti-Overlap Vertical Offset) */}
         {activeModeId !== 'time_attack' &&
           Array.isArray(telemetry.rivals) &&
-          telemetry.rivals.map((rival) => {
-            if (!rival.onScreen || rival.eliminated) return null;
-            const dist = Math.max(1, Math.abs(Math.round(rival.distMeters ?? 0)));
-            if (dist > 85) return null;
-            const rivalAccent = rival.isLeader ? '#fb7185' : rival.color || '#38bdf8';
-            return (
-              <div
-                key={rival.id}
-                style={{
-                  left: `${rival.screenX}%`,
-                  top: `${rival.screenY}%`,
-                  transform: 'translate(-50%, -100%)',
-                }}
-                className="absolute flex flex-col items-center transition-[left,top] duration-75 ease-out opacity-90"
-              >
+          (() => {
+            const playerX = telemetry.playerRoofTag?.screenX ?? 50;
+            const playerY = telemetry.playerRoofTag?.screenY ?? 60;
+            const visibleRivals = telemetry.rivals
+              .filter((r) => {
+                if (!r.onScreen || r.eliminated) return false;
+                const signedDist = r.distMeters ?? 0;
+                const absDist = Math.abs(signedDist);
+                return signedDist >= -2 && absDist <= 45;
+              })
+              .sort((a, b) => Math.abs(a.distMeters ?? 0) - Math.abs(b.distMeters ?? 0))
+              .slice(0, 2);
+
+            let prevTagX: number | null = null;
+            let prevTagY: number | null = null;
+            let prevOffsetPx = 0;
+
+            return visibleRivals.map((rival) => {
+              const dist = Math.max(1, Math.abs(Math.round(rival.distMeters ?? 0)));
+              const rivalAccent = rival.isLeader ? '#fb7185' : rival.color || '#38bdf8';
+              const rx = rival.screenX ?? 50;
+              const ry = rival.screenY ?? 45;
+
+              let verticalLiftPx = 0;
+              // Offset vertically if screen projection is close to player's roof tag
+              if (Math.abs(rx - playerX) < 15 && Math.abs(ry - playerY) < 9) {
+                verticalLiftPx = 24;
+              }
+              // Offset vertically if screen projection is close to the first rival's roof tag
+              if (
+                prevTagX !== null &&
+                prevTagY !== null &&
+                Math.abs(rx - prevTagX) < 16 &&
+                Math.abs(ry - prevTagY) < 10
+              ) {
+                verticalLiftPx = Math.max(verticalLiftPx, prevOffsetPx + 26);
+              }
+
+              prevTagX = rx;
+              prevTagY = ry;
+              prevOffsetPx = verticalLiftPx;
+
+              return (
                 <div
-                  className="px-2 py-0.5 rounded-full bg-slate-950/80 border backdrop-blur-sm shadow-[0_2px_8px_rgba(0,0,0,0.65)] flex items-center gap-1 whitespace-nowrap"
+                  key={rival.id}
                   style={{
-                    borderColor: `${rivalAccent}80`,
+                    left: `${rx}%`,
+                    top: `${ry}%`,
+                    transform: `translate(-50%, calc(-100% - ${verticalLiftPx}px))`,
                   }}
+                  className="absolute flex flex-col items-center transition-[left,top,transform] duration-75 ease-out opacity-90"
                 >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: rivalAccent }}
+                  <div
+                    className="px-2 py-0.5 rounded-full bg-slate-950/80 border backdrop-blur-sm shadow-[0_2px_8px_rgba(0,0,0,0.65)] flex items-center gap-1 whitespace-nowrap"
+                    style={{
+                      borderColor: `${rivalAccent}80`,
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: rivalAccent }}
+                    />
+                    <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider text-white uppercase leading-none">
+                      {rival.name}
+                    </span>
+                    <span className="text-[9px] text-slate-400 leading-none">•</span>
+                    <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tabular-nums text-cyan-300 leading-none">
+                      {dist}m
+                    </span>
+                  </div>
+                  <div
+                    className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5 drop-shadow"
+                    style={{
+                      borderTopColor: rivalAccent,
+                    }}
                   />
-                  <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider text-white uppercase leading-none">
-                    {rival.name}
-                  </span>
-                  <span className="text-[9px] text-slate-400 leading-none">•</span>
-                  <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tabular-nums text-cyan-300 leading-none">
-                    {dist}m
-                  </span>
                 </div>
-                <div
-                  className="w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent mt-0.5 drop-shadow"
-                  style={{
-                    borderTopColor: rivalAccent,
-                  }}
-                />
-              </div>
-            );
-          })}
+              );
+            });
+          })()}
       </div>
 
       {/* TOP BAR: Single-Line Sleek Asphalt HUD (Fits cleanly on 360px portrait mobile without clipping!) */}

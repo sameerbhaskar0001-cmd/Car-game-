@@ -4,14 +4,29 @@ export interface TiltSteeringState {
   sensorActive: boolean;
 }
 
-const DEADZONE_DEG = 3.0;
+const DEADZONE_DEG = 3.5;
 const MAX_TILT_DEG = 18.0;
-const SMOOTH_ALPHA = 0.18;
+const SMOOTH_ALPHA = 0.22;
 
 /**
- * Requests iOS / WebView DeviceOrientation permission if required.
+ * Requests iOS / WebView DeviceMotion & DeviceOrientation permission if required.
  */
 export async function requestMotionSensorPermissions(): Promise<boolean> {
+  let granted = true;
+  try {
+    const DevMotion = (window as unknown as {
+      DeviceMotionEvent?: {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+    }).DeviceMotionEvent;
+    if (DevMotion && typeof DevMotion.requestPermission === 'function') {
+      const res = await DevMotion.requestPermission();
+      granted = res === 'granted';
+    }
+  } catch {
+    // ignore permission check errors on unsupported browsers
+  }
+
   try {
     const DevOrient = (window as unknown as {
       DeviceOrientationEvent?: {
@@ -20,12 +35,12 @@ export async function requestMotionSensorPermissions(): Promise<boolean> {
     }).DeviceOrientationEvent;
     if (DevOrient && typeof DevOrient.requestPermission === 'function') {
       const res = await DevOrient.requestPermission();
-      return res === 'granted';
+      granted = granted && res === 'granted';
     }
   } catch {
     // ignore permission check errors on unsupported browsers
   }
-  return true;
+  return granted;
 }
 
 function getScreenOrientationAngle(): number {
@@ -40,11 +55,48 @@ function getScreenOrientationAngle(): number {
 }
 
 /**
- * Landscape-aware tilt axis extraction:
- * - Landscape: reads `event.beta` (inverted when `screen.orientation.angle === 270` or `-90`)
- * - Portrait fallback: reads `event.gamma` (inverted if upside-down `180`)
+ * Gimbal-lock-free gravity vector tilt extraction from `DeviceMotionEvent.accelerationIncludingGravity`:
+ * - Uses `Math.atan2(y, Math.sqrt(x * x + z * z))` in landscape (sign-adjusted for `angle === 270` / `-90`)
+ *   so pitching the phone upright never causes Euler beta/gamma sign-flipping between -72% and +94%.
  */
-function readRawTiltDegrees(event: DeviceOrientationEvent): number | null {
+function readGravityTiltDegrees(event: DeviceMotionEvent): number | null {
+  const acc = event.accelerationIncludingGravity;
+  if (!acc) return null;
+  const x = acc.x;
+  const y = acc.y;
+  const z = acc.z;
+  if (x === null || y === null || z === null || x === undefined || y === undefined || z === undefined) {
+    return null;
+  }
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+    return null;
+  }
+  const magSq = x * x + y * y + z * z;
+  if (magSq < 0.5) return null;
+
+  const angle = getScreenOrientationAngle();
+  const isLandscape =
+    angle === 90 ||
+    angle === 270 ||
+    angle === -90 ||
+    window.innerWidth > window.innerHeight;
+
+  if (isLandscape) {
+    const tiltRad = Math.atan2(y, Math.sqrt(x * x + z * z));
+    const tiltDeg = (tiltRad * 180) / Math.PI;
+    return angle === 270 || angle === -90 ? -tiltDeg : tiltDeg;
+  }
+
+  // Portrait fallback using X gravity component
+  const portraitRad = Math.atan2(-x, Math.sqrt(y * y + z * z));
+  const portraitDeg = (portraitRad * 180) / Math.PI;
+  return angle === 180 ? -portraitDeg : portraitDeg;
+}
+
+/**
+ * Fallback Euler orientation reader used ONLY if `DeviceMotionEvent` is unavailable.
+ */
+function readFallbackOrientationDegrees(event: DeviceOrientationEvent): number | null {
   const angle = getScreenOrientationAngle();
   const isLandscape =
     angle === 90 ||
@@ -66,11 +118,11 @@ function readRawTiltDegrees(event: DeviceOrientationEvent): number | null {
 }
 
 /**
- * Subscribes to calibrated, landscape-aware DeviceOrientationEvent Tilt Steering:
- * - Auto-calibrates baseline angle on mount / race start (and resettable via `recenter()`).
- * - ±3° center deadzone so holding the phone steady drives dead straight.
- * - Maps up to ±18° tilt using a responsive pow(u, 1.25) * 1.35 curve scaled by Steering Sensitivity.
- * - Applies exponential low-pass smoothing (alpha = 0.18) to eliminate hand jitter.
+ * Subscribes to calibrated, landscape-aware Gravity-Vector (`DeviceMotionEvent`) Tilt Steering:
+ * - Auto-calibrates roll baseline on mount / race start (and resettable via `recenter()`).
+ * - ±3.5° center deadzone so holding the phone steady keeps the meter at 0% with zero jitter.
+ * - Maps up to ±18° full-lock angle scaled by Steering Sensitivity.
+ * - Applies smooth low-pass filtering (alpha = 0.22) to eliminate hand jitter & oscillation.
  */
 export function subscribeTiltSteering(
   steeringSensitivityPct: number,
@@ -83,6 +135,7 @@ export function subscribeTiltSteering(
 
   let hasBaseline = false;
   let hasReceivedSample = false;
+  let usingGravityMotion = false;
   let baselineDeg = 0;
   let latestRawDeg = 0;
   let smoothedSteer = 0;
@@ -113,11 +166,7 @@ export function subscribeTiltSteering(
     });
   };
 
-  const handleDeviceOrientation = (event: DeviceOrientationEvent) => {
-    if (event.beta === null && event.gamma === null && event.alpha === null) return;
-    const rawDeg = readRawTiltDegrees(event);
-    if (rawDeg === null) return;
-
+  const processRawTiltSample = (rawDeg: number) => {
     latestRawDeg = rawDeg;
     hasReceivedSample = true;
 
@@ -138,14 +187,14 @@ export function subscribeTiltSteering(
 
     let targetNorm = 0;
     if (absDeg > DEADZONE_DEG) {
-      const effectiveSpan = Math.max(6.0, (MAX_TILT_DEG - DEADZONE_DEG) / sensScale);
+      const effectiveSpan = Math.max(5.5, (MAX_TILT_DEG - DEADZONE_DEG) / sensScale);
       const u = Math.min(1.0, (absDeg - DEADZONE_DEG) / effectiveSpan);
-      targetNorm = Math.sign(deltaDeg) * Math.min(1.0, Math.pow(u, 1.25) * 1.35);
+      targetNorm = Math.sign(deltaDeg) * Math.min(1.0, Math.pow(u, 1.2) * 1.25);
     }
 
-    // Exponential low-pass filter (alpha = 0.18) eliminates hand jitter & oscillation
+    // Exponential low-pass filter (alpha = 0.22) keeps steady holding locked at 0%
     smoothedSteer = smoothedSteer + SMOOTH_ALPHA * (targetNorm - smoothedSteer);
-    if (targetNorm === 0 && Math.abs(smoothedSteer) < 0.008) {
+    if (targetNorm === 0 && Math.abs(smoothedSteer) < 0.01) {
       smoothedSteer = 0;
     }
 
@@ -156,7 +205,23 @@ export function subscribeTiltSteering(
     });
   };
 
-  window.addEventListener('deviceorientation', handleDeviceOrientation, true);
+  const handleDeviceMotion = (event: DeviceMotionEvent) => {
+    const rawDeg = readGravityTiltDegrees(event);
+    if (rawDeg === null) return;
+    usingGravityMotion = true;
+    processRawTiltSample(rawDeg);
+  };
+
+  const handleDeviceOrientationFallback = (event: DeviceOrientationEvent) => {
+    if (usingGravityMotion) return;
+    if (event.beta === null && event.gamma === null && event.alpha === null) return;
+    const rawDeg = readFallbackOrientationDegrees(event);
+    if (rawDeg === null) return;
+    processRawTiltSample(rawDeg);
+  };
+
+  window.addEventListener('devicemotion', handleDeviceMotion, true);
+  window.addEventListener('deviceorientation', handleDeviceOrientationFallback, true);
   window.addEventListener('orientationchange', handleOrientationChange);
   try {
     window.screen?.orientation?.addEventListener?.('change', handleOrientationChange);
@@ -167,7 +232,8 @@ export function subscribeTiltSteering(
   return {
     recenter,
     unsubscribe: () => {
-      window.removeEventListener('deviceorientation', handleDeviceOrientation, true);
+      window.removeEventListener('devicemotion', handleDeviceMotion, true);
+      window.removeEventListener('deviceorientation', handleDeviceOrientationFallback, true);
       window.removeEventListener('orientationchange', handleOrientationChange);
       try {
         window.screen?.orientation?.removeEventListener?.('change', handleOrientationChange);

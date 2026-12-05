@@ -312,20 +312,20 @@ export function buildMicroKart() {
   const flameCones = [];
   const exhaustPipes = [];
   for (let i = 0; i < 2; i++) {
-    const ex = i === 0 ? -0.00168 : 0.00168;
+    const ex = i === 0 ? -0.00225 : 0.00225;
     const pipe = new THREE.Mesh(
       new THREE.CylinderGeometry(0.00056, 0.00062, 0.0032, 16),
       chromeMat
     );
     pipe.rotation.x = Math.PI / 2 + 0.04;
-    pipe.position.set(ex, 0.00142, -0.0088);
+    pipe.position.set(ex, 0.00064, -0.0094);
     chassisGroup.add(pipe);
     exhaustPipes.push(pipe);
 
     const plumeGroup = new THREE.Group();
-    // Embedded deep inside the rear diffuser exhaust outlets so flames erupt from inside the car
-    plumeGroup.position.set(ex, 0.00142, -0.0096);
-    plumeGroup.rotation.x = 0.02;
+    // Aligned with the lower rear diffuser exhaust tailpipes below the rear bumper & number plate
+    plumeGroup.position.set(ex, 0.00064, -0.0101);
+    plumeGroup.rotation.x = -0.035;
     plumeGroup.visible = false;
 
     const jetMat = createExhaustFlameMaterial(i * 2.15);
@@ -984,10 +984,17 @@ export function buildMicroKart() {
     );
 
     const flameVisibleNow = smoothFlameEnv > 0.02 && !cockpitRoadOnly && !isIdleShowroom;
+    const carNozzle = attachedCosmoCar?.exhaustNozzlePos;
     for (const pGroup of flameCones) {
       pGroup.visible = flameVisibleNow;
       if (!pGroup.visible) continue;
       const pIdx = pGroup.userData.pipeIndex || 0;
+      const sgn = pIdx === 0 ? -1 : 1;
+      if (carNozzle) {
+        pGroup.position.set(sgn * carNozzle.x, carNozzle.y, carNozzle.z);
+      } else {
+        pGroup.position.set(sgn * 0.00225, 0.00064, -0.0101);
+      }
       const phase = pIdx * 1.85;
       const crackle =
         0.92 +

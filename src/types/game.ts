@@ -1607,12 +1607,12 @@ export interface AvatarEmblemSpec {
 }
 
 export const AVATAR_EMBLEMS: AvatarEmblemSpec[] = [
-  { id: 'helmet', name: 'Apex Visor', accentHex: '#22D3EE', bgHex: '#0C2A3A' },
-  { id: 'turbo', name: 'Twin Turbo', accentHex: '#38BDF8', bgHex: '#0E243D' },
-  { id: 'crown', name: 'Street King', accentHex: '#FACC15', bgHex: '#332609' },
-  { id: 'flame', name: 'Nitro Blaze', accentHex: '#FB7185', bgHex: '#3B111E' },
-  { id: 'bolt', name: 'Shockwave', accentHex: '#A78BFA', bgHex: '#24143D' },
-  { id: 'shield', name: 'GT Crest', accentHex: '#34D399', bgHex: '#0B2E24' },
+  { id: 'helmet', name: 'Apex', accentHex: '#22D3EE', bgHex: '#0C2A3A' },
+  { id: 'turbo', name: 'Turbo', accentHex: '#38BDF8', bgHex: '#0E243D' },
+  { id: 'crown', name: 'Crown', accentHex: '#FACC15', bgHex: '#332609' },
+  { id: 'flame', name: 'Nitro', accentHex: '#FB7185', bgHex: '#3B111E' },
+  { id: 'bolt', name: 'Surge', accentHex: '#A78BFA', bgHex: '#24143D' },
+  { id: 'shield', name: 'Shield', accentHex: '#34D399', bgHex: '#0B2E24' },
 ];
 
 export type DriverTitleId =
@@ -1622,8 +1622,20 @@ export type DriverTitleId =
   | 'corner_carver'
   | 'drift_king'
   | 'challenger'
+  | 'street_champ'
   | 'apex_predator'
-  | 'collector';
+  | 'collector'
+  | 'road_runner'
+  | 'highway_legend'
+  | 'shockwave_god'
+  | 'mach_one'
+  | 'slide_master'
+  | 'drift_emperor'
+  | 'clean_racer'
+  | 'ghost_driver'
+  | 'tuner_pro'
+  | 'apex_engineer'
+  | 'legendary_tourist';
 
 export interface DriverTitleSpec {
   id: DriverTitleId;
@@ -1634,13 +1646,25 @@ export interface DriverTitleSpec {
 
 export const DRIVER_TITLES: DriverTitleSpec[] = [
   { id: 'street_rookie', label: 'STREET ROOKIE', accentHex: '#94A3B8' },
-  { id: 'nitro_runner', label: 'NITRO RUNNER', accentHex: '#22D3EE', unlockHint: '200 KMH Club' },
-  { id: 'speed_demon', label: 'SPEED DEMON', accentHex: '#38BDF8', unlockHint: 'Speed Demon' },
-  { id: 'corner_carver', label: 'CORNER CARVER', accentHex: '#F97316', unlockHint: 'Corner Carver' },
-  { id: 'drift_king', label: 'DRIFT KING', accentHex: '#FACC15', unlockHint: 'Drift King' },
-  { id: 'challenger', label: 'CHALLENGER', accentHex: '#34D399', unlockHint: 'First Blood' },
-  { id: 'apex_predator', label: 'APEX PREDATOR', accentHex: '#F43F5E', unlockHint: 'Unstoppable' },
-  { id: 'collector', label: 'COLLECTOR', accentHex: '#C084FC', unlockHint: 'Showroom Trio' },
+  { id: 'nitro_runner', label: 'NITRO RUNNER', accentHex: '#22D3EE', unlockHint: 'Boost Addict · Silver' },
+  { id: 'speed_demon', label: 'SPEED DEMON', accentHex: '#38BDF8', unlockHint: 'Velocity Demon · Silver' },
+  { id: 'corner_carver', label: 'CORNER CARVER', accentHex: '#F97316', unlockHint: 'Sideways Mastery · Silver' },
+  { id: 'drift_king', label: 'DRIFT KING', accentHex: '#FACC15', unlockHint: 'Sideways Mastery · Apex' },
+  { id: 'challenger', label: 'CHALLENGER', accentHex: '#34D399', unlockHint: 'Champion Ladder · Bronze' },
+  { id: 'street_champ', label: 'STREET CHAMP', accentHex: '#F43F5E', unlockHint: 'Champion Ladder · Silver' },
+  { id: 'apex_predator', label: 'APEX PREDATOR', accentHex: '#EF4444', unlockHint: 'Champion Ladder · Apex' },
+  { id: 'collector', label: 'COLLECTOR', accentHex: '#C084FC', unlockHint: 'Showroom Mogul · Silver' },
+  { id: 'road_runner', label: 'ROAD RUNNER', accentHex: '#38BDF8', unlockHint: 'Road Warrior · Silver' },
+  { id: 'highway_legend', label: 'HIGHWAY LEGEND', accentHex: '#22D3EE', unlockHint: 'Road Warrior · Apex' },
+  { id: 'shockwave_god', label: 'SHOCKWAVE GOD', accentHex: '#A855F7', unlockHint: 'Boost Addict · Apex' },
+  { id: 'mach_one', label: 'MACH ONE', accentHex: '#FACC15', unlockHint: 'Velocity Demon · Apex' },
+  { id: 'slide_master', label: 'SLIDE MASTER', accentHex: '#FB7185', unlockHint: 'Drift Surgeon · Silver' },
+  { id: 'drift_emperor', label: 'DRIFT EMPEROR', accentHex: '#EAB308', unlockHint: 'Drift Surgeon · Apex' },
+  { id: 'clean_racer', label: 'CLEAN RACER', accentHex: '#10B981', unlockHint: 'Untouchable · Silver' },
+  { id: 'ghost_driver', label: 'GHOST DRIVER', accentHex: '#06B6D4', unlockHint: 'Untouchable · Apex' },
+  { id: 'tuner_pro', label: 'TUNER PRO', accentHex: '#3B82F6', unlockHint: 'Master Mechanic · Silver' },
+  { id: 'apex_engineer', label: 'APEX ENGINEER', accentHex: '#10B981', unlockHint: 'Master Mechanic · Apex' },
+  { id: 'legendary_tourist', label: 'LEGENDARY TOURIST', accentHex: '#F59E0B', unlockHint: 'Map Explorer · Apex' },
 ];
 
 export type PlateStyleId = 'classic_white' | 'carbon_fiber' | 'neon_cyan' | 'gold_vip';
@@ -1654,9 +1678,9 @@ export interface PlateStyleSpec {
 
 export const PLATE_STYLES: PlateStyleSpec[] = [
   { id: 'classic_white', name: 'Classic White', accentHex: '#E2E8F0' },
-  { id: 'carbon_fiber', name: 'Carbon Fiber', accentHex: '#94A3B8', unlockHint: 'Long Slide' },
-  { id: 'neon_cyan', name: 'Neon Cyan', accentHex: '#22D3EE', unlockHint: 'Clean Driver' },
-  { id: 'gold_vip', name: '24K Gold VIP', accentHex: '#FACC15', unlockHint: 'Hypercar Mogul' },
+  { id: 'carbon_fiber', name: 'Carbon Fiber', accentHex: '#94A3B8', unlockHint: 'Sideways Mastery · Gold' },
+  { id: 'neon_cyan', name: 'Neon Cyan', accentHex: '#22D3EE', unlockHint: 'Velocity Demon · Gold' },
+  { id: 'gold_vip', name: '24K Gold VIP', accentHex: '#FACC15', unlockHint: 'Showroom Mogul · Apex' },
 ];
 
 export type UnderbodyNeonId =
@@ -1677,10 +1701,10 @@ export interface UnderbodyNeonSpec {
 export const UNDERBODY_NEONS: UnderbodyNeonSpec[] = [
   { id: 'none', name: 'None', hex: '#475569' },
   { id: 'electric_cyan', name: 'Electric Cyan', hex: '#22D3EE' },
-  { id: 'crimson_pulse', name: 'Crimson Pulse', hex: '#F43F5E', unlockHint: 'Street Champ' },
-  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', unlockHint: 'Shockwave Master' },
-  { id: 'emerald_venom', name: 'Emerald Venom', hex: '#10B981', unlockHint: 'Claim 12 Achievements' },
-  { id: 'solar_gold', name: 'Solar Gold', hex: '#FACC15', unlockHint: 'Maxed Beast' },
+  { id: 'crimson_pulse', name: 'Crimson Pulse', hex: '#F43F5E', unlockHint: 'Champion Ladder · Gold' },
+  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', unlockHint: 'Boost Addict · Gold' },
+  { id: 'emerald_venom', name: 'Emerald Venom', hex: '#10B981', unlockHint: 'Road Warrior · Gold' },
+  { id: 'solar_gold', name: 'Solar Gold', hex: '#FACC15', unlockHint: 'Master Mechanic · Gold' },
 ];
 
 export type AchievementCategoryId = 'speed_nitro' | 'drift_mastery' | 'race_wins' | 'garage';
@@ -1689,7 +1713,7 @@ export const ACHIEVEMENT_CATEGORIES: { id: AchievementCategoryId; label: string 
   { id: 'speed_nitro', label: 'Speed & Nitro' },
   { id: 'drift_mastery', label: 'Drift Mastery' },
   { id: 'race_wins', label: 'Race Wins' },
-  { id: 'garage', label: 'Garage' },
+  { id: 'garage', label: 'Garage & Tour' },
 ];
 
 export type AchievementCosmeticReward =
@@ -1697,173 +1721,212 @@ export type AchievementCosmeticReward =
   | { type: 'plate'; id: PlateStyleId; label: string }
   | { type: 'underbody'; id: UnderbodyNeonId; label: string };
 
-export interface AchievementSpec {
-  id: string;
-  category: AchievementCategoryId;
-  title: string;
-  goalText: string; // concise 1-line text (<= 5-6 words)
+export interface MasterAchievementTierSpec {
+  tier: 0 | 1 | 2 | 3;
+  tierLabel: 'BRONZE' | 'SILVER' | 'GOLD' | 'APEX LEGEND';
   target: number;
   unit?: string;
   rewardCoins: number;
   rewardCosmetic?: AchievementCosmeticReward;
+  goalText: string;
+  getValue?: (
+    profile: DriverProfileState,
+    career: PlayerCareerState,
+    ownedCarsCount: number,
+    maxedCarsCount: number
+  ) => number;
 }
 
-export const ACHIEVEMENTS_LIST: AchievementSpec[] = [
-  // 1. Speed & Nitro
-  {
-    id: 'ach_first_boost',
-    category: 'speed_nitro',
-    title: 'First Boost',
-    goalText: 'Trigger 1 nitro boost',
-    target: 1,
-    rewardCoins: 1000,
-  },
-  {
-    id: 'ach_200_club',
-    category: 'speed_nitro',
-    title: '200 KMH Club',
-    goalText: 'Hit 200 KMH top speed',
-    target: 200,
-    unit: 'KMH',
-    rewardCoins: 2500,
-    rewardCosmetic: { type: 'title', id: 'nitro_runner', label: 'NITRO RUNNER' },
-  },
-  {
-    id: 'ach_speed_demon',
-    category: 'speed_nitro',
-    title: 'Speed Demon',
-    goalText: 'Hit 250 KMH top speed',
-    target: 250,
-    unit: 'KMH',
-    rewardCoins: 5000,
-    rewardCosmetic: { type: 'title', id: 'speed_demon', label: 'SPEED DEMON' },
-  },
-  {
-    id: 'ach_shockwave_master',
-    category: 'speed_nitro',
-    title: 'Shockwave Master',
-    goalText: 'Fire 25 purple shockwaves',
-    target: 25,
-    rewardCoins: 8000,
-    rewardCosmetic: { type: 'underbody', id: 'purple_plasma', label: 'Purple Plasma' },
-  },
+export interface MasterAchievementCardSpec {
+  id: string;
+  category: AchievementCategoryId;
+  title: string;
+  description: string;
+  tiers: [
+    MasterAchievementTierSpec,
+    MasterAchievementTierSpec,
+    MasterAchievementTierSpec,
+    MasterAchievementTierSpec
+  ];
+  getValue: (
+    profile: DriverProfileState,
+    career: PlayerCareerState,
+    ownedCarsCount: number,
+    maxedCarsCount: number
+  ) => number;
+}
 
-  // 2. Drift Mastery
+export const MASTER_ACHIEVEMENT_CARDS: MasterAchievementCardSpec[] = [
   {
-    id: 'ach_sideways_rookie',
-    category: 'drift_mastery',
-    title: 'Sideways Rookie',
-    goalText: 'Drift 500m total distance',
-    target: 500,
-    unit: 'm',
-    rewardCoins: 1500,
-  },
-  {
-    id: 'ach_corner_carver',
-    category: 'drift_mastery',
-    title: 'Corner Carver',
-    goalText: 'Drift 2,500m total distance',
-    target: 2500,
-    unit: 'm',
-    rewardCoins: 4000,
-    rewardCosmetic: { type: 'title', id: 'corner_carver', label: 'CORNER CARVER' },
-  },
-  {
-    id: 'ach_long_slide',
-    category: 'drift_mastery',
-    title: 'Long Slide',
-    goalText: 'Hold a 2.5s single drift',
-    target: 2.5,
-    unit: 's',
-    rewardCoins: 5000,
-    rewardCosmetic: { type: 'plate', id: 'carbon_fiber', label: 'Carbon Fiber' },
-  },
-  {
-    id: 'ach_drift_king',
-    category: 'drift_mastery',
-    title: 'Drift King',
-    goalText: 'Drift 10,000m total distance',
-    target: 10000,
-    unit: 'm',
-    rewardCoins: 12000,
-    rewardCosmetic: { type: 'title', id: 'drift_king', label: 'DRIFT KING' },
-  },
-
-  // 3. Race Wins
-  {
-    id: 'ach_first_blood',
+    id: 'champion_ladder',
     category: 'race_wins',
-    title: 'First Blood',
-    goalText: 'Win 1 race event',
-    target: 1,
-    rewardCoins: 2000,
-    rewardCosmetic: { type: 'title', id: 'challenger', label: 'CHALLENGER' },
+    title: 'Champion Ladder',
+    description: 'Win championship race events across all global circuits',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 5, rewardCoins: 3000, rewardCosmetic: { type: 'title', id: 'challenger', label: 'CHALLENGER' }, goalText: 'Win 5 race events' },
+      { tier: 1, tierLabel: 'SILVER', target: 25, rewardCoins: 10000, rewardCosmetic: { type: 'title', id: 'street_champ', label: 'STREET CHAMP' }, goalText: 'Win 25 race events' },
+      { tier: 2, tierLabel: 'GOLD', target: 75, rewardCoins: 25000, rewardCosmetic: { type: 'underbody', id: 'crimson_pulse', label: 'Crimson Pulse' }, goalText: 'Win 75 race events' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 200, rewardCoins: 60000, rewardCosmetic: { type: 'title', id: 'apex_predator', label: 'APEX PREDATOR' }, goalText: 'Win 200 race events' },
+    ],
+    getValue: (_p, career) => career.totalWins,
   },
   {
-    id: 'ach_street_champ',
+    id: 'sideways_mastery',
+    category: 'drift_mastery',
+    title: 'Sideways Mastery',
+    description: 'Accumulate total drift slide distance across all tracks',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 3000, unit: 'm', rewardCoins: 2500, goalText: 'Drift 3,000m total distance' },
+      { tier: 1, tierLabel: 'SILVER', target: 15000, unit: 'm', rewardCoins: 8000, rewardCosmetic: { type: 'title', id: 'corner_carver', label: 'CORNER CARVER' }, goalText: 'Drift 15,000m total distance' },
+      { tier: 2, tierLabel: 'GOLD', target: 50000, unit: 'm', rewardCoins: 20000, rewardCosmetic: { type: 'plate', id: 'carbon_fiber', label: 'Carbon Fiber' }, goalText: 'Drift 50,000m total distance' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 150000, unit: 'm', rewardCoins: 50000, rewardCosmetic: { type: 'title', id: 'drift_king', label: 'DRIFT KING' }, goalText: 'Drift 150,000m total distance' },
+    ],
+    getValue: (profile) => Math.floor(profile.stats.totalDriftMeters),
+  },
+  {
+    id: 'road_warrior',
     category: 'race_wins',
-    title: 'Street Champ',
-    goalText: 'Win 10 race events',
-    target: 10,
-    rewardCoins: 6000,
-    rewardCosmetic: { type: 'underbody', id: 'crimson_pulse', label: 'Crimson Pulse' },
+    title: 'Road Warrior',
+    description: 'Complete total race events and career sessions',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 10, rewardCoins: 2000, goalText: 'Complete 10 total races' },
+      { tier: 1, tierLabel: 'SILVER', target: 50, rewardCoins: 7500, rewardCosmetic: { type: 'title', id: 'road_runner', label: 'ROAD RUNNER' }, goalText: 'Complete 50 total races' },
+      { tier: 2, tierLabel: 'GOLD', target: 150, rewardCoins: 18000, rewardCosmetic: { type: 'underbody', id: 'emerald_venom', label: 'Emerald Venom' }, goalText: 'Complete 150 total races' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 400, rewardCoins: 45000, rewardCosmetic: { type: 'title', id: 'highway_legend', label: 'HIGHWAY LEGEND' }, goalText: 'Complete 400 total races' },
+    ],
+    getValue: (_p, career) => career.totalRaces,
   },
   {
-    id: 'ach_unstoppable',
+    id: 'boost_addict',
+    category: 'speed_nitro',
+    title: 'Boost Addict',
+    description: 'Trigger nitro boosts and purple shockwave surges',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 20, unit: 'x', rewardCoins: 2000, goalText: 'Use 20 nitro boosts' },
+      { tier: 1, tierLabel: 'SILVER', target: 80, unit: 'x', rewardCoins: 6500, rewardCosmetic: { type: 'title', id: 'nitro_runner', label: 'NITRO RUNNER' }, goalText: 'Use 80 nitro boosts' },
+      { tier: 2, tierLabel: 'GOLD', target: 250, unit: 'x', rewardCoins: 16000, rewardCosmetic: { type: 'underbody', id: 'purple_plasma', label: 'Purple Plasma' }, goalText: 'Use 250 nitro boosts' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 750, unit: 'x', rewardCoins: 40000, rewardCosmetic: { type: 'title', id: 'shockwave_god', label: 'SHOCKWAVE GOD' }, goalText: 'Use 750 nitro boosts' },
+    ],
+    getValue: (profile) => profile.stats.totalNitroUsed,
+  },
+  {
+    id: 'velocity_demon',
+    category: 'speed_nitro',
+    title: 'Velocity Demon',
+    description: 'Reach extreme top speeds across high-speed straights',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 220, unit: 'KMH', rewardCoins: 2500, goalText: 'Reach 220 KMH top speed' },
+      { tier: 1, tierLabel: 'SILVER', target: 270, unit: 'KMH', rewardCoins: 8000, rewardCosmetic: { type: 'title', id: 'speed_demon', label: 'SPEED DEMON' }, goalText: 'Reach 270 KMH top speed' },
+      { tier: 2, tierLabel: 'GOLD', target: 320, unit: 'KMH', rewardCoins: 20000, rewardCosmetic: { type: 'plate', id: 'neon_cyan', label: 'Neon Cyan' }, goalText: 'Reach 320 KMH top speed' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 360, unit: 'KMH', rewardCoins: 50000, rewardCosmetic: { type: 'title', id: 'mach_one', label: 'MACH ONE' }, goalText: 'Reach 360 KMH top speed' },
+    ],
+    getValue: (profile) => profile.stats.topSpeedKmh,
+  },
+  {
+    id: 'drift_surgeon',
+    category: 'drift_mastery',
+    title: 'Drift Surgeon',
+    description: 'Hold single continuous drift slides without wall hits',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 2.5, unit: 's', rewardCoins: 3000, goalText: 'Hold 2.5s single drift' },
+      { tier: 1, tierLabel: 'SILVER', target: 4.0, unit: 's', rewardCoins: 9000, rewardCosmetic: { type: 'title', id: 'slide_master', label: 'SLIDE MASTER' }, goalText: 'Hold 4.0s single drift' },
+      { tier: 2, tierLabel: 'GOLD', target: 6.0, unit: 's', rewardCoins: 22000, goalText: 'Hold 6.0s single drift' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 8.5, unit: 's', rewardCoins: 55000, rewardCosmetic: { type: 'title', id: 'drift_emperor', label: 'DRIFT EMPEROR' }, goalText: 'Hold 8.5s single drift' },
+    ],
+    getValue: (profile) => Number(profile.stats.longestDriftSec.toFixed(1)),
+  },
+  {
+    id: 'untouchable',
     category: 'race_wins',
-    title: 'Unstoppable',
-    goalText: 'Win 25 race events',
-    target: 25,
-    rewardCoins: 15000,
-    rewardCosmetic: { type: 'title', id: 'apex_predator', label: 'APEX PREDATOR' },
+    title: 'Untouchable',
+    description: 'Secure clean wins with zero heavy guardrail crashes',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 3, rewardCoins: 3500, goalText: 'Achieve 3 clean wins' },
+      { tier: 1, tierLabel: 'SILVER', target: 10, rewardCoins: 10000, rewardCosmetic: { type: 'title', id: 'clean_racer', label: 'CLEAN RACER' }, goalText: 'Achieve 10 clean wins' },
+      { tier: 2, tierLabel: 'GOLD', target: 25, rewardCoins: 25000, goalText: 'Achieve 25 clean wins' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 60, rewardCoins: 60000, rewardCosmetic: { type: 'title', id: 'ghost_driver', label: 'GHOST DRIVER' }, goalText: 'Achieve 60 clean wins' },
+    ],
+    getValue: (profile) => profile.stats.cleanWins,
   },
   {
-    id: 'ach_clean_driver',
-    category: 'race_wins',
-    title: 'Clean Driver',
-    goalText: 'Win with 0 heavy impacts',
-    target: 1,
-    rewardCoins: 4000,
-    rewardCosmetic: { type: 'plate', id: 'neon_cyan', label: 'Neon Cyan' },
-  },
-
-  // 4. Garage
-  {
-    id: 'ach_first_tune',
+    id: 'showroom_mogul',
     category: 'garage',
-    title: 'First Tune',
-    goalText: 'Install 1 garage upgrade',
-    target: 1,
-    rewardCoins: 1000,
+    title: 'Showroom Mogul',
+    description: 'Collect exotic supercars and hypercars in the Garage',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 2, rewardCoins: 2500, goalText: 'Own 2 garage supercars' },
+      { tier: 1, tierLabel: 'SILVER', target: 4, rewardCoins: 8000, rewardCosmetic: { type: 'title', id: 'collector', label: 'COLLECTOR' }, goalText: 'Own 4 garage supercars' },
+      { tier: 2, tierLabel: 'GOLD', target: 7, rewardCoins: 22000, goalText: 'Own 7 garage supercars' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 9, rewardCoins: 60000, rewardCosmetic: { type: 'plate', id: 'gold_vip', label: '24K Gold VIP' }, goalText: 'Own all 9 supercars' },
+    ],
+    getValue: (_p, _c, ownedCount) => ownedCount,
   },
   {
-    id: 'ach_showroom_trio',
+    id: 'master_mechanic',
     category: 'garage',
-    title: 'Showroom Trio',
-    goalText: 'Own 3 garage cars',
-    target: 3,
-    rewardCoins: 5000,
-    rewardCosmetic: { type: 'title', id: 'collector', label: 'COLLECTOR' },
+    title: 'Master Mechanic',
+    description: 'Install performance parts and max out car engines',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 5, rewardCoins: 2000, goalText: 'Install 5 upgrade parts' },
+      { tier: 1, tierLabel: 'SILVER', target: 20, rewardCoins: 7500, rewardCosmetic: { type: 'title', id: 'tuner_pro', label: 'TUNER PRO' }, goalText: 'Install 20 upgrade parts' },
+      {
+        tier: 2,
+        tierLabel: 'GOLD',
+        target: 1,
+        rewardCoins: 18000,
+        rewardCosmetic: { type: 'underbody', id: 'solar_gold', label: 'Solar Gold' },
+        goalText: 'Fully max out 1 car',
+        getValue: (_p, _c, _o, maxedCarsCount) => maxedCarsCount,
+      },
+      {
+        tier: 3,
+        tierLabel: 'APEX LEGEND',
+        target: 5,
+        rewardCoins: 50000,
+        rewardCosmetic: { type: 'title', id: 'apex_engineer', label: 'APEX ENGINEER' },
+        goalText: 'Fully max out 5 cars',
+        getValue: (_p, _c, _o, maxedCarsCount) => maxedCarsCount,
+      },
+    ],
+    getValue: (_p, career) => career.totalUpgrades,
   },
   {
-    id: 'ach_maxed_beast',
+    id: 'map_explorer',
     category: 'garage',
-    title: 'Maxed Beast',
-    goalText: 'Fully max out 1 car',
-    target: 1,
-    rewardCoins: 8000,
-    rewardCosmetic: { type: 'underbody', id: 'solar_gold', label: 'Solar Gold' },
-  },
-  {
-    id: 'ach_hypercar_mogul',
-    category: 'garage',
-    title: 'Hypercar Mogul',
-    goalText: 'Own all 9 garage cars',
-    target: 9,
-    rewardCoins: 25000,
-    rewardCosmetic: { type: 'plate', id: 'gold_vip', label: '24K Gold VIP' },
+    title: 'Map Explorer',
+    description: 'Race and win across all international circuits',
+    tiers: [
+      { tier: 0, tierLabel: 'BRONZE', target: 2, rewardCoins: 2000, goalText: 'Race on 2 different maps' },
+      { tier: 1, tierLabel: 'SILVER', target: 4, rewardCoins: 7500, goalText: 'Race on 4 different maps' },
+      { tier: 2, tierLabel: 'GOLD', target: 6, rewardCoins: 20000, goalText: 'Race on all 6 maps' },
+      {
+        tier: 3,
+        tierLabel: 'APEX LEGEND',
+        target: 6,
+        rewardCoins: 50000,
+        rewardCosmetic: { type: 'title', id: 'legendary_tourist', label: 'LEGENDARY TOURIST' },
+        goalText: 'Win 1st on all 6 maps',
+        getValue: (_p, career) =>
+          Object.values(career.trackRecords).filter((rec) => rec && rec.wins > 0).length,
+      },
+    ],
+    getValue: (_p, career) => career.mapsRaced.length,
   },
 ];
+
+export function findMasterCardForCosmetic(
+  type: 'title' | 'plate' | 'underbody',
+  cosmeticId: string
+): { cardId: string; tierIndex: number } | null {
+  for (const card of MASTER_ACHIEVEMENT_CARDS) {
+    for (const tier of card.tiers) {
+      if (tier.rewardCosmetic?.type === type && tier.rewardCosmetic.id === cosmeticId) {
+        return { cardId: card.id, tierIndex: tier.tier };
+      }
+    }
+  }
+  return null;
+}
 
 export interface DriverProfileStats {
   totalNitroUsed: number;
@@ -1885,7 +1948,8 @@ export interface DriverProfileState {
   unlockedTitleIds: DriverTitleId[];
   unlockedPlateStyleIds: PlateStyleId[];
   unlockedUnderbodyIds: UnderbodyNeonId[];
-  claimedAchievementIds: string[];
+  claimedAchievementIds: string[]; // backward compat
+  claimedTiers: Record<string, number>; // cardId -> claimed tier count (0..4)
   stats: DriverProfileStats;
 }
 
@@ -1901,6 +1965,7 @@ export const DEFAULT_DRIVER_PROFILE: DriverProfileState = {
   unlockedPlateStyleIds: ['classic_white'],
   unlockedUnderbodyIds: ['none', 'electric_cyan'],
   claimedAchievementIds: [],
+  claimedTiers: {},
   stats: {
     totalNitroUsed: 0,
     totalShockwaves: 0,
@@ -1924,43 +1989,68 @@ export function sanitizePlateTextInput(raw: string): string {
     .slice(0, 8);
 }
 
-export function getAchievementProgressValue(
-  ach: AchievementSpec,
+export function getMasterAchievementProgress(
+  card: MasterAchievementCardSpec,
   profile: DriverProfileState,
   career: PlayerCareerState,
   ownedCarsCount: number,
   maxedCarsCount: number
-): number {
-  switch (ach.id) {
-    case 'ach_first_boost':
-      return profile.stats.totalNitroUsed;
-    case 'ach_200_club':
-    case 'ach_speed_demon':
-      return profile.stats.topSpeedKmh;
-    case 'ach_shockwave_master':
-      return profile.stats.totalShockwaves;
-    case 'ach_sideways_rookie':
-    case 'ach_corner_carver':
-    case 'ach_drift_king':
-      return Math.floor(profile.stats.totalDriftMeters);
-    case 'ach_long_slide':
-      return Number(profile.stats.longestDriftSec.toFixed(1));
-    case 'ach_first_blood':
-    case 'ach_street_champ':
-    case 'ach_unstoppable':
-      return career.totalWins;
-    case 'ach_clean_driver':
-      return profile.stats.cleanWins;
-    case 'ach_first_tune':
-      return career.totalUpgrades;
-    case 'ach_showroom_trio':
-    case 'ach_hypercar_mogul':
-      return ownedCarsCount;
-    case 'ach_maxed_beast':
-      return maxedCarsCount;
-    default:
-      return 0;
+): {
+  currentTierIndex: number; // 0..3
+  currentTierSpec: MasterAchievementTierSpec | null;
+  currentValue: number;
+  isMaxed: boolean;
+  isClaimable: boolean;
+} {
+  const claimedTiersMap = profile.claimedTiers || {};
+  const claimedCount = Math.min(4, Math.max(0, Number(claimedTiersMap[card.id]) || 0));
+  const isMaxed = claimedCount >= 4;
+  const currentTierIndex = isMaxed ? 3 : claimedCount;
+  const currentTierSpec = card.tiers[currentTierIndex] || null;
+  const valueFn = currentTierSpec?.getValue || card.getValue;
+  const currentValue = valueFn(profile, career, ownedCarsCount, maxedCarsCount);
+  const isClaimable = !isMaxed && currentTierSpec !== null && currentValue >= currentTierSpec.target;
+
+  return {
+    currentTierIndex,
+    currentTierSpec,
+    currentValue,
+    isMaxed,
+    isClaimable,
+  };
+}
+
+export function getMasterAchievementSummary(
+  profile: DriverProfileState,
+  career: PlayerCareerState,
+  ownedCarsCount: number,
+  maxedCarsCount: number
+): {
+  totalClaimedTiers: number; // 0..40
+  totalTiers: number; // 40
+  progressPct: number; // 0..100
+  claimableCount: number;
+} {
+  let totalClaimedTiers = 0;
+  let claimableCount = 0;
+  const claimedTiersMap = profile.claimedTiers || {};
+
+  for (const card of MASTER_ACHIEVEMENT_CARDS) {
+    const claimed = Math.min(4, Math.max(0, Number(claimedTiersMap[card.id]) || 0));
+    totalClaimedTiers += claimed;
+    const prog = getMasterAchievementProgress(card, profile, career, ownedCarsCount, maxedCarsCount);
+    if (prog.isClaimable) {
+      claimableCount += 1;
+    }
   }
+
+  const progressPct = Math.min(100, Math.round((totalClaimedTiers / 40) * 100));
+  return {
+    totalClaimedTiers,
+    totalTiers: 40,
+    progressPct,
+    claimableCount,
+  };
 }
 
 export function getNextUnlockableProgress(
@@ -1969,34 +2059,12 @@ export function getNextUnlockableProgress(
   ownedCarsCount: number,
   maxedCarsCount: number
 ): { progressPct: number; claimableCount: number; completedCount: number } {
-  let claimableCount = 0;
-  let bestUnclaimedRatio = 0;
-  const claimedSet = new Set(profile.claimedAchievementIds);
-
-  for (const ach of ACHIEVEMENTS_LIST) {
-    const val = getAchievementProgressValue(ach, profile, career, ownedCarsCount, maxedCarsCount);
-    const ratio = Math.min(1, Math.max(0, val / Math.max(0.001, ach.target)));
-    if (!claimedSet.has(ach.id)) {
-      if (val >= ach.target) {
-        claimableCount += 1;
-      }
-      if (ratio > bestUnclaimedRatio) {
-        bestUnclaimedRatio = ratio;
-      }
-    }
-  }
-
-  const allClaimed = claimedSet.size >= ACHIEVEMENTS_LIST.length;
-  const progressPct = allClaimed
-    ? 100
-    : claimableCount > 0
-      ? 100
-      : Math.round(bestUnclaimedRatio * 100);
-
+  const sum = getMasterAchievementSummary(profile, career, ownedCarsCount, maxedCarsCount);
   return {
-    progressPct,
-    claimableCount,
-    completedCount: claimedSet.size,
+    progressPct: sum.progressPct,
+    claimableCount: sum.claimableCount,
+    completedCount: sum.totalClaimedTiers,
   };
 }
+
 

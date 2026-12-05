@@ -146,4 +146,14 @@ export default defineConfig({
     host: '0.0.0.0',
     proxy: gstaticModelsProxy,
   },
+  build: {
+    rollupOptions: {
+      onwarn(warning, warn) {
+        if (warning.code === 'MODULE_LEVEL_DIRECTIVE' && warning.message.includes('"use client"')) {
+          return;
+        }
+        warn(warning);
+      },
+    },
+  },
 });
