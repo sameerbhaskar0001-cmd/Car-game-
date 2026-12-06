@@ -824,6 +824,7 @@ export interface OverheadTagScreenItem {
   xPx: number;
   yPx: number;
   visible: boolean;
+  opacity?: number;
   distMeters: number;
 }
 
@@ -956,12 +957,16 @@ export interface RaceTelemetry {
   boostActive: number;
   shockwaveActive?: boolean;
   slipstreamActive?: boolean;
+  nearMissActive?: boolean;
+  nearMissCount?: number;
   autoGas?: boolean;
   weather?: WeatherMode;
   season?: SeasonMode;
   timeOfDay?: TimeOfDayMode;
   actionBanner?: string | null;
   actionBannerColor?: string;
+  stuntCalloutText?: string | null;
+  stuntCalloutType?: 'flatspin' | 'barrel' | null;
   isDrifting: boolean;
   driftCharge?: number;
   driftBoostTier?: number;

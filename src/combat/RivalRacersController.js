@@ -115,6 +115,14 @@ export function createRivalRacersController(splineData, scene) {
       s1.racing_line_speed_factor || 1.0,
       alpha
     );
+    out.hasDirtShoulder =
+      !s0.is_drift_glb &&
+      !s0.isTunnel &&
+      (s0.viaductFactor || 0) < 0.05 &&
+      (s0.bridgeValleyFactor || 0) < 0.05 &&
+      s0.landmarkZone !== 'tunnel' &&
+      s0.landmarkZone !== 'viaduct' &&
+      s0.landmarkZone !== 'bridge';
     return out;
   }
 
@@ -779,17 +787,25 @@ export function createRivalRacersController(splineData, scene) {
       // Keep rival strictly grounded on the asphalt (only ramps set hopHeight > 0; collisions NEVER launch cars into the air)
       if (rival.hopHeight > 0 || rival.hopVel !== 0) {
         rival.hopHeight += rival.hopVel * dt;
-        rival.hopVel -= 0.185 * dt;
+        rival.hopVel -= 0.145 * dt;
+        if ((rival.stuntSpinTimer || 0) > 0) {
+          rival.stuntSpinTimer = Math.max(0.0, rival.stuntSpinTimer - dt);
+        }
         if (rival.hopHeight <= 0) {
           rival.hopHeight = 0;
           rival.hopVel = 0;
+          rival.stuntSpinTimer = 0;
         }
+      } else if ((rival.stuntSpinTimer || 0) > 0) {
+        rival.stuntSpinTimer = 0;
       }
 
       if (isRacing) {
         const currFrame = samplePoint(rival.s, _sampleFrame);
         const lookAheadFrame = samplePoint(rival.s + 0.032, _lookAheadFrame);
-        const safeHalfW = Math.max(0.0125, (currFrame.halfWidth || 0.03049) - 0.0042);
+        const safeHalfW = currFrame.hasDirtShoulder
+          ? Math.max(0.0125, (currFrame.halfWidth || 0.03049) - 0.0014)
+          : Math.max(0.0125, (currFrame.halfWidth || 0.03049) - 0.0042);
 
         // Balanced Smart AI Pacing: competitive pack racing without unfair rubber-band slingshots
         const isFinalLap = (playerState.lapCount || 1) >= 3 || (rival.lapCount || 1) >= 3;
@@ -1079,16 +1095,17 @@ export function createRivalRacersController(splineData, scene) {
         }
         rival.wasAheadOfPlayer = isAheadNow;
 
-        // 1. Aerodynamic Slipstream Draft (when tucked closely behind a rival at high speed — silent nitro trickle, zero banner clutter)
+        // 1. Aerodynamic Slipstream Draft (< 25m = 0.0847 world units directly behind a rival)
+        // Accelerates the player forward, activates streaming airflow lines, and trickles Nitro charge.
         if (
           signedDS < -0.0145 &&
-          signedDS > -0.068 &&
-          absDLat < 0.0052 &&
-          playerState.speed > 0.085 &&
+          signedDS > -0.085 &&
+          absDLat < 0.0068 &&
+          playerState.speed > 0.075 &&
           (rival.spinoutTimer || 0) <= 0
         ) {
-          playerState.slipstreamTimer = 0.25;
-          playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + dt * 0.28);
+          playerState.slipstreamTimer = 0.30;
+          playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + dt * 0.24);
         }
 
         // True 3D supercar physical bounding box in spline space (~14.2mm length x ~6.4mm width)
@@ -1096,20 +1113,36 @@ export function createRivalRacersController(splineData, scene) {
         const minDS = 0.0142;
         const minDLat = 0.0064;
 
-        // 1B. Close Near-Miss High-Speed Overtake Flyby Whoosh (`pass1`/`pass2` MP3 — silent nitro reward, zero screen text spam)!
+        // 1B. High-Speed NEAR MISS Nitro Bonus:
+        // Passing within < 3.2m (0.01084 world units beyond collision box) of an AI rival at >= 150 KMH
+        // without colliding (1.2s cooldown per rival) awards +0.5 Nitro segment (+0.125 charge),
+        // triggers a brief NEAR MISS HUD flash badge, and plays a crisp audio ping + flyby whoosh.
+        const nearMissMaxDS = minDS + 3.2 * 0.003388; // < 3.2m longitudinal gap
+        const nearMissMaxDLat = minDLat + 3.2 * 0.003388; // < 3.2m lateral gap
+        const playerSpeedKmh = Math.abs(playerState.speed || 0.0) * 240.0 * 3.6;
+        const noCollisionActive =
+          !(absDS < minDS && absDLat < minDLat) &&
+          (playerState.carImpactTimer || 0) <= 0 &&
+          (rival.bumpCooldown || 0) <= 0;
+
         if (
-          absDS < 0.0155 &&
+          absDS < nearMissMaxDS &&
           absDLat >= minDLat &&
-          absDLat < 0.0118 &&
+          absDLat < nearMissMaxDLat &&
           absDHop < 0.0045 &&
-          playerState.speed > 0.105 &&
+          playerSpeedKmh >= 150.0 &&
+          noCollisionActive &&
           (rival.nearMissCooldown || 0) <= 0 &&
           (rival.spinoutTimer || 0) <= 0
         ) {
-          rival.nearMissCooldown = 2.4;
-          playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + 0.09);
+          rival.nearMissCooldown = 1.2;
+          playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0.0) + 0.125); // +0.5 segment
+          playerState.nearMissFlashTimer = 1.15;
+          playerState.nearMissCount = (playerState.nearMissCount || 0) + 1;
           playerState.driftScore = Math.round((playerState.driftScore || 0) + 150);
-          if (audioSynth && audioSynth.playNearMissWhoosh) {
+          if (audioSynth && audioSynth.playNearMissPing) {
+            audioSynth.playNearMissPing(Math.sign(latDelta) || 1);
+          } else if (audioSynth && audioSynth.playNearMissWhoosh) {
             audioSynth.playNearMissWhoosh(Math.sign(latDelta) || 1);
           }
         }
@@ -1343,12 +1376,25 @@ export function createRivalRacersController(splineData, scene) {
       rival.roofWorldPos
         .copy(rival.position)
         .addScaledVector(_wbNormal, rival.roofLiftWorld || 0.0046);
+      const rHalfW = frame.halfWidth || 0.03049;
+      const rOnDirt =
+        Boolean(frame.hasDirtShoulder) &&
+        (rival.hopHeight || 0) <= 0.0006 &&
+        Math.abs(rival.lateralOffset || 0) >= rHalfW - 0.0032;
+      rival.onDirtShoulder = rOnDirt;
+      rival.dirtShoulderSide = rOnDirt ? (rival.lateralOffset >= 0 ? 1 : -1) : 0;
 
       rival.mesh.position.copy(rival.position);
 
       _rotMat.makeBasis(_left, _wbNormal, _wbTangent);
       _baseQuat.setFromRotationMatrix(_rotMat);
-      _yawQuat.setFromAxisAngle(_wbNormal, rival.headingYaw);
+      let rivalStuntYaw = 0.0;
+      if ((rival.stuntSpinTimer || 0) > 0.05 && (rival.hopHeight || 0) > 0.0008) {
+        const spinP = 1.0 - Math.min(1.0, Math.max(0.0, (rival.stuntSpinTimer - 0.08) / 0.56));
+        const easedP = spinP * spinP * (3.0 - 2.0 * spinP);
+        rivalStuntYaw = (rival.stuntSpinDir || 1) * easedP * Math.PI * 2.0;
+      }
+      _yawQuat.setFromAxisAngle(_wbNormal, rival.headingYaw + rivalStuntYaw);
       rival.mesh.quaternion.copy(_yawQuat.multiply(_baseQuat));
 
       if ((rival.spinoutTimer || 0) > 0) {

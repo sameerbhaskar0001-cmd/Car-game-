@@ -105,6 +105,7 @@ function buildSweepingElevationCircuitJson(cfg) {
     yScale = 0.72,
     xzSmoothPasses = 24,
     ySmoothPasses = 14,
+    viaductSpan = null,
   } = cfg;
 
   const ctrlVecs = controlPoints.map(
@@ -152,13 +153,42 @@ function buildSweepingElevationCircuitJson(cfg) {
     }
   }
 
-  // Smoothly level the Start/Finish straight corridor (around index 0) so all 6 grid slots sit flush on flat asphalt
+  // Smoothly level ONLY the Starting Grid slot corridor (from ~55m behind index 1 to ~22m ahead of index 1)
+  // so all 6 staggered grid slots sit flush on flat asphalt while Turn 1 can visibly curve, climb, or dip right ahead!
   const startBaseY = pts[0].y;
   for (let i = 0; i < N; i++) {
-    const distFromStart = Math.min(i, N - i);
-    if (distFromStart < 38) {
-      const fade = THREE.MathUtils.smoothstep(distFromStart, 16, 38);
+    const behindSteps = (1 - i + N) % N;
+    const aheadSteps = (i - 1 + N) % N;
+    if (behindSteps <= 26) {
+      const fade = THREE.MathUtils.smoothstep(behindSteps, 14, 26);
       pts[i].y = THREE.MathUtils.lerp(startBaseY, pts[i].y, fade);
+    } else if (aheadSteps <= 16) {
+      const fade = THREE.MathUtils.smoothstep(aheadSteps, 6, 16);
+      pts[i].y = THREE.MathUtils.lerp(startBaseY, pts[i].y, fade);
+    }
+  }
+
+  // Drivable Elevated Highway Viaduct (+6m to +9m continuous elevated highway deck with smooth approach ramps)
+  const viaductFactors = new Float32Array(N);
+  if (viaductSpan && viaductSpan.endFrac > viaductSpan.startFrac) {
+    const { startFrac, endFrac, rampFrac = 0.048, liftRawY = 12.2 } = viaductSpan;
+    for (let i = 0; i < N; i++) {
+      const u = i / N;
+      if (u >= startFrac && u <= endFrac) {
+        const upF = THREE.MathUtils.smoothstep(u, startFrac, startFrac + rampFrac);
+        const downF = 1.0 - THREE.MathUtils.smoothstep(u, endFrac - rampFrac, endFrac);
+        const f = Math.min(upF, downF);
+        viaductFactors[i] = f;
+        pts[i].y += liftRawY * f;
+      }
+    }
+    // Gentle 3-pass Y polish so ramp transitions have C2 smoothness with zero suspension jolt
+    for (let pass = 0; pass < 3; pass++) {
+      const nextY = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        nextY[i] = pts[(i - 1 + N) % N].y * 0.25 + pts[i].y * 0.5 + pts[(i + 1) % N].y * 0.25;
+      }
+      for (let i = 0; i < N; i++) pts[i].y = nextY[i];
     }
   }
 
@@ -185,7 +215,7 @@ function buildSweepingElevationCircuitJson(cfg) {
     rawBanks[i] = THREE.MathUtils.clamp(signedCurv * 24.0, -maxBankDeg, maxBankDeg);
   }
 
-  // Smooth banking and flatten around Start/Finish straight (indices near 0)
+  // Smooth banking and flatten around Start/Finish grid slots (indices immediately behind/at index 1)
   const banks = new Float32Array(rawBanks);
   for (let pass = 0; pass < 7; pass++) {
     const nextB = new Float32Array(N);
@@ -199,9 +229,13 @@ function buildSweepingElevationCircuitJson(cfg) {
   }
 
   for (let i = 0; i < N; i++) {
-    const distFromStart = Math.min(i, N - i);
-    if (distFromStart < 34) {
-      const fade = THREE.MathUtils.smoothstep(distFromStart, 12, 34);
+    const behindSteps = (1 - i + N) % N;
+    const aheadSteps = (i - 1 + N) % N;
+    if (behindSteps <= 24) {
+      const fade = THREE.MathUtils.smoothstep(behindSteps, 12, 24);
+      banks[i] *= fade;
+    } else if (aheadSteps <= 14) {
+      const fade = THREE.MathUtils.smoothstep(aheadSteps, 5, 14);
       banks[i] *= fade;
     }
   }
@@ -228,6 +262,7 @@ function buildSweepingElevationCircuitJson(cfg) {
       bank: Number(banks[i].toFixed(2)),
       dirX: Number(dirX.toFixed(5)),
       dirZ: Number(dirZ.toFixed(5)),
+      viaductFactor: Number(viaductFactors[i].toFixed(4)),
     };
 
     const absBank = Math.abs(banks[i]);
@@ -295,298 +330,309 @@ function buildSweepingElevationCircuitJson(cfg) {
     racingLine,
     checkpoints,
     grid,
+    viaductSpan,
   };
 }
 
-// 11 distinct, unique 18.0m wide procedural circuit shapes with smooth continuous Y-axis elevation
-// (plus 'drift-glb' custom 3D GLB Arena -> 12 curated circuits total, zero repeated oval layouts!)
+// 11 completely distinct 18.0m wide procedural circuit topologies:
+// - Every track starts at a unique world position (x, y, z) and compass heading (0..335 deg)
+// - Alternates Clockwise (CW) and Counter-Clockwise (CCW) circuit flow
+// - Every track includes 2–3 long, exhilarating high-speed straightaways (450m–650m each)
+//   so players can unleash full nitro boost and reach top speed before braking into sweeping corners!
 const SWEEPING_CIRCUIT_CONFIGS = {
-  // 02. Spring Sunset (Coast) — Amalfi Riviera Sweeping Cliff & Bay Kidney
+  // 02. Spring Sunset (Coast) — Amalfi Cliffside Grand Prix (CCW, Starts SW heading NE, 3 Long Coastal Boost Straights)
   'sr-spring-sunset': {
     surface: 'asphalt',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 19.5,
-    maxBankDeg: 7.0,
-    xzSmoothPasses: 26,
+    maxBankDeg: 7.2,
+    xzSmoothPasses: 8,
     yScale: 0.74,
     controlPoints: [
-      [620, 12, 0],
-      [620, 12, 260],
-      [570, 22, 520],
-      [330, 46, 680],
-      [20, 58, 560],
-      [-190, 36, 320],
-      [-520, 20, 360],
-      [-740, 10, 140],
-      [-690, 16, -160],
-      [-420, 38, -340],
-      [-70, 52, -560],
-      [360, 32, -620],
-      [605, 16, -420],
-      [620, 12, -210],
+      [-580, 16, -480], // Start Line (SW Overlook, heading NE +45 deg)
+      [-320, 16, -220], // Launch Straight Mid (collinear NE boost runway!)
+      [-60, 18, 40],    // Launch Straight End (~520m full-throttle NE straight!)
+      [-180, 32, 340],  // Turn 1-2: Sweeping Left uphill bay curve
+      [-560, 48, 520],  // NW High Cliff Overlook
+      [-220, 44, 660],  // North Headland Apex
+      [220, 38, 660],   // North Cliff Straight Mid (collinear Eastward boost runway)
+      [640, 34, 660],   // North Cliff Straight End (~580m high-speed coastal straight!)
+      [760, 46, 360],   // Far NE Panorama Turn
+      [560, 36, 40],    // East Ridge Sweeper
+      [680, 22, -320],  // SE Marina Hairpin Entry
+      [480, 14, -620],  // South Bay Exit
+      [40, 16, -620],   // South Coastal Straight Mid (collinear Westward boost runway)
+      [-420, 16, -620], // South Coastal Straight End (~600m full-boost shoreline straight!)
+      [-680, 16, -580], // SW Corner Entry onto Start Straight
     ],
   },
 
-  // 03. Spring Night (City) — Metro Technical S-Chicane Circuit
+  // 03. Spring Night (City) — Shibuya Cyber Wangan Triangle & Chicane (CW, Starts NW heading East, 3 Long Wangan Boost Straights)
   'sr-spring-night': {
     surface: 'neon',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 19.0,
     maxBankDeg: 6.8,
-    xzSmoothPasses: 24,
+    xzSmoothPasses: 8,
     yScale: 0.68,
     controlPoints: [
-      [660, 10, 0],
-      [660, 10, 290],
-      [580, 26, 560],
-      [280, 40, 660],
-      [60, 28, 490],
-      [-180, 18, 620],
-      [-480, 38, 560],
-      [-720, 26, 260],
-      [-680, 12, -120],
-      [-410, 18, -320],
-      [-120, 44, -580],
-      [320, 34, -640],
-      [640, 14, -440],
-      [660, 10, -220],
+      [-560, 12, 580],  // Start Line (NW Metro Plaza, heading East +X, Clockwise!)
+      [-120, 12, 580],  // North Wangan Straight Mid (collinear Eastward boost runway!)
+      [340, 16, 580],   // North Wangan Straight End (~620m full-nitro straight!)
+      [680, 32, 480],   // Turn 1: Fast Right-hand Neon Tower bend
+      [720, 26, 120],   // East Boulevard Sweeper
+      [460, 18, -120],  // Central Metro Chicane Left-Right
+      [680, 24, -380],  // SE Harbor Loop Entry
+      [540, 36, -660],  // SE Hairpin Apex
+      [120, 24, -520],  // South Diagonal Straight Start
+      [-260, 16, -380], // South Diagonal Straight Mid (collinear WNW boost runway!)
+      [-640, 18, -240], // South Diagonal Straight End (~560m high-speed straight!)
+      [-760, 28, 40],   // West Expressway Turn
+      [-720, 22, 340],  // West Northbound Straight (~360m boost chute)
+      [-680, 12, 580],  // NW Corner onto Start Straight
     ],
   },
 
-  // 04. Summer Day (Coast) — High-Speed Ocean Highway Tri-Oval Peninsula
+  // 04. Summer Day (Coast / Expressway) — Arrowhead Super-Speedway + Drivable Viaduct (CW, Starts NE heading SW, 3 Massive Highway Straights)
   'sr-summer-day': {
     surface: 'asphalt',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 18.5,
     maxBankDeg: 7.4,
-    xzSmoothPasses: 28,
+    xzSmoothPasses: 8,
     yScale: 0.72,
+    viaductSpan: { startFrac: 0.42, endFrac: 0.63, rampFrac: 0.048, liftRawY: 12.4 },
     controlPoints: [
-      [680, 10, 0],
-      [680, 10, 340],
-      [620, 20, 640],
-      [260, 44, 780],
-      [-140, 52, 520],
-      [-480, 26, 240],
-      [-780, 14, -60],
-      [-660, 10, -380],
-      [-260, 30, -560],
-      [220, 46, -660],
-      [590, 24, -540],
-      [680, 10, -260],
+      [580, 10, 540],   // Start Line (NE Expressway Terminal, heading SW, Clockwise!)
+      [300, 10, 260],   // Launch Straight Mid (collinear SW expressway runway!)
+      [20, 14, -20],    // Launch Straight End (~550m diagonal nitro straight!)
+      [-340, 34, 180],  // Turn 1: Sweeping Right-hand infield climb
+      [-680, 48, 360],  // NW High Bowl Crest
+      [-740, 32, 40],   // West Coastal Straight Start
+      [-680, 18, -280], // West Coastal Straight End (~420m downhill straight)
+      [-420, 12, -620], // Elevated Viaduct Span Start (SW Bay)
+      [60, 14, -640],   // Elevated Viaduct Span Center (collinear Eastward viaduct boost straight!)
+      [540, 18, -660],  // Elevated Viaduct Span Exit (~660m dead-straight elevated viaduct!)
+      [760, 28, -440],  // Sharp SE Arrowhead Hairpin
+      [740, 34, -40],   // East Return Straight Mid (collinear Northbound boost runway!)
+      [720, 24, 380],   // East Return Straight End (~580m northbound straight!)
+      [680, 10, 640],   // NE Turn onto Start Straight
     ],
   },
 
-  // 05. Summer Sunset (Coast) — Golden Headland L-Shape Cliffside Switchback
+  // 05. Summer Sunset (Coast) — Golden Headland Fast Boomerang (CCW, Starts North Crest heading West, 3 Long Sunset Straights)
   'sr-summer-sunset': {
     surface: 'asphalt',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 20.0,
     maxBankDeg: 7.5,
-    xzSmoothPasses: 22,
-    yScale: 0.78,
+    xzSmoothPasses: 8,
+    yScale: 0.76,
     controlPoints: [
-      [620, 12, 0],
-      [620, 12, 310],
-      [540, 36, 620],
-      [200, 62, 720],
-      [-90, 66, 540],
-      [-80, 42, 180],
-      [-320, 24, -20],
-      [-680, 14, -60],
-      [-760, 10, -340],
-      [-480, 22, -620],
-      [60, 40, -660],
-      [480, 24, -560],
-      [620, 12, -280],
+      [260, 46, 660],   // Start Line (High North Clifftop Crest, heading West -X!)
+      [-140, 46, 660],  // Clifftop Launch Straight Mid (collinear Westward boost runway!)
+      [-540, 42, 660],  // Clifftop Launch Straight End (~560m high-cliff nitro straight!)
+      [-760, 24, 440],  // Turn 1: Downhill Left-hand plunge toward bay
+      [-720, 14, 120],  // West Promenade Sweeper
+      [-360, 20, -20],  // Central Boomerang Infield Cut
+      [-660, 12, -320], // SW Peninsula Turn
+      [-580, 10, -640], // Far SW Lighthouse Hairpin
+      [-120, 18, -640], // South Coastal Straight Mid (collinear Eastward boost runway!)
+      [360, 28, -640],  // South Coastal Straight End (~640m shoreline nitro straight!)
+      [680, 48, -460],  // SE Cliff Ascent Hairpin
+      [640, 44, -80],   // East Ridge Straight Mid (collinear Northbound boost runway!)
+      [600, 46, 320],   // East Ridge Straight End (~540m clifftop straight!)
+      [520, 46, 660],   // NE Corner onto Start Straight
     ],
   },
 
-  // 06. Summer Night (City) — Midnight Twin-Straight Dog-Bone Expressway
+  // 06. Summer Night (City) — Midnight Highway Loop & Stadium Bowl (CCW, Starts SE Pier heading NW, 3 Long Midnight Boost Runs)
   'sr-summer-night': {
     surface: 'neon',
     width: 18.0,
     laps: 3,
-    lapTimeRacingLine: 18.2,
-    maxBankDeg: 6.8,
-    xzSmoothPasses: 24,
+    lapTimeRacingLine: 18.4,
+    maxBankDeg: 7.0,
+    xzSmoothPasses: 8,
     yScale: 0.66,
     controlPoints: [
-      [640, 10, 0],
-      [640, 10, 340],
-      [580, 26, 660],
-      [220, 40, 780],
-      [-180, 34, 720],
-      [-480, 16, 460],
-      [-340, 10, 100],
-      [-360, 14, -180],
-      [-580, 26, -480],
-      [-260, 44, -740],
-      [200, 36, -740],
-      [580, 18, -540],
-      [640, 10, -260],
+      [520, 10, -520],  // Start Line (SE Harbor Pier, heading NW -X/+Z!)
+      [620, 14, -140],  // Turn 1: Fast Right-hand transition onto East Expressway
+      [680, 26, 220],   // East Expressway Straight Mid (collinear Northbound boost runway!)
+      [720, 38, 580],   // East Expressway Straight End (~540m full-throttle neon straight!)
+      [420, 48, 740],   // NE Carousel Bend
+      [40, 36, 560],    // North Diagonal Straight Start
+      [-320, 24, 380],  // North Diagonal Straight Mid (collinear WSW boost runway!)
+      [-680, 26, 200],  // North Diagonal Straight End (~560m cross-city boost straight!)
+      [-760, 36, -160], // West Stadium Bowl Sweeper
+      [-620, 24, -560], // SW Industrial Hairpin
+      [-220, 14, -640], // South Harbor Straight Mid (collinear Eastward boost runway!)
+      [220, 12, -640],  // South Harbor Straight End (~580m dockside nitro straight!)
+      [620, 10, -620],  // SE Pier alignment behind Start Grid
     ],
   },
 
-  // 07. Autumn Day (Forest) — Hakone Mountain Touge Double-Hairpin Ridge
+  // 07. Autumn Day (Forest) — Hakone Fast Valley & Mountain Ridge Pass (CW, Starts South Valley heading East, 3 Long Forest Straights)
   'sr-autumn-day': {
     surface: 'asphalt',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 20.5,
     maxBankDeg: 7.8,
-    xzSmoothPasses: 20,
-    yScale: 0.70,
+    xzSmoothPasses: 8,
+    yScale: 0.72,
     controlPoints: [
-      [600, 12, 0],
-      [600, 12, 260],
-      [520, 34, 540],
-      [210, 60, 680],
-      [-60, 64, 480],
-      [-260, 40, 200],
-      [-580, 22, 340],
-      [-780, 14, 120],
-      [-660, 12, -200],
-      [-320, 38, -240],
-      [-160, 56, -560],
-      [240, 36, -640],
-      [560, 18, -460],
-      [600, 12, -220],
+      [-320, 12, -660], // Start Line (South Valley Cedar Gate, heading East +X, Clockwise!)
+      [80, 12, -660],   // Valley Launch Straight Mid (collinear Eastward boost runway!)
+      [480, 16, -660],  // Valley Launch Straight End (~560m cedar-lined nitro straight!)
+      [720, 34, -440],  // Turn 1: Uphill Left-hand mountain bend
+      [480, 48, -160],  // East Touge Switchback Left-Right
+      [720, 62, 160],   // East Cliff Ledge Climb
+      [620, 70, 560],   // NE Summit Hairpin
+      [220, 64, 660],   // High Ridge Straight Start
+      [-220, 56, 660],  // High Ridge Straight Mid (collinear Westward summit boost runway!)
+      [-620, 48, 660],  // High Ridge Straight End (~580m panoramic ridge straight!)
+      [-760, 34, 340],  // West Mountain Hairpin
+      [-700, 22, -60],  // West Descent Straight Mid (collinear Southbound boost runway!)
+      [-640, 14, -460], // West Descent Straight End (~550m fast downhill straight!)
+      [-520, 12, -660], // SW Valley Entry onto Start Straight
     ],
   },
 
-  // 08. Autumn Night (City) — Harbor Ring Technical 5-Corner Street Circuit
+  // 08. Autumn Night (City / Expressway) — Industrial Port Bay Loop + Elevated Viaduct (CCW, Starts West Port heading South, 3 Long Port Straights)
   'sr-autumn-night': {
     surface: 'neon',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 19.4,
     maxBankDeg: 7.0,
-    xzSmoothPasses: 16,
+    xzSmoothPasses: 8,
     yScale: 0.68,
+    viaductSpan: { startFrac: 0.42, endFrac: 0.63, rampFrac: 0.048, liftRawY: 12.2 },
     controlPoints: [
-      [650, 10, 0],
-      [650, 10, 300],
-      [480, 28, 600],
-      [80, 46, 700],
-      [-240, 34, 460],
-      [-620, 18, 440],
-      [-740, 10, 100],
-      [-540, 22, -260],
-      [-580, 34, -580],
-      [-160, 42, -680],
-      [280, 24, -460],
-      [580, 16, -480],
-      [650, 10, -220],
+      [-700, 10, 280],  // Start Line (West Port Container Terminal, heading South -Z!)
+      [-700, 10, -80],  // West Port Launch Straight Mid (collinear Southbound boost runway!)
+      [-700, 14, -440], // West Port Launch Straight End (~520m container-dock nitro straight!)
+      [-460, 28, -680], // SW Dockside Sweeper
+      [-60, 18, -620],  // South Harbor Straight Mid
+      [360, 14, -640],  // South Harbor Straight End (~560m fast harbor run!)
+      [680, 22, -460],  // Viaduct Approach Ramp (SE Harbor)
+      [720, 26, -40],   // Elevated Viaduct Span Mid (collinear Northbound viaduct boost straight!)
+      [720, 34, 420],   // Elevated Viaduct Span Exit (~620m straight elevated highway viaduct!)
+      [440, 44, 680],   // NE Overlook Turn
+      [40, 34, 520],    // North Infield Fast Chicane
+      [-360, 38, 680],  // NW Container Yard Corner
+      [-700, 10, 520],  // Straight alignment behind Start Grid
     ],
   },
 
-  // 09. Winter Dawn (Forest) — Alpine Crescent Summit Pass (High Climb & Fast Plunge)
+  // 09. Winter Dawn (Forest / Snow) — Alpine Glacier High-Speed Triangle Pass (CW, Starts East Summit heading NW, 3 Long Glacier Straights)
   'sr-winter-dawn': {
     surface: 'asphalt',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 20.2,
     maxBankDeg: 7.6,
-    xzSmoothPasses: 24,
-    yScale: 0.66,
+    xzSmoothPasses: 8,
+    yScale: 0.68,
     controlPoints: [
-      [640, 14, 0],
-      [640, 14, 280],
-      [520, 42, 580],
-      [140, 70, 760],
-      [-320, 66, 680],
-      [-680, 38, 400],
-      [-800, 16, 0],
-      [-640, 12, -380],
-      [-220, 24, -600],
-      [120, 40, -280],
-      [380, 28, -480],
-      [620, 16, -420],
-      [640, 14, -200],
+      [620, 56, 220],   // Start Line (High Eastern Glacier Summit, heading NW, Clockwise!)
+      [340, 56, 440],   // Summit Launch Straight Mid (collinear NW boost runway!)
+      [40, 58, 660],    // Summit Launch Straight End (~520m high-altitude nitro straight!)
+      [-380, 66, 720],  // North Glacier Peak Turn
+      [-680, 48, 460],  // NW Ice Ridge Entry
+      [-700, 32, 60],   // West Glacier Straight Mid (collinear Southbound boost runway!)
+      [-720, 16, -360], // West Glacier Straight End (~580m downhill glacier chute!)
+      [-560, 12, -660], // SW Valley Floor Hairpin
+      [-140, 20, -560], // South Basin S-Curve
+      [260, 16, -660],  // SE Gorge Corner
+      [640, 28, -460],  // East Climb Straight Start
+      [680, 42, -120],  // East Climb Straight Mid (collinear Northbound boost runway!)
+      [720, 56, 120],   // Straight alignment behind Start Grid
     ],
   },
 
-  // 10. Winter Day (Forest) — Glacier Valley Twin-Lobe Boomerang Circuit
+  // 10. Winter Day (Forest / Snow) — Glacier Valley Grand Loop (CCW, Starts Central Basin heading NE, 3 Long Snowfield Straights)
   'sr-winter-day': {
     surface: 'asphalt',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 20.4,
     maxBankDeg: 7.6,
-    xzSmoothPasses: 24,
-    yScale: 0.62,
+    xzSmoothPasses: 8,
+    yScale: 0.66,
     controlPoints: [
-      [610, 12, 0],
-      [610, 12, 280],
-      [460, 36, 580],
-      [80, 58, 680],
-      [-180, 36, 380],
-      [-480, 52, 520],
-      [-780, 66, 240],
-      [-640, 32, -80],
-      [-320, 14, -240],
-      [-440, 28, -560],
-      [-40, 46, -680],
-      [420, 28, -580],
-      [600, 14, -340],
-      [610, 12, -180],
+      [-280, 14, -280], // Start Line (Infield Glacier Basin, heading NE +X/+Z!)
+      [20, 14, 20],     // Basin Launch Straight Mid (collinear NE boost runway!)
+      [340, 22, 340],   // Basin Launch Straight End (~600m diagonal snowfield nitro straight!)
+      [660, 46, 580],   // NE High Ridge Hairpin
+      [260, 64, 720],   // North Crown Straight Start
+      [-200, 60, 720],  // North Crown Straight Mid (collinear Westward boost runway!)
+      [-620, 48, 700],  // North Crown Straight End (~610m high-ridge straight!)
+      [-760, 28, 340],  // NW Snowfield Sweeper
+      [-720, 16, -120], // West Ice Chute Straight
+      [-640, 12, -560], // SW Pine Gorge Turn
+      [-240, 14, -680], // South Valley Straight Mid
+      [220, 20, -660],  // South Valley Straight End (~580m frozen-lake straight!)
+      [440, 22, -440],  // SE Outer Loop Turn
+      [-420, 14, -420], // Straight alignment behind Start Grid
     ],
   },
 
-  // 11. Winter Sunset (Desert) — Frozen Mesa Wide Canyon Tri-Loop
+  // 11. Winter Sunset (Desert) — Red Canyon Mesa Speedway & Gorge (CW, Starts NW Mesa heading South, 3 Long Desert Boost Straights)
   'sr-winter-sunset': {
     surface: 'canyon',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 19.6,
-    maxBankDeg: 7.2,
-    xzSmoothPasses: 24,
-    yScale: 0.70,
+    maxBankDeg: 7.4,
+    xzSmoothPasses: 8,
+    yScale: 0.72,
     controlPoints: [
-      [670, 12, 0],
-      [670, 12, 320],
-      [600, 38, 640],
-      [240, 62, 740],
-      [-260, 58, 680],
-      [-680, 44, 480],
-      [-820, 24, 120],
-      [-580, 10, -140],
-      [-280, 10, -280],
-      [-140, 26, -620],
-      [260, 42, -720],
-      [590, 24, -520],
-      [670, 12, -260],
+      [-660, 42, 480],  // Start Line (NW Sandstone Mesa Overlook, heading South -Z, Clockwise!)
+      [-660, 40, 120],  // Mesa Launch Straight Mid (collinear Southbound boost runway!)
+      [-660, 26, -260], // Mesa Launch Straight End (~520m red-rock nitro straight!)
+      [-540, 16, -640], // SW Red Rock Hairpin
+      [-140, 24, -620], // South Canyon Straight Mid (collinear Eastward boost runway!)
+      [300, 22, -620],  // South Canyon Straight End (~580m canyon-floor boost straight!)
+      [680, 20, -480],  // Far SE Sandstone Corner
+      [720, 36, -60],   // East Canyon Wall Straight Mid (collinear Northbound boost runway!)
+      [700, 54, 380],   // East Canyon Wall Straight End (~600m mesa ascent straight!)
+      [480, 60, 680],   // NE High Mesa Summit Bend
+      [80, 44, 520],    // North Rim Fast S-Bend
+      [-300, 52, 680],  // North Rim West Crest
+      [-660, 42, 660],  // Straight alignment behind Start Grid
     ],
   },
 
-  // 12. Winter Night (City) — Arctic Midnight Horseshoe & Glowing S-Finale
+  // 12. Winter Night (City / Expressway) — Cyber Pentagon Expressway + Viaduct (CW, Starts SW heading North, 3 Long Cyber Straights)
   'sr-winter-night': {
     surface: 'neon',
     width: 18.0,
     laps: 3,
     lapTimeRacingLine: 18.8,
     maxBankDeg: 7.0,
-    xzSmoothPasses: 18,
+    xzSmoothPasses: 8,
     yScale: 0.70,
+    viaductSpan: { startFrac: 0.42, endFrac: 0.63, rampFrac: 0.048, liftRawY: 12.4 },
     controlPoints: [
-      [640, 10, 0],
-      [640, 10, 320],
-      [560, 36, 620],
-      [200, 50, 720],
-      [-280, 44, 680],
-      [-660, 24, 460],
-      [-740, 10, 80],
-      [-720, 10, -260],
-      [-440, 22, -560],
-      [-80, 38, -420],
-      [180, 28, -680],
-      [540, 16, -540],
-      [640, 10, -240],
+      [-660, 10, -420], // Start Line (SW Cyber Boulevard, heading North +Z, Clockwise!)
+      [-660, 14, -40],  // West Boulevard Launch Straight Mid (collinear Northbound boost runway!)
+      [-660, 28, 360],  // West Boulevard Launch Straight End (~550m full-nitro boulevard!)
+      [-440, 44, 680],  // NW Skyline Sweeper
+      [-20, 46, 680],   // North Penthouse Straight Mid
+      [380, 48, 680],   // North Penthouse Straight End (~560m skyline boost run into viaduct!)
+      [700, 36, 460],   // Elevated Viaduct Span NE
+      [720, 24, 20],    // Elevated Viaduct Span East Mid (collinear Southbound viaduct boost straight!)
+      [680, 16, -440],  // Viaduct Exit SE (~620m elevated expressway run!)
+      [340, 22, -680],  // South Pentagon Corner
+      [-60, 16, -540],  // South-Central Fast Chicane
+      [-420, 12, -680], // SW Approach Turn
+      [-660, 10, -600], // Straight alignment behind Start Grid
     ],
   },
 };
@@ -780,25 +826,25 @@ const BOOST_PAD_CONFIGS_BY_MAP = {
 
 const JUMP_RAMP_CONFIGS_BY_MAP = {
   coast: [
-    { sFrac: 0.34, latOffset: 0.0 },
-    { sFrac: 0.71, latOffset: 0.0 },
+    { sFrac: 0.22, type: 'flat_spin', side: -1 },
+    { sFrac: 0.68, type: 'barrel_roll', side: 1 },
   ],
   city: [
-    { sFrac: 0.34, latOffset: 0.0 },
-    { sFrac: 0.71, latOffset: 0.0 },
+    { sFrac: 0.20, type: 'flat_spin', side: 1 },
+    { sFrac: 0.66, type: 'barrel_roll', side: -1 },
   ],
   canyon: [
-    { sFrac: 0.34, latOffset: 0.0 },
-    { sFrac: 0.71, latOffset: 0.0 },
+    { sFrac: 0.24, type: 'flat_spin', side: -1 },
+    { sFrac: 0.70, type: 'barrel_roll', side: 1 },
   ],
   drift: [],
   desert: [
-    { sFrac: 0.34, latOffset: 0.0 },
-    { sFrac: 0.71, latOffset: 0.0 },
+    { sFrac: 0.22, type: 'flat_spin', side: 1 },
+    { sFrac: 0.68, type: 'barrel_roll', side: -1 },
   ],
   forest: [
-    { sFrac: 0.34, latOffset: 0.0 },
-    { sFrac: 0.71, latOffset: 0.0 },
+    { sFrac: 0.24, type: 'flat_spin', side: -1 },
+    { sFrac: 0.70, type: 'barrel_roll', side: 1 },
   ],
 };
 
@@ -1056,7 +1102,8 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       racing_line_offset_m: Number(sampleRacingOffsets[i].toFixed(5)),
       racing_line_speed_mps: Number(sampleRacingSpeeds[i].toFixed(2)),
       racing_line_speed_factor: Number(sampleRacingFactors[i].toFixed(4)),
-      isBridge: pos.y > BASE_GROUND_Y + 0.012,
+      viaductFactor: Number((centerLine[i]?.viaductFactor || 0).toFixed(4)),
+      isBridge: (centerLine[i]?.viaductFactor || 0) > 0.15 || pos.y > BASE_GROUND_Y + 0.012,
       isTunnel: false,
     };
   }
@@ -1191,6 +1238,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
     sectors: SECTOR_NAMES_BY_MAP[mapId] || SECTOR_NAMES_BY_MAP.coast,
     boostPadConfigs: BOOST_PAD_CONFIGS_BY_MAP[mapId] || BOOST_PAD_CONFIGS_BY_MAP.coast,
     jumpRampConfigs: JUMP_RAMP_CONFIGS_BY_MAP[mapId] || JUMP_RAMP_CONFIGS_BY_MAP.coast,
+    viaductSpan: json.viaductSpan || null,
     samples,
   };
 }

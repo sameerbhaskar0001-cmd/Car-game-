@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BASE_GROUND_Y } from './WorldTrackRegistry.js';
 import { buildCornerWarningChevrons } from './CornerChevronBuilder.js';
 import { buildTrackLandmarks } from './TrackLandmarkBuilder.js';
+import { tagSplineLandmarkZones } from './TrackLandmarkAssemblies.js';
+import { buildRoadsideVillageHouses } from './VillageHousesBuilder.js';
 
 /**
  * SlowRoads-Style Procedural Rolling Hills & Wide Sweeping Racing World Builder (Step 1 Overhaul).
@@ -441,6 +443,92 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
 }
 
 /**
+ * Generates a realistic 1.5m textured brown dirt & crushed gravel shoulder strip texture
+ * (u = 0 at asphalt edge -> u = 1 at outer guardrail/verge edge) with sandy-brown base,
+ * fine gravel pebbles, subtle shoulder tire ruts, and natural edge transitions.
+ */
+function createDirtGravelShoulderTexture(isDesert = false) {
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  // 1. Warm earthy brown / sandy desert-terracotta gravel base
+  const baseGrad = ctx.createLinearGradient(0, 0, w, 0);
+  if (isDesert) {
+    baseGrad.addColorStop(0.0, '#7c5035');
+    baseGrad.addColorStop(0.22, '#9e6742');
+    baseGrad.addColorStop(0.76, '#925d3a');
+    baseGrad.addColorStop(1.0, '#6e462d');
+  } else {
+    baseGrad.addColorStop(0.0, '#5a4736');
+    baseGrad.addColorStop(0.18, '#876948');
+    baseGrad.addColorStop(0.72, '#7d6041');
+    baseGrad.addColorStop(1.0, '#594633');
+  }
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Per-pixel organic soil & fine sand grain
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  let rng = isDesert ? 77119933 : 51928374;
+  for (let i = 0; i < d.length; i += 4) {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    const g1 = ((rng >>> 24) / 255 - 0.5) * 26;
+    const g2 = (((rng >>> 16) & 0xff) / 255 - 0.5) * 14;
+    d[i + 0] = Math.max(28, Math.min(245, d[i + 0] + g1 + g2 * 0.5));
+    d[i + 1] = Math.max(22, Math.min(230, d[i + 1] + g1 * 0.88 + g2 * 0.4));
+    d[i + 2] = Math.max(16, Math.min(210, d[i + 2] + g1 * 0.72 + g2 * 0.3));
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // 3. Longitudinal dirt-shoulder tire tracks where cars drift wide onto the verge
+  const rutGrad = ctx.createLinearGradient(w * 0.16, 0, w * 0.58, 0);
+  rutGrad.addColorStop(0.0, 'rgba(42, 30, 18, 0.0)');
+  rutGrad.addColorStop(0.45, 'rgba(42, 30, 18, 0.28)');
+  rutGrad.addColorStop(1.0, 'rgba(42, 30, 18, 0.0)');
+  ctx.fillStyle = rutGrad;
+  ctx.fillRect(w * 0.16, 0, w * 0.42, h);
+
+  // 4. Crisp scattered gravel pebbles & small light/dark stones
+  for (let p = 0; p < 520; p++) {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    const px = ((rng >>> 16) / 65535) * w;
+    const py = ((rng & 0xffff) / 65535) * h;
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    const rad = 1.0 + ((rng >>> 24) / 255) * 2.6;
+    const bright = (rng & 1) === 0;
+    ctx.fillStyle = bright
+      ? isDesert
+        ? 'rgba(218, 174, 132, 0.46)'
+        : 'rgba(196, 174, 142, 0.44)'
+      : 'rgba(54, 40, 26, 0.46)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, rad, rad * 0.75, (rng & 7) * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 5. Subtle weathered asphalt-to-gravel transition seam on inner edge (u -> 0)
+  const seam = ctx.createLinearGradient(0, 0, w * 0.10, 0);
+  seam.addColorStop(0.0, 'rgba(32, 30, 28, 0.62)');
+  seam.addColorStop(1.0, 'rgba(32, 30, 28, 0.0)');
+  ctx.fillStyle = seam;
+  ctx.fillRect(0, 0, w * 0.10, h);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 16;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
  * Generates a high-contrast Red-White FIA racing apex kerb texture for high-curvature corner shoulders.
  */
 function createApexKerbTexture(isNeonHighway = false) {
@@ -760,6 +848,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const N = samples.length;
   const activeTrackId = String(splineData?.trackId || '');
 
+  // Pre-tag all landmark exclusion zones ('startGrid', 'viaduct', 'tunnel', 'skybridge', 'bridge', 'overpass')
+  // on splineData and samples[i].landmarkZone before any roadside props or vegetation are placed.
+  tagSplineLandmarkZones(splineData, { trackId: activeTrackId, mapId: safeMapId });
+
   const mapDefault = getDefaultEnvironmentForMap(safeMapId, activeTrackId);
   let currentSeason = normalizeSeasonMode(initialEnv?.season || mapDefault.season);
   let currentTimeOfDay = normalizeTimeOfDayMode(initialEnv?.timeOfDay || mapDefault.timeOfDay);
@@ -849,6 +941,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     roadY: BASE_GROUND_Y,
     signedLat: 0,
     bankY: 0,
+    viaductFactor: 0,
+    bridgeValleyFactor: 0,
+    tunnelRidgeFactor: 0,
+    landmarkZone: null,
   };
 
   function queryNearestRoad(x, z, out = _roadQueryOut) {
@@ -861,6 +957,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     let bestRoadY = BASE_GROUND_Y;
     let bestSignedLat = 0;
     let bestBankY = 0;
+    let bestViaduct = 0;
+    let bestBridgeValley = 0;
+    let bestTunnelRidge = 0;
+    let bestLandmarkZone = null;
 
     if (bucket && bucket.length > 0) {
       for (let b = 0; b < bucket.length; b++) {
@@ -887,6 +987,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           bestDistSq = dSq;
           bestHalfW = (s0.half_width_m || 0.0305) * (1.0 - t) + (s1.half_width_m || 0.0305) * t;
           bestRoadY = s0.position[1] * (1.0 - t) + s1.position[1] * t;
+          bestViaduct = (s0.viaductFactor || 0) * (1.0 - t) + (s1.viaductFactor || 0) * t;
+          bestBridgeValley = (s0.bridgeValleyFactor || 0) * (1.0 - t) + (s1.bridgeValleyFactor || 0) * t;
+          bestTunnelRidge = (s0.tunnelRidgeFactor || 0) * (1.0 - t) + (s1.tunnelRidgeFactor || 0) * t;
+          bestLandmarkZone = s0.landmarkZone || s1.landmarkZone || null;
           const rx = s0.right[0] * (1.0 - t) + s1.right[0] * t;
           const ry = s0.right[1] * (1.0 - t) + s1.right[1] * t;
           const rz = s0.right[2] * (1.0 - t) + s1.right[2] * t;
@@ -906,6 +1010,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           bestDistSq = dSq;
           bestHalfW = s0.half_width_m || 0.0305;
           bestRoadY = s0.position[1];
+          bestViaduct = s0.viaductFactor || 0;
+          bestBridgeValley = s0.bridgeValleyFactor || 0;
+          bestTunnelRidge = s0.tunnelRidgeFactor || 0;
+          bestLandmarkZone = s0.landmarkZone || null;
           bestSignedLat = dx * s0.right[0] + dz * s0.right[2];
           bestBankY = bestSignedLat * s0.right[1];
         }
@@ -917,6 +1025,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     out.roadY = bestRoadY;
     out.signedLat = bestSignedLat;
     out.bankY = bestBankY;
+    out.viaductFactor = bestViaduct;
+    out.bridgeValleyFactor = bestBridgeValley;
+    out.tunnelRidgeFactor = bestTunnelRidge;
+    out.landmarkZone = bestLandmarkZone;
     return out;
   }
 
@@ -963,14 +1075,20 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   function sampleTerrainGridY(x, z, qOut = null) {
     const q = queryNearestRoad(x, z, qOut || _roadQueryOut);
     const edgeDist = q.dist - q.halfW;
-    const roadSurfaceY = q.roadY + q.bankY;
+    const valleyDrop = (q.viaductFactor || 0) * 0.032 + (q.bridgeValleyFactor || 0) * 0.025;
+    const tunnelLift =
+      (q.tunnelRidgeFactor || 0) *
+      0.026 *
+      smoothstepJS(0.016, 0.055, edgeDist) *
+      (1.0 - smoothstepJS(0.11, 0.24, edgeDist));
+    const roadSurfaceY = q.roadY + q.bankY - valleyDrop;
 
     // HARD ANTI-CLIPPING TRENCH:
     // Any terrain grid vertex within 0.044 world units of the asphalt edge
     // is strictly buried 0.018 units underneath the spline-extruded embankment ribbon!
     const TRENCH_OUT = 0.044;
     const BLEND_OUT = 0.105;
-    const rawHill = sampleNaturalHillY(x, z, q.roadY);
+    const rawHill = sampleNaturalHillY(x, z, q.roadY - valleyDrop) + tunnelLift;
 
     if (edgeDist <= TRENCH_OUT) {
       return roadSurfaceY - 0.018;
@@ -992,8 +1110,14 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   function sampleVisibleGroundY(x, z, qOut = null) {
     const q = queryNearestRoad(x, z, qOut || _roadQueryOut);
     const edgeDist = q.dist - q.halfW;
-    const roadSurfaceY = q.roadY + q.bankY;
-    const rawHill = sampleNaturalHillY(x, z, q.roadY);
+    const valleyDrop = (q.viaductFactor || 0) * 0.032 + (q.bridgeValleyFactor || 0) * 0.025;
+    const tunnelLift =
+      (q.tunnelRidgeFactor || 0) *
+      0.026 *
+      smoothstepJS(0.016, 0.055, edgeDist) *
+      (1.0 - smoothstepJS(0.11, 0.24, edgeDist));
+    const roadSurfaceY = q.roadY + q.bankY - valleyDrop;
+    const rawHill = sampleNaturalHillY(x, z, q.roadY - valleyDrop) + tunnelLift;
     if (edgeDist <= 0.112) {
       const embBlend = smoothstepJS(0.012, 0.095, edgeDist);
       return roadSurfaceY - 0.0005 + (rawHill - (roadSurfaceY - 0.0005)) * embBlend;
@@ -1332,28 +1456,36 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         let vy;
         let vz;
 
+        const vDrop = (s.viaductFactor || 0) * 0.032 + (s.bridgeValleyFactor || 0) * 0.025;
         if (c <= 1) {
           // Inner verge stations follow exact banked road frame cleanly below asphalt edge
+          // (and drop smoothly down to valley floor along elevated highway viaduct & suspension bridge spans!)
           const lat = side * (hw + off);
           vx = px + rx * lat + nx * embDips[c];
-          vy = py + ry * lat + ny * embDips[c];
+          vy = py + ry * lat + ny * embDips[c] - vDrop;
           vz = pz + rz * lat + nz * embDips[c];
         } else {
           vx = edgeX + hRx * off;
           vz = edgeZ + hRz * off;
-          const naturalY = sampleNaturalHillY(vx, vz, py);
-          const anchorY = edgeY - 0.00055;
+          const tLift =
+            (s.tunnelRidgeFactor || 0) *
+            0.026 *
+            smoothstepJS(0.014, 0.055, off) *
+            (1.0 - smoothstepJS(0.11, 0.24, off));
+          const naturalY = sampleNaturalHillY(vx, vz, py - vDrop) + tLift;
+          const anchorY = edgeY - 0.00055 - vDrop;
           let blendedY = anchorY + (naturalY - anchorY) * embBlends[c] + embDips[c];
 
           // Gentle inner-slope clamp so immediate shoulder rolls smoothly out from the verge
-          if (c === 2) {
-            blendedY = Math.min(blendedY, edgeY + 0.0032);
+          if (c === 2 && (s.tunnelRidgeFactor || 0) < 0.05) {
+            blendedY = Math.min(blendedY, edgeY - vDrop + 0.0032);
           }
 
           // Cross-track safety clamp: if another road segment is nearby, keep embankment strictly underneath it
           const qSafe = queryNearestRoad(vx, vz, qLocal);
           if (qSafe.dist < qSafe.halfW + 0.018) {
-            blendedY = Math.min(blendedY, qSafe.roadY + qSafe.bankY - 0.006);
+            const safeDrop = (qSafe.viaductFactor || 0) * 0.032 + (qSafe.bridgeValleyFactor || 0) * 0.025;
+            blendedY = Math.min(blendedY, qSafe.roadY + qSafe.bankY - 0.006 - safeDrop);
           }
           vy = blendedY;
         }
@@ -1548,6 +1680,154 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   roadMesh.castShadow = false;
   roadMesh.renderOrder = 2;
   rootGroup.add(roadMesh);
+
+  // -------------------------------------------------------------------------
+  // 5B. 1.5m TEXTURED BROWN DIRT / GRAVEL ROADSIDE SHOULDERS (BOTH OUTER EDGES)
+  //     Sits strictly between the 18.0m asphalt edge and the outer guardrails
+  //     (0.0052 world units = ~1.53m width) on all open non-bridge/non-tunnel spans.
+  // -------------------------------------------------------------------------
+  {
+    const dirtPos = [];
+    const dirtNorm = [];
+    const dirtUv = [];
+    const dirtIndices = [];
+    let dirtVertOffset = 0;
+
+    // 4 cross-profile stations from asphalt outer bevel -> 1.5m flat gravel shoulder -> outer verge lip
+    const dOffsets = [-0.00025, 0.0014, 0.00515, 0.0060];
+    const dLifts = [-0.00018, -0.00012, -0.00020, -0.00072];
+    const dUs = [0.0, 0.25, 0.90, 1.0];
+    const D_COLS = dOffsets.length;
+    const dirtVTile = 0.024;
+
+    const sampleHasDirtShoulder = (s) =>
+      !s.isTunnel &&
+      s.landmarkZone !== 'tunnel' &&
+      s.landmarkZone !== 'viaduct' &&
+      s.landmarkZone !== 'bridge' &&
+      (s.viaductFactor || 0) <= 0.04 &&
+      (s.bridgeValleyFactor || 0) <= 0.04;
+
+    // Precompute cumulative distance for crisp continuous gravel UV tiling
+    const cumDist = new Float32Array(N + 1);
+    for (let i = 1; i <= N; i++) {
+      const sPrev = samples[(i - 1) % N];
+      const sCur = samples[i % N];
+      cumDist[i] =
+        cumDist[i - 1] +
+        Math.hypot(
+          sCur.position[0] - sPrev.position[0],
+          sCur.position[1] - sPrev.position[1],
+          sCur.position[2] - sPrev.position[2]
+        );
+    }
+
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < N; i++) {
+        const s0 = samples[i];
+        const s1 = samples[(i + 1) % N];
+        if (!sampleHasDirtShoulder(s0) || !sampleHasDirtShoulder(s1)) continue;
+
+        const hw0 = s0.half_width_m || 0.0305;
+        const hw1 = s1.half_width_m || 0.0305;
+        const v0 = cumDist[i] / dirtVTile;
+        const v1 = cumDist[i + 1] / dirtVTile;
+
+        for (let c = 0; c < D_COLS; c++) {
+          const lat0 = side * (hw0 + dOffsets[c]);
+          dirtPos.push(
+            s0.position[0] + s0.right[0] * lat0 + s0.normal[0] * dLifts[c],
+            s0.position[1] + s0.right[1] * lat0 + s0.normal[1] * dLifts[c],
+            s0.position[2] + s0.right[2] * lat0 + s0.normal[2] * dLifts[c]
+          );
+          dirtNorm.push(s0.normal[0], s0.normal[1], s0.normal[2]);
+          dirtUv.push(dUs[c], v0);
+        }
+        for (let c = 0; c < D_COLS; c++) {
+          const lat1 = side * (hw1 + dOffsets[c]);
+          dirtPos.push(
+            s1.position[0] + s1.right[0] * lat1 + s1.normal[0] * dLifts[c],
+            s1.position[1] + s1.right[1] * lat1 + s1.normal[1] * dLifts[c],
+            s1.position[2] + s1.right[2] * lat1 + s1.normal[2] * dLifts[c]
+          );
+          dirtNorm.push(s1.normal[0], s1.normal[1], s1.normal[2]);
+          dirtUv.push(dUs[c], v1);
+        }
+
+        for (let c = 0; c < D_COLS - 1; c++) {
+          const a = dirtVertOffset + c;
+          const b = a + 1;
+          const d = dirtVertOffset + D_COLS + c;
+          const e = d + 1;
+          if (side === 1) {
+            dirtIndices.push(a, b, d, b, e, d);
+          } else {
+            dirtIndices.push(a, d, b, b, d, e);
+          }
+        }
+        dirtVertOffset += D_COLS * 2;
+      }
+    }
+
+    if (dirtIndices.length > 0) {
+      const dirtGeo = trackGeo(new THREE.BufferGeometry());
+      dirtGeo.setAttribute('position', new THREE.Float32BufferAttribute(dirtPos, 3));
+      dirtGeo.setAttribute('normal', new THREE.Float32BufferAttribute(dirtNorm, 3));
+      dirtGeo.setAttribute('uv', new THREE.Float32BufferAttribute(dirtUv, 2));
+      dirtGeo.setIndex(dirtIndices);
+      dirtGeo.computeBoundingSphere();
+
+      const dirtTex = trackTex(createDirtGravelShoulderTexture(safeMapId === 'desert'));
+      const dirtMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: dirtTex,
+          roughness: 0.92,
+          metalness: 0.02,
+          envMapIntensity: 0.34,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      dirtMat.customProgramCacheKey = () => 'slowroads-dirt-shoulder-v1';
+      dirtMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uSnowMix = terrainUniforms.uSnowMix;
+        shader.uniforms.uWetness = terrainUniforms.uWetness;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec2 vDirtUv;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirtUv = uv;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform float uSnowMix;
+            uniform float uWetness;
+            varying vec2 vDirtUv;`
+          )
+          .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+            if (uSnowMix > 0.01) {
+              float snowEdge = smoothstep(0.12, 0.95, vDirtUv.x) * uSnowMix * 0.72;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.93), snowEdge);
+            }
+            diffuseColor.rgb *= (1.0 - uWetness * 0.28);`
+          )
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>
+            roughnessFactor = mix(roughnessFactor, 0.42, uWetness * 0.65);`
+          );
+      };
+
+      const dirtMesh = new THREE.Mesh(dirtGeo, dirtMat);
+      dirtMesh.name = 'SlowRoadsDirtShoulders';
+      dirtMesh.receiveShadow = true;
+      dirtMesh.castShadow = false;
+      dirtMesh.renderOrder = 2;
+      rootGroup.add(dirtMesh);
+    }
+  }
 
   // Red-White Painted Racing Kerbs (FIA Apex Rumble Curbs) on the 2-3 wide cinematic drift corners per lap
   const kerbPos = [];
@@ -1752,6 +2032,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const viaductSamples = [];
   for (let i = 0; i < N; i += 8) {
     const s = samples[i];
+    if ((s.viaductFactor || 0) > 0.04 || (s.bridgeValleyFactor || 0) > 0.04 || s.landmarkZone === 'bridge') continue; // Dedicated Viaduct & H-Tower Suspension Bridge build custom piers & deck!
     const groundUnder = sampleNaturalHillY(s.position[0], s.position[2], BASE_GROUND_Y);
     const clearanceAboveGround = s.position[1] - groundUnder;
     if (s.position[1] > BASE_GROUND_Y + 0.022 && clearanceAboveGround > 0.016) {
@@ -1823,68 +2104,94 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     rootGroup.add(vColsInst, vCapsInst);
   }
 
-  // Roadside Variety 3A: Realistic Angled LED Highway Streetlamps
-  //   - Tapered base pedestal + cylindrical mast + diagonal gusset + curved/angled outreach arm
-  //   - Dark sleek die-cast aluminum cobra-head LED fixture housing (NEVER a crude white box!)
-  //   - Recessed emissive LED lens strip underneath the angled hood
-  //   - Subtle warm/cool downward volumetric light cone glow on Dusk/Sunset, Dawn & Night tracks
-  //     (zero heavy PointLights -> 60-120 FPS rock-solid!)
+  // Roadside Variety 3A: Realistic Sculpted Curved Davit-Arm LED Highway Streetlamps (ZERO BoxGeometry!)
+  //   - Octagonal concrete foundation pedestal + tapered cylindrical steel mast
+  //   - Smooth continuous CatmullRomCurve3 TubeGeometry curved Davit outreach arm + curved support gusset
+  //   - Sculpted aerodynamic rounded cobra-head luminaire hood (tapered elliptical cylinder + aerodynamic nose/tail fairings)
+  //   - Contoured recessed twin-tube LED optical array + warm/cool volumetric light cone glow
   let lampMat = null;
   let lampConeInst = null;
   let lampConeMat = null;
   {
     const poleParts = [];
-    // 1. Octagonal concrete/steel foundation collar + tapered lower & upper pole mast
-    const baseCollar = new THREE.CylinderGeometry(0.00072, 0.00088, 0.0032, 8);
-    baseCollar.translate(0, 0.0016, 0);
+    // 1. Octagonal concrete/steel foundation pedestal + bolted flange ring + tapered steel mast
+    const baseCollar = new THREE.CylinderGeometry(0.00068, 0.00092, 0.0030, 8);
+    baseCollar.translate(0, 0.0015, 0);
     poleParts.push(baseCollar);
 
-    const mast = new THREE.CylinderGeometry(0.00038, 0.00062, 0.0195, 8);
-    mast.translate(0, 0.0112, 0);
+    const flangeRing = new THREE.CylinderGeometry(0.00078, 0.00078, 0.00045, 10);
+    flangeRing.translate(0, 0.0031, 0);
+    poleParts.push(flangeRing);
+
+    const mast = new THREE.CylinderGeometry(0.00034, 0.00060, 0.0172, 10);
+    mast.translate(0, 0.0116, 0);
     poleParts.push(mast);
 
-    // 2. Diagonal structural gusset strut under the curved Davit arm
-    const gusset = new THREE.CylinderGeometry(0.00020, 0.00024, 0.0034, 6);
-    gusset.rotateZ(-0.62);
-    gusset.translate(0.0010, 0.0192, 0);
-    poleParts.push(gusset);
+    // 2. Smooth continuous curved Davit outreach arm (TubeGeometry along a 5-point CatmullRomCurve3)
+    const davitCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.0, 0.0196, 0.0),
+      new THREE.Vector3(0.0005, 0.0214, 0.0),
+      new THREE.Vector3(0.0022, 0.0229, 0.0),
+      new THREE.Vector3(0.0046, 0.0236, 0.0),
+      new THREE.Vector3(0.0068, 0.0238, 0.0),
+    ]);
+    const davitArmGeo = new THREE.TubeGeometry(davitCurve, 14, 0.00028, 8, false);
+    poleParts.push(davitArmGeo);
 
-    // 3. Multi-segment curved/angled outreach arm sweeping up at ~22° over the road shoulder
-    const armLower = new THREE.CylinderGeometry(0.00028, 0.00036, 0.0034, 6);
-    armLower.rotateZ(-1.12);
-    armLower.translate(0.0014, 0.0214, 0);
-    poleParts.push(armLower);
+    // Curved under-arm structural brace tube
+    const braceCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.0001, 0.0176, 0.0),
+      new THREE.Vector3(0.0012, 0.0202, 0.0),
+      new THREE.Vector3(0.0031, 0.0228, 0.0),
+    ]);
+    const braceGeo = new THREE.TubeGeometry(braceCurve, 8, 0.00018, 6, false);
+    poleParts.push(braceGeo);
 
-    const armUpper = new THREE.CylinderGeometry(0.00022, 0.00028, 0.0032, 6);
-    armUpper.rotateZ(-1.36);
-    armUpper.translate(0.0042, 0.0226, 0);
-    poleParts.push(armUpper);
+    // 3. Sculpted Curved Aerofoil Cobra-Head Luminaire Housing (ZERO BoxGeometry!)
+    //    Formed from a streamlined elliptical dome shell + tapered neck collar + rounded nose cap
+    const cobraShell = new THREE.SphereGeometry(0.00185, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+    cobraShell.scale(1.22, 0.34, 0.56);
+    cobraShell.rotateZ(0.14);
+    cobraShell.translate(0.0074, 0.02365, 0);
+    poleParts.push(cobraShell);
 
-    // 4. Sleek dark die-cast LED luminaire cobra-head housing (tilted 10° inward toward road)
-    const headHood = new THREE.BoxGeometry(0.0032, 0.00048, 0.00125);
-    headHood.rotateZ(0.16);
-    headHood.translate(0.0064, 0.0233, 0);
-    poleParts.push(headHood);
+    const cobraNeck = new THREE.CylinderGeometry(0.00032, 0.00046, 0.0018, 8);
+    cobraNeck.rotateZ(-1.42);
+    cobraNeck.translate(0.0056, 0.02368, 0);
+    poleParts.push(cobraNeck);
 
-    const headFinCap = new THREE.BoxGeometry(0.0024, 0.00026, 0.00095);
-    headFinCap.rotateZ(0.16);
-    headFinCap.translate(0.0063, 0.02365, 0);
-    poleParts.push(headFinCap);
+    const cobraFin = new THREE.CylinderGeometry(0.00045, 0.00085, 0.0022, 10);
+    cobraFin.scale(1.0, 1.0, 0.52);
+    cobraFin.rotateZ(-Math.PI * 0.5 + 0.14);
+    cobraFin.translate(0.0073, 0.02395, 0);
+    poleParts.push(cobraFin);
 
     const mergedPoleGeo = trackGeo(mergeGeometries(poleParts, false));
     for (const p of poleParts) p.dispose();
 
-    // 5. Recessed emissive LED lens strip sitting flush underneath the dark cobra-head hood
-    const lampHeadGeo = trackGeo(new THREE.BoxGeometry(0.0024, 0.00018, 0.00092));
-    lampHeadGeo.rotateZ(0.16);
-    lampHeadGeo.translate(0.00645, 0.02302, 0);
+    // 4. Recessed Sculpted Elliptical LED Lens Diffuser & Twin Light Bars underneath the cobra hood (ZERO BoxGeometry!)
+    const ledParts = [];
+    const lensDome = new THREE.SphereGeometry(0.00145, 12, 8);
+    lensDome.scale(1.18, 0.16, 0.48);
+    lensDome.rotateZ(0.14);
+    lensDome.translate(0.00745, 0.02348, 0);
+    ledParts.push(lensDome);
 
-    // 6. Subtle downward volumetric light cone glow beneath the angled LED fixture
+    for (const zOff of [-0.00028, 0.00028]) {
+      const ledBar = new THREE.CylinderGeometry(0.00016, 0.00016, 0.0024, 8);
+      ledBar.rotateZ(Math.PI * 0.5 + 0.14);
+      ledBar.translate(0.00745, 0.02340, zOff);
+      ledParts.push(ledBar);
+    }
+    const lampHeadGeo = trackGeo(mergeGeometries(ledParts, false));
+    for (const lp of ledParts) lp.dispose();
+
+    // 5. Subtle downward volumetric light cone glow beneath the angled LED fixture
     const coneH = 0.0195;
     const lampConeGeo = trackGeo(new THREE.CylinderGeometry(0.00065, 0.0054, coneH, 12, 1, true));
     lampConeGeo.translate(0, -coneH * 0.5, 0);
     lampConeGeo.rotateZ(0.12);
-    lampConeGeo.translate(0.0065, 0.0228, 0);
+    lampConeGeo.translate(0.0075, 0.0232, 0);
 
     const poleMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -1958,7 +2265,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const stride = biome.hasHighwayLights ? 14 : 26;
     for (let i = 0; i < N; i += stride) {
       const s = samples[i];
-      const hw = (s.half_width_m || 0.0305) + 0.0044;
+      if (s.landmarkZone || (s.viaductFactor || 0) > 0.02) continue;
+      const hw = (s.half_width_m || 0.0305) + 0.0074;
       const side = ((i / stride) | 0) % 2 === 0 ? 1 : -1;
       const rx = s.right[0];
       const ry = s.right[1];
@@ -1967,7 +2275,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       const ly = s.position[1] + ry * side * hw - 0.0006;
       const lz = s.position[2] + rz * side * hw;
       const qLamp = queryNearestRoad(lx, lz, qLocal);
-      if (qLamp.dist < qLamp.halfW + 0.0020) continue;
+      if (qLamp.dist < qLamp.halfW + 0.0052 || qLamp.landmarkZone) continue;
 
       const inwardX = -rx * side;
       const inwardZ = -rz * side;
@@ -2020,19 +2328,21 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     );
     reflBandMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xef4444,
+        color: 0xff4d4f,
         emissive: new THREE.Color(0xff3b30),
-        emissiveIntensity: currentTimeOfDay === 'night' ? 2.6 : currentTimeOfDay === 'sunset' ? 1.2 : 0.35,
-        roughness: 0.25,
+        emissiveIntensity: currentTimeOfDay === 'night' ? 3.2 : currentTimeOfDay === 'sunset' ? 1.85 : 0.85,
+        roughness: 0.22,
         toneMapped: false,
       })
     );
 
+    // Tighter optical-flow speed-marker posts (~20m cadence) + glowing road-edge Cat-Eye Reflectors (~10m cadence)
     const bollardMatrices = [];
-    const bollardStride = 9;
+    const bollardStride = 6;
     for (let i = 3; i < N; i += bollardStride) {
       const s = samples[i];
-      const hw = (s.half_width_m || 0.0305) + 0.0025;
+      if (s.landmarkZone || (s.viaductFactor || 0) > 0.02) continue;
+      const hw = (s.half_width_m || 0.0305) + 0.0052;
       const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
       for (const side of [-1, 1]) {
         const bx = s.position[0] + s.right[0] * side * hw;
@@ -2061,6 +2371,49 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       bBandInst.computeBoundingSphere();
       rootGroup.add(bPostInst, bBandInst);
     }
+
+    // Instanced glowing roadside Cat-Eye Reflector studs flush along both asphalt edges (~10m spacing)
+    // Pure optical-flow speed sense at 220-300 KMH in 1 single GPU draw call!
+    const catEyeGeo = trackGeo(new THREE.BoxGeometry(0.00072, 0.00028, 0.00145));
+    catEyeGeo.translate(0, 0.00018, 0);
+    const catEyeMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        emissive: new THREE.Color(currentTimeOfDay === 'night' ? 0x38bdf8 : 0xfbbf24),
+        emissiveIntensity: currentTimeOfDay === 'night' ? 3.6 : currentTimeOfDay === 'sunset' ? 2.4 : 1.35,
+        roughness: 0.18,
+        metalness: 0.1,
+        toneMapped: false,
+      })
+    );
+    const catEyeMatrices = [];
+    const catEyeStride = 3;
+    for (let i = 2; i < N; i += catEyeStride) {
+      const s = samples[i];
+      if (s.landmarkZone || (s.viaductFactor || 0) > 0.02) continue;
+      const edgeOffset = (s.half_width_m || 0.0305) - 0.00065;
+      const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
+      for (const side of [-1, 1]) {
+        const cx = s.position[0] + s.right[0] * side * edgeOffset;
+        const cy = s.position[1] + s.right[1] * side * edgeOffset + 0.00012;
+        const cz = s.position[2] + s.right[2] * side * edgeOffset;
+        _dummy.position.set(cx, cy, cz);
+        _dummy.rotation.set(0, yaw, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        catEyeMatrices.push(_dummy.matrix.clone());
+      }
+    }
+    if (catEyeMatrices.length > 0) {
+      const catEyeInst = new THREE.InstancedMesh(catEyeGeo, catEyeMat, catEyeMatrices.length);
+      catEyeInst.name = 'SlowRoadsCatEyeReflectors';
+      for (let i = 0; i < catEyeMatrices.length; i++) {
+        catEyeInst.setMatrixAt(i, catEyeMatrices[i]);
+      }
+      catEyeInst.instanceMatrix.needsUpdate = true;
+      catEyeInst.computeBoundingSphere();
+      rootGroup.add(catEyeInst);
+    }
   }
 
   // Roadside Variety 3B: Green & White Highway Distance Milestone Signs every ~120m
@@ -2085,13 +2438,14 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const signStride = 42;
     for (let i = 16; i < N; i += signStride) {
       const s = samples[i];
+      if (s.landmarkZone || (s.viaductFactor || 0) > 0.02) continue;
       const side = ((i / signStride) | 0) % 2 === 0 ? 1 : -1;
-      const distOut = (s.half_width_m || 0.0305) + 0.0056;
+      const distOut = (s.half_width_m || 0.0305) + 0.0082;
       const sx = s.position[0] + s.right[0] * side * distOut;
       const sy = s.position[1] + s.right[1] * side * distOut - 0.0005;
       const sz = s.position[2] + s.right[2] * side * distOut;
       const qSign = queryNearestRoad(sx, sz, qLocal);
-      if (qSign.dist < qSign.halfW + 0.0024) continue;
+      if (qSign.dist < qSign.halfW + 0.0054 || qSign.landmarkZone) continue;
       const yaw = Math.atan2(s.tangent[0], s.tangent[2]);
       _dummy.position.set(sx, sy, sz);
       _dummy.rotation.set(0, yaw, 0);
@@ -2132,15 +2486,23 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   for (let i = 0; i < N; i++) {
     const sPrev = samples[(i - 3 + N) % N];
     const sCur = samples[i];
+    const sStep = samples[(i + 1) % N];
+    if (
+      sCur.landmarkZone ||
+      sStep.landmarkZone ||
+      (sCur.viaductFactor || 0) > 0.02 ||
+      (sStep.viaductFactor || 0) > 0.02
+    ) {
+      continue;
+    }
     const sNext = samples[(i + 3) % N];
     const crossY = sPrev.tangent[2] * sNext.tangent[0] - sPrev.tangent[0] * sNext.tangent[2];
     const turnMag = Math.abs(crossY);
     if (turnMag < 0.064) continue;
 
     const outerSide = crossY > 0 ? -1 : 1;
-    const hw0 = (sCur.half_width_m || 0.0305) + 0.0028;
-    const sStep = samples[(i + 1) % N];
-    const hw1 = (sStep.half_width_m || 0.0305) + 0.0028;
+    const hw0 = (sCur.half_width_m || 0.0305) + 0.0058;
+    const hw1 = (sStep.half_width_m || 0.0305) + 0.0058;
 
     _pA.set(
       sCur.position[0] + sCur.right[0] * outerSide * hw0,
@@ -2197,13 +2559,27 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     rootGroup.add(postsInst);
   }
 
-  // Glowing `>>>` / `<<<` Corner Warning Chevrons along outer barriers before sharp bends & hairpins
+  // Freestanding Glowing `> > >` / `< < <` Asphalt-Style 3D Corner Warning Chevrons (NO backing board!)
+  const chevronNeonByTrack = {
+    'sr-spring-sunset': '#ff9e00',
+    'sr-spring-night': '#00f5ff',
+    'sr-summer-day': '#ffb703',
+    'sr-summer-sunset': '#ff5400',
+    'sr-summer-night': '#ff2a85',
+    'sr-autumn-day': '#ff9e00',
+    'sr-autumn-night': '#00f5ff',
+    'sr-winter-dawn': '#38bdf8',
+    'sr-winter-day': '#ff9e00',
+    'sr-winter-sunset': '#ff6d00',
+    'sr-winter-night': '#a855f7',
+  };
   const cornerChevrons = buildCornerWarningChevrons(splineData, rootGroup, {
     mapId: safeMapId,
     timeOfDay: currentTimeOfDay,
-    turnThreshold: 0.155,
-    shoulderExtra: 0.0046,
-    panelScale: 1.0,
+    neonHex: chevronNeonByTrack[activeTrackId] || (safeMapId === 'city' ? '#00f5ff' : '#ff9e00'),
+    turnThreshold: 0.092,
+    shoulderExtra: 0.0074,
+    panelScale: 1.16,
   });
 
   // Signature Track Architectural Trademarks & Living Overhead Crossing Highway Flyovers
@@ -2212,6 +2588,31 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     mapId: safeMapId,
     timeOfDay: currentTimeOfDay,
   });
+
+  // Single-Story Rural Village Houses ("Gaon" Cottages) in open roadside fields
+  const villageHouses = buildRoadsideVillageHouses(splineData, rootGroup, {
+    mapId: safeMapId,
+    trackId: activeTrackId,
+    timeOfDay: currentTimeOfDay,
+    season: currentSeason,
+    isSnow: isActualSnowTrack(currentSeason, currentTimeOfDay),
+    hasOcean: biome.hasOcean,
+    coastWaterY: COAST_WATER_Y,
+    queryNearestRoad,
+    sampleVisibleGroundY,
+  });
+
+  const villageHousePlacements = villageHouses?.placements || [];
+  const hitsVillageHouse = (px, pz, pad) => {
+    for (let h = 0; h < villageHousePlacements.length; h++) {
+      const vh = villageHousePlacements[h];
+      const rad = pad * (vh.scale || 1.0);
+      const dx = px - vh.x;
+      const dz = pz - vh.z;
+      if (dx * dx + dz * dz < rad * rad) return true;
+    }
+    return false;
+  };
 
   // -------------------------------------------------------------------------
   // 7. 4-TYPE INSTANCED VEGETATION (Pine, Cypress/Broadleaf, Bushes, Grass Tufts)
@@ -2234,18 +2635,19 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const isDesertSparse = safeMapId === 'desert';
   for (let i = 0; i < N; i += roadTreeStride) {
     const s = samples[i];
+    const inLandmarkZone = Boolean(s.landmarkZone || (s.viaductFactor || 0) > 0.02);
     const hw = s.half_width_m || 0.022;
     for (const side of [-1, 1]) {
       const groveWave = Math.sin(i * 0.065 + side * 1.9 + seedCfg.sx);
 
-      // Type 3 (Bushes) & Type 4 (Grass Tufts) along the close outer verge
-      if (!isDesertSparse || rand() < 0.45) {
+      // Type 3 (Bushes) & Type 4 (Grass Tufts) along the close outer verge (skip inside landmark zones!)
+      if (!inLandmarkZone && (!isDesertSparse || rand() < 0.45)) {
         const bushDist = hw + 0.028 + rand() * 0.065;
         const bJitter = (rand() - 0.5) * 0.028;
         const bx = s.position[0] + s.right[0] * side * bushDist + s.tangent[0] * bJitter;
         const bz = s.position[2] + s.right[2] * side * bushDist + s.tangent[2] * bJitter;
         const qBush = queryNearestRoad(bx, bz, qLocal);
-        if (qBush.dist >= qBush.halfW + 0.025) {
+        if (qBush.dist >= qBush.halfW + 0.025 && !qBush.landmarkZone && !hitsVillageHouse(bx, bz, 0.017)) {
           const by = sampleVisibleGroundY(bx, bz, qLocal);
           if (!biome.hasOcean || by >= COAST_WATER_Y + 0.006) {
             bushPlacements.push({
@@ -2260,14 +2662,14 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         }
       }
 
-      if (!isDesertSparse || rand() < 0.35) {
+      if (!inLandmarkZone && (!isDesertSparse || rand() < 0.35)) {
         for (let gt = 0; gt < 2; gt++) {
           const tuftDist = hw + 0.016 + rand() * 0.036;
           const tJitter = (rand() - 0.5) * 0.024;
           const gx = s.position[0] + s.right[0] * side * tuftDist + s.tangent[0] * tJitter;
           const gz = s.position[2] + s.right[2] * side * tuftDist + s.tangent[2] * tJitter;
           const qTuft = queryNearestRoad(gx, gz, qLocal);
-          if (qTuft.dist >= qTuft.halfW + 0.014) {
+          if (qTuft.dist >= qTuft.halfW + 0.014 && !qTuft.landmarkZone && !hitsVillageHouse(gx, gz, 0.016)) {
             const gy = sampleVisibleGroundY(gx, gz, qLocal);
             if (!biome.hasOcean || gy >= COAST_WATER_Y + 0.005) {
               grassTuftPlacements.push({
@@ -2283,13 +2685,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         }
       }
 
-      // Hillside 3D Rock Outcrops on outer slopes
-      if (i % (roadTreeStride * 3) === 0 && rand() < (isDesertSparse ? 0.85 : 0.48)) {
+      // Hillside 3D Rock Outcrops on outer slopes (skip inside landmark zones & village footprints!)
+      if (!inLandmarkZone && i % (roadTreeStride * 3) === 0 && rand() < (isDesertSparse ? 0.85 : 0.48)) {
         const rockDist = hw + 0.044 + rand() * 0.14;
         const rx = s.position[0] + s.right[0] * side * rockDist;
         const rz = s.position[2] + s.right[2] * side * rockDist;
         const qRock = queryNearestRoad(rx, rz, qLocal);
-        if (qRock.dist >= qRock.halfW + 0.040) {
+        if (qRock.dist >= qRock.halfW + 0.040 && !qRock.landmarkZone && !hitsVillageHouse(rx, rz, 0.024)) {
           const ry = sampleVisibleGroundY(rx, rz, qLocal);
           if (!biome.hasOcean || ry >= COAST_WATER_Y + 0.004) {
             rockOutcropPlacements.push({
@@ -2310,14 +2712,16 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
       const clusterCount = groveWave > 0.40 && !isDesertSparse ? 2 : 1;
       for (let c = 0; c < clusterCount; c++) {
-        // Safely outside asphalt + grass shoulder verge!
-        const distOut = hw + 0.048 + rand() * 0.24 + c * 0.068;
+        // Safely outside asphalt + grass shoulder verge (and extra wide outside landmark zones!)
+        const minTreeOut = inLandmarkZone ? 0.115 : 0.048;
+        const distOut = hw + minTreeOut + rand() * 0.24 + c * 0.068;
         const jitterAlong = (rand() - 0.5) * 0.042;
         const tx = s.position[0] + s.right[0] * side * distOut + s.tangent[0] * jitterAlong;
         const tz = s.position[2] + s.right[2] * side * distOut + s.tangent[2] * jitterAlong;
 
         const qCheck = queryNearestRoad(tx, tz, qLocal);
-        if (qCheck.dist < qCheck.halfW + 0.046) continue;
+        const reqTreeClear = qCheck.landmarkZone ? 0.115 : 0.046;
+        if (qCheck.dist < qCheck.halfW + reqTreeClear || hitsVillageHouse(tx, tz, 0.023)) continue;
 
         const ty = sampleVisibleGroundY(tx, tz, qLocal);
         if (biome.hasOcean && ty < COAST_WATER_Y + 0.008) continue;
@@ -2346,7 +2750,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const tx = centerX + Math.cos(angle) * rad;
     const tz = centerZ + Math.sin(angle) * rad;
     const qCheck = queryNearestRoad(tx, tz, qLocal);
-    if (qCheck.dist < qCheck.halfW + 0.052) continue;
+    const reqFarClear = qCheck.landmarkZone ? 0.115 : 0.052;
+    if (qCheck.dist < qCheck.halfW + reqFarClear || hitsVillageHouse(tx, tz, 0.023)) continue;
 
     const ty = sampleVisibleGroundY(tx, tz, qLocal);
     if (biome.hasOcean && ty < COAST_WATER_Y + 0.010) continue;
@@ -2601,107 +3006,17 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   applyForestSeasonColors(currentSeason, currentTimeOfDay);
 
   // -------------------------------------------------------------------------
-  // 8. SLEEK MINIMAL START / FINISH GANTRY ARCH WITH 5x F1 COUNTDOWN LIGHTS
+  // 8. DISTINCT THEMED STARTING GRID ARCHITECTURE & SEQUENTIAL START LIGHTS
+  //    (Built by TrackLandmarkBuilder outside |x| >= 11.5m with >= 8.0m vertical clearance)
   // -------------------------------------------------------------------------
-  const gantryAnchor = new THREE.Group();
-  gantryAnchor.name = 'StartFinishGantryArch';
-  if (startSample) {
-    const sPos = splineData?.startLineWorldPos || startSample.position;
-    const sDir = splineData?.startLineDir || startSample.tangent;
-    gantryAnchor.position.set(sPos[0], sPos[1], sPos[2]);
-    const tang = new THREE.Vector3(sDir[0], sDir[1] || 0, sDir[2]).normalize();
-    const left = new THREE.Vector3().crossVectors(_upY, tang).normalize();
-    const rotMat = new THREE.Matrix4().makeBasis(left, _upY, tang);
-    gantryAnchor.quaternion.setFromRotationMatrix(rotMat);
-  }
-
-  const gantryHalfSpan = (startSample?.half_width_m || 0.0305) + 0.0068;
-  const gantryHeight = 0.0245;
-  const gantryMetalMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.30,
-      metalness: 0.82,
-    })
-  );
-  const gantryPillarGeo = trackGeo(new THREE.CylinderGeometry(0.0009, 0.0012, gantryHeight, 10));
-  for (const side of [-1, 1]) {
-    const pMesh = new THREE.Mesh(gantryPillarGeo, gantryMetalMat);
-    pMesh.position.set(side * gantryHalfSpan, gantryHeight * 0.5 - 0.001, 0);
-    pMesh.castShadow = true;
-    gantryAnchor.add(pMesh);
-  }
-
-  const crossBeamGeo = trackGeo(new THREE.BoxGeometry(gantryHalfSpan * 2 + 0.0026, 0.0022, 0.0018));
-  const bannerTex = trackTex(createCheckeredBannerTexture(biome.accentHex));
-  const bannerMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: bannerTex,
-      roughness: 0.36,
-      metalness: 0.18,
-    })
-  );
-  const crossBeam = new THREE.Mesh(crossBeamGeo, bannerMat);
-  crossBeam.position.set(0, gantryHeight - 0.0014, 0);
-  crossBeam.castShadow = true;
-  gantryAnchor.add(crossBeam);
-
-  // 5-Pod F1 Countdown Lights
-  const f1PodGeo = trackGeo(new THREE.BoxGeometry(0.0020, 0.0024, 0.0013));
-  const f1LensGeo = trackGeo(new THREE.CircleGeometry(0.00064, 14));
-  const f1PodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.7 })
-  );
-  const f1LightMats = [];
-  for (let i = 0; i < 5; i++) {
-    const lx = (i - 2) * 0.0032;
-    const pod = new THREE.Mesh(f1PodGeo, f1PodMat);
-    pod.position.set(lx, gantryHeight - 0.0038, 0);
-    gantryAnchor.add(pod);
-
-    const lensMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x220808,
-        emissive: new THREE.Color(0x000000),
-        emissiveIntensity: 0.0,
-        roughness: 0.2,
-        toneMapped: false,
-      })
-    );
-    f1LightMats.push(lensMat);
-
-    const lensBack = new THREE.Mesh(f1LensGeo, lensMat);
-    lensBack.position.set(lx, gantryHeight - 0.0038, -0.0007);
-    lensBack.rotation.y = Math.PI;
-    gantryAnchor.add(lensBack);
-
-    const lensFront = new THREE.Mesh(f1LensGeo, lensMat);
-    lensFront.position.set(lx, gantryHeight - 0.0038, 0.0007);
-    gantryAnchor.add(lensFront);
-  }
-  rootGroup.add(gantryAnchor);
-
   function setF1StartLights(litCount) {
-    for (let i = 0; i < f1LightMats.length; i++) {
-      const m = f1LightMats[i];
-      if (litCount === -1) {
-        m.color.setHex(0x10b981);
-        m.emissive.setHex(0x10b981);
-        m.emissiveIntensity = 3.2;
-      } else if (i < litCount) {
-        m.color.setHex(0xff1e2d);
-        m.emissive.setHex(0xff1e2d);
-        m.emissiveIntensity = 3.2;
-      } else {
-        m.color.setHex(0x1f0a0a);
-        m.emissive.setHex(0x000000);
-        m.emissiveIntensity = 0.0;
-      }
+    if (trackLandmarks && trackLandmarks.setF1StartLights) {
+      trackLandmarks.setF1StartLights(litCount);
     }
   }
 
   function attachTrafficLightGlb() {
-    // Minimal start gantry already has crisp 5-pod F1 lights
+    // Themed starting grid arch already includes sequential red-to-green race start light pods
   }
 
   // -------------------------------------------------------------------------
@@ -2963,6 +3278,9 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       if (trackLandmarks && trackLandmarks.setTimeOfDay) {
         trackLandmarks.setTimeOfDay(next);
       }
+      if (villageHouses && villageHouses.setTimeOfDay) {
+        villageHouses.setTimeOfDay(next);
+      }
       if (snapImmediate) {
         skyUniforms.uZenithColor.value.copy(targetZenith);
         skyUniforms.uMidColor.value.copy(targetMid);
@@ -3001,10 +3319,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       if (grassTuftInst) {
         grassTuftInst.count = isLowPower ? Math.floor(grassTuftPlacements.length * 0.45) : grassTuftPlacements.length;
       }
+      if (villageHouses && villageHouses.setDetailLevel) {
+        villageHouses.setDetailLevel(isLowPower);
+      }
     }
 
     let lastUpdateSec = -1;
-    function update(elapsedSec = 0, anchorPos = null) {
+    function update(elapsedSec = 0, anchorPos = null, playerState = null) {
       const dt = lastUpdateSec < 0 ? 0.016 : Math.min(0.08, Math.max(0.001, elapsedSec - lastUpdateSec));
       lastUpdateSec = elapsedSec;
       const lerpT = 1.0 - Math.exp(-dt * 4.2);
@@ -3073,7 +3394,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         cornerChevrons.update(elapsedSec);
       }
       if (trackLandmarks && trackLandmarks.update) {
-        trackLandmarks.update(elapsedSec);
+        trackLandmarks.update(elapsedSec, anchorPos, playerState);
       }
     }
 
@@ -3083,6 +3404,9 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       }
       if (trackLandmarks && trackLandmarks.dispose) {
         trackLandmarks.dispose();
+      }
+      if (villageHouses && villageHouses.dispose) {
+        villageHouses.dispose();
       }
     for (const g of disposableGeos) {
       if (g && typeof g.dispose === 'function') g.dispose();

@@ -250,14 +250,14 @@ export function buildMicroKart() {
           flameOrange = mix(flameOrange, maxEmeraldMid, uMaxUpgradeMix);
           flameCrimson = mix(flameCrimson, maxGoldTip, uMaxUpgradeMix);
 
-          // Shockwave Nitro: White-hot core -> Electric Cyan-Blue -> Neon Magenta/Violet plasma edge
-          vec3 shockCyan = vec3(0.22, 1.55, 2.30);
-          vec3 shockMagenta = vec3(2.05, 0.24, 2.20);
-          vec3 shockViolet = vec3(1.20, 0.18, 2.10);
+          // 4X Mega Overdrive (Shockwave): Blazing Solar-Gold inner core -> Royal Purple/Magenta plasma -> Ultraviolet tips
+          vec3 shockGoldCore = vec3(2.45, 1.92, 0.28);
+          vec3 shockPurpleMid = vec3(2.10, 0.26, 2.35);
+          vec3 shockVioletTip = vec3(1.35, 0.16, 2.25);
 
-          vec3 innerJetCol = mix(nitroBlue, shockCyan, uShockwaveMix);
-          vec3 midFlameCol = mix(flameOrange, shockMagenta, uShockwaveMix);
-          vec3 tailTipCol = mix(flameCrimson, shockViolet, uShockwaveMix);
+          vec3 innerJetCol = mix(nitroBlue, shockGoldCore, uShockwaveMix);
+          vec3 midFlameCol = mix(flameOrange, shockPurpleMid, uShockwaveMix);
+          vec3 tailTipCol = mix(flameCrimson, shockVioletTip, uShockwaveMix);
 
           vec3 baseCol = mix(innerJetCol, midFlameCol, smoothstep(0.18, 0.58, u));
           baseCol = mix(baseCol, tailTipCol, smoothstep(0.56, 0.94, u));
@@ -862,6 +862,10 @@ export function buildMicroKart() {
 
     const stuntSpin = state.stuntSpinAngle || 0.0;
     const stuntRoll = state.stuntRollAngle || 0.0;
+    const forceLevelLanding =
+      Boolean(state.justLanded) ||
+      (state.isAirborne && (state.stuntProgress || 0.0) >= 0.998) ||
+      landingComp > 0.65;
 
     const hasSpringSusp = state.suspPitch !== undefined && state.suspRoll !== undefined;
     const fallbackAccelSquat =
@@ -877,11 +881,12 @@ export function buildMicroKart() {
                 : 0.0
         : 0.0;
 
-    const targetRoll = isIdleShowroom
-      ? 0.0
-      : hasSpringSusp
-        ? state.suspRoll + tumbleRoll
-        : (state.steerInput || 0.0) * 0.125 + (state.driftAngle || 0.0) * 0.145 + tumbleRoll;
+    const targetRoll =
+      isIdleShowroom || forceLevelLanding
+        ? 0.0
+        : hasSpringSusp
+          ? state.suspRoll + tumbleRoll
+          : (state.steerInput || 0.0) * 0.125 + (state.driftAngle || 0.0) * 0.145 + tumbleRoll;
 
     const targetPitch = isIdleShowroom
       ? 0.0
@@ -896,32 +901,32 @@ export function buildMicroKart() {
     // Frame-rate independent exponential damping for decoupled visualYaw (smoothDriftYaw)
     smoothDriftYaw = THREE.MathUtils.lerp(
       smoothDriftYaw,
-      state.driftAngle || 0.0,
-      1.0 - Math.exp(-15.0 * dt)
+      forceLevelLanding ? 0.0 : state.driftAngle || 0.0,
+      1.0 - Math.exp(-(forceLevelLanding ? 28.0 : 15.0) * dt)
     );
     smoothBodyRoll = THREE.MathUtils.lerp(
       smoothBodyRoll,
       targetRoll,
-      1.0 - Math.exp(-(hasSpringSusp ? 24.0 : 14.0) * dt)
+      1.0 - Math.exp(-(forceLevelLanding ? 32.0 : hasSpringSusp ? 24.0 : 14.0) * dt)
     );
     smoothChassisPitch = THREE.MathUtils.lerp(
       smoothChassisPitch,
       targetPitch,
-      1.0 - Math.exp(-(hasSpringSusp ? 24.0 : 18.0) * dt)
+      1.0 - Math.exp(-(forceLevelLanding ? 28.0 : hasSpringSusp ? 24.0 : 18.0) * dt)
     );
 
     chassisGroup.rotation.y = smoothDriftYaw + stuntSpin;
     chassisGroup.rotation.z = smoothBodyRoll + stuntRoll;
     chassisGroup.rotation.x = smoothChassisPitch;
 
-    const landingSquashY = Math.sin(landingComp * Math.PI) * 0.00095;
+    const squashFactor = Math.sin(landingComp * Math.PI);
+    const landingSquashY = squashFactor * 0.00148;
     const springHeaveY = hasSpringSusp ? (state.suspHeave || 0.0) : (state.rumbleLift || 0.0);
     chassisGroup.position.y = springHeaveY - landingSquashY;
-    const squashFactor = Math.sin(landingComp * Math.PI);
     chassisGroup.scale.set(
-      1.0 + squashFactor * 0.055,
-      1.0 - squashFactor * 0.095,
-      1.0 + squashFactor * 0.035
+      1.0 + squashFactor * 0.088,
+      1.0 - squashFactor * 0.165,
+      1.0 + squashFactor * 0.055
     );
 
     // Keep pitch-black radial contact shadow glued flat to the road surface (on kartRoot)
@@ -930,7 +935,7 @@ export function buildMicroKart() {
     kartShadowQuad.position.y = 0.00016 - hopH / kScaleCurrent;
     kartShadowQuad.rotation.z = -smoothDriftYaw;
     if (kartShadowQuad.material) {
-      kartShadowQuad.material.opacity = Math.max(0.0, 0.94 - hopH * 145.0);
+      kartShadowQuad.material.opacity = Math.max(0.0, 0.94 - hopH * 26.0);
     }
 
     // 4. Volumetric Twin Nitro Exhaust Flames:
@@ -976,7 +981,7 @@ export function buildMicroKart() {
       1.0 - Math.exp(-flameEnvRate * dt)
     );
     const speedNormForFlame = THREE.MathUtils.clamp(absSpeed / 0.215, 0.0, 1.35);
-    const targetSpeedLen = 0.62 + speedNormForFlame * 0.72 + (isShockwave ? 0.24 : 0.0);
+    const targetSpeedLen = 0.62 + speedNormForFlame * 0.72 + (isShockwave ? 0.34 : 0.0);
     smoothFlameSpeedLen = THREE.MathUtils.lerp(
       smoothFlameSpeedLen,
       targetSpeedLen,
@@ -1002,7 +1007,7 @@ export function buildMicroKart() {
         0.09 * Math.cos(tSec * 124.0 - phase * 1.4);
       const nitroLevelBoost = 1.0 + Math.max(0, ((currentUpgradeLevels?.nitro || 1) - 1)) * 0.085;
       const rScale =
-        ((isShockwave ? 1.02 : 0.88) + kickPop * 0.18 + 0.05 * Math.sin(tSec * 60.0 + phase)) *
+        ((isShockwave ? 1.24 : 0.88) + kickPop * 0.18 + 0.05 * Math.sin(tSec * 60.0 + phase)) *
         (0.65 + 0.35 * smoothFlameEnv) *
         (0.95 + nitroLevelBoost * 0.08);
       const zScale =

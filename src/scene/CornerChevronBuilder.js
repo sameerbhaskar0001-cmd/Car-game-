@@ -1,113 +1,172 @@
 import * as THREE from 'three';
-import { getMaxPbrAnisotropy } from './PbrAssetManager.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
- * High-Visibility Glowing `>>>` / `<<<` Motorsport Corner Warning Chevrons.
+ * Freestanding, High-Luminance Asphalt-Style 3D Corner Warning Chevrons (`> > >` / `< < <`).
  *
- * Automatically analyzes any closed track spline for sharp corners and hairpins,
- * places twin-post outer-barrier chevron signboards starting ahead of turn-in
- * through the apex, and renders the entire circuit in just 3-4 InstancedMesh draw calls
- * for rock-solid 60-120 FPS performance.
+ * - ZERO rectangular backing board: each chevron unit is a trio of large, freestanding 3D extruded
+ *   chevron arrow blades mounted on slim rear support posts with open air between and around the arrows.
+ * - Dual-layer 3D luminous geometry:
+ *     1) Saturated outer neon 3D chevron body (beveled ExtrudeGeometry, toneMapped: false)
+ *     2) Blazing white-hot inner 3D chevron core protruding slightly from the neon body for intense
+ *        Asphalt-style glow and 200+ KMH legibility day or night.
+ * - Rendered across the entire circuit in just 5 InstancedMesh draw calls for rock-solid 60-120 FPS.
  */
 
-function createChevronSignTexture(direction = 1, neonHex = '#ffb703') {
-  const width = 512;
-  const height = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return new THREE.CanvasTexture(canvas);
+function normalizeForMerge(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if (!g.attributes.normal) {
+    g.computeVertexNormals();
   }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', g.attributes.position.clone());
+  out.setAttribute('normal', g.attributes.normal.clone());
+  g.dispose();
+  return out;
+}
 
-  // Deep matte carbon-slate backing panel
-  ctx.fillStyle = '#090e1a';
-  ctx.fillRect(0, 0, width, height);
-
-  // Subtle dark brushed metallic inner vignette
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-  bgGrad.addColorStop(0, '#131d31');
-  bgGrad.addColorStop(0.5, '#090e1a');
-  bgGrad.addColorStop(1, '#060a14');
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(10, 10, width - 20, height - 20);
-
-  // Crisp glowing top & bottom perimeter bars
-  ctx.fillStyle = neonHex;
-  ctx.fillRect(10, 10, width - 20, 10);
-  ctx.fillRect(10, height - 20, width - 20, 10);
-
-  // Outer subtle frame
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(6, 6, width - 12, height - 12);
-
-  // Draw 3 bold crisp `>>>` (direction > 0) or `<<<` (direction < 0) chevrons
-  const drawChevronPath = (cx, cy, chevronW, chevronH, thickness, dir) => {
-    const halfH = chevronH * 0.5;
-    const tipX = cx + dir * (chevronW * 0.5);
-    const backX = cx - dir * (chevronW * 0.5);
-    const innerTipX = tipX - dir * thickness;
-    const innerBackX = backX - dir * thickness;
-
-    ctx.beginPath();
-    ctx.moveTo(backX, cy - halfH);
-    ctx.lineTo(tipX, cy);
-    ctx.lineTo(backX, cy + halfH);
-    ctx.lineTo(innerBackX, cy + halfH);
-    ctx.lineTo(innerTipX, cy);
-    ctx.lineTo(innerBackX, cy - halfH);
-    ctx.closePath();
-  };
-
-  const centers = [128, 256, 384];
-  const cy = height * 0.5;
-  const chevW = 92;
-  const chevH = 166;
-  const chevThick = 40;
-
-  // Pass 1: Wide outer neon bloom aura
-  ctx.save();
-  ctx.shadowColor = neonHex;
-  ctx.shadowBlur = 32;
-  ctx.fillStyle = neonHex;
-  for (let i = 0; i < centers.length; i++) {
-    drawChevronPath(centers[i], cy, chevW, chevH, chevThick, direction);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Pass 2: Saturated solid neon chevron body
-  ctx.save();
-  ctx.shadowColor = neonHex;
-  ctx.shadowBlur = 14;
-  ctx.fillStyle = neonHex;
-  for (let i = 0; i < centers.length; i++) {
-    drawChevronPath(centers[i], cy, chevW, chevH, chevThick, direction);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Pass 3: Razor-sharp bright inner core for 200+ KMH legibility
-  ctx.save();
-  ctx.fillStyle = '#fff9e6';
-  for (let i = 0; i < centers.length; i++) {
-    drawChevronPath(centers[i] - direction * 5, cy, chevW - 14, chevH - 28, 16, direction);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, getMaxPbrAnisotropy());
-  tex.needsUpdate = true;
-  return tex;
+function mergeGeoList(geos) {
+  const norm = geos.map((g) => normalizeForMerge(g));
+  const merged = mergeGeometries(norm, false);
+  for (const n of norm) n.dispose();
+  for (const g of geos) g.dispose();
+  return merged;
 }
 
 /**
- * Builds instanced glowing `>>>` / `<<<` corner warning chevron signs along the outer barrier
- * before sharp bends & hairpins.
+ * Builds a single 2D chevron arrow `THREE.Shape` centered at (cx, cy).
+ * direction = +1 => `>` (points right in local +X)
+ * direction = -1 => `<` (points left in local -X)
+ */
+function createSingleChevronShape(cx, cy, chevW, chevH, thickness, direction) {
+  const halfH = chevH * 0.5;
+  const tipX = cx + direction * (chevW * 0.52);
+  const backX = cx - direction * (chevW * 0.48);
+  const innerTipX = tipX - direction * thickness;
+  const innerBackX = backX - direction * thickness;
+
+  const shape = new THREE.Shape();
+  if (direction > 0) {
+    // Counter-clockwise winding for `>`
+    shape.moveTo(backX, cy - halfH);
+    shape.lineTo(tipX, cy);
+    shape.lineTo(backX, cy + halfH);
+    shape.lineTo(innerBackX, cy + halfH);
+    shape.lineTo(innerTipX, cy);
+    shape.lineTo(innerBackX, cy - halfH);
+  } else {
+    // Counter-clockwise winding for `<`
+    shape.moveTo(backX, cy + halfH);
+    shape.lineTo(tipX, cy);
+    shape.lineTo(backX, cy - halfH);
+    shape.lineTo(innerBackX, cy - halfH);
+    shape.lineTo(innerTipX, cy);
+    shape.lineTo(innerBackX, cy + halfH);
+  }
+  shape.closePath();
+  return shape;
+}
+
+/**
+ * Creates the 3D freestanding chevron trio geometries (`outerNeonGeo` and `innerCoreGeo`)
+ * for either right-pointing (`direction = +1`) or left-pointing (`direction = -1`) chevrons,
+ * plus the minimalist rear mounting frame (`supportFrameGeo`) with ZERO backing board.
+ */
+function createFreestandingChevronGeometries(direction = 1, scale = 1.0, centerY = 0.0056) {
+  const spacingX = 0.0045 * scale;
+  const centersX = [-spacingX, 0.0, spacingX];
+
+  // Large, bold Asphalt-style chevron dimensions (~2.0m tall arrows, ~4.3m total trio span)
+  const outerW = 0.0036 * scale;
+  const outerH = 0.0068 * scale;
+  const outerThick = 0.00142 * scale;
+  const outerDepth = 0.00082 * scale;
+
+  const coreW = 0.0031 * scale;
+  const coreH = 0.0056 * scale;
+  const coreThick = 0.00064 * scale;
+  const coreDepth = 0.00114 * scale;
+
+  const outerParts = [];
+  const coreParts = [];
+
+  for (let i = 0; i < centersX.length; i++) {
+    const cx = centersX[i];
+
+    const outerShape = createSingleChevronShape(cx, centerY, outerW, outerH, outerThick, direction);
+    const outerGeo = new THREE.ExtrudeGeometry(outerShape, {
+      depth: outerDepth,
+      bevelEnabled: true,
+      bevelThickness: 0.00018 * scale,
+      bevelSize: 0.00015 * scale,
+      bevelSegments: 2,
+    });
+    outerGeo.translate(0, 0, -outerDepth * 0.5);
+    outerParts.push(outerGeo);
+
+    const coreCenterX = cx - direction * (0.00014 * scale);
+    const coreShape = createSingleChevronShape(
+      coreCenterX,
+      centerY,
+      coreW,
+      coreH,
+      coreThick,
+      direction
+    );
+    const coreGeo = new THREE.ExtrudeGeometry(coreShape, {
+      depth: coreDepth,
+      bevelEnabled: true,
+      bevelThickness: 0.00010 * scale,
+      bevelSize: 0.00009 * scale,
+      bevelSegments: 1,
+    });
+    coreGeo.translate(0, 0, -coreDepth * 0.5);
+    coreParts.push(coreGeo);
+  }
+
+  return {
+    outerNeonGeo: mergeGeoList(outerParts),
+    innerCoreGeo: mergeGeoList(coreParts),
+  };
+}
+
+function createMinimalRearSupportFrameGeo(scale = 1.0, centerY = 0.0056) {
+  const spacingX = 0.0045 * scale;
+  const postBottomY = -0.0022 * scale;
+  const postTopY = centerY + 0.0004 * scale;
+  const postH = postTopY - postBottomY;
+  const postMidY = (postBottomY + postTopY) * 0.5;
+  const rearZ = -0.00068 * scale;
+
+  const frameParts = [];
+
+  // Two slender ground posts behind the left & right chevron arrows
+  for (const px of [-spacingX, spacingX]) {
+    const post = new THREE.CylinderGeometry(0.00028 * scale, 0.00038 * scale, postH, 7);
+    post.translate(px, postMidY, rearZ);
+    frameParts.push(post);
+  }
+
+  // Single slim horizontal rear spine bar linking the 3 freestanding arrows at mid-height
+  const barLen = spacingX * 2.12;
+  const bar = new THREE.CylinderGeometry(0.00024 * scale, 0.00024 * scale, barLen, 7);
+  bar.rotateZ(Math.PI * 0.5);
+  bar.translate(0, centerY, rearZ);
+  frameParts.push(bar);
+
+  // Short rear standoffs attaching each freestanding chevron vertex to the rear spine bar
+  for (const cx of [-spacingX, 0.0, spacingX]) {
+    const standoff = new THREE.BoxGeometry(0.00045 * scale, 0.00045 * scale, 0.00055 * scale);
+    standoff.translate(cx, centerY, rearZ * 0.55);
+    frameParts.push(standoff);
+  }
+
+  return mergeGeoList(frameParts);
+}
+
+/**
+ * Builds instanced freestanding glowing `> > >` / `< < <` corner warning chevrons
+ * along the outer shoulder before and through sharp bends & hairpins.
  */
 export function buildCornerWarningChevrons(splineData, parentGroup, options = {}) {
   const samples = Array.isArray(splineData?.samples) ? splineData.samples : [];
@@ -125,16 +184,17 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
   if (N < 32) return noopApi;
 
   const isCity = options.mapId === 'city';
-  const neonHex = options.neonHex || (isCity ? '#00f0ff' : '#ffae00');
+  const neonHex = options.neonHex || (isCity ? '#00f5ff' : '#ff9e00');
+  const coreHex = isCity ? '#e6ffff' : '#fff8e1';
   const turnThreshold = typeof options.turnThreshold === 'number' ? options.turnThreshold : 0.088;
-  const shoulderExtra = typeof options.shoulderExtra === 'number' ? options.shoulderExtra : 0.0044;
-  const panelScale = typeof options.panelScale === 'number' ? options.panelScale : 1.0;
+  const shoulderExtra = typeof options.shoulderExtra === 'number' ? options.shoulderExtra : 0.0048;
+  const panelScale = typeof options.panelScale === 'number' ? options.panelScale : 1.12;
   const startFinishIdx = splineData?.startFinishIdx ?? 1;
 
   // 1. Compute smoothed signed horizontal turn rate along the closed spline
   // Convention in WorldTrackRegistry: right = cross(tangent, up)
-  //   signedTurn > 0 => RIGHT TURN (outer barrier on LEFT: outerSide = -1, display `>>>`)
-  //   signedTurn < 0 => LEFT TURN  (outer barrier on RIGHT: outerSide = +1, display `<<<`)
+  //   signedTurn > 0 => RIGHT TURN (outer barrier on LEFT: outerSide = -1, display `> > >`)
+  //   signedTurn < 0 => LEFT TURN  (outer barrier on RIGHT: outerSide = +1, display `< < <`)
   const win = Math.max(3, Math.round(N * 0.006));
   let signedTurns = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -164,7 +224,6 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
     else if (signedTurns[i] <= -turnThreshold) sharpMask[i] = -1;
   }
 
-  // Find a non-sharp seam index to avoid splitting a corner across index 0
   let seamIdx = 0;
   for (let i = 0; i < N; i++) {
     if (sharpMask[i] === 0) {
@@ -186,7 +245,7 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
     } else {
       if (runDir !== 0 && runStart >= 0) {
         const runLen = step - runStart;
-        if (runLen >= 6) {
+        if (runLen >= 5) {
           corners.push({
             startStep: runStart,
             endStep: step - 1,
@@ -209,17 +268,10 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
 
   if (corners.length === 0) return noopApi;
 
-  // 3. Collect placement matrices along the outer barrier (starting ahead of turn-in!)
-  const panelW = 0.0086 * panelScale;
-  const panelH = 0.0043 * panelScale;
-  const panelCenterY = 0.0044 * panelScale;
-  const postHeight = panelCenterY + 0.0018;
-  const postHalfSpan = panelW * 0.30;
-
-  const rightFaceMatrices = [];
-  const leftFaceMatrices = [];
-  const backingMatrices = [];
-  const postMatrices = [];
+  // 3. Collect placement matrices along the outer shoulder (starting ahead of turn-in!)
+  const rightMatrices = [];
+  const leftMatrices = [];
+  const frameMatrices = [];
 
   const _up = new THREE.Vector3(0, 1, 0);
   const _fwd = new THREE.Vector3();
@@ -232,15 +284,14 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
   const _toeQuat = new THREE.Quaternion();
   const _scaleOne = new THREE.Vector3(1, 1, 1);
   const _mat = new THREE.Matrix4();
-  const _offsetVec = new THREE.Vector3();
 
   const placedIndices = new Set();
   const leadInSteps = Math.max(8, Math.round(N * 0.011));
-  const spacingSteps = Math.max(6, Math.round(N * 0.0082));
+  const spacingSteps = Math.max(6, Math.round(N * 0.0085));
 
   for (let c = 0; c < corners.length; c++) {
     const corner = corners[c];
-    const outerSide = corner.dir > 0 ? -1 : 1; // Right turn -> outer barrier on LEFT (-1)
+    const outerSide = corner.dir > 0 ? -1 : 1; // Right turn -> outer shoulder on LEFT (-1)
     const firstStep = corner.startStep - leadInSteps;
     const lastStep = Math.max(firstStep + spacingSteps * 2, corner.endStep - 2);
     let countForCorner = 0;
@@ -248,14 +299,16 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
     for (let st = firstStep; st <= lastStep && countForCorner < 8; st += spacingSteps) {
       const sampleIdx = (((seamIdx + st) % N) + N) % N;
 
-      // Never overlap the Start/Finish gantry pillars
+      // Never overlap the Start/Finish gantry pillars or spawn inside enclosed mountain tunnels
       const distToStart = Math.min(
         Math.abs(sampleIdx - startFinishIdx),
         N - Math.abs(sampleIdx - startFinishIdx)
       );
       if (distToStart < 18) continue;
 
-      // Skip if too close to a previously placed sign
+      const s = samples[sampleIdx];
+      if (s.landmarkZone === 'tunnel') continue;
+
       let tooClose = false;
       for (let off = -4; off <= 4; off++) {
         if (placedIndices.has((sampleIdx + off + N) % N)) {
@@ -267,7 +320,6 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
       placedIndices.add(sampleIdx);
       countForCorner++;
 
-      const s = samples[sampleIdx];
       const hw = s.half_width_m || 0.0305;
       const latDist = hw + shoulderExtra;
 
@@ -285,106 +337,77 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
         s.position[2] + _right.z * outerSide * latDist
       );
 
-      // Build right-handed facing basis [colX = _right, colY = _up, colZ = -_fwd]
-      // det = +1, PlaneGeometry front face (+Z) faces oncoming traffic (-_fwd),
-      // and canvas +U maps to driver's RIGHT (+_right) so `>>>` points right and `<<<` points left!
+      // Right-handed facing basis [colX = _right, colY = _up, colZ = -_fwd] (det = +1)
+      // Front face (+Z) faces oncoming traffic (-_fwd), and +X maps to driver's RIGHT (+_right)
+      // so `> > >` points right and `< < <` points left!
       _colX.copy(_right);
       _colZ.copy(_fwd).negate();
       _rotMat.makeBasis(_colX, _up, _colZ);
       _quat.setFromRotationMatrix(_rotMat);
 
-      // Gentle 11-degree inward toe-in toward road centerline for maximum 200+ KMH readability
-      _toeQuat.setFromAxisAngle(_up, -outerSide * 0.19);
+      // 13-degree inward toe-in toward oncoming road centerline for maximum readability at 220+ KMH
+      _toeQuat.setFromAxisAngle(_up, -outerSide * 0.22);
       _quat.premultiply(_toeQuat);
 
-      // Compute rotated basis vectors for sub-part offsets
-      _colX.set(1, 0, 0).applyQuaternion(_quat);
-      _colZ.set(0, 0, 1).applyQuaternion(_quat);
-
-      // Glowing front face (slightly proud of the housing front)
-      _offsetVec
-        .copy(_pos)
-        .addScaledVector(_up, panelCenterY)
-        .addScaledVector(_colZ, 0.00032);
-      _mat.compose(_offsetVec, _quat, _scaleOne);
+      _mat.compose(_pos, _quat, _scaleOne);
+      const mClone = _mat.clone();
+      frameMatrices.push(mClone);
       if (corner.dir > 0) {
-        rightFaceMatrices.push(_mat.clone());
+        rightMatrices.push(mClone);
       } else {
-        leftFaceMatrices.push(_mat.clone());
-      }
-
-      // Solid dark steel backing housing
-      _offsetVec.copy(_pos).addScaledVector(_up, panelCenterY);
-      _mat.compose(_offsetVec, _quat, _scaleOne);
-      backingMatrices.push(_mat.clone());
-
-      // Twin grounded steel mounting posts
-      for (const pSide of [-1, 1]) {
-        _offsetVec
-          .copy(_pos)
-          .addScaledVector(_colX, pSide * postHalfSpan)
-          .addScaledVector(_up, postHeight * 0.5 - 0.0018)
-          .addScaledVector(_colZ, -0.00025);
-        _mat.compose(_offsetVec, _quat, _scaleOne);
-        postMatrices.push(_mat.clone());
+        leftMatrices.push(mClone);
       }
     }
   }
 
-  const totalCount = rightFaceMatrices.length + leftFaceMatrices.length;
+  const totalCount = rightMatrices.length + leftMatrices.length;
   if (totalCount === 0) return noopApi;
 
-  // 4. Shared Instanced Geometries & Materials (3-4 draw calls total!)
-  const faceGeo = new THREE.PlaneGeometry(panelW, panelH);
-  const backingGeo = new THREE.BoxGeometry(panelW + 0.0005, panelH + 0.0005, 0.00052);
-  const postGeo = new THREE.CylinderGeometry(0.00034, 0.00042, postHeight, 6);
+  // 4. Build Freestanding 3D Chevron Trio Geometries & Luminous Asphalt-Style Materials
+  const centerY = 0.0056 * panelScale;
+  const rightGeos =
+    rightMatrices.length > 0
+      ? createFreestandingChevronGeometries(1, panelScale, centerY)
+      : null;
+  const leftGeos =
+    leftMatrices.length > 0
+      ? createFreestandingChevronGeometries(-1, panelScale, centerY)
+      : null;
+  const frameGeo = createMinimalRearSupportFrameGeo(panelScale, centerY);
 
   const metalMat = new THREE.MeshStandardMaterial({
-    color: 0x161e2e,
-    roughness: 0.45,
-    metalness: 0.78,
+    color: 0x111827,
+    roughness: 0.42,
+    metalness: 0.82,
     envMapIntensity: 0.9,
   });
 
-  const rightTex = rightFaceMatrices.length > 0 ? createChevronSignTexture(1, neonHex) : null;
-  const leftTex = leftFaceMatrices.length > 0 ? createChevronSignTexture(-1, neonHex) : null;
-
   const neonColor = new THREE.Color(neonHex);
-  const glowMats = [];
+  const coreColor = new THREE.Color(coreHex);
 
-  const createGlowMat = (tex) => {
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: tex,
-      emissive: neonColor,
-      emissiveMap: tex,
-      emissiveIntensity: 1.45,
-      roughness: 0.25,
-      metalness: 0.05,
-      toneMapped: false,
-    });
-    glowMats.push(mat);
-    return mat;
-  };
+  const neonBodyMat = new THREE.MeshStandardMaterial({
+    color: neonColor,
+    emissive: neonColor,
+    emissiveIntensity: 2.65,
+    roughness: 0.16,
+    metalness: 0.08,
+    toneMapped: false,
+  });
 
-  const rightMat = rightTex ? createGlowMat(rightTex) : null;
-  const leftMat = leftTex ? createGlowMat(leftTex) : null;
+  const whiteHotCoreMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: coreColor,
+    emissiveIntensity: 3.65,
+    roughness: 0.10,
+    metalness: 0.04,
+    toneMapped: false,
+  });
 
-  const backingInst = new THREE.InstancedMesh(backingGeo, metalMat, backingMatrices.length);
-  backingInst.name = 'CornerChevronBackings';
-  for (let i = 0; i < backingMatrices.length; i++) {
-    backingInst.setMatrixAt(i, backingMatrices[i]);
-  }
-  backingInst.instanceMatrix.needsUpdate = true;
-  backingInst.computeBoundingSphere();
-  backingInst.castShadow = true;
-  backingInst.receiveShadow = true;
-  group.add(backingInst);
-
-  const postsInst = new THREE.InstancedMesh(postGeo, metalMat, postMatrices.length);
+  // Minimalist rear posts & tie-bar (NO backing board!)
+  const postsInst = new THREE.InstancedMesh(frameGeo, metalMat, frameMatrices.length);
   postsInst.name = 'CornerChevronPosts';
-  for (let i = 0; i < postMatrices.length; i++) {
-    postsInst.setMatrixAt(i, postMatrices[i]);
+  for (let i = 0; i < frameMatrices.length; i++) {
+    postsInst.setMatrixAt(i, frameMatrices[i]);
   }
   postsInst.instanceMatrix.needsUpdate = true;
   postsInst.computeBoundingSphere();
@@ -392,64 +415,100 @@ export function buildCornerWarningChevrons(splineData, parentGroup, options = {}
   postsInst.receiveShadow = true;
   group.add(postsInst);
 
-  if (rightFaceMatrices.length > 0 && rightMat) {
-    const rightInst = new THREE.InstancedMesh(faceGeo, rightMat, rightFaceMatrices.length);
-    rightInst.name = 'CornerChevronsRight';
-    for (let i = 0; i < rightFaceMatrices.length; i++) {
-      rightInst.setMatrixAt(i, rightFaceMatrices[i]);
+  if (rightMatrices.length > 0 && rightGeos) {
+    const rightNeonInst = new THREE.InstancedMesh(
+      rightGeos.outerNeonGeo,
+      neonBodyMat,
+      rightMatrices.length
+    );
+    rightNeonInst.name = 'CornerChevronsRight';
+    const rightCoreInst = new THREE.InstancedMesh(
+      rightGeos.innerCoreGeo,
+      whiteHotCoreMat,
+      rightMatrices.length
+    );
+    rightCoreInst.name = 'CornerChevronsRightCore';
+
+    for (let i = 0; i < rightMatrices.length; i++) {
+      rightNeonInst.setMatrixAt(i, rightMatrices[i]);
+      rightCoreInst.setMatrixAt(i, rightMatrices[i]);
     }
-    rightInst.instanceMatrix.needsUpdate = true;
-    rightInst.computeBoundingSphere();
-    group.add(rightInst);
+    rightNeonInst.instanceMatrix.needsUpdate = true;
+    rightNeonInst.computeBoundingSphere();
+    rightCoreInst.instanceMatrix.needsUpdate = true;
+    rightCoreInst.computeBoundingSphere();
+    group.add(rightNeonInst);
+    group.add(rightCoreInst);
   }
 
-  if (leftFaceMatrices.length > 0 && leftMat) {
-    const leftInst = new THREE.InstancedMesh(faceGeo, leftMat, leftFaceMatrices.length);
-    leftInst.name = 'CornerChevronsLeft';
-    for (let i = 0; i < leftFaceMatrices.length; i++) {
-      leftInst.setMatrixAt(i, leftFaceMatrices[i]);
+  if (leftMatrices.length > 0 && leftGeos) {
+    const leftNeonInst = new THREE.InstancedMesh(
+      leftGeos.outerNeonGeo,
+      neonBodyMat,
+      leftMatrices.length
+    );
+    leftNeonInst.name = 'CornerChevronsLeft';
+    const leftCoreInst = new THREE.InstancedMesh(
+      leftGeos.innerCoreGeo,
+      whiteHotCoreMat,
+      leftMatrices.length
+    );
+    leftCoreInst.name = 'CornerChevronsLeftCore';
+
+    for (let i = 0; i < leftMatrices.length; i++) {
+      leftNeonInst.setMatrixAt(i, leftMatrices[i]);
+      leftCoreInst.setMatrixAt(i, leftMatrices[i]);
     }
-    leftInst.instanceMatrix.needsUpdate = true;
-    leftInst.computeBoundingSphere();
-    group.add(leftInst);
+    leftNeonInst.instanceMatrix.needsUpdate = true;
+    leftNeonInst.computeBoundingSphere();
+    leftCoreInst.instanceMatrix.needsUpdate = true;
+    leftCoreInst.computeBoundingSphere();
+    group.add(leftNeonInst);
+    group.add(leftCoreInst);
   }
 
   if (parentGroup) {
     parentGroup.add(group);
   }
 
-  let baseEmissive = 1.45;
+  let baseBodyEmissive = 2.65;
+  let baseCoreEmissive = 3.65;
+
   function setTimeOfDay(timeOfDay = 'day') {
     if (timeOfDay === 'night') {
-      baseEmissive = 2.35;
+      baseBodyEmissive = 3.65;
+      baseCoreEmissive = 4.85;
     } else if (timeOfDay === 'sunset' || timeOfDay === 'dawn') {
-      baseEmissive = 1.75;
+      baseBodyEmissive = 3.05;
+      baseCoreEmissive = 4.15;
     } else {
-      baseEmissive = 1.32;
+      baseBodyEmissive = 2.55;
+      baseCoreEmissive = 3.55;
     }
-    for (let i = 0; i < glowMats.length; i++) {
-      glowMats[i].emissiveIntensity = baseEmissive;
-    }
+    neonBodyMat.emissiveIntensity = baseBodyEmissive;
+    whiteHotCoreMat.emissiveIntensity = baseCoreEmissive;
   }
   setTimeOfDay(options.timeOfDay || 'day');
 
   function update(elapsedSec = 0) {
-    const pulse = 1.0 + 0.16 * Math.sin(elapsedSec * 5.0);
-    const val = baseEmissive * pulse;
-    for (let i = 0; i < glowMats.length; i++) {
-      glowMats[i].emissiveIntensity = val;
-    }
+    const pulse = 1.0 + 0.24 * Math.sin(elapsedSec * 6.2);
+    neonBodyMat.emissiveIntensity = baseBodyEmissive * pulse;
+    whiteHotCoreMat.emissiveIntensity = baseCoreEmissive * (1.0 + 0.28 * Math.sin(elapsedSec * 6.2 + 0.35));
   }
 
   function dispose() {
-    faceGeo.dispose();
-    backingGeo.dispose();
-    postGeo.dispose();
+    frameGeo.dispose();
+    if (rightGeos) {
+      rightGeos.outerNeonGeo.dispose();
+      rightGeos.innerCoreGeo.dispose();
+    }
+    if (leftGeos) {
+      leftGeos.outerNeonGeo.dispose();
+      leftGeos.innerCoreGeo.dispose();
+    }
     metalMat.dispose();
-    if (rightMat) rightMat.dispose();
-    if (leftMat) leftMat.dispose();
-    if (rightTex) rightTex.dispose();
-    if (leftTex) leftTex.dispose();
+    neonBodyMat.dispose();
+    whiteHotCoreMat.dispose();
     if (group.parent) {
       group.parent.remove(group);
     }

@@ -495,6 +495,19 @@ export function createDeskRacerHybridAudio(options = {}) {
     nitroWhooshShelf.connect(nitroWhooshGain);
     nitroWhooshGain.connect(destination);
 
+    // Mid-Air Wind Roar layer (reuses existing nitroNoiseSrc with zero extra audio buffers!)
+    const airWindFilter = ctx.createBiquadFilter();
+    airWindFilter.type = 'bandpass';
+    airWindFilter.frequency.value = 420;
+    airWindFilter.Q.value = 0.65;
+
+    const airWindGain = ctx.createGain();
+    airWindGain.gain.value = 0.0001;
+
+    nitroNoiseSrc.connect(airWindFilter);
+    airWindFilter.connect(airWindGain);
+    airWindGain.connect(destination);
+
     const now = ctx.currentTime;
     oscSub.start(now);
     oscCyl1.start(now);
@@ -525,6 +538,8 @@ export function createDeskRacerHybridAudio(options = {}) {
       turboGain,
       nitroWhooshFilter,
       nitroWhooshGain,
+      airWindFilter,
+      airWindGain,
     };
   }
 
@@ -1062,6 +1077,12 @@ export function createDeskRacerHybridAudio(options = {}) {
       engineSynth.turboGain.gain.setTargetAtTime(0.014 * turboLoad, now, 0.04);
 
       // Continuous Nitro Air-Jet Whoosh layer (warm turbine roar during Nitro / SHOCK)
+      const isAirborneNow =
+        Boolean(state.isAirborne) && (state.hopHeight || 0.0) > 0.0014 && !state.countdownLocked;
+      const airHeightNorm = isAirborneNow
+        ? Math.min(1.0, (state.hopHeight || 0.0) / 0.032)
+        : 0.0;
+
       if (engineSynth.nitroWhooshFilter && engineSynth.nitroWhooshGain) {
         const whooshFreq = 380 + 480 * Math.min(1.1, clampedNorm) + 340 * smoothBoostBlend + 160 * smoothShockBlend;
         const whooshGainTarget =
@@ -1072,24 +1093,46 @@ export function createDeskRacerHybridAudio(options = {}) {
         engineSynth.nitroWhooshGain.gain.setTargetAtTime(whooshGainTarget, now, 0.045);
       }
 
-      // Overall engine volume envelope (with brief clutch dip on upshift)
+      // Mid-Air Wind Roar: swells into an open-sky wind rush during 9m-14m Mega-Air airtime
+      if (engineSynth.airWindFilter && engineSynth.airWindGain) {
+        const windFreq = 300 + 580 * Math.min(1.25, clampedNorm) + 320 * airHeightNorm;
+        const windGainTarget = isAirborneNow
+          ? Math.min(0.46, 0.16 + 0.24 * airHeightNorm + 0.08 * Math.min(1.0, clampedNorm))
+          : 0.0001;
+        engineSynth.airWindFilter.frequency.setTargetAtTime(windFreq, now, 0.055);
+        engineSynth.airWindGain.gain.setTargetAtTime(
+          windGainTarget,
+          now,
+          isAirborneNow ? 0.06 : 0.035
+        );
+      }
+
+      // Overall engine volume envelope (with brief clutch dip on upshift & subtle mid-air vacuum soften)
       const idleVol = state.countdownLocked ? 0.17 : 0.19;
       const driveVol =
         idleVol +
         0.34 * Math.min(1.0, smoothRpmNorm) +
         (throttleActive ? 0.08 : 0.0) +
         0.11 * smoothBoostBlend;
+      const airVacuumVolMult = 1.0 - 0.18 * airHeightNorm;
       const finalEngineVol =
-        Math.min(0.72, driveVol) * (gearShiftDipTimer > 0 ? 0.52 : 1.0);
+        Math.min(0.72, driveVol) * (gearShiftDipTimer > 0 ? 0.52 : 1.0) * airVacuumVolMult;
       engineSynth.masterGain.gain.setTargetAtTime(finalEngineVol, now, timeConst);
     }
 
-    // Gentle warm low-pass filter & rich low-shelf EQ so high-speed driving stays deep and silky
+    const isAirborneAudio =
+      Boolean(state.isAirborne) && (state.hopHeight || 0.0) > 0.0014 && !state.countdownLocked;
+    const airCutoffDrop = isAirborneAudio
+      ? 1.0 - 0.34 * Math.min(1.0, (state.hopHeight || 0.0) / 0.032)
+      : 1.0;
+
+    // Gentle warm low-pass filter & rich low-shelf EQ (dips smoothly in mid-air for audio vacuum feel)
     if (engineBusFilter) {
-      const targetCutoff = Math.max(
-        880,
-        Math.min(1720, 940 + 620 * Math.min(1.0, smoothRpmNorm) + 180 * smoothBoostBlend)
-      );
+      const targetCutoff =
+        Math.max(
+          880,
+          Math.min(1720, 940 + 620 * Math.min(1.0, smoothRpmNorm) + 180 * smoothBoostBlend)
+        ) * airCutoffDrop;
       engineBusFilter.frequency.setTargetAtTime(targetCutoff, now, 0.05);
     }
     if (lowShelfFilter) {
@@ -1101,8 +1144,9 @@ export function createDeskRacerHybridAudio(options = {}) {
     }
 
     // 2. REAL RUBBER DRIFT TIRE SCREECH (`poorartistt-...` & `olenchic--110063`)
-    //    Loops & crossfades cleanly while drifting; stops immediately on straights!
-    const isDriftingNow = Boolean(state.isDrifting) && rawSpeed > 0.022 && !state.countdownLocked;
+    //    Loops & crossfades cleanly while drifting; immediately mutes when airborne!
+    const isDriftingNow =
+      Boolean(state.isDrifting) && rawSpeed > 0.022 && !state.countdownLocked && !isAirborneAudio;
     if (isDriftingNow && !wasDrifting) {
       // Alternate primary/secondary rubber screech feel on each new drift entry
       driftLeadIndex = (driftLeadIndex + 1) % 2;
@@ -1139,22 +1183,22 @@ export function createDeskRacerHybridAudio(options = {}) {
         loopNodes.drift2.gain.gain.setTargetAtTime(driftMaster * w2, now, 0.028);
         loopNodes.drift2.src.playbackRate.setTargetAtTime(driftRate * 1.04, now, 0.04);
       } else {
-        // Immediately silence drift tires when exiting a drift onto straights
-        loopNodes.drift1.gain.gain.setTargetAtTime(0.0001, now, 0.022);
-        loopNodes.drift2.gain.gain.setTargetAtTime(0.0001, now, 0.022);
+        // Immediately silence drift tires when exiting a drift onto straights or launching airborne
+        loopNodes.drift1.gain.gain.setTargetAtTime(0.0001, now, 0.020);
+        loopNodes.drift2.gain.gain.setTargetAtTime(0.0001, now, 0.020);
       }
     } else if (loopNodes.drift1) {
       loopNodes.drift1.gain.gain.setTargetAtTime(
         isDriftingNow ? 0.68 * driftIntensity : 0.0001,
         now,
-        0.022
+        0.020
       );
       if (isDriftingNow) {
         loopNodes.drift1.src.playbackRate.setTargetAtTime(driftRate, now, 0.04);
       }
     }
 
-    // 3. SUBTLE LEFT/RIGHT CORNERING TIRE SCRUB (stereo-panned using real rubber `olenchic` buffer)
+    // 3. SUBTLE LEFT/RIGHT CORNERING TIRE SCRUB (silenced while airborne)
     const steerVal =
       typeof state.steerSmooth === 'number'
         ? state.steerSmooth
@@ -1165,11 +1209,15 @@ export function createDeskRacerHybridAudio(options = {}) {
 
     if (loopNodes.turnTire) {
       const cornerLoad =
-        !isDriftingNow && !state.countdownLocked && rawSpeed > 0.048 && absSteer > 0.22
+        !isDriftingNow &&
+        !isAirborneAudio &&
+        !state.countdownLocked &&
+        rawSpeed > 0.048 &&
+        absSteer > 0.22
           ? Math.min(1.0, ((absSteer - 0.22) / 0.68) * Math.min(1.0, smoothNormSpeed / 0.55))
           : 0.0;
       const turnVol = cornerLoad > 0.03 ? 0.04 + 0.20 * cornerLoad : 0.0001;
-      loopNodes.turnTire.gain.gain.setTargetAtTime(turnVol, now, 0.03);
+      loopNodes.turnTire.gain.gain.setTargetAtTime(turnVol, now, 0.025);
       loopNodes.turnTire.src.playbackRate.setTargetAtTime(
         0.82 + 0.26 * Math.min(1.0, clampedNorm),
         now,
@@ -1181,11 +1229,13 @@ export function createDeskRacerHybridAudio(options = {}) {
       }
     }
 
-    // 4. OPTIONAL CURB RUMBLE LOOP
+    // 4. OPTIONAL CURB RUMBLE LOOP (silenced while airborne)
     const targetCurbGain =
-      (state.curbRumble || 0) > 0.05 ? Math.min(0.42, state.curbRumble * 0.42) : 0.0001;
+      !isAirborneAudio && (state.curbRumble || 0) > 0.05
+        ? Math.min(0.42, state.curbRumble * 0.42)
+        : 0.0001;
     if (loopNodes.curb) {
-      loopNodes.curb.gain.gain.setTargetAtTime(targetCurbGain, now, 0.03);
+      loopNodes.curb.gain.gain.setTargetAtTime(targetCurbGain, now, 0.025);
       loopNodes.curb.src.playbackRate.setTargetAtTime(0.88 + 0.30 * clampedNorm, now, 0.04);
     }
 
@@ -1678,20 +1728,35 @@ export function createDeskRacerHybridAudio(options = {}) {
   function playLandingThud(intensity = 0.9) {
     if (!ensureRunningForPlayback()) return;
     const now = ctx.currentTime;
-    const strength = Math.max(0.35, Math.min(1.2, intensity));
+    const strength = Math.max(0.35, Math.min(1.35, intensity));
 
+    // Deep sub-bass touchdown slam (118Hz -> 24Hz)
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(96, now);
-    osc.frequency.exponentialRampToValueAtTime(28, now + 0.16);
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(24, now + 0.24);
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.38 * strength, now + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    g.gain.linearRampToValueAtTime(0.56 * strength, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
     osc.connect(g);
     g.connect(sfxBus);
     osc.start(now);
-    osc.stop(now + 0.19);
+    osc.stop(now + 0.28);
+
+    // Crisp suspension-compression punch (185Hz -> 50Hz triangle thump)
+    const punchOsc = ctx.createOscillator();
+    const punchGain = ctx.createGain();
+    punchOsc.type = 'triangle';
+    punchOsc.frequency.setValueAtTime(185, now);
+    punchOsc.frequency.exponentialRampToValueAtTime(50, now + 0.11);
+    punchGain.gain.setValueAtTime(0.001, now);
+    punchGain.gain.linearRampToValueAtTime(0.24 * strength, now + 0.004);
+    punchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.125);
+    punchOsc.connect(punchGain);
+    punchGain.connect(sfxBus);
+    punchOsc.start(now);
+    punchOsc.stop(now + 0.14);
   }
 
   function playRaceFinishFanfare() {
@@ -2234,6 +2299,121 @@ export function createDeskRacerHybridAudio(options = {}) {
     }
   }
 
+  /**
+   * Synthesized NOS Nitro Bottle Pickup Whoosh + Crystalline Chime
+   * (Distinct pitch & harmonic richness for Cyan +1, Gold +2, and Purple Full 4/4 Overdrive).
+   */
+  function playNitroBottlePickup(variantId = 'cyan') {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+
+    // 1. Pressurized NOS pneumatic hiss/whoosh sweep
+    const noiseLen = Math.floor(ctx.sampleRate * 0.22);
+    const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < noiseLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (noiseLen * 0.45));
+    }
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(950, now);
+    bp.frequency.exponentialRampToValueAtTime(3400, now + 0.19);
+    bp.Q.value = 1.8;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.24, now + 0.02);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.21);
+    noiseSrc.connect(bp);
+    bp.connect(ng);
+    ng.connect(targetBus);
+    noiseSrc.start(now);
+    noiseSrc.stop(now + 0.22);
+
+    // 2. Ascending crystalline chime notes tailored to bottle tier
+    const notes =
+      variantId === 'purple'
+        ? [587.33, 880.0, 1174.66, 1760.0] // D5 -> A5 -> D6 -> A6 Overdrive chord
+        : variantId === 'gold'
+          ? [523.25, 783.99, 1318.51] // C5 -> G5 -> E6 Double-charge chime
+          : [440.0, 659.25, 987.77]; // A4 -> E5 -> B5 Standard +1 chime
+
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = variantId === 'purple' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t0 + 0.22);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(variantId === 'purple' ? 0.22 : 0.17, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+      osc.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.28);
+    });
+  }
+
+  /**
+   * Subtle High-Speed NEAR MISS Audio Ping + Flyby Whoosh (+0.5 Nitro Segment).
+   */
+  function playNearMissPing(panSide = 0.0) {
+    playNearMissWhoosh(panSide);
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+
+    const pingNotes = [987.77, 1479.98]; // B5 -> F#6 crisp telemetry ping
+    pingNotes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.15, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.19);
+      osc.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.21);
+    });
+  }
+
+  function playStuntLandingChime(stuntType = 'flatspin') {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+    // Barrel roll plays a richer 4-note purple-gold fanfare arpeggio; Flat spin plays a crisp 3-note cyan arpeggio
+    const notes =
+      stuntType === 'barrel'
+        ? [587.33, 739.99, 880.0, 1174.66] // D5 -> F#5 -> A5 -> D6
+        : [523.25, 659.25, 1046.5]; // C5 -> E5 -> C6
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.052;
+      const osc = ctx.createOscillator();
+      const subOsc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      subOsc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      subOsc.frequency.setValueAtTime(freq * 1.5, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(stuntType === 'barrel' ? 0.18 : 0.15, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+      osc.connect(g);
+      subOsc.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      subOsc.start(t0);
+      osc.stop(t0 + 0.28);
+      subOsc.stop(t0 + 0.28);
+    });
+  }
+
   return {
     preload,
     toggle,
@@ -2246,6 +2426,9 @@ export function createDeskRacerHybridAudio(options = {}) {
     playGridEngineRoar,
     playFlybyWhoosh,
     playNearMissWhoosh,
+    playNearMissPing,
+    playNitroBottlePickup,
+    playStuntLandingChime,
     playVictoryVoice,
     playGameOverVoice,
     playEvilLaugh,

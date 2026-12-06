@@ -1582,7 +1582,7 @@ export default function App() {
         driftScore: 0,
         currentDriftPoints: 0,
         driftCombo: 1,
-        countdownStep: 5,
+        countdownStep: 3,
         modeId: selectedModeId,
         actionBanner: null,
       }));

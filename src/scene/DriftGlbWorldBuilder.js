@@ -739,90 +739,8 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
     });
 
   // -------------------------------------------------------------------------
-  // 4. SLEEK MINIMAL START / FINISH F1 COUNTDOWN LIGHTS GANTRY
+  // 4. DISTINCT NON-BOXY NEON TRUSS STARTING GRID & CORNER CHEVRONS
   // -------------------------------------------------------------------------
-  const _upY = new THREE.Vector3(0, 1, 0);
-  const gantryAnchor = new THREE.Group();
-  gantryAnchor.name = 'DriftStartFinishGantry';
-  if (startSample) {
-    const sPos = splineData?.startLineWorldPos || startSample.position;
-    const sDir = splineData?.startLineDir || startSample.tangent;
-    gantryAnchor.position.set(sPos[0], sPos[1], sPos[2]);
-    const tang = new THREE.Vector3(sDir[0], sDir[1] || 0, sDir[2]).normalize();
-    const left = new THREE.Vector3().crossVectors(_upY, tang).normalize();
-    const rotMat = new THREE.Matrix4().makeBasis(left, _upY, tang);
-    gantryAnchor.quaternion.setFromRotationMatrix(rotMat);
-  }
-
-  const gantryHalfSpan = (startSample?.half_width_m || 0.018) + 0.0046;
-  const gantryHeight = 0.022;
-  const gantryMetalMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x262d38,
-      roughness: 0.30,
-      metalness: 0.84,
-      envMapIntensity: 1.15,
-    })
-  );
-  const gantryPillarGeo = trackGeo(new THREE.CylinderGeometry(0.00078, 0.00105, gantryHeight, 10));
-  for (const side of [-1, 1]) {
-    const pMesh = new THREE.Mesh(gantryPillarGeo, gantryMetalMat);
-    pMesh.position.set(side * gantryHalfSpan, gantryHeight * 0.5 - 0.0005, 0);
-    pMesh.castShadow = true;
-    pMesh.receiveShadow = true;
-    gantryAnchor.add(pMesh);
-  }
-
-  const crossBeamGeo = trackGeo(new THREE.BoxGeometry(gantryHalfSpan * 2 + 0.002, 0.0020, 0.0016));
-  const bannerTex = trackTex(createDriftBannerTexture());
-  const bannerMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: bannerTex,
-      roughness: 0.34,
-      metalness: 0.16,
-      envMapIntensity: 0.85,
-    })
-  );
-  const crossBeam = new THREE.Mesh(crossBeamGeo, bannerMat);
-  crossBeam.position.set(0, gantryHeight - 0.0012, 0);
-  crossBeam.castShadow = true;
-  gantryAnchor.add(crossBeam);
-
-  // 5-Pod F1 Countdown Lights
-  const f1PodGeo = trackGeo(new THREE.BoxGeometry(0.0019, 0.0022, 0.0012));
-  const f1LensGeo = trackGeo(new THREE.CircleGeometry(0.00060, 14));
-  const f1PodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.38, metalness: 0.72 })
-  );
-  const f1LightMats = [];
-  for (let i = 0; i < 5; i++) {
-    const lx = (i - 2) * 0.0030;
-    const pod = new THREE.Mesh(f1PodGeo, f1PodMat);
-    pod.position.set(lx, gantryHeight - 0.0035, 0);
-    gantryAnchor.add(pod);
-
-    const lensMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x220808,
-        emissive: new THREE.Color(0x000000),
-        emissiveIntensity: 0.0,
-        roughness: 0.2,
-        toneMapped: false,
-      })
-    );
-    f1LightMats.push(lensMat);
-
-    const lensBack = new THREE.Mesh(f1LensGeo, lensMat);
-    lensBack.position.set(lx, gantryHeight - 0.0035, -0.00065);
-    lensBack.rotation.y = Math.PI;
-    gantryAnchor.add(lensBack);
-
-    const lensFront = new THREE.Mesh(f1LensGeo, lensMat);
-    lensFront.position.set(lx, gantryHeight - 0.0035, 0.00065);
-    gantryAnchor.add(lensFront);
-  }
-  rootGroup.add(gantryAnchor);
-
   // Glowing `>>>` / `<<<` Corner Warning Chevrons before sharp Drift Arena hairpins
   const cornerChevrons = buildCornerWarningChevrons(splineData, rootGroup, {
     mapId: 'drift',
@@ -833,7 +751,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
     panelScale: 0.84,
   });
 
-  // Signature architectural trademark for Drift Circuit (Giant Neon Gantry)
+  // Sculpted Angled Twin-Pillar Neon Truss Starting Gantry & Glowing Side Light-Fins
   const trackLandmarks = buildTrackLandmarks(splineData, rootGroup, {
     mapId: 'drift',
     trackId: splineData?.trackId || 'drift-glb',
@@ -843,26 +761,13 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
   });
 
   function setF1StartLights(litCount) {
-    for (let i = 0; i < f1LightMats.length; i++) {
-      const m = f1LightMats[i];
-      if (litCount === -1) {
-        m.color.setHex(0x10b981);
-        m.emissive.setHex(0x10b981);
-        m.emissiveIntensity = 3.2;
-      } else if (i < litCount) {
-        m.color.setHex(0xff1e2d);
-        m.emissive.setHex(0xff1e2d);
-        m.emissiveIntensity = 3.2;
-      } else {
-        m.color.setHex(0x1f0a0a);
-        m.emissive.setHex(0x000000);
-        m.emissiveIntensity = 0.0;
-      }
+    if (trackLandmarks && trackLandmarks.setF1StartLights) {
+      trackLandmarks.setF1StartLights(litCount);
     }
   }
 
   function attachTrafficLightGlb() {
-    // Gantry already carries crisp 5-pod F1 countdown lights
+    // Starting grid truss gantry carries sequential 3-pod race start lights
   }
 
   // -------------------------------------------------------------------------
@@ -1265,7 +1170,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       cornerChevrons.update(elapsedSec);
     }
     if (trackLandmarks && trackLandmarks.update) {
-      trackLandmarks.update(elapsedSec);
+      trackLandmarks.update(elapsedSec, anchorPos, playerState);
     }
   }
 
