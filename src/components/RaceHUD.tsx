@@ -269,27 +269,27 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full opacity-55"
+            className="absolute inset-0 w-full h-full opacity-35"
           >
             <defs>
               <linearGradient id="slipLineL" x1="0%" y1="50%" x2="100%" y2="50%">
-                <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.72" />
+                <stop offset="0%" stopColor="#bae6fd" stopOpacity="0.65" />
                 <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
               </linearGradient>
               <linearGradient id="slipLineR" x1="100%" y1="50%" x2="0%" y2="50%">
-                <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.72" />
+                <stop offset="0%" stopColor="#bae6fd" stopOpacity="0.65" />
                 <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
               </linearGradient>
             </defs>
             {[
-              [0, 18, 16, 30],
-              [0, 36, 15, 42],
-              [0, 56, 15, 55],
-              [0, 74, 17, 68],
-              [100, 18, 84, 30],
-              [100, 36, 85, 42],
-              [100, 56, 85, 55],
-              [100, 74, 83, 68],
+              [0, 20, 14, 30],
+              [0, 40, 13, 45],
+              [0, 62, 13, 60],
+              [0, 80, 15, 73],
+              [100, 20, 86, 30],
+              [100, 40, 87, 45],
+              [100, 62, 87, 60],
+              [100, 80, 85, 73],
             ].map(([x1, y1, x2, y2], idx) => (
               <line
                 key={idx}
@@ -298,7 +298,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 x2={x2}
                 y2={y2}
                 stroke={x1 < 50 ? 'url(#slipLineL)' : 'url(#slipLineR)'}
-                strokeWidth="0.32"
+                strokeWidth="0.18"
                 strokeLinecap="round"
               />
             ))}

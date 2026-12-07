@@ -2,130 +2,195 @@ import * as THREE from 'three';
 import { createNitroBottlePickupSystem } from '../scene/NitroBottlePickups.js';
 
 /**
- * Phase 3B-2 (Refined v2): Track Boost Pads, Dual Straight-Runway Stunt Ramps & 3D Nitro Bottle Pickups Manager.
+ * Dual Pro-Grade Monolithic Stunt Ramps & 3D Nitro Bottle Pickups Manager.
  *
- * Key Refinements:
- *   1. Max 2 Stunt Ramps Per Track (1 Flat Spin + 1 Compact Half-Cut Barrel-Roll), placed ONLY on the
- *      two straightest long straightaways of any map where the entire approach + ramp + 80m airborne
- *      landing runway (`[idx - 10 .. idx + 28]`) is straight and obstacle-free.
- *   2. Exact Launch-to-Landing Chord Alignment (`rampAimYaw`): Each ramp is oriented along the straight
- *      runway chord to its landing zone so no ramp ever aims off-track into a curve, allowing cars to
- *      fly along a true straight ballistic trajectory in mid-air with zero artificial mid-air turning.
- *   3. Mathematically Flush Compact Half-Cut Tilted Barrel-Roll Ramp (`4.6m` wide x `11.2m` long,
- *      strictly linear lateral bank from `0.42m` inner cut to `2.70m` outer edge = `26.4°` tilt) with
- *      exact tangent-basis chevron/lip alignment and enclosed vertical support posts (zero scattered/poking parts).
- *   4. Long-Range 250m+ Visibility & Premium Arcade Neon Colors:
- *      - Normal Flat Spin Ramp: Cobalt-Titanium illuminated deck + Electric Sky-Cyan (#00e5ff) & Ice-White (#ffffff)
- *        rails, 5 animated deck chevrons, tall glowing side beacon fins, and 3 hovering translucent holographic `>>>` arrows.
- *      - Half-Cut Barrel-Roll Ramp: Royal-Violet illuminated deck + Rich Hyper-Violet (#a855f7) & Sunburst Gold (#fbbf24)
- *        rails, 5 flush-banked animated chevrons, tall glowing outer wing fin, and 3 hovering angled holographic `>>>` arrows.
+ * Key Guarantees:
+ *   1. ZERO Ground Boost Pads: All flat asphalt nitro/boost pads are removed so Nitro is strictly
+ *      earned from 3D `nitro.glb` pickups, drifting, slipstreaming, and Near-Misses.
+ *   2. 100% Unified Monolithic Watertight Ramp Geometry (ZERO scattered/floating/poking parts!):
+ *      - Every ramp deck, solid armored side skirt, continuous curved neon edge curb, and flush
+ *        launch-lip light bar is mathematically extruded from the exact same surface function y(u, v)
+ *        with verified outward-facing normals (right-handed det === +1.0).
+ *      - Animated glowing `>>>` energy chevrons scroll seamlessly up the deck via a high-contrast
+ *        512x512 procedural UV-scrolling CanvasTexture (zero floating box chevrons or detached holo signs).
+ *   3. Bulletproof Meter-Based Mega-Air Runway Scanner:
+ *      - Scans exact arc-length meters (`-45m` approach through `+240m` Mega-Air flight & landing corridor)
+ *        so NO ramp is EVER placed before or near a tunnel, skybridge, gantry, bridge, overpass, viaduct,
+ *        or startGrid — guaranteeing cars NEVER fly into tunnel ceilings or overhead landmarks.
+ *      - Strictly skips placing a second ramp if a track lacks a second safe straight runway (never blindly
+ *        falls back to an unsafe station).
  */
 
 const WORLD_UNITS_PER_METER = 0.003388; // 18.0m road width = 0.060984 world units
 
-// Ramp Type A: 50% Road-Width Flat Spin Ramp (~8.4m deck width occupying one 9.0m half of the 18.0m road)
-const FLAT_RAMP_WIDTH = 8.4 * WORLD_UNITS_PER_METER; // 0.02846 world units
-const FLAT_RAMP_HALF_W = FLAT_RAMP_WIDTH * 0.5; // 0.01423 world units
-const FLAT_RAMP_LENGTH = 13.0 * WORLD_UNITS_PER_METER; // 0.04404 world units
-const FLAT_RAMP_HALF_L = FLAT_RAMP_LENGTH * 0.5; // 0.02202 world units
-const FLAT_RAMP_PEAK_H = 2.15 * WORLD_UNITS_PER_METER; // 0.00728 world units (~2.15m launch lip)
-const FLAT_RAMP_LAT_CENTER = 4.35 * WORLD_UNITS_PER_METER; // ±0.01474 world units from road center
+// Ramp Type A: Clean 45% Road-Width Flat Spin Ramp (~8.2m wide x 12.6m long x 2.10m peak lip)
+const FLAT_RAMP_WIDTH = 8.2 * WORLD_UNITS_PER_METER; // 0.02778 world units
+const FLAT_RAMP_HALF_W = FLAT_RAMP_WIDTH * 0.5; // 0.01389 world units
+const FLAT_RAMP_LENGTH = 12.6 * WORLD_UNITS_PER_METER; // 0.04269 world units
+const FLAT_RAMP_HALF_L = FLAT_RAMP_LENGTH * 0.5; // 0.02134 world units
+const FLAT_RAMP_PEAK_H = 2.10 * WORLD_UNITS_PER_METER; // 0.00711 world units (~2.10m launch lip)
+const FLAT_RAMP_LAT_CENTER = 4.25 * WORLD_UNITS_PER_METER; // ±0.01440 world units from road center
 
-// Ramp Type B: Compact Half-Cut Tilted Barrel-Roll Ramp (~4.6m wide x ~11.2m long, ~26.4° linear lateral tilt)
-const BARREL_RAMP_WIDTH = 4.6 * WORLD_UNITS_PER_METER; // 0.01558 world units
-const BARREL_RAMP_HALF_W = BARREL_RAMP_WIDTH * 0.5; // 0.00779 world units
-const BARREL_RAMP_LENGTH = 11.2 * WORLD_UNITS_PER_METER; // 0.03795 world units
-const BARREL_RAMP_HALF_L = BARREL_RAMP_LENGTH * 0.5; // 0.01897 world units
-const BARREL_RAMP_INNER_H = 0.42 * WORLD_UNITS_PER_METER; // 0.00142 world units inner cut lip
-const BARREL_RAMP_BANK_RISE = 2.28 * WORLD_UNITS_PER_METER; // +0.00772 outer bank rise -> 2.70m outer crest (~26.4° tilt)
-const BARREL_RAMP_LAT_CENTER = 5.55 * WORLD_UNITS_PER_METER; // ±0.01880 world units outer lane center
-const BARREL_RAMP_TILT_RAD = Math.atan2(BARREL_RAMP_BANK_RISE, BARREL_RAMP_WIDTH); // ~26.36° exact geometric tilt
+// Ramp Type B: Compact Half-Cut Tilted Barrel-Roll Ramp (~4.2m wide x 10.8m long, 26.2° linear tilt)
+const BARREL_RAMP_WIDTH = 4.2 * WORLD_UNITS_PER_METER; // 0.01423 world units
+const BARREL_RAMP_HALF_W = BARREL_RAMP_WIDTH * 0.5; // 0.00711 world units
+const BARREL_RAMP_LENGTH = 10.8 * WORLD_UNITS_PER_METER; // 0.03659 world units
+const BARREL_RAMP_HALF_L = BARREL_RAMP_LENGTH * 0.5; // 0.01830 world units
+const BARREL_RAMP_INNER_H = 0.38 * WORLD_UNITS_PER_METER; // 0.00129 world units inner cut lip
+const BARREL_RAMP_BANK_RISE = 2.07 * WORLD_UNITS_PER_METER; // +0.00701 outer rise -> 2.45m outer crest (~26.2° tilt)
+const BARREL_RAMP_LAT_CENTER = 5.45 * WORLD_UNITS_PER_METER; // ±0.01846 world units outer lane center
+const BARREL_RAMP_TILT_RAD = Math.atan2(BARREL_RAMP_BANK_RISE, BARREL_RAMP_WIDTH); // ~26.24° exact geometric tilt
 
-const RAMP_BASE_SKIRT_Y = -0.00058; // Embedded below road crown so ramps never float on slopes
+// Deeply recessed foundation skirt so ramps remain 100% grounded into asphalt even over subtle hills/dips
+const RAMP_BASE_SKIRT_Y = -0.00145;
 
 /**
- * Evaluates curved height y(u) of Ramp Type A (Flat Spin Ramp) for longitudinal u in [0..1].
+ * Evaluates smooth curved height y(u) of Ramp Type A (Flat Spin Ramp) for longitudinal u in [0..1].
  */
 function evalFlatRampHeight(u) {
   const c = THREE.MathUtils.clamp(u, 0.0, 1.0);
-  return FLAT_RAMP_PEAK_H * (0.32 * c + 0.68 * c * c);
+  return FLAT_RAMP_PEAK_H * (0.30 * c + 0.70 * c * c);
 }
 
 /**
- * Evaluates strictly linear-banked height y(u, v) of Ramp Type B (Half-Cut Tilted Barrel-Roll Ramp)
+ * Evaluates strictly linear-banked height y(u, v) of Ramp Type B (Compact Half-Cut Barrel-Roll Ramp)
  * for longitudinal u in [0..1] and lateral v in [0..1] (v=0 inner low edge, v=1 outer high edge).
- * Strictly linear in v so chevrons, deck stripes, and launch-lip bar lie 100% flush with zero clipping!
  */
 function evalBarrelRampHeight(u, v) {
   const cu = THREE.MathUtils.clamp(u, 0.0, 1.0);
   const cv = THREE.MathUtils.clamp(v, 0.0, 1.0);
-  const longProfile = 0.30 * cu + 0.70 * cu * cu;
+  const longProfile = 0.28 * cu + 0.72 * cu * cu;
   return longProfile * (BARREL_RAMP_INNER_H + cv * BARREL_RAMP_BANK_RISE);
 }
 
 /**
- * Computes exact surface-tangent quaternion at (u, v=0.5) on a ramp deck in local ramp space
- * (+X = left, +Y = up, +Z = forward), eliminating Euler order ambiguity completely.
+ * Generates a crisp 512x512 repeating neon stunt-deck CanvasTexture with carbon-titanium grip base,
+ * bold scrolling `>>>` chevron arrows, and crisp edge trim lines.
  */
-const _surfLeft = new THREE.Vector3();
-const _surfFwd = new THREE.Vector3();
-const _surfUp = new THREE.Vector3();
-const _surfMat = new THREE.Matrix4();
+function createAnimatedRampDeckTexture(variant) {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
 
-function getFlushRampSurfaceQuaternion({ halfW, halfL, u, sideSign = 1, isBarrel = false }) {
-  const u0 = Math.max(0.0, u - 0.025);
-  const u1 = Math.min(1.0, u + 0.025);
-  const dz = Math.max(1e-5, (u1 - u0) * 2.0 * halfL);
+  const isBarrel = variant === 'barrel';
 
-  if (!isBarrel) {
-    const dy = evalFlatRampHeight(u1) - evalFlatRampHeight(u0);
-    _surfLeft.set(1, 0, 0);
-    _surfFwd.set(0, dy, dz).normalize();
-    _surfUp.crossVectors(_surfFwd, _surfLeft).normalize();
-    _surfFwd.crossVectors(_surfLeft, _surfUp).normalize();
-    _surfMat.makeBasis(_surfLeft, _surfUp, _surfFwd);
-    return new THREE.Quaternion().setFromRotationMatrix(_surfMat);
+  // 1. Deep metallic carbon-slate base deck
+  ctx.fillStyle = isBarrel ? '#170c29' : '#0b1829';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle brushed longitudinal metallic grain & carbon weave ribs
+  ctx.fillStyle = isBarrel ? 'rgba(139, 92, 246, 0.08)' : 'rgba(56, 189, 248, 0.08)';
+  for (let y = 0; y < size; y += 16) {
+    ctx.fillRect(0, y, size, 4);
+  }
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+  for (let x = 32; x < size; x += 64) {
+    ctx.fillRect(x, 0, 2, size);
   }
 
-  // For barrel_roll:
-  // sideSign >= 0 (right lane): +X (left/inner) is low (v=0), -X (right/outer) is high (v=1) => dy across +X is (yInner - yOuter) < 0
-  // sideSign < 0  (left lane):  +X (left/outer) is high (v=1), -X (right/inner) is low (v=0) => dy across +X is (yOuter - yInner) > 0
-  const yInner = evalBarrelRampHeight(u, 0.0);
-  const yOuter = evalBarrelRampHeight(u, 1.0);
-  const dyAcrossPlusX = sideSign >= 0 ? yInner - yOuter : yOuter - yInner;
-  const dyFwd = evalBarrelRampHeight(u1, 0.5) - evalBarrelRampHeight(u0, 0.5);
+  // 2. Crisp glowing longitudinal side border strips
+  const sideColorA = isBarrel ? '#fbbf24' : '#00f0ff';
+  const sideColorB = isBarrel ? '#c084fc' : '#38bdf8';
+  ctx.fillStyle = sideColorA;
+  ctx.fillRect(10, 0, 18, size);
+  ctx.fillStyle = sideColorB;
+  ctx.fillRect(size - 28, 0, 18, size);
 
-  _surfLeft.set(2.0 * halfW, dyAcrossPlusX, 0.0).normalize();
-  _surfFwd.set(0.0, dyFwd, dz).normalize();
-  _surfUp.crossVectors(_surfFwd, _surfLeft).normalize();
-  _surfFwd.crossVectors(_surfLeft, _surfUp).normalize();
-  _surfMat.makeBasis(_surfLeft, _surfUp, _surfFwd);
-  return new THREE.Quaternion().setFromRotationMatrix(_surfMat);
+  // Inner accent guide lines
+  ctx.fillStyle = isBarrel ? 'rgba(251, 191, 36, 0.35)' : 'rgba(0, 240, 255, 0.35)';
+  ctx.fillRect(42, 0, 5, size);
+  ctx.fillRect(size - 47, 0, 5, size);
+
+  // 3. Three bold repeating forward-pointing glowing neon chevrons (`^` toward +V / +Z)
+  // In Three.js CanvasTexture (flipY=true default), v=1 is canvas y=0 (TOP of canvas = launch lip +Z).
+  // So forward-pointing chevrons have their apex pointing UP toward y=0!
+  const chevCount = 3;
+  const stepY = size / chevCount;
+  const padX = isBarrel ? 76 : 64;
+  const midX = size * 0.5;
+  const thick = isBarrel ? 38 : 34;
+  const rise = isBarrel ? 76 : 82;
+
+  for (let i = 0; i < chevCount; i++) {
+    const baseY = i * stepY + stepY * 0.72;
+    const apexY = baseY - rise;
+
+    // Outer soft neon bloom halo
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(padX, baseY);
+    ctx.lineTo(midX, apexY);
+    ctx.lineTo(size - padX, baseY);
+    ctx.lineTo(size - padX, baseY + thick);
+    ctx.lineTo(midX, apexY + thick);
+    ctx.lineTo(padX, baseY + thick);
+    ctx.closePath();
+
+    ctx.shadowColor = isBarrel ? '#f59e0b' : '#00f0ff';
+    ctx.shadowBlur = 22;
+    const grad = ctx.createLinearGradient(0, apexY, 0, baseY + thick);
+    if (isBarrel) {
+      grad.addColorStop(0.0, '#fef08a');
+      grad.addColorStop(0.45, '#fbbf24');
+      grad.addColorStop(1.0, '#a855f7');
+    } else {
+      grad.addColorStop(0.0, '#ffffff');
+      grad.addColorStop(0.45, '#00f0ff');
+      grad.addColorStop(1.0, '#0284c7');
+    }
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.restore();
+
+    // Razor-sharp bright inner core highlight along apex ridge
+    ctx.beginPath();
+    ctx.moveTo(padX + 26, baseY + 10);
+    ctx.lineTo(midX, apexY + 10);
+    ctx.lineTo(size - padX - 26, baseY + 10);
+    ctx.lineTo(size - padX - 26, baseY + 20);
+    ctx.lineTo(midX, apexY + 20);
+    ctx.lineTo(padX + 26, baseY + 20);
+    ctx.closePath();
+    ctx.fillStyle = isBarrel ? 'rgba(254, 249, 195, 0.92)' : 'rgba(224, 247, 255, 0.92)';
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, isBarrel ? 1.55 : 1.75);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
- * Builds an indexed BufferGeometry for a curved or linear-banked ramp deck with verified
- * outward-facing triangle winding (CCW from outside in right-handed +X=left, +Y=up, +Z=forward).
+ * Builds two cleanly separated, watertight BufferGeometries from the EXACT same height function:
+ *   1. `topDeckGeo`: Top driving surface mapped cleanly to UV (s, u) for scrolling neon chevrons.
+ *   2. `bodyHullGeo`: Solid enclosed armored side walls, rear launch-lip bulkhead, and entry toe bevel
+ *      descending smoothly down to `RAMP_BASE_SKIRT_Y` so the ramp sits 100% flush with zero gaps.
+ * All triangle winding is strictly verified CCW outward in right-handed (+X=left, +Y=up, +Z=forward).
  */
-function buildVerifiedOutwardRampDeckGeometry({
+function buildMonolithicRampGeometries({
   halfW,
   halfL,
-  segmentsU = 14,
+  segmentsU = 18,
   segmentsV = 4,
   heightFn,
 }) {
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-
-  const pushVertex = (x, y, z, u = 0, v = 0) => {
-    const idx = positions.length / 3;
-    positions.push(x, y, z);
-    uvs.push(u, v);
+  // --- A. TOP DRIVING DECK (UV-mapped for scrolling chevrons) ---
+  const topPos = [];
+  const topUvs = [];
+  const topIdx = [];
+  const pushTop = (x, y, z, u, v) => {
+    const idx = topPos.length / 3;
+    topPos.push(x, y, z);
+    topUvs.push(u, v);
     return idx;
   };
 
-  // 1. Top curved/banked deck surface
   const topGrid = [];
   for (let iu = 0; iu <= segmentsU; iu++) {
     const u = iu / segmentsU;
@@ -135,7 +200,7 @@ function buildVerifiedOutwardRampDeckGeometry({
       const s = iv / segmentsV;
       const x = halfW * (1.0 - 2.0 * s);
       const y = heightFn(u, s);
-      row.push(pushVertex(x, y, z, s, u));
+      row.push(pushTop(x, y, z, s, u));
     }
     topGrid.push(row);
   }
@@ -146,11 +211,28 @@ function buildVerifiedOutwardRampDeckGeometry({
       const b = topGrid[iu][iv + 1];
       const c = topGrid[iu + 1][iv];
       const d = topGrid[iu + 1][iv + 1];
-      indices.push(a, b, c, b, d, c);
+      topIdx.push(a, b, c, b, d, c);
     }
   }
 
-  // 2. Left side wall (x = +halfW, s = 0, outward normal = +X)
+  const topDeckGeo = new THREE.BufferGeometry();
+  topDeckGeo.setAttribute('position', new THREE.Float32BufferAttribute(topPos, 3));
+  topDeckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(topUvs, 2));
+  topDeckGeo.setIndex(topIdx);
+  topDeckGeo.computeVertexNormals();
+
+  // --- B. SOLID ENCLOSED ARMORED SIDE WALLS + BULKHEADS ---
+  const hullPos = [];
+  const hullUvs = [];
+  const hullIdx = [];
+  const pushHull = (x, y, z, u = 0, v = 0) => {
+    const idx = hullPos.length / 3;
+    hullPos.push(x, y, z);
+    hullUvs.push(u, v);
+    return idx;
+  };
+
+  // 1. Left side wall (x = +halfW, s = 0, outward normal = +X)
   for (let iu = 0; iu < segmentsU; iu++) {
     const u0 = iu / segmentsU;
     const u1 = (iu + 1) / segmentsU;
@@ -159,14 +241,14 @@ function buildVerifiedOutwardRampDeckGeometry({
     const y0 = heightFn(u0, 0.0);
     const y1 = heightFn(u1, 0.0);
 
-    const aBot = pushVertex(halfW, RAMP_BASE_SKIRT_Y, z0, u0, 0);
-    const aTop = pushVertex(halfW, y0, z0, u0, 1);
-    const cBot = pushVertex(halfW, RAMP_BASE_SKIRT_Y, z1, u1, 0);
-    const cTop = pushVertex(halfW, y1, z1, u1, 1);
-    indices.push(aBot, aTop, cBot, aTop, cTop, cBot);
+    const aBot = pushHull(halfW, RAMP_BASE_SKIRT_Y, z0, u0, 0);
+    const aTop = pushHull(halfW, y0, z0, u0, 1);
+    const cBot = pushHull(halfW, RAMP_BASE_SKIRT_Y, z1, u1, 0);
+    const cTop = pushHull(halfW, y1, z1, u1, 1);
+    hullIdx.push(aBot, aTop, cBot, aTop, cTop, cBot);
   }
 
-  // 3. Right side wall (x = -halfW, s = 1, outward normal = -X)
+  // 2. Right side wall (x = -halfW, s = 1, outward normal = -X)
   for (let iu = 0; iu < segmentsU; iu++) {
     const u0 = iu / segmentsU;
     const u1 = (iu + 1) / segmentsU;
@@ -175,14 +257,14 @@ function buildVerifiedOutwardRampDeckGeometry({
     const y0 = heightFn(u0, 1.0);
     const y1 = heightFn(u1, 1.0);
 
-    const bBot = pushVertex(-halfW, RAMP_BASE_SKIRT_Y, z0, u0, 0);
-    const bTop = pushVertex(-halfW, y0, z0, u0, 1);
-    const dBot = pushVertex(-halfW, RAMP_BASE_SKIRT_Y, z1, u1, 0);
-    const dTop = pushVertex(-halfW, y1, z1, u1, 1);
-    indices.push(bBot, dBot, bTop, dBot, dTop, bTop);
+    const bBot = pushHull(-halfW, RAMP_BASE_SKIRT_Y, z0, u0, 0);
+    const bTop = pushHull(-halfW, y0, z0, u0, 1);
+    const dBot = pushHull(-halfW, RAMP_BASE_SKIRT_Y, z1, u1, 0);
+    const dTop = pushHull(-halfW, y1, z1, u1, 1);
+    hullIdx.push(bBot, dBot, bTop, dBot, dTop, bTop);
   }
 
-  // 4. Front launch lip vertical bulkhead (z = +halfL, u = 1.0, outward normal = +Z)
+  // 3. Front launch lip vertical bulkhead (z = +halfL, u = 1.0, outward normal = +Z)
   for (let iv = 0; iv < segmentsV; iv++) {
     const s0 = iv / segmentsV;
     const s1 = (iv + 1) / segmentsV;
@@ -191,14 +273,14 @@ function buildVerifiedOutwardRampDeckGeometry({
     const y0 = heightFn(1.0, s0);
     const y1 = heightFn(1.0, s1);
 
-    const flBot = pushVertex(x0, RAMP_BASE_SKIRT_Y, halfL, s0, 0);
-    const flTop = pushVertex(x0, y0, halfL, s0, 1);
-    const frBot = pushVertex(x1, RAMP_BASE_SKIRT_Y, halfL, s1, 0);
-    const frTop = pushVertex(x1, y1, halfL, s1, 1);
-    indices.push(flBot, flTop, frBot, flTop, frTop, frBot);
+    const flBot = pushHull(x0, RAMP_BASE_SKIRT_Y, halfL, s0, 0);
+    const flTop = pushHull(x0, y0, halfL, s0, 1);
+    const frBot = pushHull(x1, RAMP_BASE_SKIRT_Y, halfL, s1, 0);
+    const frTop = pushHull(x1, y1, halfL, s1, 1);
+    hullIdx.push(flBot, flTop, frBot, flTop, frTop, frBot);
   }
 
-  // 5. Rear entry toe bevel cap (z = -halfL, u = 0.0, outward normal = -Z)
+  // 4. Rear entry toe bevel cap (z = -halfL, u = 0.0, outward normal = -Z)
   for (let iv = 0; iv < segmentsV; iv++) {
     const s0 = iv / segmentsV;
     const s1 = (iv + 1) / segmentsV;
@@ -207,16 +289,152 @@ function buildVerifiedOutwardRampDeckGeometry({
     const y0 = heightFn(0.0, s0);
     const y1 = heightFn(0.0, s1);
 
-    const blBot = pushVertex(x0, RAMP_BASE_SKIRT_Y, -halfL, s0, 0);
-    const blTop = pushVertex(x0, y0, -halfL, s0, 1);
-    const brBot = pushVertex(x1, RAMP_BASE_SKIRT_Y, -halfL, s1, 0);
-    const brTop = pushVertex(x1, y1, -halfL, s1, 1);
-    indices.push(blBot, brBot, blTop, brBot, brTop, blTop);
+    const blBot = pushHull(x0, RAMP_BASE_SKIRT_Y, -halfL, s0, 0);
+    const blTop = pushHull(x0, y0, -halfL, s0, 1);
+    const brBot = pushHull(x1, RAMP_BASE_SKIRT_Y, -halfL, s1, 0);
+    const brTop = pushHull(x1, y1, -halfL, s1, 1);
+    hullIdx.push(blBot, brBot, blTop, brBot, brTop, blTop);
+  }
+
+  const bodyHullGeo = new THREE.BufferGeometry();
+  bodyHullGeo.setAttribute('position', new THREE.Float32BufferAttribute(hullPos, 3));
+  bodyHullGeo.setAttribute('uv', new THREE.Float32BufferAttribute(hullUvs, 2));
+  bodyHullGeo.setIndex(hullIdx);
+  bodyHullGeo.computeVertexNormals();
+
+  return { topDeckGeo, bodyHullGeo };
+}
+
+/**
+ * Builds a single continuous, seamless curved glowing curb-rail extruded along either the left
+ * (`edgeS = 0.0`, x = +halfW) or right (`edgeS = 1.0`, x = -halfW) edge of the ramp deck.
+ * Zero segmented boxes, zero gaps, 100% flush to `heightFn(u, edgeS)`!
+ */
+function buildContinuousCurbRailGeometry({
+  halfW,
+  halfL,
+  edgeS, // 0.0 = left (+halfW), 1.0 = right (-halfW)
+  railWidth = 0.00086,
+  railHeight = 0.00064,
+  segmentsU = 18,
+  heightFn,
+}) {
+  const positions = [];
+  const indices = [];
+  const pushV = (x, y, z) => {
+    const idx = positions.length / 3;
+    positions.push(x, y, z);
+    return idx;
+  };
+
+  // Edge sits flush along the ramp outer border (slightly overlapping inward so zero gap)
+  const xOuter = edgeS <= 0.5 ? halfW + 0.00018 : -halfW - 0.00018;
+  const xInner = edgeS <= 0.5 ? halfW - railWidth : -halfW + railWidth;
+  const xL = Math.max(xOuter, xInner); // +X (left face)
+  const xR = Math.min(xOuter, xInner); // -X (right face)
+
+  const rings = [];
+  for (let iu = 0; iu <= segmentsU; iu++) {
+    const u = iu / segmentsU;
+    const z = -halfL + u * 2.0 * halfL;
+    const yBase = heightFn(u, edgeS) - 0.00012;
+    const yTop = yBase + railHeight;
+    // 4 corners per cross-section: [topLeft, topRight, botRight, botLeft]
+    rings.push([
+      pushV(xL, yTop, z),
+      pushV(xR, yTop, z),
+      pushV(xR, yBase, z),
+      pushV(xL, yBase, z),
+    ]);
+  }
+
+  for (let iu = 0; iu < segmentsU; iu++) {
+    const r0 = rings[iu];
+    const r1 = rings[iu + 1];
+    // Top face (+Y): r0[0], r0[1], r1[0], r1[1]
+    indices.push(r0[0], r0[1], r1[0], r0[1], r1[1], r1[0]);
+    // Right face (-X): r0[1], r0[2], r1[1], r1[2]
+    indices.push(r0[1], r0[2], r1[1], r0[2], r1[2], r1[1]);
+    // Left face (+X): r0[3], r0[0], r1[3], r1[0]
+    indices.push(r0[3], r0[0], r1[3], r0[0], r1[0], r1[3]);
+  }
+
+  // Front launch-crest end cap (+Z)
+  const rf = rings[segmentsU];
+  indices.push(rf[3], rf[0], rf[2], rf[0], rf[1], rf[2]);
+  // Rear entry end cap (-Z)
+  const rb = rings[0];
+  indices.push(rb[2], rb[1], rb[3], rb[1], rb[0], rb[3]);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds a single flush integrated glowing launch-lip crest bar spanning the exact top lip
+ * (`u = 0.945 .. 1.0`, full width `s = 0 .. 1`) matching the exact slope/banking of `heightFn`.
+ */
+function buildFlushLaunchLipGeometry({
+  halfW,
+  halfL,
+  lipThickY = 0.00048,
+  segmentsV = 4,
+  heightFn,
+}) {
+  const positions = [];
+  const indices = [];
+  const pushV = (x, y, z) => {
+    const idx = positions.length / 3;
+    positions.push(x, y, z);
+    return idx;
+  };
+
+  const uStart = 0.945;
+  const uEnd = 1.0;
+  const z0 = -halfL + uStart * 2.0 * halfL;
+  const z1 = -halfL + uEnd * 2.0 * halfL + 0.00022;
+
+  const backTop = [];
+  const frontTop = [];
+  const frontBot = [];
+
+  for (let iv = 0; iv <= segmentsV; iv++) {
+    const s = iv / segmentsV;
+    const x = halfW * (1.0 - 2.0 * s);
+    const y0 = heightFn(uStart, s) + 0.00018;
+    const y1 = heightFn(uEnd, s) + lipThickY;
+    const yBot = heightFn(uEnd, s) - 0.00055;
+    backTop.push(pushV(x, y0, z0));
+    frontTop.push(pushV(x, y1, z1));
+    frontBot.push(pushV(x, yBot, z1));
+  }
+
+  for (let iv = 0; iv < segmentsV; iv++) {
+    // Top beveled glowing strip (+Y)
+    indices.push(
+      backTop[iv],
+      backTop[iv + 1],
+      frontTop[iv],
+      backTop[iv + 1],
+      frontTop[iv + 1],
+      frontTop[iv]
+    );
+    // Front glowing vertical lip face (+Z)
+    indices.push(
+      frontBot[iv],
+      frontTop[iv],
+      frontBot[iv + 1],
+      frontTop[iv],
+      frontTop[iv + 1],
+      frontBot[iv + 1]
+    );
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -293,8 +511,7 @@ export function createPowerupManager(initialSplineData, scene) {
 
   /**
    * Constructs a strictly right-handed orthonormal spline basis matrix (`det === +1.0`)
-   * with local +X = left (-frame.right), +Y = normal, +Z = forward tangent,
-   * optionally rotated around +Y by `aimYawRad` so the ramp points dead-center down the landing runway.
+   * with local +X = left (-frame.right), +Y = normal, +Z = forward tangent.
    */
   const _basisFwd = new THREE.Vector3();
   const _basisUp = new THREE.Vector3();
@@ -322,142 +539,164 @@ export function createPowerupManager(initialSplineData, scene) {
     return q;
   }
 
-  // Shared reusable geometries & materials across map swaps
-  const padBaseGeo = new THREE.BoxGeometry(0.0066, 0.00064, 0.0162);
-  const padBaseMat = new THREE.MeshStandardMaterial({
-    color: 0x090d16,
-    roughness: 0.3,
-    metalness: 0.8,
-  });
-  const padChevronGeo = new THREE.BoxGeometry(0.0026, 0.00042, 0.00088);
+  // =========================================================================
+  // SHARED PRO-GRADE MONOLITHIC STUNT RAMP GEOMETRIES & SCROLLING TEXTURES
+  // =========================================================================
 
-  // 1. Ramp Type A (50% Road-Width Flat Spin Ramp) Shared Deck Geometry
-  const flatSpinDeckGeo = buildVerifiedOutwardRampDeckGeometry({
+  // 1. Flat Spin Ramp (Type A) unified geometries
+  const flatMonolith = buildMonolithicRampGeometries({
     halfW: FLAT_RAMP_HALF_W,
     halfL: FLAT_RAMP_HALF_L,
-    segmentsU: 14,
+    segmentsU: 18,
     segmentsV: 4,
     heightFn: (u) => evalFlatRampHeight(u),
   });
+  const flatLeftRailGeo = buildContinuousCurbRailGeometry({
+    halfW: FLAT_RAMP_HALF_W,
+    halfL: FLAT_RAMP_HALF_L,
+    edgeS: 0.0,
+    railWidth: 0.00095,
+    railHeight: 0.00068,
+    heightFn: (u) => evalFlatRampHeight(u),
+  });
+  const flatRightRailGeo = buildContinuousCurbRailGeometry({
+    halfW: FLAT_RAMP_HALF_W,
+    halfL: FLAT_RAMP_HALF_L,
+    edgeS: 1.0,
+    railWidth: 0.00095,
+    railHeight: 0.00068,
+    heightFn: (u) => evalFlatRampHeight(u),
+  });
+  const flatLipGeo = buildFlushLaunchLipGeometry({
+    halfW: FLAT_RAMP_HALF_W,
+    halfL: FLAT_RAMP_HALF_L,
+    lipThickY: 0.00052,
+    heightFn: (u) => evalFlatRampHeight(u),
+  });
 
-  // 2. Ramp Type B (Compact Half-Cut Tilted Barrel-Roll Ramp, Left-outer & Right-outer banked variants)
-  const barrelRollRightDeckGeo = buildVerifiedOutwardRampDeckGeometry({
+  // 2. Compact Half-Cut Tilted Barrel-Roll Ramp (Type B — Right-Lane & Left-Lane mirrored variants)
+  const barrelRightHeight = (u, s) => evalBarrelRampHeight(u, s);
+  const barrelLeftHeight = (u, s) => evalBarrelRampHeight(u, 1.0 - s);
+
+  const barrelRightMonolith = buildMonolithicRampGeometries({
     halfW: BARREL_RAMP_HALF_W,
     halfL: BARREL_RAMP_HALF_L,
-    segmentsU: 14,
+    segmentsU: 18,
     segmentsV: 4,
-    heightFn: (u, s) => evalBarrelRampHeight(u, s),
+    heightFn: barrelRightHeight,
   });
-  const barrelRollLeftDeckGeo = buildVerifiedOutwardRampDeckGeometry({
+  const barrelRightOuterRailGeo = buildContinuousCurbRailGeometry({
     halfW: BARREL_RAMP_HALF_W,
     halfL: BARREL_RAMP_HALF_L,
-    segmentsU: 14,
-    segmentsV: 4,
-    heightFn: (u, s) => evalBarrelRampHeight(u, 1.0 - s),
+    edgeS: 1.0, // right/outer high bank
+    railWidth: 0.00090,
+    railHeight: 0.00070,
+    heightFn: barrelRightHeight,
+  });
+  const barrelRightInnerRailGeo = buildContinuousCurbRailGeometry({
+    halfW: BARREL_RAMP_HALF_W,
+    halfL: BARREL_RAMP_HALF_L,
+    edgeS: 0.0, // left/inner low edge
+    railWidth: 0.00072,
+    railHeight: 0.00046,
+    heightFn: barrelRightHeight,
+  });
+  const barrelRightLipGeo = buildFlushLaunchLipGeometry({
+    halfW: BARREL_RAMP_HALF_W,
+    halfL: BARREL_RAMP_HALF_L,
+    lipThickY: 0.00050,
+    heightFn: barrelRightHeight,
   });
 
-  // Illuminated High-Visibility Metallic Deck & Truss Materials (distinct from road asphalt!)
-  const flatRampDeckMat = new THREE.MeshStandardMaterial({
-    color: 0x1e3a5f,
-    emissive: 0x092a4a,
-    emissiveIntensity: 0.78,
-    roughness: 0.24,
-    metalness: 0.76,
+  const barrelLeftMonolith = buildMonolithicRampGeometries({
+    halfW: BARREL_RAMP_HALF_W,
+    halfL: BARREL_RAMP_HALF_L,
+    segmentsU: 18,
+    segmentsV: 4,
+    heightFn: barrelLeftHeight,
   });
-  const barrelRampDeckMat = new THREE.MeshStandardMaterial({
-    color: 0x2e174b,
-    emissive: 0x210b3e,
-    emissiveIntensity: 0.84,
-    roughness: 0.24,
+  const barrelLeftOuterRailGeo = buildContinuousCurbRailGeometry({
+    halfW: BARREL_RAMP_HALF_W,
+    halfL: BARREL_RAMP_HALF_L,
+    edgeS: 0.0, // left/outer high bank
+    railWidth: 0.00090,
+    railHeight: 0.00070,
+    heightFn: barrelLeftHeight,
+  });
+  const barrelLeftInnerRailGeo = buildContinuousCurbRailGeometry({
+    halfW: BARREL_RAMP_HALF_W,
+    halfL: BARREL_RAMP_HALF_L,
+    edgeS: 1.0, // right/inner low edge
+    railWidth: 0.00072,
+    railHeight: 0.00046,
+    heightFn: barrelLeftHeight,
+  });
+  const barrelLeftLipGeo = buildFlushLaunchLipGeometry({
+    halfW: BARREL_RAMP_HALF_W,
+    halfL: BARREL_RAMP_HALF_L,
+    lipThickY: 0.00050,
+    heightFn: barrelLeftHeight,
+  });
+
+  // Animated scrolling neon deck textures & clean armored hull materials
+  const flatDeckTex = createAnimatedRampDeckTexture('flat');
+  const barrelDeckTex = createAnimatedRampDeckTexture('barrel');
+
+  const flatDeckMat = new THREE.MeshStandardMaterial({
+    map: flatDeckTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: flatDeckTex,
+    emissiveIntensity: 1.35,
+    roughness: 0.28,
+    metalness: 0.55,
+  });
+  const barrelDeckMat = new THREE.MeshStandardMaterial({
+    map: barrelDeckTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: barrelDeckTex,
+    emissiveIntensity: 1.40,
+    roughness: 0.28,
+    metalness: 0.55,
+  });
+
+  const flatHullMat = new THREE.MeshStandardMaterial({
+    color: 0x0f1f36,
+    emissive: 0x061529,
+    emissiveIntensity: 0.45,
+    roughness: 0.34,
     metalness: 0.78,
   });
-  const rampTrussMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.3,
-    metalness: 0.86,
+  const barrelHullMat = new THREE.MeshStandardMaterial({
+    color: 0x1f1135,
+    emissive: 0x120724,
+    emissiveIntensity: 0.48,
+    roughness: 0.34,
+    metalness: 0.78,
   });
 
-  // Premium Motorsport Neon Rails & Deck Stripes:
-  // Type A (Flat Spin): Electric Sky-Cyan (#00e5ff) & Ice-White (#e0f7ff)
   const flatCyanRailMat = new THREE.MeshBasicMaterial({
-    color: 0x00e5ff,
+    color: 0x00f0ff,
     toneMapped: false,
   });
-  const flatIceStripeMat = new THREE.MeshBasicMaterial({
-    color: 0x7dd3fc,
-    toneMapped: false,
-  });
-  const flatFinHoloMat = new THREE.MeshBasicMaterial({
-    color: 0x00e5ff,
-    transparent: true,
-    opacity: 0.42,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    toneMapped: false,
-  });
-
-  // Type B (Half-Cut Barrel Roll): Rich Hyper-Violet (#a855f7) & Sunburst Gold (#fbbf24)
   const barrelGoldRailMat = new THREE.MeshBasicMaterial({
     color: 0xfbbf24,
     toneMapped: false,
   });
   const barrelVioletRailMat = new THREE.MeshBasicMaterial({
-    color: 0xa855f7,
-    toneMapped: false,
-  });
-  const barrelFinHoloMat = new THREE.MeshBasicMaterial({
-    color: 0xfbbf24,
-    transparent: true,
-    opacity: 0.46,
-    side: THREE.DoubleSide,
-    depthWrite: false,
+    color: 0xc084fc,
     toneMapped: false,
   });
 
-  const trussStrutGeo = new THREE.BoxGeometry(0.00068, 1.0, 0.00084);
-  const flatChevronWingGeo = new THREE.BoxGeometry(0.0056, 0.00038, 0.00145);
-  const barrelChevronWingGeo = new THREE.BoxGeometry(0.0031, 0.00036, 0.0013);
-  const holoChevronWingGeo = new THREE.BoxGeometry(0.0042, 0.00048, 0.0014);
-  const railSegmentGeo = new THREE.BoxGeometry(0.00078, 0.00072, 1.0);
-  const deckStripeGeo = new THREE.BoxGeometry(0.00062, 0.00024, 1.0);
-  const lipStrobeBarGeo = new THREE.BoxGeometry(1.0, 0.00068, 0.00115);
-  const beaconPostGeo = new THREE.BoxGeometry(0.00064, 1.0, 0.0012);
-  const beaconFinBladeGeo = new THREE.BoxGeometry(0.00035, 1.0, 0.0052);
-
-  const defaultBoostPadConfigs = [
-    { sFrac: 0.14, latOffset: -0.0048, color: 0x00f0ff },
-    { sFrac: 0.29, latOffset: 0.0048, color: 0xf59e0b },
-    { sFrac: 0.48, latOffset: -0.0044, color: 0x00f0ff },
-    { sFrac: 0.58, latOffset: 0.0048, color: 0xf59e0b },
-    { sFrac: 0.75, latOffset: -0.0048, color: 0x00f0ff },
-    { sFrac: 0.93, latOffset: 0.0, color: 0xf59e0b },
-  ];
-
-  // Strictly 2 ramps per track: 1 Flat Spin + 1 Compact Half-Cut Barrel-Roll
+  // Strictly up to 2 ramps per track: 1 Flat Spin + 1 Compact Half-Cut Barrel-Roll
   const defaultJumpRampConfigs = [
-    { sFrac: 0.22, type: 'flat_spin', side: -1 },
+    { sFrac: 0.24, type: 'flat_spin', side: -1 },
     { sFrac: 0.68, type: 'barrel_roll', side: 1 },
   ];
 
-  let boostPads = [];
   let jumpRamps = [];
 
   function clearMountedInstances() {
-    for (let i = 0; i < boostPads.length; i++) {
-      const mats = boostPads[i].chevronMats;
-      for (let m = 0; m < mats.length; m++) {
-        mats[m].dispose();
-      }
-    }
     for (let i = 0; i < jumpRamps.length; i++) {
-      const mats = jumpRamps[i].chevronMats || [];
-      for (let m = 0; m < mats.length; m++) {
-        mats[m].dispose();
-      }
-      const holoMats = jumpRamps[i].holoArrowMats || [];
-      for (let m = 0; m < holoMats.length; m++) {
-        holoMats[m].dispose();
-      }
       if (jumpRamps[i].lipMat) {
         jumpRamps[i].lipMat.dispose();
       }
@@ -468,48 +707,61 @@ export function createPowerupManager(initialSplineData, scene) {
         rootGroup.remove(child);
       }
     }
-    boostPads = [];
     jumpRamps = [];
   }
 
   /**
-   * Global Straight-Runway Scanner:
-   * Scans the ENTIRE track (`0 .. N-1`) to find the straightest open runway where:
-   *   1. The entire approach + ramp + 80m airborne flight & landing zone (`[idx - 10 .. idx + 28]`)
-   *      is 100% outside `startGrid`, `viaduct`, `tunnel`, `skybridge`, `bridge`, and `overpass` zones.
-   *   2. The road centerline ahead (`k = 1 .. 26`) has minimal lateral deviation from the straight
-   *      ballistic launch ray (`P_idx + d * T_idx`).
+   * Bulletproof Meter-Based Mega-Air Straight-Runway Scanner:
+   * Scans the ENTIRE track (`0 .. N-1`) using real-world arc-length meters:
+   *   1. Approach (`-45m`) through FULL Mega-Air + Mid-Air Overdrive flight & landing corridor (`+240m`)
+   *      MUST be 100% free of ANY overhead landmark (`tunnel`, `skybridge`, `overpass`, `gantry`,
+   *      `bridge`, `viaduct`, `startGrid`, `isTunnel`, `viaductFactor`, `bridgeValleyFactor`, `tunnelRidgeFactor`).
+   *   2. Ensures the road ahead (`0m .. +145m`) is straight enough that a ballistic Mega-Air launch
+   *      stays cleanly on the asphalt runway with zero curve overshoot.
+   *   3. Returns `null` if no safe runway exists (NEVER blindly places a ramp aimed into a tunnel!).
    */
-  function findStraightRunwayRampStation(targetFrac, placedIndices = []) {
-    const startIdx = Math.min(samples.length - 1, Math.max(0, Math.floor(0.01 * N)));
-    const hintCenter = Math.floor(((targetFrac % 1.0) + 1.0) % 1.0 * N) % N;
-    const minRampSeparation = Math.max(48, Math.floor(N * 0.28));
+  function findSafeMegaAirRunwayStation(targetFrac, placedIndices = []) {
+    if (!samples || N < 40) return null;
+
+    const startIdx = Math.min(N - 1, Math.max(0, Math.floor(0.01 * N)));
+    const hintCenter = Math.floor((((targetFrac % 1.0) + 1.0) % 1.0) * N) % N;
+    const avgSampleStepM = Math.max(0.001, totalLength / N);
+
+    // Convert exact real-world meter clearances to sample windows
+    const backClearSamples = Math.ceil((45.0 * WORLD_UNITS_PER_METER) / avgSampleStepM);
+    const fwdObstacleClearSamples = Math.ceil((240.0 * WORLD_UNITS_PER_METER) / avgSampleStepM);
+    const straightCheckFwdSamples = Math.ceil((145.0 * WORLD_UNITS_PER_METER) / avgSampleStepM);
+    const touchdownCheckSamples = Math.ceil((115.0 * WORLD_UNITS_PER_METER) / avgSampleStepM);
+    const minRampSepSamples = Math.max(
+      Math.ceil((260.0 * WORLD_UNITS_PER_METER) / avgSampleStepM),
+      Math.floor(N * 0.26)
+    );
+    const minStartClearSamples = Math.ceil((135.0 * WORLD_UNITS_PER_METER) / avgSampleStepM);
 
     const circDist = (a, b) => {
       const d = Math.abs(a - b);
       return Math.min(d, N - d);
     };
 
-    const isRunwayClean = (candIdx, backSamples = 10, fwdSamples = 28) => {
-      if (circDist(candIdx, startIdx) < 44) return false;
+    const isSampleBlockedByLandmark = (s) => {
+      if (!s) return true;
+      return (
+        Boolean(s.landmarkZone) ||
+        Boolean(s.isTunnel) ||
+        (s.viaductFactor || 0) > 0.01 ||
+        (s.bridgeValleyFactor || 0) > 0.01 ||
+        (s.tunnelRidgeFactor || 0) > 0.01
+      );
+    };
+
+    const isRunwayCorridorClean = (candIdx, backS, fwdS) => {
+      if (circDist(candIdx, startIdx) < minStartClearSamples) return false;
       for (let p = 0; p < placedIndices.length; p++) {
-        if (circDist(candIdx, placedIndices[p]) < minRampSeparation) return false;
+        if (circDist(candIdx, placedIndices[p]) < minRampSepSamples) return false;
       }
-      for (let k = -backSamples; k <= fwdSamples; k++) {
+      for (let k = -backS; k <= fwdS; k++) {
         const s = samples[(candIdx + k + N) % N];
-        if (!s) return false;
-        if (
-          s.landmarkZone === 'startGrid' ||
-          s.landmarkZone === 'viaduct' ||
-          s.landmarkZone === 'tunnel' ||
-          s.landmarkZone === 'skybridge' ||
-          s.landmarkZone === 'bridge' ||
-          s.landmarkZone === 'overpass' ||
-          Boolean(s.landmarkZone) ||
-          Boolean(s.isTunnel) ||
-          (s.viaductFactor || 0) > 0.02 ||
-          (s.bridgeValleyFactor || 0) > 0.02
-        ) {
+        if (isSampleBlockedByLandmark(s)) {
           return false;
         }
       }
@@ -519,8 +771,9 @@ export function createPowerupManager(initialSplineData, scene) {
     let bestIdx = -1;
     let bestScore = Infinity;
 
+    // Pass 1: Strict full 240m Mega-Air obstacle-free corridor + straightness scoring
     for (let idx = 0; idx < N; idx++) {
-      if (!isRunwayClean(idx, 10, 28)) continue;
+      if (!isRunwayCorridorClean(idx, backClearSamples, fwdObstacleClearSamples)) continue;
 
       const s0 = samples[idx];
       const p0x = s0.position[0];
@@ -537,7 +790,8 @@ export function createPowerupManager(initialSplineData, scene) {
       let maxHeadingDev = 0.0;
       let maxSlopeChange = 0.0;
 
-      for (let k = -8; k <= 26; k++) {
+      const checkBack = Math.min(backClearSamples, 12);
+      for (let k = -checkBack; k <= straightCheckFwdSamples; k++) {
         if (k === 0) continue;
         const sk = samples[(idx + k + N) % N];
         const dx = sk.position[0] - p0x;
@@ -547,7 +801,7 @@ export function createPowerupManager(initialSplineData, scene) {
           if (latDev > maxFlightLatDev) maxFlightLatDev = latDev;
           sumFlightLatDev += latDev;
         } else {
-          sumFlightLatDev += latDev * 0.6;
+          sumFlightLatDev += latDev * 0.5;
         }
 
         const tkLen = Math.max(1e-5, Math.hypot(sk.tangent[0], sk.tangent[2]));
@@ -559,13 +813,16 @@ export function createPowerupManager(initialSplineData, scene) {
         if (slopeDiff > maxSlopeChange) maxSlopeChange = slopeDiff;
       }
 
+      // Reject sharp corners where Mega-Air jump would overshoot the track edge
+      if (maxFlightLatDev > 0.048 || maxHeadingDev > 0.24) continue;
+
       const hintDistNorm = circDist(idx, hintCenter) / N;
       const score =
-        maxFlightLatDev * 180.0 +
-        sumFlightLatDev * 14.0 +
-        maxHeadingDev * 28.0 +
-        maxSlopeChange * 4.5 +
-        hintDistNorm * 0.18;
+        maxFlightLatDev * 210.0 +
+        sumFlightLatDev * 10.0 +
+        maxHeadingDev * 32.0 +
+        maxSlopeChange * 5.0 +
+        hintDistNorm * 0.22;
 
       if (score < bestScore) {
         bestScore = score;
@@ -573,26 +830,34 @@ export function createPowerupManager(initialSplineData, scene) {
       }
     }
 
+    // Pass 2 (Relaxed straightness ONLY — STILL STRICT 210m landmark/tunnel exclusion!):
     if (bestIdx < 0) {
+      const safeMinFwd = Math.ceil((210.0 * WORLD_UNITS_PER_METER) / avgSampleStepM);
       for (let idx = 0; idx < N; idx++) {
-        if (!isRunwayClean(idx, 6, 16)) continue;
-        const sPrev = samples[(idx - 6 + N) % N];
-        const sNext = samples[(idx + 16) % N];
-        const turn = Math.hypot(
-          sNext.tangent[0] - sPrev.tangent[0],
-          sNext.tangent[2] - sPrev.tangent[2]
-        );
-        if (turn < bestScore) {
-          bestScore = turn;
+        if (!isRunwayCorridorClean(idx, Math.ceil((35.0 * WORLD_UNITS_PER_METER) / avgSampleStepM), safeMinFwd)) {
+          continue;
+        }
+        const s0 = samples[idx];
+        const sLand = samples[(idx + touchdownCheckSamples) % N];
+        const t0Len = Math.max(1e-5, Math.hypot(s0.tangent[0], s0.tangent[2]));
+        const t1Len = Math.max(1e-5, Math.hypot(sLand.tangent[0], sLand.tangent[2]));
+        const dot =
+          (s0.tangent[0] * sLand.tangent[0] + s0.tangent[2] * sLand.tangent[2]) / (t0Len * t1Len);
+        const headingErr = 1.0 - THREE.MathUtils.clamp(dot, -1.0, 1.0);
+        if (headingErr > 0.32) continue;
+        const score = headingErr * 40.0 + (circDist(idx, hintCenter) / N) * 0.25;
+        if (score < bestScore) {
+          bestScore = score;
           bestIdx = idx;
         }
       }
     }
 
-    if (bestIdx < 0) bestIdx = hintCenter;
+    // NEVER blindly fall back to an unsafe station near a tunnel/bridge/gantry!
+    if (bestIdx < 0) return null;
 
     const sLaunch = samples[bestIdx];
-    const sTouchdown = samples[(bestIdx + 18) % N];
+    const sTouchdown = samples[(bestIdx + touchdownCheckSamples) % N];
     const rLen = Math.max(1e-5, Math.hypot(sLaunch.right[0], sLaunch.right[2]));
     const rx = sLaunch.right[0] / rLen;
     const rz = sLaunch.right[2] / rLen;
@@ -602,13 +867,13 @@ export function createPowerupManager(initialSplineData, scene) {
 
     const dxLand = sTouchdown.position[0] - sLaunch.position[0];
     const dzLand = sTouchdown.position[2] - sLaunch.position[2];
-    const fwdDist = Math.max(0.04, dxLand * tx + dzLand * tz);
+    const fwdDist = Math.max(0.06, dxLand * tx + dzLand * tz);
     const signedLandingRightDrift = dxLand * rx + dzLand * rz;
 
     const aimYawRad = THREE.MathUtils.clamp(
       -Math.atan2(signedLandingRightDrift, fwdDist),
-      -0.085,
-      0.085
+      -0.075,
+      0.075
     );
 
     return {
@@ -619,375 +884,56 @@ export function createPowerupManager(initialSplineData, scene) {
   }
 
   /**
-   * Builds a clean, flush, zero-poking stunt ramp assembly with tall long-range holographic
-   * side beacon fins and hovering holographic `>>>` arrows for 250m+ visibility.
+   * Builds a 100% unified, watertight, pro-grade stunt ramp assembly with ZERO floating,
+   * detached, or protruding pieces:
+   *  - Top animated UV-scrolling neon chevron deck
+   *  - Enclosed armored metallic side walls & bulkheads
+   *  - Continuous smooth curved neon edge curbs
+   *  - Integrated flush launch-lip glowing crest bar
    */
-  function createStuntRampAssembly(rampType, sideSign) {
+  function createMonolithicRampAssembly(rampType, sideSign) {
     const rampGroup = new THREE.Group();
-    const chevronMats = [];
-    const chevronHolders = [];
-    const holoArrowMats = [];
-    const holoArrowHolders = [];
 
     if (rampType === 'barrel_roll') {
-      // Ramp Type B: Compact Half-Cut Tilted Barrel-Roll Ramp (Violet Deck + Gold & Violet Neon)
-      const deckGeo = sideSign >= 0 ? barrelRollRightDeckGeo : barrelRollLeftDeckGeo;
-      const deckMesh = new THREE.Mesh(deckGeo, barrelRampDeckMat);
-      rampGroup.add(deckMesh);
+      const isRightLane = sideSign >= 0;
+      const mono = isRightLane ? barrelRightMonolith : barrelLeftMonolith;
+      const outerRailGeo = isRightLane ? barrelRightOuterRailGeo : barrelLeftOuterRailGeo;
+      const innerRailGeo = isRightLane ? barrelRightInnerRailGeo : barrelLeftInnerRailGeo;
+      const lipGeo = isRightLane ? barrelRightLipGeo : barrelLeftLipGeo;
 
-      // Local +X = left, -X = right.
-      // When sideSign >= 0 (right lane): outer high edge is -halfW, inner low edge is +halfW.
-      // When sideSign < 0  (left lane):  outer high edge is +halfW, inner low edge is -halfW.
-      const outerX = sideSign >= 0 ? -(BARREL_RAMP_HALF_W - 0.00042) : (BARREL_RAMP_HALF_W - 0.00042);
-      const innerX = -outerX;
+      const deckMesh = new THREE.Mesh(mono.topDeckGeo, barrelDeckMat);
+      const hullMesh = new THREE.Mesh(mono.bodyHullGeo, barrelHullMat);
+      const outerRail = new THREE.Mesh(outerRailGeo, barrelGoldRailMat);
+      const innerRail = new THREE.Mesh(innerRailGeo, barrelVioletRailMat);
 
-      // Clean enclosed vertical structural legs strictly tucked INSIDE the outer wall (never poking above deck!)
-      for (const uStrut of [0.36, 0.68, 0.94]) {
-        const zStrut = -BARREL_RAMP_HALF_L + uStrut * 2.0 * BARREL_RAMP_HALF_L;
-        const hOuter = evalBarrelRampHeight(uStrut, 1.0);
-        const legH = Math.max(0.0002, hOuter - 0.00042);
-        const pillar = new THREE.Mesh(trussStrutGeo, rampTrussMat);
-        pillar.scale.set(0.95, legH, 0.95);
-        pillar.position.set(outerX * 0.92, legH * 0.5, zStrut);
-        rampGroup.add(pillar);
-      }
-
-      // Continuous Gold (Outer High Bank) & Hyper-Violet (Inner Low Bank) Neon Edge Rails
-      const railSegs = 6;
-      for (let sIdx = 0; sIdx < railSegs; sIdx++) {
-        const u0 = sIdx / railSegs;
-        const u1 = (sIdx + 1) / railSegs;
-        const z0 = -BARREL_RAMP_HALF_L + u0 * 2.0 * BARREL_RAMP_HALF_L;
-        const z1 = -BARREL_RAMP_HALF_L + u1 * 2.0 * BARREL_RAMP_HALF_L;
-        const dz = z1 - z0;
-
-        for (const [edgeX, isOuter] of [
-          [outerX, true],
-          [innerX, false],
-        ]) {
-          const vEdge = isOuter ? 1.0 : 0.0;
-          const y0 = evalBarrelRampHeight(u0, vEdge);
-          const y1 = evalBarrelRampHeight(u1, vEdge);
-          const dy = y1 - y0;
-          const segLen = Math.hypot(dz, dy);
-          const pitchRad = -Math.atan2(dy, dz);
-
-          const railMat = isOuter ? barrelGoldRailMat : barrelVioletRailMat;
-          const railMesh = new THREE.Mesh(railSegmentGeo, railMat);
-          railMesh.scale.set(1.0, 1.0, segLen);
-          railMesh.position.set(edgeX, (y0 + y1) * 0.5 + 0.00022, (z0 + z1) * 0.5);
-          railMesh.rotation.x = pitchRad;
-          rampGroup.add(railMesh);
-        }
-
-        // Flush Violet Centerline Deck Racing Stripe (v = 0.5)
-        const yc0 = evalBarrelRampHeight(u0, 0.5);
-        const yc1 = evalBarrelRampHeight(u1, 0.5);
-        const dyc = yc1 - yc0;
-        const segLenC = Math.hypot(dz, dyc);
-        const stripe = new THREE.Mesh(deckStripeGeo, barrelVioletRailMat);
-        stripe.scale.set(1.0, 1.0, segLenC);
-        stripe.position.set(0, (yc0 + yc1) * 0.5 + 0.00012, (z0 + z1) * 0.5);
-        stripe.quaternion.copy(
-          getFlushRampSurfaceQuaternion({
-            halfW: BARREL_RAMP_HALF_W,
-            halfL: BARREL_RAMP_HALF_L,
-            u: (u0 + u1) * 0.5,
-            sideSign,
-            isBarrel: true,
-          })
-        );
-        rampGroup.add(stripe);
-      }
-
-      // Flush Pulsing Gold-Violet Launch-Lip Strobe Bar across top crest (u = 0.985)
-      const lipU = 0.985;
-      const yCenterLip = evalBarrelRampHeight(lipU, 0.5);
       const lipMat = new THREE.MeshBasicMaterial({
-        color: 0xfbbf24,
+        color: 0xfef08a,
         toneMapped: false,
       });
-      lipMat.userData.baseColor = new THREE.Color(0xa855f7);
-      lipMat.userData.highlightColor = new THREE.Color(0xfef08a);
-      const lipBar = new THREE.Mesh(lipStrobeBarGeo, lipMat);
-      lipBar.scale.set(BARREL_RAMP_WIDTH * 0.94, 1.0, 1.0);
-      lipBar.position.set(0, yCenterLip + 0.00024, -BARREL_RAMP_HALF_L + lipU * 2.0 * BARREL_RAMP_HALF_L);
-      lipBar.quaternion.copy(
-        getFlushRampSurfaceQuaternion({
-          halfW: BARREL_RAMP_HALF_W,
-          halfL: BARREL_RAMP_HALF_L,
-          u: lipU,
-          sideSign,
-          isBarrel: true,
-        })
-      );
-      rampGroup.add(lipBar);
+      lipMat.userData.baseColor = new THREE.Color(0xfbbf24);
+      lipMat.userData.highlightColor = new THREE.Color(0xffffff);
+      const lipMesh = new THREE.Mesh(lipGeo, lipMat);
 
-      // Tall Glowing Outer Gold Beacon Wing-Fin at Launch Lip (anchored by twin front/rear posts, visible 250m+ away)
-      const outerLipH = evalBarrelRampHeight(0.92, 1.0);
-      const outerRearH = evalBarrelRampHeight(0.66, 1.0);
-      const finH = 2.3 * WORLD_UNITS_PER_METER;
-      const finPostFront = new THREE.Mesh(beaconPostGeo, barrelGoldRailMat);
-      finPostFront.scale.set(1.0, finH, 1.0);
-      finPostFront.position.set(outerX, outerLipH + finH * 0.5, BARREL_RAMP_HALF_L * 0.92);
-      rampGroup.add(finPostFront);
-
-      const rearFinH = finH + (outerLipH - outerRearH);
-      const finPostRear = new THREE.Mesh(beaconPostGeo, barrelVioletRailMat);
-      finPostRear.scale.set(0.85, rearFinH, 0.85);
-      finPostRear.position.set(outerX, outerRearH + rearFinH * 0.5, BARREL_RAMP_HALF_L * 0.66);
-      rampGroup.add(finPostRear);
-
-      const finBlade = new THREE.Mesh(beaconFinBladeGeo, barrelFinHoloMat);
-      finBlade.scale.set(1.0, finH * 0.86, 1.0);
-      finBlade.position.set(outerX, outerLipH + finH * 0.54, BARREL_RAMP_HALF_L * 0.79);
-      rampGroup.add(finBlade);
-
-      // 5 Exact Surface-Flush Gold & Violet `>>>` Deck Chevrons
-      for (let c = 0; c < 5; c++) {
-        const uChev = 0.16 + c * 0.18;
-        const zChev = -BARREL_RAMP_HALF_L + uChev * 2.0 * BARREL_RAMP_HALF_L;
-        const yCenter = evalBarrelRampHeight(uChev, 0.5);
-
-        const chevHolder = new THREE.Group();
-        chevHolder.position.set(0, yCenter + 0.00018, zChev);
-        chevHolder.quaternion.copy(
-          getFlushRampSurfaceQuaternion({
-            halfW: BARREL_RAMP_HALF_W,
-            halfL: BARREL_RAMP_HALF_L,
-            u: uChev,
-            sideSign,
-            isBarrel: true,
-          })
-        );
-
-        const baseHex = c >= 3 ? 0xfbbf24 : 0xa855f7;
-        const chevMat = new THREE.MeshBasicMaterial({
-          color: baseHex,
-          toneMapped: false,
-        });
-        chevMat.userData.baseColor = new THREE.Color(baseHex);
-        chevMat.userData.highlightColor = new THREE.Color(c >= 3 ? 0xfef9c3 : 0xfbbf24);
-
-        const leftWing = new THREE.Mesh(barrelChevronWingGeo, chevMat);
-        leftWing.position.set(0.00125, 0, 0);
-        leftWing.rotation.y = 0.52;
-        const rightWing = new THREE.Mesh(barrelChevronWingGeo, chevMat);
-        rightWing.position.set(-0.00125, 0, 0);
-        rightWing.rotation.y = -0.52;
-
-        chevHolder.add(leftWing, rightWing);
-        rampGroup.add(chevHolder);
-        chevronMats.push(chevMat);
-        chevronHolders.push(chevHolder);
-      }
-
-      // 3 Hovering Translucent Holographic `>>>` Sky-Arrows above the Barrel-Roll Ramp (250m+ Visibility!)
-      for (let h = 0; h < 3; h++) {
-        const uHolo = 0.35 + h * 0.28;
-        const zHolo = -BARREL_RAMP_HALF_L + uHolo * 2.0 * BARREL_RAMP_HALF_L;
-        const yHoloBase = evalBarrelRampHeight(uHolo, 0.5) + (1.85 + h * 0.28) * WORLD_UNITS_PER_METER;
-        const holoHolder = new THREE.Group();
-        holoHolder.position.set(0, yHoloBase, zHolo);
-        holoHolder.userData.baseY = yHoloBase;
-        holoHolder.quaternion.copy(
-          getFlushRampSurfaceQuaternion({
-            halfW: BARREL_RAMP_HALF_W,
-            halfL: BARREL_RAMP_HALF_L,
-            u: uHolo,
-            sideSign,
-            isBarrel: true,
-          })
-        );
-
-        const hMat = new THREE.MeshBasicMaterial({
-          color: h === 2 ? 0xfbbf24 : 0xc084fc,
-          transparent: true,
-          opacity: 0.78,
-          depthWrite: false,
-          toneMapped: false,
-        });
-        hMat.userData.baseColor = new THREE.Color(h === 2 ? 0xfbbf24 : 0xc084fc);
-        hMat.userData.highlightColor = new THREE.Color(0xfef08a);
-
-        const lw = new THREE.Mesh(holoChevronWingGeo, hMat);
-        lw.scale.set(0.75, 1.0, 1.0);
-        lw.position.set(0.00125, 0, 0);
-        lw.rotation.y = 0.52;
-        const rw = new THREE.Mesh(holoChevronWingGeo, hMat);
-        rw.scale.set(0.75, 1.0, 1.0);
-        rw.position.set(-0.00125, 0, 0);
-        rw.rotation.y = -0.52;
-
-        holoHolder.add(lw, rw);
-        rampGroup.add(holoHolder);
-        holoArrowMats.push(hMat);
-        holoArrowHolders.push(holoHolder);
-      }
-
-      return { rampGroup, chevronMats, chevronHolders, holoArrowMats, holoArrowHolders, lipMat };
+      rampGroup.add(deckMesh, hullMesh, outerRail, innerRail, lipMesh);
+      return { rampGroup, lipMat };
     }
 
-    // Ramp Type A: 50% Road-Width Flat Spin Ramp (Cobalt Deck + Electric Sky-Cyan & Ice-White Neon)
-    const deckMesh = new THREE.Mesh(flatSpinDeckGeo, flatRampDeckMat);
-    rampGroup.add(deckMesh);
+    // Flat Spin Ramp (Type A)
+    const deckMesh = new THREE.Mesh(flatMonolith.topDeckGeo, flatDeckMat);
+    const hullMesh = new THREE.Mesh(flatMonolith.bodyHullGeo, flatHullMat);
+    const leftRail = new THREE.Mesh(flatLeftRailGeo, flatCyanRailMat);
+    const rightRail = new THREE.Mesh(flatRightRailGeo, flatCyanRailMat);
 
-    const railSegs = 6;
-    for (let sIdx = 0; sIdx < railSegs; sIdx++) {
-      const u0 = sIdx / railSegs;
-      const u1 = (sIdx + 1) / railSegs;
-      const uMid = (u0 + u1) * 0.5;
-      const z0 = -FLAT_RAMP_HALF_L + u0 * 2.0 * FLAT_RAMP_HALF_L;
-      const z1 = -FLAT_RAMP_HALF_L + u1 * 2.0 * FLAT_RAMP_HALF_L;
-      const y0 = evalFlatRampHeight(u0);
-      const y1 = evalFlatRampHeight(u1);
-      const dz = z1 - z0;
-      const dy = y1 - y0;
-      const segLen = Math.hypot(dz, dy);
-      const pitchRad = -Math.atan2(dy, dz);
-
-      // Flush Ice-White Longitudinal Racing Stripes on the Cobalt Deck
-      for (const stripeX of [-FLAT_RAMP_HALF_W * 0.65, FLAT_RAMP_HALF_W * 0.65]) {
-        const stripe = new THREE.Mesh(deckStripeGeo, flatIceStripeMat);
-        stripe.scale.set(1.0, 1.0, segLen);
-        stripe.position.set(stripeX, (y0 + y1) * 0.5 + 0.00014, (z0 + z1) * 0.5);
-        stripe.rotation.x = pitchRad;
-        rampGroup.add(stripe);
-      }
-
-      for (const edgeX of [FLAT_RAMP_HALF_W - 0.00045, -(FLAT_RAMP_HALF_W - 0.00045)]) {
-        const railMesh = new THREE.Mesh(railSegmentGeo, flatCyanRailMat);
-        railMesh.scale.set(1.0, 1.0, segLen);
-        railMesh.position.set(edgeX, (y0 + y1) * 0.5 + 0.00024, (z0 + z1) * 0.5);
-        railMesh.rotation.x = pitchRad;
-        rampGroup.add(railMesh);
-
-        // Clean Vertical Support Legs strictly under the side rail
-        if (sIdx >= 1) {
-          const yMid = evalFlatRampHeight(uMid);
-          const legH = Math.max(0.0003, yMid - 0.0003);
-          const vStrut = new THREE.Mesh(trussStrutGeo, rampTrussMat);
-          vStrut.scale.set(0.95, legH, 0.95);
-          vStrut.position.set(edgeX * 0.96, legH * 0.5, z1);
-          rampGroup.add(vStrut);
-        }
-      }
-    }
-
-    // Flush Pulsing Cyan-White Launch-Lip Strobe Bar across the 8.4m flat crest
-    const yTopLip = evalFlatRampHeight(0.985);
     const lipMat = new THREE.MeshBasicMaterial({
       color: 0xe0f7ff,
       toneMapped: false,
     });
-    lipMat.userData.baseColor = new THREE.Color(0x00e5ff);
+    lipMat.userData.baseColor = new THREE.Color(0x00f0ff);
     lipMat.userData.highlightColor = new THREE.Color(0xffffff);
-    const lipBar = new THREE.Mesh(lipStrobeBarGeo, lipMat);
-    lipBar.scale.set(FLAT_RAMP_WIDTH * 0.96, 1.0, 1.0);
-    lipBar.position.set(0, yTopLip + 0.00026, FLAT_RAMP_HALF_L * 0.97);
-    rampGroup.add(lipBar);
+    const lipMesh = new THREE.Mesh(flatLipGeo, lipMat);
 
-    // Twin Tall Glowing Cyan Beacon Wing-Fins at Launch Corners (anchored by twin front/rear posts, 250m+ visibility)
-    const finH = 2.25 * WORLD_UNITS_PER_METER;
-    const flatLipFrontH = evalFlatRampHeight(0.92);
-    const flatLipRearH = evalFlatRampHeight(0.68);
-    for (const edgeX of [FLAT_RAMP_HALF_W - 0.00045, -(FLAT_RAMP_HALF_W - 0.00045)]) {
-      const finPostFront = new THREE.Mesh(beaconPostGeo, flatCyanRailMat);
-      finPostFront.scale.set(1.0, finH, 1.0);
-      finPostFront.position.set(edgeX, flatLipFrontH + finH * 0.5, FLAT_RAMP_HALF_L * 0.92);
-      rampGroup.add(finPostFront);
-
-      const rearFinH = finH + (flatLipFrontH - flatLipRearH);
-      const finPostRear = new THREE.Mesh(beaconPostGeo, flatIceStripeMat);
-      finPostRear.scale.set(0.85, rearFinH, 0.85);
-      finPostRear.position.set(edgeX, flatLipRearH + rearFinH * 0.5, FLAT_RAMP_HALF_L * 0.68);
-      rampGroup.add(finPostRear);
-
-      const finBlade = new THREE.Mesh(beaconFinBladeGeo, flatFinHoloMat);
-      finBlade.scale.set(1.0, finH * 0.86, 1.0);
-      finBlade.position.set(edgeX, flatLipFrontH + finH * 0.54, FLAT_RAMP_HALF_L * 0.80);
-      rampGroup.add(finBlade);
-    }
-
-    // 5 Flush Animated Electric-Cyan -> Ice-White `>>>` Deck Chevrons
-    for (let c = 0; c < 5; c++) {
-      const uChev = 0.16 + c * 0.18;
-      const zChev = -FLAT_RAMP_HALF_L + uChev * 2.0 * FLAT_RAMP_HALF_L;
-      const yChev = evalFlatRampHeight(uChev);
-
-      const chevHolder = new THREE.Group();
-      chevHolder.position.set(0, yChev + 0.00020, zChev);
-      chevHolder.quaternion.copy(
-        getFlushRampSurfaceQuaternion({
-          halfW: FLAT_RAMP_HALF_W,
-          halfL: FLAT_RAMP_HALF_L,
-          u: uChev,
-          isBarrel: false,
-        })
-      );
-
-      const baseHex = c >= 3 ? 0x7dd3fc : 0x00e5ff;
-      const chevMat = new THREE.MeshBasicMaterial({
-        color: baseHex,
-        toneMapped: false,
-      });
-      chevMat.userData.baseColor = new THREE.Color(baseHex);
-      chevMat.userData.highlightColor = new THREE.Color(0xffffff);
-
-      const leftWing = new THREE.Mesh(flatChevronWingGeo, chevMat);
-      leftWing.position.set(0.0024, 0, 0);
-      leftWing.rotation.y = 0.48;
-      const rightWing = new THREE.Mesh(flatChevronWingGeo, chevMat);
-      rightWing.position.set(-0.0024, 0, 0);
-      rightWing.rotation.y = -0.48;
-
-      chevHolder.add(leftWing, rightWing);
-      rampGroup.add(chevHolder);
-      chevronMats.push(chevMat);
-      chevronHolders.push(chevHolder);
-    }
-
-    // 3 Hovering Translucent Holographic `>>>` Sky-Arrows above the Flat Spin Ramp (250m+ Visibility!)
-    for (let h = 0; h < 3; h++) {
-      const uHolo = 0.34 + h * 0.28;
-      const zHolo = -FLAT_RAMP_HALF_L + uHolo * 2.0 * FLAT_RAMP_HALF_L;
-      const yHoloBase = evalFlatRampHeight(uHolo) + (1.85 + h * 0.32) * WORLD_UNITS_PER_METER;
-      const holoHolder = new THREE.Group();
-      holoHolder.position.set(0, yHoloBase, zHolo);
-      holoHolder.userData.baseY = yHoloBase;
-      holoHolder.quaternion.copy(
-        getFlushRampSurfaceQuaternion({
-          halfW: FLAT_RAMP_HALF_W,
-          halfL: FLAT_RAMP_HALF_L,
-          u: uHolo,
-          isBarrel: false,
-        })
-      );
-
-      const hMat = new THREE.MeshBasicMaterial({
-        color: h === 2 ? 0xe0f7ff : 0x00e5ff,
-        transparent: true,
-        opacity: 0.76,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      hMat.userData.baseColor = new THREE.Color(h === 2 ? 0x7dd3fc : 0x00e5ff);
-      hMat.userData.highlightColor = new THREE.Color(0xffffff);
-
-      const lw = new THREE.Mesh(holoChevronWingGeo, hMat);
-      lw.position.set(0.0019, 0, 0);
-      lw.rotation.y = 0.48;
-      const rw = new THREE.Mesh(holoChevronWingGeo, hMat);
-      rw.position.set(-0.0019, 0, 0);
-      rw.rotation.y = -0.48;
-
-      holoHolder.add(lw, rw);
-      rampGroup.add(holoHolder);
-      holoArrowMats.push(hMat);
-      holoArrowHolders.push(holoHolder);
-    }
-
-    return { rampGroup, chevronMats, chevronHolders, holoArrowMats, holoArrowHolders, lipMat };
+    rampGroup.add(deckMesh, hullMesh, leftRail, rightRail, lipMesh);
+    return { rampGroup, lipMat };
   }
 
   function buildTrackFeatures(splineData) {
@@ -998,11 +944,7 @@ export function createPowerupManager(initialSplineData, scene) {
     totalLength = splineData.total_length_m || 3.8371;
     const isDriftGlbArena = Boolean(samples[0] && samples[0].is_drift_glb);
 
-    const activeBoostConfigs = Array.isArray(splineData.boostPadConfigs)
-      ? splineData.boostPadConfigs
-      : defaultBoostPadConfigs;
-
-    // Enforce max 2 stunt ramps per track (1 Flat Spin + 1 Compact Half-Cut Barrel Roll)
+    // Enforce max 2 stunt ramps per track (1 Flat Spin + 1 Compact Half-Cut Barrel-Roll)
     const rawRampConfigs = (
       Array.isArray(splineData.jumpRampConfigs)
         ? splineData.jumpRampConfigs
@@ -1011,9 +953,12 @@ export function createPowerupManager(initialSplineData, scene) {
           : defaultJumpRampConfigs
     ).slice(0, 2);
 
-    // 1. Build Dual Stunt Ramps FIRST on verified dead-straight open track runways
+    // 1. Place Stunt Ramps ONLY on verified 240m obstacle-free straightaways
     const placedRampSampleIndices = [];
-    jumpRamps = rawRampConfigs.map((cfg, idx) => {
+    const builtRamps = [];
+
+    for (let idx = 0; idx < rawRampConfigs.length; idx++) {
+      const cfg = rawRampConfigs[idx];
       const rampType =
         cfg.type === 'barrel_roll' || cfg.type === 'flat_spin'
           ? cfg.type
@@ -1021,15 +966,19 @@ export function createPowerupManager(initialSplineData, scene) {
             ? 'flat_spin'
             : 'barrel_roll';
 
-      const runwayStation = findStraightRunwayRampStation(
-        cfg.sFrac ?? (idx === 0 ? 0.24 : 0.70),
+      const runwayStation = findSafeMegaAirRunwayStation(
+        cfg.sFrac ?? (idx === 0 ? 0.24 : 0.68),
         placedRampSampleIndices
       );
+      if (!runwayStation) {
+        continue; // Skip cleanly rather than ever aiming a ramp into a tunnel or sharp bend!
+      }
+
       const cleanSampleIdx = runwayStation.sampleIdx;
       placedRampSampleIndices.push(cleanSampleIdx);
 
       let sideSign = cfg.side === -1 || cfg.side === 1 ? cfg.side : idx % 2 === 0 ? -1 : 1;
-      if (Math.abs(runwayStation.signedLandingRightDrift) > 0.0018) {
+      if (Math.abs(runwayStation.signedLandingRightDrift) > 0.0022) {
         sideSign = runwayStation.signedLandingRightDrift > 0 ? 1 : -1;
       }
 
@@ -1050,14 +999,7 @@ export function createPowerupManager(initialSplineData, scene) {
           ? BARREL_RAMP_INNER_H + BARREL_RAMP_BANK_RISE
           : FLAT_RAMP_PEAK_H;
 
-      const {
-        rampGroup,
-        chevronMats,
-        chevronHolders,
-        holoArrowMats,
-        holoArrowHolders,
-        lipMat,
-      } = createStuntRampAssembly(rampType, sideSign);
+      const { rampGroup, lipMat } = createMonolithicRampAssembly(rampType, sideSign);
       rampGroup.name = `StuntRamp_${idx}_${rampType}`;
 
       rampGroup.position
@@ -1070,11 +1012,11 @@ export function createPowerupManager(initialSplineData, scene) {
       rootGroup.add(rampGroup);
 
       // rollSign matches right-handed chassis Z rotation:
-      // sideSign = +1 (right lane, right edge high) -> negative rotation.z (-26.4°)
-      // sideSign = -1 (left lane, left edge high)  -> positive rotation.z (+26.4°)
+      // sideSign = +1 (right lane, right edge high) -> negative rotation.z (-26.2°)
+      // sideSign = -1 (left lane, left edge high)  -> positive rotation.z (+26.2°)
       const rollSign = sideSign >= 0 ? -1 : 1;
 
-      return {
+      builtRamps.push({
         id: `stunt_ramp_${idx}`,
         type: rampType,
         side: sideSign,
@@ -1085,139 +1027,33 @@ export function createPowerupManager(initialSplineData, scene) {
         halfWidth,
         halfLength,
         peakHeight,
-        chevronMats,
-        chevronHolders,
-        holoArrowMats,
-        holoArrowHolders,
         lipMat,
         playerCooldown: 0.0,
-      };
-    });
+      });
+    }
 
-    // 2. Build 6 Neon Chevron Track Boost Pads (shifted clear of stunt ramps)
-    boostPads = activeBoostConfigs.map((cfg, idx) => {
-      let padS = cfg.sFrac * totalLength;
-      let padLat = cfg.latOffset;
+    jumpRamps = builtRamps;
 
-      for (let r = 0; r < jumpRamps.length; r++) {
-        const ramp = jumpRamps[r];
-        const dS = Math.abs(((padS - ramp.s + totalLength * 0.5) % totalLength) - totalLength * 0.5);
-        if (dS < ramp.halfLength + 0.018 && Math.abs(padLat - ramp.latOffset) < ramp.halfWidth + 0.004) {
-          padLat = ramp.latOffset >= 0 ? -0.0085 : 0.0085;
-        }
-      }
-
-      const frame = samplePoint(padS);
-      const padGroup = new THREE.Group();
-
-      const baseMesh = new THREE.Mesh(padBaseGeo, padBaseMat);
-      baseMesh.position.y = -0.00018;
-      padGroup.add(baseMesh);
-
-      const chevronPairs = [];
-      for (let c = 0; c < 3; c++) {
-        const zOff = -0.0046 + c * 0.0046;
-        const chevMat = new THREE.MeshBasicMaterial({
-          color: cfg.color,
-          toneMapped: false,
-        });
-        const leftWing = new THREE.Mesh(padChevronGeo, chevMat);
-        leftWing.position.set(-0.0011, 0.00018, zOff);
-        leftWing.rotation.y = -0.52;
-        const rightWing = new THREE.Mesh(padChevronGeo, chevMat);
-        rightWing.position.set(0.0011, 0.00018, zOff);
-        rightWing.rotation.y = 0.52;
-        padGroup.add(leftWing, rightWing);
-        chevronPairs.push(chevMat);
-      }
-
-      padGroup.position
-        .copy(frame.pos)
-        .addScaledVector(frame.right, padLat)
-        .addScaledVector(frame.normal, 0.00004);
-      padGroup.quaternion.copy(makeRightHandedSplineQuaternion(frame));
-      rootGroup.add(padGroup);
-
-      return {
-        id: `boost_pad_${idx}`,
-        s: padS,
-        latOffset: padLat,
-        baseColor: new THREE.Color(cfg.color),
-        chevronMats: chevronPairs,
-        playerCooldown: 0.0,
-      };
-    });
-
-    // 3. Build 3D Nitro Bottle Pickups (`nitro.glb`) adjusted cleanly outside ramp meshes
-    nitroBottleSystem.buildForSpline(splineData, samplePoint, boostPads, jumpRamps);
+    // 2. Build 3D Nitro Bottle Pickups (`nitro.glb`) adjusted cleanly outside ramp meshes
+    // (Ground Boost Pads are completely removed: pass [] for boostPads)
+    nitroBottleSystem.buildForSpline(splineData, samplePoint, [], jumpRamps);
   }
 
   // Initial mount
   buildTrackFeatures(initialSplineData);
 
   /**
-   * Main 60-120FPS update step for Neon Boost Pads, Dual Stunt Ramps & 3D Nitro Bottle Pickups
+   * Main 60-120FPS update step for Dual Monolithic Stunt Ramps & 3D Nitro Bottle Pickups
    */
   function update(dt, playerState, rivalsList, audioSynth, _currentRank, vfxManager) {
     const tSec = performance.now() * 0.001;
     nitroBottleSystem.update(dt, playerState, audioSynth, vfxManager);
 
-    // 1. Update 6 Neon Chevron Track Boost Pads
-    for (let pIdx = 0; pIdx < boostPads.length; pIdx++) {
-      const pad = boostPads[pIdx];
-      if (pad.playerCooldown > 0) {
-        pad.playerCooldown = Math.max(0.0, pad.playerCooldown - dt);
-      }
+    // Smoothly scroll animated neon `>>>` chevron deck textures forward toward the launch lip
+    flatDeckTex.offset.y = -((tSec * 1.45) % 1.0);
+    barrelDeckTex.offset.y = -((tSec * 1.55) % 1.0);
 
-      const activeWave = Math.floor((tSec * 9.0 + pIdx) % 3);
-      for (let c = 0; c < pad.chevronMats.length; c++) {
-        const mat = pad.chevronMats[c];
-        mat.color.copy(pad.baseColor).multiplyScalar(c === activeWave ? 1.5 : 0.65);
-      }
-
-      if (pad.playerCooldown <= 0 && !playerState.countdownLocked && playerState.speed > 0.01) {
-        const dS = Math.abs(
-          ((playerState.s - pad.s + totalLength * 0.5) % totalLength) - totalLength * 0.5
-        );
-        const dLat = Math.abs(playerState.lateralOffset - pad.latOffset);
-        if (dS < 0.015 && dLat < 0.0056) {
-          pad.playerCooldown = 1.15;
-          playerState.boostActive = Math.max(playerState.boostActive || 0, 1.35);
-          playerState.boostCharge = Math.min(1.0, (playerState.boostCharge || 0) + 0.25);
-          const topMult = playerState.topSpeedMultiplier || 1.0;
-          if (playerState.isDrifting) {
-            const driftPadTarget = 0.172 * topMult;
-            playerState.speed = Math.min(
-              driftPadTarget,
-              Math.max(playerState.speed, playerState.speed + 0.014 * topMult)
-            );
-          } else {
-            playerState.speed = Math.max(
-              playerState.speed,
-              Math.min(playerState.speed + 0.020 * topMult, 0.196 * topMult)
-            );
-          }
-          if (audioSynth && audioSynth.playNitroBoost) {
-            audioSynth.playNitroBoost();
-          }
-        }
-      }
-
-      for (let rIdx = 0; rIdx < rivalsList.length; rIdx++) {
-        const rival = rivalsList[rIdx];
-        if (rival.eliminated) continue;
-        const dS = Math.abs(
-          ((rival.s - pad.s + totalLength * 0.5) % totalLength) - totalLength * 0.5
-        );
-        const dLat = Math.abs(rival.lateralOffset - pad.latOffset);
-        if (dS < 0.014 && dLat < 0.0045) {
-          rival.boostTimer = 1.15;
-          rival.speed = Math.max(rival.speed, rival.baseSpeed * 1.18);
-        }
-      }
-    }
-
-    // 2. Update Dual Straight-Runway Stunt Ramps
+    // Update Dual Monolithic Stunt Ramps
     playerState.onRampSurface = false;
     playerState.rampSurfaceHeight = 0.0;
     if (!playerState.isAirborne) {
@@ -1234,63 +1070,12 @@ export function createPowerupManager(initialSplineData, scene) {
         ramp.playerCooldown = Math.max(0.0, ramp.playerCooldown - dt);
       }
 
-      // Smooth flowing forward energy wave across deck chevrons
-      const chevCount = ramp.chevronMats ? ramp.chevronMats.length : 0;
-      if (chevCount > 0) {
-        const waveCycle = (tSec * 4.4 + jIdx * 0.5) % 1.0;
-        const waveIndex = waveCycle * chevCount;
-        for (let c = 0; c < chevCount; c++) {
-          const mat = ramp.chevronMats[c];
-          const dist = Math.min(
-            Math.abs(c - waveIndex),
-            Math.abs(c + chevCount - waveIndex),
-            Math.abs(c - chevCount - waveIndex)
-          );
-          const pulse = Math.max(0.0, 1.0 - dist * 0.85);
-          if (mat.userData.baseColor && mat.userData.highlightColor) {
-            mat.color
-              .copy(mat.userData.baseColor)
-              .lerp(mat.userData.highlightColor, pulse)
-              .multiplyScalar(0.85 + 0.72 * pulse);
-          }
-          if (ramp.chevronHolders && ramp.chevronHolders[c]) {
-            const scaleBoost = 1.0 + 0.10 * pulse;
-            ramp.chevronHolders[c].scale.set(scaleBoost, 1.0, scaleBoost);
-          }
-        }
-      }
-
-      // Animated hovering holographic `>>>` arrows for clear 250m+ visibility
-      const holoCount = ramp.holoArrowMats ? ramp.holoArrowMats.length : 0;
-      if (holoCount > 0) {
-        const holoWave = (tSec * 3.8 + jIdx * 0.4) % holoCount;
-        for (let h = 0; h < holoCount; h++) {
-          const hMat = ramp.holoArrowMats[h];
-          const dist = Math.min(
-            Math.abs(h - holoWave),
-            Math.abs(h + holoCount - holoWave),
-            Math.abs(h - holoCount - holoWave)
-          );
-          const pulse = Math.max(0.0, 1.0 - dist * 0.9);
-          hMat.color
-            .copy(hMat.userData.baseColor)
-            .lerp(hMat.userData.highlightColor, pulse)
-            .multiplyScalar(0.9 + 0.6 * pulse);
-          hMat.opacity = 0.48 + 0.42 * pulse;
-          if (ramp.holoArrowHolders && ramp.holoArrowHolders[h]) {
-            const holder = ramp.holoArrowHolders[h];
-            holder.position.y =
-              holder.userData.baseY + Math.sin(tSec * 5.0 + h * 1.1) * 0.00038;
-          }
-        }
-      }
-
       if (ramp.lipMat && ramp.lipMat.userData.baseColor) {
-        const strobe = 0.5 + 0.5 * Math.sin(tSec * 12.0 + jIdx * 2.0);
+        const pulse = 0.5 + 0.5 * Math.sin(tSec * 9.5 + jIdx * 1.8);
         ramp.lipMat.color
           .copy(ramp.lipMat.userData.baseColor)
-          .lerp(ramp.lipMat.userData.highlightColor, strobe)
-          .multiplyScalar(0.95 + 0.45 * strobe);
+          .lerp(ramp.lipMat.userData.highlightColor, pulse * 0.7)
+          .multiplyScalar(0.95 + 0.35 * pulse);
       }
 
       if (!playerState.countdownLocked && !playerState.raceFinished) {
@@ -1389,7 +1174,7 @@ export function createPowerupManager(initialSplineData, scene) {
         }
       }
 
-      // 3. AI Rivals Ramp Interaction (Flat Spin Ramps)
+      // AI Rivals Ramp Interaction (Flat Spin Ramps)
       if (ramp.type === 'flat_spin') {
         for (let rIdx = 0; rIdx < rivalsList.length; rIdx++) {
           const rival = rivalsList[rIdx];
@@ -1427,9 +1212,6 @@ export function createPowerupManager(initialSplineData, scene) {
   }
 
   function reset() {
-    for (let i = 0; i < boostPads.length; i++) {
-      boostPads[i].playerCooldown = 0.0;
-    }
     for (let i = 0; i < jumpRamps.length; i++) {
       jumpRamps[i].playerCooldown = 0.0;
     }
@@ -1439,30 +1221,30 @@ export function createPowerupManager(initialSplineData, scene) {
   function dispose() {
     clearMountedInstances();
     nitroBottleSystem.dispose();
-    padBaseGeo.dispose();
-    padBaseMat.dispose();
-    padChevronGeo.dispose();
-    flatSpinDeckGeo.dispose();
-    barrelRollRightDeckGeo.dispose();
-    barrelRollLeftDeckGeo.dispose();
-    flatRampDeckMat.dispose();
-    barrelRampDeckMat.dispose();
-    rampTrussMat.dispose();
+    flatMonolith.topDeckGeo.dispose();
+    flatMonolith.bodyHullGeo.dispose();
+    flatLeftRailGeo.dispose();
+    flatRightRailGeo.dispose();
+    flatLipGeo.dispose();
+    barrelRightMonolith.topDeckGeo.dispose();
+    barrelRightMonolith.bodyHullGeo.dispose();
+    barrelRightOuterRailGeo.dispose();
+    barrelRightInnerRailGeo.dispose();
+    barrelRightLipGeo.dispose();
+    barrelLeftMonolith.topDeckGeo.dispose();
+    barrelLeftMonolith.bodyHullGeo.dispose();
+    barrelLeftOuterRailGeo.dispose();
+    barrelLeftInnerRailGeo.dispose();
+    barrelLeftLipGeo.dispose();
+    flatDeckTex.dispose();
+    barrelDeckTex.dispose();
+    flatDeckMat.dispose();
+    barrelDeckMat.dispose();
+    flatHullMat.dispose();
+    barrelHullMat.dispose();
     flatCyanRailMat.dispose();
-    flatIceStripeMat.dispose();
-    flatFinHoloMat.dispose();
     barrelGoldRailMat.dispose();
     barrelVioletRailMat.dispose();
-    barrelFinHoloMat.dispose();
-    trussStrutGeo.dispose();
-    flatChevronWingGeo.dispose();
-    barrelChevronWingGeo.dispose();
-    holoChevronWingGeo.dispose();
-    railSegmentGeo.dispose();
-    deckStripeGeo.dispose();
-    lipStrobeBarGeo.dispose();
-    beaconPostGeo.dispose();
-    beaconFinBladeGeo.dispose();
     if (rootGroup.parent) {
       rootGroup.parent.remove(rootGroup);
     }

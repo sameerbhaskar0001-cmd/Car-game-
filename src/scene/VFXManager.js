@@ -29,25 +29,41 @@ export function createVFXManager(scene) {
   const _color = new THREE.Color();
 
   // =========================================================================
-  // 0. SONIC BOOM SHOCKWAVE RING (4X MEGA OVERDRIVE IGNITION) & SLIPSTREAM AIRFLOW
+  // 0. SONIC BOOM SHOCKWAVE RING (4X MEGA OVERDRIVE IGNITION) & FEATHERED SLIPSTREAM WISPS
   // =========================================================================
+  // Soft radial Mach-cone condensation halo texture (zero hard geometric ring edges!)
+  const sonicHaloCanvas = document.createElement('canvas');
+  sonicHaloCanvas.width = 128;
+  sonicHaloCanvas.height = 128;
+  const shCtx = sonicHaloCanvas.getContext('2d');
+  shCtx.clearRect(0, 0, 128, 128);
+  const shGrad = shCtx.createRadialGradient(64, 64, 18, 64, 64, 62);
+  shGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  shGrad.addColorStop(0.46, 'rgba(56, 189, 248, 0.14)');
+  shGrad.addColorStop(0.68, 'rgba(233, 213, 255, 0.85)');
+  shGrad.addColorStop(0.80, 'rgba(168, 85, 247, 0.42)');
+  shGrad.addColorStop(1.0, 'rgba(168, 85, 247, 0.0)');
+  shCtx.fillStyle = shGrad;
+  shCtx.fillRect(0, 0, 128, 128);
+  const sonicHaloTex = new THREE.CanvasTexture(sonicHaloCanvas);
+  sonicHaloTex.needsUpdate = true;
+
   const sonicBoomGroup = new THREE.Group();
   sonicBoomGroup.name = 'SonicBoomShockwaveRing';
   sonicBoomGroup.visible = false;
-  const sonicRingGeo = new THREE.TorusGeometry(0.0048, 0.00062, 12, 36);
+  const sonicRingGeo = new THREE.TorusGeometry(0.0046, 0.00038, 10, 36);
   const sonicRingMat = new THREE.MeshBasicMaterial({
     color: 0xe9d5ff,
     transparent: true,
     opacity: 0.0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
-    side: THREE.DoubleSide,
     toneMapped: false,
   });
   const sonicRingMesh = new THREE.Mesh(sonicRingGeo, sonicRingMat);
-  const sonicHaloGeo = new THREE.RingGeometry(0.0028, 0.0056, 32);
+  const sonicHaloGeo = new THREE.PlaneGeometry(0.0135, 0.0135);
   const sonicHaloMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8,
+    map: sonicHaloTex,
     transparent: true,
     opacity: 0.0,
     blending: THREE.AdditiveBlending,
@@ -63,12 +79,57 @@ export function createVFXManager(scene) {
   let sonicBoomAge = 0.0;
   const SONIC_BOOM_DUR = 0.46;
 
-  // Lightweight pooled 3D Slipstream airflow streak ribbons (1 draw call, zero GC)
-  const MAX_SLIP_LINES = 8;
-  const slipGeo = new THREE.PlaneGeometry(0.00028, 0.0155);
-  slipGeo.rotateX(-Math.PI * 0.5);
+  // Soft needle-tapered aerodynamic slipstream vapor texture (0% alpha on all 4 edges — ZERO blocky white strips!)
+  const slipCanvas = document.createElement('canvas');
+  slipCanvas.width = 64;
+  slipCanvas.height = 128;
+  const slCtx = slipCanvas.getContext('2d');
+  slCtx.clearRect(0, 0, 64, 128);
+  // Longitudinal soft fade (0 at tip & tail, smooth luminous needle peak)
+  for (let y = 0; y < 128; y++) {
+    const v = y / 127;
+    const lenFade = Math.sin(v * Math.PI);
+    const tailFade = Math.pow(lenFade, 1.8) * (1.0 - 0.35 * v);
+    const halfSpan = Math.max(1.0, 26.0 * Math.pow(lenFade, 0.85));
+    const xGrad = slCtx.createLinearGradient(32 - halfSpan, 0, 32 + halfSpan, 0);
+    xGrad.addColorStop(0.0, 'rgba(186, 230, 253, 0.0)');
+    xGrad.addColorStop(0.35, `rgba(186, 230, 253, ${(0.22 * tailFade).toFixed(3)})`);
+    xGrad.addColorStop(0.50, `rgba(240, 249, 255, ${(0.62 * tailFade).toFixed(3)})`);
+    xGrad.addColorStop(0.65, `rgba(186, 230, 253, ${(0.22 * tailFade).toFixed(3)})`);
+    xGrad.addColorStop(1.0, 'rgba(186, 230, 253, 0.0)');
+    slCtx.fillStyle = xGrad;
+    slCtx.fillRect(0, y, 64, 1);
+  }
+  const slipstreamTex = new THREE.CanvasTexture(slipCanvas);
+  slipstreamTex.needsUpdate = true;
+
+  // Crossed X-profile ultra-slender aerodynamic filament geometry so it reads softly from any chase angle
+  const MAX_SLIP_LINES = 6;
+  const slipRibbonW = 0.00058;
+  const slipRibbonL = 0.0145;
+  const slipGeo = new THREE.BufferGeometry();
+  const sHW = slipRibbonW * 0.5;
+  const sHL = slipRibbonL * 0.5;
+  const slipPositions = new Float32Array([
+    // Plane 1 (horizontal)
+    -sHW, 0, -sHL,   sHW, 0, -sHL,   -sHW, 0, sHL,
+     sHW, 0, -sHL,   sHW, 0,  sHL,   -sHW, 0, sHL,
+    // Plane 2 (vertical)
+    0, -sHW, -sHL,   0,  sHW, -sHL,   0, -sHW, sHL,
+    0,  sHW, -sHL,   0,  sHW,  sHL,   0, -sHW, sHL,
+  ]);
+  const slipUvs = new Float32Array([
+    0, 0,  1, 0,  0, 1,
+    1, 0,  1, 1,  0, 1,
+    0, 0,  1, 0,  0, 1,
+    1, 0,  1, 1,  0, 1,
+  ]);
+  slipGeo.setAttribute('position', new THREE.BufferAttribute(slipPositions, 3));
+  slipGeo.setAttribute('uv', new THREE.BufferAttribute(slipUvs, 2));
+
   const slipMat = new THREE.MeshBasicMaterial({
-    color: 0xdbeafe,
+    map: slipstreamTex,
+    color: 0xe0f2fe,
     transparent: true,
     opacity: 0.0,
     blending: THREE.AdditiveBlending,
@@ -82,8 +143,9 @@ export function createVFXManager(scene) {
   slipMesh.visible = false;
   rootGroup.add(slipMesh);
   const slipPhases = new Float32Array(MAX_SLIP_LINES);
-  const slipLatSlots = new Float32Array([-0.0038, -0.0027, -0.0016, -0.0007, 0.0007, 0.0016, 0.0027, 0.0038]);
-  const slipHeightSlots = new Float32Array([0.0011, 0.0021, 0.0028, 0.0032, 0.0032, 0.0028, 0.0021, 0.0011]);
+  // Hugging the car's low wheel arches & side-mirror wake (never floating awkwardly high above the roof!)
+  const slipLatSlots = new Float32Array([-0.0029, -0.0022, -0.0014, 0.0014, 0.0022, 0.0029]);
+  const slipHeightSlots = new Float32Array([0.00075, 0.00125, 0.00165, 0.00165, 0.00125, 0.00075]);
   for (let i = 0; i < MAX_SLIP_LINES; i++) {
     slipPhases[i] = i / MAX_SLIP_LINES;
   }
@@ -97,13 +159,13 @@ export function createVFXManager(scene) {
     sonicBoomGroup.position
       .copy(pos)
       .addScaledVector(tangent, -0.0038)
-      .addScaledVector(normal, 0.0022);
+      .addScaledVector(normal, 0.0020);
     _v0.crossVectors(normal, tangent).normalize();
     _rotMat.makeBasis(_v0, normal, tangent);
     sonicBoomGroup.quaternion.setFromRotationMatrix(_rotMat);
     sonicBoomGroup.scale.setScalar(1.0);
-    sonicRingMat.opacity = 0.88;
-    sonicHaloMat.opacity = 0.58;
+    sonicRingMat.opacity = 0.72;
+    sonicHaloMat.opacity = 0.78;
   }
 
   // =========================================================================
@@ -1224,20 +1286,22 @@ export function createVFXManager(scene) {
     );
     if (slipBlend > 0.02) {
       slipMesh.visible = true;
-      slipMat.opacity = 0.42 * slipBlend;
-      _rotMat.makeBasis(_bodyRight, state.normal, _bodyFwd);
+      slipMat.opacity = 0.28 * slipBlend;
+      _v0.copy(_bodyRight).negate();
+      _rotMat.makeBasis(_v0, state.normal, _bodyFwd);
       _quat.setFromRotationMatrix(_rotMat);
       for (let i = 0; i < MAX_SLIP_LINES; i++) {
-        slipPhases[i] = (slipPhases[i] + clampedDt * (2.6 + speedMag * 8.5)) % 1.0;
-        const alongZ = THREE.MathUtils.lerp(0.024, -0.016, slipPhases[i]);
-        const archLift = Math.sin(slipPhases[i] * Math.PI) * 0.00075;
+        slipPhases[i] = (slipPhases[i] + clampedDt * (3.2 + speedMag * 10.5)) % 1.0;
+        const alongZ = THREE.MathUtils.lerp(0.015, -0.013, slipPhases[i]);
+        const archLift = Math.sin(slipPhases[i] * Math.PI) * 0.00028;
+        const spreadX = slipLatSlots[i] * (0.92 + 0.18 * slipPhases[i]);
         _dummy.position
           .copy(state.position)
           .addScaledVector(_bodyFwd, alongZ)
-          .addScaledVector(_bodyRight, slipLatSlots[i])
+          .addScaledVector(_bodyRight, spreadX)
           .addScaledVector(state.normal, slipHeightSlots[i] + archLift);
         _dummy.quaternion.copy(_quat);
-        const lenPulse = 0.72 + Math.sin(slipPhases[i] * Math.PI) * 0.62;
+        const lenPulse = 0.78 + Math.sin(slipPhases[i] * Math.PI) * 0.55;
         _dummy.scale.set(1.0, 1.0, lenPulse);
         _dummy.updateMatrix();
         slipMesh.setMatrixAt(i, _dummy.matrix);
@@ -1501,10 +1565,12 @@ export function createVFXManager(scene) {
 
   function dispose() {
     scene.remove(rootGroup);
+    sonicHaloTex.dispose();
     sonicRingGeo.dispose();
     sonicRingMat.dispose();
     sonicHaloGeo.dispose();
     sonicHaloMat.dispose();
+    slipstreamTex.dispose();
     slipGeo.dispose();
     slipMat.dispose();
     smokeCloudTex.dispose();
