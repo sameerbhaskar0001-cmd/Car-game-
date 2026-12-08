@@ -2,21 +2,25 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import {
   AVATAR_EMBLEMS,
+  ActiveDuelContext,
   AppSettings,
   AvatarId,
   BODY_KITS,
   BodyKitId,
   BodyKitSpec,
+  BossBadgeStatus,
   CarUpgradeLevels,
   DAILY_STREAK_REWARDS,
   DEFAULT_APP_SETTINGS,
   DEFAULT_CAREER_STATE,
   DEFAULT_CAR_UPGRADES,
   DEFAULT_DRIVER_PROFILE,
+  DEFAULT_RIVAL_BOSS_BADGES,
   DRIVER_TITLES,
   DailyStreakState,
   DriverProfileState,
   DriverTitleId,
+  DuelFinishOutcome,
   GameState,
   MAP_SPECS,
   MISSIONS_LIST,
@@ -30,10 +34,15 @@ import {
   PlayerCareerState,
   RACE_MODES,
   RIM_OPTIONS,
+  RIVAL_PROFILES,
   RaceFinishResult,
   RaceModeId,
   RaceTelemetry,
+  RaceTelemetrySummary,
   RimId,
+  RivalId,
+  RivalThreadState,
+  RivalWagerTier,
   SPOILER_OPTIONS,
   SpoilerId,
   TheRaceEngineBridge,
@@ -63,6 +72,7 @@ import { RaceHUD } from './components/RaceHUD';
 import { GameOverScreen } from './components/GameOverScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { DriverProfileModal } from './components/DriverProfileModal';
+import { RivalInboxModal } from './components/RivalInboxModal';
 
 const STORAGE_COINS_KEY = 'the_race_3d_coins_v1';
 const STORAGE_ECONOMY_V2_KEY = 'the_race_3d_economy_v2';
@@ -85,8 +95,94 @@ const STORAGE_CAREER_KEY = 'the_race_3d_career_v1';
 const STORAGE_DAILY_STREAK_KEY = 'the_race_3d_daily_streak_v1';
 const STORAGE_APP_SETTINGS_KEY = 'chase_master_settings_v1';
 const STORAGE_DRIVER_PROFILE_KEY = 'chase_master_driver_profile_v1';
+const STORAGE_RIVAL_INBOX_KEY = 'chase_master_rival_inbox_v1';
 
 const DEFAULT_COINS = 25000;
+
+function createDefaultRivalThreads(): Record<RivalId, RivalThreadState> {
+  const now = Date.now();
+  return {
+    bot_daddy: {
+      rivalId: 'bot_daddy',
+      status: 'challenge',
+      unread: true,
+      selectedWager: 500,
+      winsAgainst: 0,
+      lossesAgainst: 0,
+      lastUpdatedAt: now,
+    },
+    bot_ghost: {
+      rivalId: 'bot_ghost',
+      status: 'locked',
+      unread: false,
+      selectedWager: 1000,
+      winsAgainst: 0,
+      lossesAgainst: 0,
+      lastUpdatedAt: 0,
+    },
+    bot_kira: {
+      rivalId: 'bot_kira',
+      status: 'locked',
+      unread: false,
+      selectedWager: 1000,
+      winsAgainst: 0,
+      lossesAgainst: 0,
+      lastUpdatedAt: 0,
+    },
+    bot_goku: {
+      rivalId: 'bot_goku',
+      status: 'locked',
+      unread: false,
+      selectedWager: 2500,
+      winsAgainst: 0,
+      lossesAgainst: 0,
+      lastUpdatedAt: 0,
+    },
+    bot_erwin: {
+      rivalId: 'bot_erwin',
+      status: 'locked',
+      unread: false,
+      selectedWager: 2500,
+      winsAgainst: 0,
+      lossesAgainst: 0,
+      lastUpdatedAt: 0,
+    },
+  };
+}
+
+function loadRivalThreadsState(): Record<RivalId, RivalThreadState> {
+  const defaults = createDefaultRivalThreads();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_RIVAL_INBOX_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<Record<RivalId, Partial<RivalThreadState>>>;
+    const validStatuses = new Set(['locked', 'challenge', 'rematch', 'defeated']);
+    const validWagers = new Set([500, 1000, 2500]);
+    const result = { ...defaults };
+    for (const profile of RIVAL_PROFILES) {
+      const saved = parsed?.[profile.id];
+      if (!saved || typeof saved !== 'object') continue;
+      result[profile.id] = {
+        rivalId: profile.id,
+        status:
+          typeof saved.status === 'string' && validStatuses.has(saved.status)
+            ? (saved.status as RivalThreadState['status'])
+            : defaults[profile.id].status,
+        unread: Boolean(saved.unread),
+        selectedWager:
+          typeof saved.selectedWager === 'number' && validWagers.has(saved.selectedWager)
+            ? (saved.selectedWager as RivalWagerTier)
+            : defaults[profile.id].selectedWager,
+        winsAgainst: Math.max(0, Number(saved.winsAgainst) || 0),
+        lossesAgainst: Math.max(0, Number(saved.lossesAgainst) || 0),
+        lastUpdatedAt: Math.max(0, Number(saved.lastUpdatedAt) || 0),
+      };
+    }
+    return result;
+  } catch {
+    return defaults;
+  }
+}
 
 function loadDriverProfileState(): DriverProfileState {
   try {
@@ -164,6 +260,29 @@ function loadDriverProfileState(): DriverProfileState {
           )
         : {};
 
+    const validBossStates = new Set<BossBadgeStatus>(['locked', 'unlocked', 'reclaimed']);
+    const rawBossMap =
+      parsed.rivalBossBadges && typeof parsed.rivalBossBadges === 'object'
+        ? (parsed.rivalBossBadges as Partial<Record<RivalId, BossBadgeStatus>>)
+        : null;
+    const rivalBossBadges: Record<RivalId, BossBadgeStatus> = {
+      ...DEFAULT_RIVAL_BOSS_BADGES,
+    };
+    for (const rProfile of RIVAL_PROFILES) {
+      const savedState = rawBossMap?.[rProfile.id];
+      if (savedState && validBossStates.has(savedState)) {
+        rivalBossBadges[rProfile.id] = savedState;
+      } else if (unlockedTitleIds.includes(rProfile.bossBadgeTitleId)) {
+        // Migrate already-earned Phase 4B boss badges cleanly
+        rivalBossBadges[rProfile.id] = 'unlocked';
+      }
+    }
+    const equippedBossBadgeId: RivalId | null =
+      parsed.equippedBossBadgeId &&
+      rivalBossBadges[parsed.equippedBossBadgeId] === 'unlocked'
+        ? parsed.equippedBossBadgeId
+        : null;
+
     const rawStats = parsed.stats || ({} as Partial<DriverProfileState['stats']>);
     return {
       driverName,
@@ -176,6 +295,8 @@ function loadDriverProfileState(): DriverProfileState {
       unlockedTitleIds,
       unlockedPlateStyleIds,
       unlockedUnderbodyIds,
+      rivalBossBadges,
+      equippedBossBadgeId,
       claimedAchievementIds,
       claimedTiers,
       stats: {
@@ -621,7 +742,22 @@ export default function App() {
   const [driverProfile, setDriverProfile] = useState<DriverProfileState>(() =>
     loadDriverProfileState()
   );
+  const driverProfileRef = useRef<DriverProfileState>(driverProfile);
+  driverProfileRef.current = driverProfile;
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
+
+  // Phase 4B: Rival Inbox Threads, 1v1 Showdown Duels & Pre-Race Intel State
+  const [rivalThreads, setRivalThreads] = useState<Record<RivalId, RivalThreadState>>(() =>
+    loadRivalThreadsState()
+  );
+  const [inboxOpen, setInboxOpen] = useState<boolean>(false);
+  const [inboxFocusRivalId, setInboxFocusRivalId] = useState<RivalId | null>(null);
+  const [activeDuel, setActiveDuel] = useState<ActiveDuelContext | null>(null);
+  const activeDuelRef = useRef<ActiveDuelContext | null>(null);
+  activeDuelRef.current = activeDuel;
+
+  const unreadInboxCount = RIVAL_PROFILES.filter((r) => rivalThreads[r.id]?.unread).length;
+
   const raceStatSyncRef = useRef<{ nitro: number; shockwaves: number; driftMeters: number }>({
     nitro: 0,
     shockwaves: 0,
@@ -634,8 +770,7 @@ export default function App() {
       Boolean(lvls) &&
       lvls.engine >= 5 &&
       lvls.turbo >= 5 &&
-      lvls.tires >= 5 &&
-      lvls.nitro >= 5
+      lvls.tires >= 5
     );
   }).length;
 
@@ -653,7 +788,7 @@ export default function App() {
     currentLapTime: 0,
     totalRaceTime: 0,
     bestLapTime: null,
-    boostCharge: 1.0,
+    boostCharge: 0.0,
     boostActive: 0,
     isDrifting: false,
     countdownStep: 3,
@@ -720,6 +855,15 @@ export default function App() {
       // ignore
     }
   }, [driverProfile]);
+
+  // Persist Rival Inbox threads
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_RIVAL_INBOX_KEY, JSON.stringify(rivalThreads));
+    } catch {
+      // ignore
+    }
+  }, [rivalThreads]);
 
   // Persist unlocked paints, rims, spoilers
   useEffect(() => {
@@ -845,9 +989,9 @@ export default function App() {
     }
   }, [gameState, getEngine]);
 
-  // Pause background 3D render loop while Full-Screen Settings or Driver Profile is open for crisp 60-120 FPS UI
+  // Pause background 3D render loop while Settings, Driver Profile, or Rival Inbox is open for crisp 60-120 FPS UI
   useEffect(() => {
-    const shouldPause = settingsOpen || profileOpen;
+    const shouldPause = settingsOpen || profileOpen || inboxOpen;
     const syncPause = () => {
       const engine = getEngine();
       if (!engine || !engine.setPaused) return false;
@@ -863,7 +1007,7 @@ export default function App() {
       }, 80);
       return () => window.clearInterval(interval);
     }
-  }, [settingsOpen, profileOpen, getEngine]);
+  }, [settingsOpen, profileOpen, inboxOpen, getEngine]);
 
   // Persist AppSettings in localStorage and sync live with 3D Engine
   useEffect(() => {
@@ -1220,6 +1364,18 @@ export default function App() {
                     ? 45
                     : 35;
 
+        const currentDuel = activeDuelRef.current;
+        const duelProfile = currentDuel
+          ? RIVAL_PROFILES.find((r) => r.id === currentDuel.rivalId) || null
+          : null;
+        const isDuelRace = Boolean(currentDuel && duelProfile);
+        const duelWon = isDuelRace ? effectiveRank === 1 && !isEliminated : false;
+        const duelPayoutCoins =
+          currentDuel && duelWon
+            ? currentDuel.wager * 2 + (currentDuel.stakeEquippedBadge ? 500 : 0)
+            : 0;
+        const finalCoinsEarned = isDuelRace ? duelPayoutCoins : totalReward;
+
         const validRaceLaps = Array.isArray(finishData.lapTimes)
           ? finishData.lapTimes.filter((t) => typeof t === 'number' && Number.isFinite(t) && t > 3.0)
           : [];
@@ -1230,7 +1386,142 @@ export default function App() {
               ? finishData.bestLap
               : 0;
 
-        setCoins((prev) => prev + totalReward);
+        if (finalCoinsEarned > 0) {
+          setCoins((prev) => prev + finalCoinsEarned);
+        }
+
+        // Resolve 1v1 Duel Boss Badge Stakes (Win-to-Claim & Loss-on-Defeat Revocation) + Rival Inbox updates
+        let duelOutcome: DuelFinishOutcome | undefined;
+        let badgeToUnlock: DriverTitleId | null = null;
+        let badgeToLose: DriverTitleId | null = null;
+        let bossBadgeToClaimRivalId: RivalId | null = null;
+        let bossBadgeToRevokeRivalId: RivalId | null = null;
+
+        if (currentDuel && duelProfile) {
+          const prevProfile = driverProfileRef.current;
+          const prevBossStatus: BossBadgeStatus =
+            prevProfile.rivalBossBadges?.[duelProfile.id] ||
+            (prevProfile.unlockedTitleIds.includes(duelProfile.bossBadgeTitleId)
+              ? 'unlocked'
+              : 'locked');
+          let badgeUnlockedName: string | null = null;
+          let badgeLostName: string | null = null;
+
+          if (duelWon) {
+            badgeToUnlock = duelProfile.bossBadgeTitleId;
+            if (prevBossStatus !== 'unlocked') {
+              bossBadgeToClaimRivalId = duelProfile.id;
+              badgeUnlockedName = duelProfile.bossBadgeName;
+            }
+          } else {
+            // Phase 4C: Losing a re-duel/rematch against a rival whose Boss Badge you already own immediately revokes it!
+            if (prevBossStatus === 'unlocked') {
+              bossBadgeToRevokeRivalId = duelProfile.id;
+              badgeToLose = duelProfile.bossBadgeTitleId;
+              badgeLostName = duelProfile.bossBadgeName;
+            } else if (
+              currentDuel.stakeEquippedBadge &&
+              currentDuel.stakedTitleId &&
+              currentDuel.stakedTitleId !== 'street_rookie' &&
+              prevProfile.unlockedTitleIds.includes(currentDuel.stakedTitleId)
+            ) {
+              badgeToLose = currentDuel.stakedTitleId;
+              badgeLostName =
+                DRIVER_TITLES.find((t) => t.id === currentDuel.stakedTitleId)?.label || null;
+            }
+          }
+
+          duelOutcome = {
+            rivalId: duelProfile.id,
+            rivalName: duelProfile.name,
+            won: duelWon,
+            wager: currentDuel.wager,
+            coinDelta: duelWon ? duelPayoutCoins : -currentDuel.wager,
+            badgeUnlockedName,
+            badgeLostName,
+            bossBadgeClaimedRivalId: bossBadgeToClaimRivalId,
+            bossBadgeRevokedRivalId: bossBadgeToRevokeRivalId,
+            bossBadgeName: duelProfile.bossBadgeName,
+            rematchTriggered: !duelWon,
+          };
+
+          const nowTs = Date.now();
+          setRivalThreads((prev) => {
+            const cur = prev[duelProfile.id];
+            return {
+              ...prev,
+              [duelProfile.id]: {
+                ...cur,
+                status: duelWon ? 'defeated' : 'rematch',
+                unread: !duelWon,
+                winsAgainst: (cur?.winsAgainst || 0) + (duelWon ? 1 : 0),
+                lossesAgainst: (cur?.lossesAgainst || 0) + (duelWon ? 0 : 1),
+                lastUpdatedAt: nowTs,
+              },
+            };
+          });
+
+          activeDuelRef.current = null;
+          setActiveDuel(null);
+        } else {
+          // Standard race: pace progression to AT MOST ONE new rival message per race
+          const knockedIds = Array.isArray(finishData.raceKnockedDownRivalIds)
+            ? finishData.raceKnockedDownRivalIds
+            : [];
+          if (isWin || knockedIds.length > 0) {
+            const nowTs = Date.now();
+            setRivalThreads((prev) => {
+              const next = { ...prev };
+
+              // Priority 1: if player knocked down a locked rival, unlock ONLY the first such rival
+              const firstLockedKnocked = knockedIds
+                .map((rawId) => RIVAL_PROFILES.find((r) => r.id === rawId))
+                .find((match) => match && next[match.id]?.status === 'locked');
+
+              if (firstLockedKnocked) {
+                next[firstLockedKnocked.id] = {
+                  ...next[firstLockedKnocked.id],
+                  status: 'challenge',
+                  unread: true,
+                  lastUpdatedAt: nowTs,
+                };
+                return next;
+              }
+
+              // Priority 2: winning a standard race unlocks ONLY the single next locked rival in progression order
+              if (isWin) {
+                const nextLocked = RIVAL_PROFILES.find((r) => next[r.id]?.status === 'locked');
+                if (nextLocked) {
+                  next[nextLocked.id] = {
+                    ...next[nextLocked.id],
+                    status: 'challenge',
+                    unread: true,
+                    lastUpdatedAt: nowTs,
+                  };
+                  return next;
+                }
+              }
+
+              // Priority 3: if all rivals are already unlocked, a knockdown on a previously defeated rival triggers at most 1 rematch
+              const firstDefeatedKnocked = knockedIds
+                .map((rawId) => RIVAL_PROFILES.find((r) => r.id === rawId))
+                .find((match) => match && next[match.id]?.status === 'defeated');
+
+              if (firstDefeatedKnocked) {
+                next[firstDefeatedKnocked.id] = {
+                  ...next[firstDefeatedKnocked.id],
+                  status: 'rematch',
+                  unread: true,
+                  lastUpdatedAt: nowTs,
+                };
+                return next;
+              }
+
+              return prev;
+            });
+          }
+        }
+
         setCareer((prev) => {
           const prevRec =
             prev.trackRecords[completedMapId] ||
@@ -1276,7 +1567,7 @@ export default function App() {
           };
         });
 
-        // Commit any final per-race achievement deltas + Clean Driver win check
+        // Commit any final per-race achievement deltas + Clean Driver win check + Boss Badge stake changes
         const finalNitro = Math.max(0, finishData.raceNitroCount || 0);
         const finalShock = Math.max(0, finishData.raceShockwaveCount || 0);
         const finalDrift = Math.max(0, finishData.raceDriftMeters || 0);
@@ -1294,34 +1585,96 @@ export default function App() {
           driftMeters: Math.max(raceStatSyncRef.current.driftMeters, finalDrift),
         };
 
-        setDriverProfile((prev) => ({
-          ...prev,
-          stats: {
-            totalNitroUsed: prev.stats.totalNitroUsed + dFinishNitro,
-            totalShockwaves: prev.stats.totalShockwaves + dFinishShock,
-            totalDriftMeters: prev.stats.totalDriftMeters + dFinishDrift,
-            topSpeedKmh: Math.max(prev.stats.topSpeedKmh, finalTopKmh),
-            longestDriftSec: Math.max(prev.stats.longestDriftSec, finalLongDrift),
-            cleanWins: prev.stats.cleanWins + (isCleanWin ? 1 : 0),
-          },
-        }));
+        setDriverProfile((prev) => {
+          let nextUnlockedTitles = prev.unlockedTitleIds;
+          let nextEquippedTitle = prev.equippedTitleId;
+          const nextBossBadges: Record<RivalId, BossBadgeStatus> = {
+            ...DEFAULT_RIVAL_BOSS_BADGES,
+            ...(prev.rivalBossBadges || {}),
+          };
+          let nextEquippedBossBadgeId: RivalId | null = prev.equippedBossBadgeId ?? null;
+
+          if (badgeToUnlock && !nextUnlockedTitles.includes(badgeToUnlock)) {
+            nextUnlockedTitles = [...nextUnlockedTitles, badgeToUnlock];
+          }
+          if (bossBadgeToClaimRivalId) {
+            nextBossBadges[bossBadgeToClaimRivalId] = 'unlocked';
+            if (!nextEquippedBossBadgeId) {
+              nextEquippedBossBadgeId = bossBadgeToClaimRivalId;
+            }
+          }
+          if (bossBadgeToRevokeRivalId) {
+            nextBossBadges[bossBadgeToRevokeRivalId] = 'reclaimed';
+            if (nextEquippedBossBadgeId === bossBadgeToRevokeRivalId) {
+              nextEquippedBossBadgeId = null;
+            }
+          }
+          if (badgeToLose && badgeToLose !== 'street_rookie') {
+            nextUnlockedTitles = nextUnlockedTitles.filter((id) => id !== badgeToLose);
+            if (nextEquippedTitle === badgeToLose) {
+              nextEquippedTitle = 'street_rookie';
+            }
+          }
+          return {
+            ...prev,
+            unlockedTitleIds: nextUnlockedTitles,
+            equippedTitleId: nextEquippedTitle,
+            rivalBossBadges: nextBossBadges,
+            equippedBossBadgeId: nextEquippedBossBadgeId,
+            stats: {
+              totalNitroUsed: prev.stats.totalNitroUsed + dFinishNitro,
+              totalShockwaves: prev.stats.totalShockwaves + dFinishShock,
+              totalDriftMeters: prev.stats.totalDriftMeters + dFinishDrift,
+              topSpeedKmh: Math.max(prev.stats.topSpeedKmh, finalTopKmh),
+              longestDriftSec: Math.max(prev.stats.longestDriftSec, finalLongDrift),
+              cleanWins: prev.stats.cleanWins + (isCleanWin ? 1 : 0),
+            },
+          };
+        });
+
+        const telemetrySummary: RaceTelemetrySummary = {
+          missedNitroCount: Math.max(0, finishData.raceMissedNitroCount || 0),
+          collectedNitroCount: Math.max(0, finishData.raceCollectedNitroCount || 0),
+          dryCatchRampCount: Math.max(0, finishData.raceDryCatchRampCount || 0),
+          dryZeroNitroCatchRamps: Math.max(0, finishData.raceDryZeroNitroCatchRamps || 0),
+          chasmFallCount: Math.max(0, finishData.raceChasmFallCount || 0),
+          guardrailWreckCount: Math.max(0, finishData.raceGuardrailWreckCount || 0),
+          maxWreckSpeedKmh: Math.max(0, finishData.raceMaxWreckSpeedKmh || 0),
+          knockdownCount: Math.max(0, finishData.raceKnockdownCount || 0),
+          knockedDownRivalIds: Array.isArray(finishData.raceKnockedDownRivalIds)
+            ? finishData.raceKnockedDownRivalIds
+            : [],
+          closeDodgeCount: Math.max(0, finishData.raceCloseDodgeCount || 0),
+          obstacleHitCount: Math.max(0, finishData.raceObstacleHitCount || 0),
+          firstObstacleHitLabel: finishData.raceFirstObstacleHitLabel || null,
+          firstObstacleHitSpeedKmh: Math.max(0, finishData.raceFirstObstacleHitSpeedKmh || 0),
+          barrelTakedownCount: Math.max(0, finishData.raceBarrelTakedownCount || 0),
+          topSpeedKmh: finalTopKmh,
+          driftMeters: finalDrift,
+          winnerTimeDeltaSec: Math.max(0, Number(finishData.winnerTimeDeltaSec) || 0),
+          winnerName: finishData.winnerName || null,
+        };
 
         setRaceResult({
           totalTime: finishData.totalTime,
           bestLap: currentRaceBestLap,
           lapTimes: finishData.lapTimes,
-          coinsEarned: totalReward,
+          coinsEarned: finalCoinsEarned,
           xpEarned,
           starsEarned,
           finishRank: effectiveRank,
           mapId: completedMapId,
+          trackId: selectedTrackIdRef.current,
           modeId: activeMode.id,
           driftScore,
           eliminated: isEliminated,
           rivalStandings: finishData.rivalStandings,
+          telemetrySummary,
+          duelOutcome,
+          totalLaps: isDuelRace ? 2 : 3,
         });
 
-        if (autoRotateMapsRef.current) {
+        if (!isDuelRace && autoRotateMapsRef.current) {
           const curIdx = EIGHTEEN_TRACKS.findIndex((t) => t.id === selectedTrackIdRef.current);
           const nextTrack =
             curIdx >= 0
@@ -1366,6 +1719,10 @@ export default function App() {
     let listenerPromise: ReturnType<typeof CapacitorApp.addListener> | null = null;
 
     const handleBackAction = () => {
+      if (inboxOpen) {
+        setInboxOpen(false);
+        return;
+      }
       if (profileOpen) {
         setProfileOpen(false);
         return;
@@ -1381,6 +1738,15 @@ export default function App() {
         gameState === 'RACE' ||
         gameState === 'GAMEOVER'
       ) {
+        if (gameState === 'RACE' && activeDuelRef.current) {
+          // Refund escrowed duel wager if player exits a 1v1 duel before crossing the finish line
+          const refundWager = activeDuelRef.current.wager;
+          activeDuelRef.current = null;
+          setActiveDuel(null);
+          if (refundWager > 0) {
+            setCoins((prev) => prev + refundWager);
+          }
+        }
         const engine = getEngine();
         if (engine) {
           engine.clearTouchControls();
@@ -1420,6 +1786,7 @@ export default function App() {
       }
     };
   }, [
+    inboxOpen,
     profileOpen,
     settingsOpen,
     gameState,
@@ -1533,9 +1900,23 @@ export default function App() {
     getEngine()?.playUiClick('click');
   }, [getEngine]);
 
+  const handleExitRaceToMenu = useCallback(() => {
+    if (activeDuelRef.current) {
+      const refundWager = activeDuelRef.current.wager;
+      activeDuelRef.current = null;
+      setActiveDuel(null);
+      if (refundWager > 0) {
+        setCoins((prev) => prev + refundWager);
+      }
+    }
+    setGameState('MENU');
+  }, []);
+
   const handleStartRace = useCallback(
     (overrideMapId?: MapId, overrideTrackEntry?: TrackTestEntry) => {
       requestLandscapeMode();
+      activeDuelRef.current = null;
+      setActiveDuel(null);
       const engine = getEngine();
       const targetEntry =
         overrideTrackEntry ||
@@ -1571,6 +1952,7 @@ export default function App() {
         ...prev,
         speedKmh: 0,
         lapCount: 1,
+        totalLaps: 3,
         currentLapTime: 0,
         totalRaceTime: 0,
         boostActive: 0,
@@ -1582,18 +1964,166 @@ export default function App() {
         driftScore: 0,
         currentDriftPoints: 0,
         driftCombo: 1,
-        countdownStep: 3,
+        countdownStep: 0,
         modeId: selectedModeId,
+        duelRivalId: null,
         actionBanner: null,
+        finishCelebrationActive: false,
+        finishCelebrationRank: 0,
       }));
       if (engine) {
         engine.setWeather?.(autoWeather);
         engine.setRaceMode?.(selectedModeId);
-        engine.startRace(selectedModeId);
+        engine.startRace(selectedModeId, {
+          duelRivalId: null,
+          holdForPreRaceIntel: false,
+        });
       }
       setGameState('RACE');
     },
     [getEngine, selectedMapId, selectedTrackId, activeTrackEntry, selectedModeId, requestLandscapeMode]
+  );
+
+  const handleMarkThreadRead = useCallback((rivalId: RivalId) => {
+    setRivalThreads((prev) => {
+      const cur = prev[rivalId];
+      if (!cur || !cur.unread) return prev;
+      return {
+        ...prev,
+        [rivalId]: {
+          ...cur,
+          unread: false,
+        },
+      };
+    });
+  }, []);
+
+  const handleSelectWager = useCallback(
+    (rivalId: RivalId, wager: RivalWagerTier) => {
+      getEngine()?.playUiClick('click');
+      setRivalThreads((prev) => {
+        const cur = prev[rivalId];
+        if (!cur || cur.selectedWager === wager) return prev;
+        return {
+          ...prev,
+          [rivalId]: {
+            ...cur,
+            selectedWager: wager,
+          },
+        };
+      });
+    },
+    [getEngine]
+  );
+
+  const handleDeclineDuel = useCallback(
+    (rivalId: RivalId) => {
+      getEngine()?.playUiClick('click');
+      handleMarkThreadRead(rivalId);
+    },
+    [getEngine, handleMarkThreadRead]
+  );
+
+  const handleAcceptDuel = useCallback(
+    (rivalId: RivalId, wager: RivalWagerTier, stakeEquippedBadge: boolean) => {
+      if (coins < wager) return;
+      const profile = RIVAL_PROFILES.find((r) => r.id === rivalId);
+      if (!profile) return;
+
+      requestLandscapeMode();
+      getEngine()?.playUiClick('equip');
+
+      // Deduct wager into duel escrow; winning awards 2X payout
+      setCoins((prev) => Math.max(0, prev - wager));
+
+      const stakedTitleId =
+        stakeEquippedBadge && driverProfile.equippedTitleId !== 'street_rookie'
+          ? driverProfile.equippedTitleId
+          : null;
+
+      const duelContext: ActiveDuelContext = {
+        rivalId,
+        wager,
+        stakeEquippedBadge: Boolean(stakedTitleId),
+        stakedTitleId,
+        trackId: profile.recommendedTrackId,
+      };
+      activeDuelRef.current = duelContext;
+      setActiveDuel(duelContext);
+      setInboxOpen(false);
+      handleMarkThreadRead(rivalId);
+
+      const targetEntry =
+        EIGHTEEN_TRACKS.find((t) => t.id === profile.recommendedTrackId) || EIGHTEEN_TRACKS[0];
+      const targetMapId = normalizeMapId(targetEntry.mapId);
+
+      setSelectedMapId(targetMapId);
+      setSelectedTrackId(targetEntry.id);
+      setSelectedModeId('circuit');
+
+      const engine = getEngine();
+      if (engine) {
+        if (engine.getMap?.() !== targetMapId || engine.getTrackId?.() !== targetEntry.id) {
+          engine.setMap?.(targetMapId, targetEntry.id);
+        }
+        engine.setSeason?.(targetEntry.season);
+        engine.setTimeOfDay?.(targetEntry.timeOfDay);
+      }
+
+      weatherSeedRef.current += 1;
+      const autoWeather = pickAutoWeatherForMap(
+        targetMapId,
+        weatherSeedRef.current,
+        targetEntry.season
+      );
+      setWeatherMode(autoWeather);
+
+      setTelemetry((prev) => ({
+        ...prev,
+        speedKmh: 0,
+        lapCount: 1,
+        totalLaps: 2,
+        currentLapTime: 0,
+        totalRaceTime: 0,
+        boostActive: 0,
+        shockwaveActive: false,
+        slipstreamActive: false,
+        isDrifting: false,
+        driftCharge: 0,
+        driftBoostTier: 0,
+        driftScore: 0,
+        currentDriftPoints: 0,
+        driftCombo: 1,
+        countdownStep: 0,
+        modeId: 'circuit',
+        duelRivalId: rivalId,
+        remainingRacers: 2,
+        actionBanner: null,
+        finishCelebrationActive: false,
+        finishCelebrationRank: 0,
+      }));
+
+      if (engine) {
+        engine.setWeather?.(autoWeather);
+        engine.setRaceMode?.('circuit');
+        engine.startRace('circuit', {
+          duelRivalId: rivalId,
+          holdForPreRaceIntel: false,
+        });
+      }
+
+      setGameState('RACE');
+    },
+    [coins, driverProfile.equippedTitleId, getEngine, handleMarkThreadRead, requestLandscapeMode]
+  );
+
+  const handleOpenInbox = useCallback(
+    (focusRivalId?: RivalId | null) => {
+      getEngine()?.playUiClick('click');
+      setInboxFocusRivalId(focusRivalId || null);
+      setInboxOpen(true);
+    },
+    [getEngine]
   );
 
   const handleOpenEvents = useCallback(() => {
@@ -1915,10 +2445,12 @@ export default function App() {
           driverProfile={driverProfile}
           nextRewardProgressPct={nextRewardProgress.progressPct}
           claimableAchievementsCount={nextRewardProgress.claimableCount}
+          unreadInboxCount={unreadInboxCount}
           onStartRace={() => handleStartRace()}
           onOpenEvents={handleOpenEvents}
           onOpenGarage={handleOpenGarage}
           onOpenMissions={handleOpenMissions}
+          onOpenInbox={() => handleOpenInbox(null)}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenProfile={() => {
             getEngine()?.playUiClick('click');
@@ -2001,17 +2533,19 @@ export default function App() {
 
       {/* STATE 6: ACTIVE 3D RACE & LANDSCAPE HUD */}
       {gameState === 'RACE' && (
-        <RaceHUD
-          telemetry={telemetry}
-          equippedKit={equippedKit}
-          currentMap={activeMapSpec}
-          raceMode={selectedModeId}
-          appSettings={appSettings}
-          driverProfile={driverProfile}
-          onOpenMenu={() => setGameState('MENU')}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onTriggerFinishDemo={handleTriggerFinishDemo}
-        />
+        <>
+          <RaceHUD
+            telemetry={telemetry}
+            equippedKit={equippedKit}
+            currentMap={activeMapSpec}
+            raceMode={selectedModeId}
+            appSettings={appSettings}
+            driverProfile={driverProfile}
+            onOpenMenu={handleExitRaceToMenu}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onTriggerFinishDemo={handleTriggerFinishDemo}
+          />
+        </>
       )}
 
       {/* STATE 7: POST-RACE STANDINGS & REWARDS */}
@@ -2020,10 +2554,26 @@ export default function App() {
           result={raceResult}
           coins={coins}
           equippedKit={equippedKit}
+          driverProfile={driverProfile}
           currentMap={completedMapSpec}
           nextMap={nextMapSpec}
           autoRotateMaps={autoRotateMaps}
+          unreadInboxCount={unreadInboxCount}
           onRetryRace={() => handleStartRace(nextMapSpec.id)}
+          onOpenInbox={() => handleOpenInbox(raceResult.duelOutcome?.rivalId || null)}
+          onRematchDuel={
+            raceResult.duelOutcome && !raceResult.duelOutcome.won
+              ? () => {
+                  const rId = raceResult.duelOutcome!.rivalId;
+                  const rWager = rivalThreads[rId]?.selectedWager || raceResult.duelOutcome!.wager;
+                  if (coins >= rWager) {
+                    handleAcceptDuel(rId, rWager, false);
+                  } else {
+                    handleOpenInbox(rId);
+                  }
+                }
+              : undefined
+          }
           onOpenGarage={handleOpenGarage}
           onMainMenu={() => setGameState('MENU')}
         />
@@ -2038,6 +2588,14 @@ export default function App() {
           onResetDefaults={handleResetSettings}
           onBackToMenu={() => {
             setSettingsOpen(false);
+            if (activeDuelRef.current) {
+              const refundWager = activeDuelRef.current.wager;
+              activeDuelRef.current = null;
+              setActiveDuel(null);
+              if (refundWager > 0) {
+                setCoins((prev) => prev + refundWager);
+              }
+            }
             const engine = getEngine();
             if (engine) {
               const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
@@ -2069,6 +2627,23 @@ export default function App() {
           onClaimMasterTier={handleClaimMasterTier}
           onClose={() => setProfileOpen(false)}
           onPlayClick={(variant) => getEngine()?.playUiClick(variant || 'click')}
+        />
+      )}
+
+      {/* FLOATING LIGHT-THEMED RIVAL INBOX MESSENGER MODAL */}
+      {inboxOpen && (
+        <RivalInboxModal
+          threads={rivalThreads}
+          coins={coins}
+          equippedTitleId={driverProfile.equippedTitleId}
+          unlockedTitleIds={driverProfile.unlockedTitleIds}
+          rivalBossBadges={driverProfile.rivalBossBadges}
+          initialSelectedRivalId={inboxFocusRivalId}
+          onMarkThreadRead={handleMarkThreadRead}
+          onSelectWager={handleSelectWager}
+          onAcceptDuel={handleAcceptDuel}
+          onDeclineDuel={handleDeclineDuel}
+          onClose={() => setInboxOpen(false)}
         />
       )}
     </div>

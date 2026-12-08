@@ -53,11 +53,11 @@ function buildMapAsphaltTexture256(mapId) {
   ctx.fillStyle = grooveGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Deterministic aggregate grain at 256x256
-  for (let i = 0; i < 1800; i++) {
+  // Deterministic aggregate grain contrast at 256x256
+  for (let i = 0; i < 2400; i++) {
     const x = (i * 73) & 255;
     const y = (i * 151) & 255;
-    const v = 42 + (i % 34);
+    const v = i % 5 === 0 ? 22 + (i % 14) : 44 + (i % 44);
     ctx.fillStyle = `rgb(${v}, ${v + 3}, ${v + 8})`;
     ctx.fillRect(x, y, 2, 2);
   }

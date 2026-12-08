@@ -21,9 +21,9 @@ const WORLD_UNITS_PER_METER = 0.003388; // 18.0m road width = 0.060984 world uni
 const TARGET_BOTTLE_HEIGHT = 1.45 * WORLD_UNITS_PER_METER; // ~1.45m tall = 0.0049126 world units
 const HOVER_BASE_LIFT = 0.34 * WORLD_UNITS_PER_METER; // ~0.34m base ground clearance
 const HOVER_BOB_AMPLITUDE = 0.11 * WORLD_UNITS_PER_METER; // gentle vertical hover bob
-const CULL_AHEAD_UNITS = 280.0 * WORLD_UNITS_PER_METER; // 280m ahead
+const CULL_AHEAD_UNITS = 300.0 * WORLD_UNITS_PER_METER; // 300m ahead
 const CULL_BEHIND_UNITS = 80.0 * WORLD_UNITS_PER_METER; // 80m behind
-const RESPAWN_DURATION_SEC = 12.0;
+const RESPAWN_DURATION_SEC = 8.0;
 
 const NITRO_GLB_BUNDLED_URL = new URL('../../nitro.glb', import.meta.url).href;
 const NITRO_FALLBACK_GLB_BUNDLED_URL = new URL('../../nitro-1.glb', import.meta.url).href;
@@ -34,33 +34,11 @@ export const NITRO_VARIANTS = {
     label: '+1 NITRO',
     segments: 1,
     chargeDelta: 0.25,
-    primaryHex: 0x00f0ff,
-    emissiveHex: 0x00b4ff,
+    primaryHex: 0x0ea5e9,
+    emissiveHex: 0x0284c7,
     accentHex: 0xe0f2fe,
-    ringHex: 0x00f0ff,
-    cssColor: '#00f0ff',
-  },
-  gold: {
-    id: 'gold',
-    label: '+2 NITRO',
-    segments: 2,
-    chargeDelta: 0.50,
-    primaryHex: 0xfbbf24,
-    emissiveHex: 0xf59e0b,
-    accentHex: 0xfef08a,
-    ringHex: 0xfbbf24,
-    cssColor: '#fbbf24',
-  },
-  purple: {
-    id: 'purple',
-    label: 'MAX 4/4 OVERDRIVE',
-    segments: 4,
-    chargeDelta: 1.0,
-    primaryHex: 0xa855f7,
-    emissiveHex: 0xd946ef,
-    accentHex: 0xfbbf24,
-    ringHex: 0xc084fc,
-    cssColor: '#c084fc',
+    ringHex: 0x38bdf8,
+    cssColor: '#38bdf8',
   },
 };
 
@@ -336,23 +314,14 @@ export function createNitroBottlePickupSystem(scene) {
 
   let pickupNodes = [];
   let totalLength = 3.2825;
+  const clusterCollectedLap = new Map();
+  const clusterMissedLap = new Map();
 
-  // Default 12 well-spaced Nitro Bottle pickup slots around any circuit:
-  // 7 Cyan (+1 Segment), 3 Gold (+2 Segments), 2 Purple Overdrive (Full 4/4)
-  const DEFAULT_PICKUP_SLOTS = [
-    { sFrac: 0.09, latOffset: -0.0036, variant: 'cyan' },
-    { sFrac: 0.16, latOffset: 0.0038, variant: 'cyan' },
-    { sFrac: 0.25, latOffset: 0.0, variant: 'gold' },
-    { sFrac: 0.31, latOffset: -0.0044, variant: 'cyan' },
-    { sFrac: 0.37, latOffset: 0.0042, variant: 'purple' },
-    { sFrac: 0.44, latOffset: 0.0036, variant: 'cyan' },
-    { sFrac: 0.53, latOffset: -0.0038, variant: 'gold' },
-    { sFrac: 0.61, latOffset: 0.0, variant: 'cyan' },
-    { sFrac: 0.68, latOffset: -0.0042, variant: 'cyan' },
-    { sFrac: 0.76, latOffset: 0.0038, variant: 'purple' },
-    { sFrac: 0.84, latOffset: -0.0034, variant: 'gold' },
-    { sFrac: 0.91, latOffset: 0.0036, variant: 'cyan' },
-  ];
+  // Dynamic ~105m consistent Blue Nitro racing line generator:
+  // Spawns visible 2-bottle & 3-bottle horizontal clusters evenly around every circuit,
+  // biased toward outer corner exits and guaranteed 145m ahead of split-road jump ramps.
+  const TARGET_LINE_SPACING_WU = 105.0 * WORLD_UNITS_PER_METER; // ~105m consistent cadence (zero empty stretches)
+  const PRE_JUMP_CLUSTER_LEAD_WU = 145.0 * WORLD_UNITS_PER_METER; // ~145m ahead of split-road jump ramps
 
   function clearPickups() {
     for (let i = 0; i < pickupNodes.length; i++) {
@@ -371,6 +340,8 @@ export function createNitroBottlePickupSystem(scene) {
       rootGroup.remove(rootGroup.children[0]);
     }
     pickupNodes = [];
+    clusterCollectedLap.clear();
+    clusterMissedLap.clear();
   }
 
   function buildForSpline(splineData, samplePointFn, boostPads = [], jumpRamps = []) {
@@ -394,54 +365,240 @@ export function createNitroBottlePickupSystem(scene) {
 
     const _leftVec = new THREE.Vector3();
     const _rotMat = new THREE.Matrix4();
+    const _tanDelta = new THREE.Vector3();
 
-    for (let i = 0; i < DEFAULT_PICKUP_SLOTS.length; i++) {
-      const slot = DEFAULT_PICKUP_SLOTS[i];
-      const variantSpec = NITRO_VARIANTS[slot.variant] || NITRO_VARIANTS.cyan;
+    const splitGap = splineData.splitGapConfig || null;
+    const contSetPiece = splineData.continuousSetPieceConfig || null;
+    const wrapSignedDist = (a, b) =>
+      ((a - b + totalLength * 0.5) % totalLength) - totalLength * 0.5;
+    const normArc = (sVal) => ((sVal % totalLength) + totalLength) % totalLength;
 
-      let candidateS = (slot.sFrac * totalLength) % totalLength;
-      let candidateLat = slot.latOffset;
+    const combinedSlots = [];
+    const dedicatedClusterArcs = [];
+    let nextClusterId = 1;
 
-      // 1. Ensure clear of start/finish & 6-car starting grid corridor
-      if (wrapArcDist(candidateS, startFinishArc) < 0.055) {
-        candidateS = (startFinishArc + 0.075) % totalLength;
+    // 1. Guaranteed visible 3-bottle horizontal Blue Nitro line 150m ahead of every Split-Road Jump Ramp (Tracks 1–6)
+    if (splitGap && typeof splitGap.gapStartS === 'number') {
+      const preJumpS = normArc(splitGap.gapStartS - PRE_JUMP_CLUSTER_LEAD_WU);
+      const preFrame = samplePointFn(preJumpS);
+      const preHalfW = preFrame.halfWidth || 0.03727;
+      const preSpan = Math.min(0.0128, Math.max(0.0068, (preHalfW - 0.0055) * 0.52));
+      dedicatedClusterArcs.push(preJumpS);
+      const preClusterId = nextClusterId++;
+      for (const latOff of [-preSpan, 0.0, preSpan]) {
+        combinedSlots.push({
+          sOverride: preJumpS,
+          latOffset: latOff,
+          variant: 'cyan',
+          isPreJump: true,
+          isSetPieceSlot: true,
+          clusterId: preClusterId,
+        });
       }
+      // Keep any closer set-piece lead-in bottles if they sit >= 55m away from the 150m cluster
+      if (Array.isArray(splitGap.preJumpNitroSlots)) {
+        const extraPreClusterId = nextClusterId++;
+        for (let p = 0; p < splitGap.preJumpNitroSlots.length; p++) {
+          const pj = splitGap.preJumpNitroSlots[p];
+          if (wrapArcDist(pj.s, preJumpS) >= 0.16) {
+            combinedSlots.push({
+              sOverride: pj.s,
+              latOffset: pj.latOffset,
+              variant: 'cyan',
+              isPreJump: true,
+              isSetPieceSlot: true,
+              clusterId: extraPreClusterId,
+            });
+          }
+        }
+      }
+    }
+
+    // 2. Preserve Step 2B continuous set-piece Blue Nitro lines (e.g., High-Line Banked Bowl / Coaster / Chicane)
+    if (contSetPiece && Array.isArray(contSetPiece.setPieceNitroSlots)) {
+      for (let p = 0; p < contSetPiece.setPieceNitroSlots.length; p++) {
+        const sp = contSetPiece.setPieceNitroSlots[p];
+        const spS = normArc(sp.s);
+        dedicatedClusterArcs.push(spS);
+        combinedSlots.push({
+          sOverride: spS,
+          latOffset: sp.latOffset,
+          variant: 'cyan',
+          isPreJump: false,
+          isSetPieceSlot: true,
+          clusterId: nextClusterId++,
+        });
+      }
+    }
+
+    // 3. Generate consistent ~105m spacing horizontal 2-bottle & 3-bottle Blue Nitro lines across every track
+    const clusterCount = Math.max(9, Math.round(totalLength / TARGET_LINE_SPACING_WU));
+    const clusterStep = totalLength / clusterCount;
+    const startOffsetS = normArc(startFinishArc + 0.18); // ~53m past Start/Finish grid
+
+    for (let c = 0; c < clusterCount; c++) {
+      let baseS = normArc(startOffsetS + c * clusterStep);
+
+      // Keep clear of start/finish line & 6-car grid corridor
+      if (wrapArcDist(baseS, startFinishArc) < 0.068) continue;
+      let hitsGrid = false;
       for (let g = 0; g < gridSlots.length; g++) {
-        if (wrapArcDist(candidateS, gridSlots[g].s) < 0.045) {
-          candidateS = (candidateS + 0.055) % totalLength;
+        if (wrapArcDist(baseS, gridSlots[g].s) < 0.048) {
+          hitsGrid = true;
+          break;
+        }
+      }
+      if (hitsGrid) continue;
+
+      // Never place inside Split-Road Gap chasm or right on top of the split launch ramp
+      if (splitGap) {
+        const dFromGap = wrapSignedDist(baseS, splitGap.gapStartS);
+        if (dFromGap >= -0.088 && dFromGap <= splitGap.gapLengthWu + 0.055) {
+          baseS = normArc(splitGap.gapEndS + 0.075);
         }
       }
 
-      // 2. Ensure zero clipping with Stunt Ramps (Flat Spin 50%-width ramps & Tilted Barrel-Roll ramps):
+      // Skip only if a dedicated pre-jump / set-piece cluster already covers this ~42m sector
+      let tooCloseToDedicated = false;
+      for (let d = 0; d < dedicatedClusterArcs.length; d++) {
+        if (wrapArcDist(baseS, dedicatedClusterArcs[d]) < 0.14) {
+          tooCloseToDedicated = true;
+          break;
+        }
+      }
+      if (tooCloseToDedicated) continue;
+
+      // Measure spline bend curvature to bias clusters onto outer corner exits!
+      const fPrev = samplePointFn(normArc(baseS - 0.055));
+      const fCurr = samplePointFn(baseS);
+      const fNext = samplePointFn(normArc(baseS + 0.055));
+      _tanDelta.subVectors(fNext.tangent, fPrev.tangent);
+      const turnRightDot = _tanDelta.dot(fCurr.right);
+      const absTurn = Math.abs(turnRightDot);
+
+      let clusterS = baseS;
+      const halfW = fCurr.halfWidth || 0.03727;
+      const safeEdge = Math.max(0.0055, halfW - 0.0062);
+
+      // Outer corner exit placement when turning (outer side is opposite turn direction: -Math.sign(turnRightDot))
+      let laneCenterLat = 0.0;
+      let isCornerExit = false;
+      if (absTurn > 0.055) {
+        isCornerExit = true;
+        // Shift slightly toward corner exit & bias laterally toward the outer racing exit line
+        clusterS = normArc(baseS + 0.032);
+        const outerSign = turnRightDot > 0 ? -1 : 1;
+        laneCenterLat = outerSign * Math.min(0.0125, safeEdge * 0.44);
+      } else {
+        // Gentle alternating racing line rhythm on straights
+        laneCenterLat = c % 3 === 1 ? -0.0045 : c % 3 === 2 ? 0.0045 : 0.0;
+      }
+
+      // Re-verify split-gap clearance after any corner-exit shift
+      if (splitGap) {
+        const dFromGap2 = wrapSignedDist(clusterS, splitGap.gapStartS);
+        if (dFromGap2 >= -0.095 && dFromGap2 <= splitGap.gapLengthWu + 0.060) {
+          continue;
+        }
+      }
+
+      // Narrow road squeeze protection (e.g., 13.5m Sky-Deck Squeeze on Track 10)
+      const isNarrowDeck = halfW < 0.026;
+      const useThreeBottles = !isNarrowDeck && (c % 2 === 0 || !isCornerExit);
+
+      let offsets;
+      if (useThreeBottles) {
+        const spread = Math.min(0.0122, Math.max(0.0075, safeEdge * 0.42));
+        const clampedCenter = THREE.MathUtils.clamp(
+          laneCenterLat,
+          -(safeEdge - spread),
+          safeEdge - spread
+        );
+        offsets = [clampedCenter - spread, clampedCenter, clampedCenter + spread];
+      } else {
+        const halfSpread = isNarrowDeck
+          ? Math.min(0.0052, safeEdge * 0.42)
+          : Math.min(0.0072, safeEdge * 0.32);
+        const clampedCenter = THREE.MathUtils.clamp(
+          laneCenterLat,
+          -(safeEdge - halfSpread),
+          safeEdge - halfSpread
+        );
+        offsets = [clampedCenter - halfSpread, clampedCenter + halfSpread];
+      }
+
+      const rowClusterId = nextClusterId++;
+      for (let b = 0; b < offsets.length; b++) {
+        combinedSlots.push({
+          sOverride: clusterS,
+          latOffset: offsets[b],
+          variant: 'cyan',
+          isPreJump: false,
+          isSetPieceSlot: false,
+          clusterId: rowClusterId,
+        });
+      }
+    }
+
+    const placedPositions = [];
+
+    for (let i = 0; i < combinedSlots.length; i++) {
+      const slot = combinedSlots[i];
+      const variantSpec = NITRO_VARIANTS[slot.variant] || NITRO_VARIANTS.cyan;
+
+      let candidateS =
+        typeof slot.sOverride === 'number'
+          ? normArc(slot.sOverride)
+          : normArc(slot.sFrac * totalLength);
+      let candidateLat = slot.latOffset;
+
+      // Ensure zero clipping with Stunt Ramps (Flat Spin 50%-width ramps & Tilted Barrel-Roll ramps):
       // If a pickup falls near a ramp along the same side of the road, shift it to the open bypass lane
-      // or place it cleanly past the ramp so it NEVER clips inside a ramp mesh.
+      // or skip if already occupied so it NEVER clips inside a ramp mesh.
       let extraRampLiftY = 0.0;
       for (let r = 0; r < jumpRamps.length; r++) {
         const ramp = jumpRamps[r];
         const dArc = wrapArcDist(candidateS, ramp.s);
         const rampHalfL = ramp.halfLength || 0.0245;
         const rampHalfW = ramp.halfWidth || 0.0148;
-        if (dArc < rampHalfL + 0.016) {
+        if (dArc < rampHalfL + 0.018) {
           const dLat = Math.abs(candidateLat - ramp.latOffset);
-          if (dLat < rampHalfW + 0.0042) {
-            // Move pickup laterally onto the open bypass half of the 18.0m road
+          if (dLat < rampHalfW + 0.0046) {
             const openSide = ramp.latOffset >= 0 ? -1 : 1;
-            candidateLat = openSide * 0.0115;
+            candidateLat = openSide * 0.0155;
           }
         }
       }
 
-      // 3. Ensure no overlap with boost pads (shift laterally or longitudinally if close)
+      // Ensure no overlap with boost pads
       for (let p = 0; p < boostPads.length; p++) {
         if (
           wrapArcDist(candidateS, boostPads[p].s) < 0.022 &&
           Math.abs(candidateLat - boostPads[p].latOffset) < 0.0045
         ) {
-          candidateLat = boostPads[p].latOffset >= 0 ? -0.0042 : 0.0042;
+          candidateLat = boostPads[p].latOffset >= 0 ? -0.0052 : 0.0052;
         }
       }
 
       const frame = samplePointFn(candidateS);
+      // Clamp lateral offset cleanly within dynamic road half-width (e.g., 13.5m Narrow Elevated Sky-Deck Squeeze on Track 10)
+      const maxAllowedLat = Math.max(0.0045, (frame.halfWidth || 0.03727) - 0.0052);
+      candidateLat = THREE.MathUtils.clamp(candidateLat, -maxAllowedLat, maxAllowedLat);
+
+      // Deduplicate any two bottles that shifted onto nearly the same spot (< 2.1m apart)
+      let isDuplicateSpot = false;
+      for (let k = 0; k < placedPositions.length; k++) {
+        if (
+          wrapArcDist(candidateS, placedPositions[k].s) < 0.018 &&
+          Math.abs(candidateLat - placedPositions[k].lat) < 0.0062
+        ) {
+          isDuplicateSpot = true;
+          break;
+        }
+      }
+      if (isDuplicateSpot) continue;
+      placedPositions.push({ s: candidateS, lat: candidateLat });
+
       const nodeGroup = new THREE.Group();
       nodeGroup.name = `NitroPickup_${i}_${variantSpec.id}`;
 
@@ -504,6 +661,7 @@ export function createNitroBottlePickupSystem(scene) {
       pickupNodes.push({
         id: `nitro_pickup_${i}`,
         index: i,
+        clusterId: slot.clusterId || i + 1,
         s: candidateS,
         latOffset: candidateLat,
         variant: variantSpec,
@@ -543,17 +701,18 @@ export function createNitroBottlePickupSystem(scene) {
     }
   });
 
-  function update(dt, playerState, audioSynth, vfxManager) {
+  function update(dt, playerState, audioSynth, vfxManager, rivalsList = []) {
     if (!pickupNodes.length) return;
     const tSec = performance.now() * 0.001;
     const playerS = playerState.s || 0.0;
     const playerLat = playerState.lateralOffset || 0.0;
+    const playerLap = playerState.lapCount || 1;
     const canCollect = !playerState.countdownLocked && !playerState.raceFinished;
 
     for (let i = 0; i < pickupNodes.length; i++) {
       const node = pickupNodes[i];
 
-      // 1. Update 12s Respawn Timer
+      // 1. Update Respawn Timer
       if (node.respawnTimer > 0) {
         node.respawnTimer = Math.max(0.0, node.respawnTimer - dt);
         if (node.respawnTimer <= 0.0) {
@@ -562,21 +721,25 @@ export function createNitroBottlePickupSystem(scene) {
         }
       }
 
-      // 2. Smart Proximity Culling (Visible within 280m ahead and 80m behind player)
+      const isAvailable = node.respawnTimer <= 0.0;
+
+      // 2. Smart Proximity Culling & Complete Hide When Consumed (Zero Ghost Rings Left Behind)
       const signedArcDelta =
         ((node.s - playerS + totalLength * 0.5) % totalLength) - totalLength * 0.5;
       const isWithinCullWindow =
         signedArcDelta >= -CULL_BEHIND_UNITS && signedArcDelta <= CULL_AHEAD_UNITS;
 
-      if (!isWithinCullWindow) {
+      if (!isAvailable) {
+        // Completely invisible until respawn — neither bottle nor ground ring stays visible
         if (node.group.visible) node.group.visible = false;
         continue;
       }
-      if (!node.group.visible) node.group.visible = true;
 
-      // 3. Hover, Rotation & Ground Ring Pulse Animation
-      const isAvailable = node.respawnTimer <= 0.0;
-      if (isAvailable) {
+      // 3. Hover, Rotation & Ground Ring Pulse Animation (only when available & within visual cull window)
+      if (!isWithinCullWindow) {
+        if (node.group.visible) node.group.visible = false;
+      } else {
+        if (!node.group.visible) node.group.visible = true;
         node.bottleHolder.visible = true;
         node.bottleHolder.rotation.y = tSec * 2.4 + node.phase;
         const bobOffset = Math.sin(tSec * 3.4 + node.phase) * HOVER_BOB_AMPLITUDE;
@@ -598,35 +761,38 @@ export function createNitroBottlePickupSystem(scene) {
           node.haloMesh.scale.setScalar(2.0 - ringPulse);
           node.haloMat.opacity = 0.78 + 0.20 * Math.cos(tSec * 6.5 + node.phase);
         }
-      } else {
-        node.bottleHolder.visible = false;
-        node.ringMat.opacity = 0.16;
-        node.discMat.opacity = 0.05;
-        if (node.haloMat) node.haloMat.opacity = 0.12;
       }
 
-      // 4. Player Pickup Collection Check
-      if (isAvailable && canCollect) {
+      // 4. Player Pickup Collection Check & Real Missed-Cluster Telemetry
+      if (canCollect) {
+        // Track when player drives cleanly past an available Blue Nitro cluster without grabbing any bottle from it
+        if (
+          signedArcDelta < -0.028 &&
+          signedArcDelta > -0.11 &&
+          (playerState.speed || 0.0) > 0.045 &&
+          clusterCollectedLap.get(node.clusterId) !== playerLap &&
+          clusterMissedLap.get(node.clusterId) !== playerLap
+        ) {
+          clusterMissedLap.set(node.clusterId, playerLap);
+          playerState.raceMissedNitroCount = (playerState.raceMissedNitroCount || 0) + 1;
+        }
+
         const absDS = Math.abs(signedArcDelta);
         const absDLat = Math.abs(playerLat - node.latOffset);
         const hopH = playerState.hopHeight || 0.0;
 
-        if (absDS < 0.0138 && absDLat < 0.0056 && hopH < 0.0065) {
+        if (absDS < 0.0172 && absDLat < 0.0070 && hopH < 0.0085) {
           node.respawnTimer = RESPAWN_DURATION_SEC;
           node.bottleHolder.visible = false;
+          node.group.visible = false;
+          clusterCollectedLap.set(node.clusterId, playerLap);
 
-          // Apply 4-Segment Nitro Charge:
-          // - Cyan:   +0.25 (+1 Segment)
-          // - Gold:   +0.50 (+2 Segments)
-          // - Purple: 1.00  (Full 4/4 Overdrive)
-          if (node.variant.id === 'purple') {
-            playerState.boostCharge = 1.0;
-          } else {
-            playerState.boostCharge = Math.min(
-              1.0,
-              (playerState.boostCharge || 0.0) + node.variant.chargeDelta
-            );
-          }
+          // Every blue Nitro bottle adds exactly +1 segment (+0.25) toward the 4-segment Nitro tank
+          playerState.boostCharge = Math.min(
+            1.0,
+            (playerState.boostCharge || 0.0) + node.variant.chargeDelta
+          );
+          playerState.raceCollectedNitroCount = (playerState.raceCollectedNitroCount || 0) + 1;
 
           playerState.lastNitroPickupVariant = node.variant.id;
           playerState.lastNitroPickupTimer = 0.95;
@@ -647,17 +813,57 @@ export function createNitroBottlePickupSystem(scene) {
           } else if (audioSynth && audioSynth.playNitroBoost) {
             audioSynth.playNitroBoost();
           }
+          continue;
+        }
+
+        // 5. AI Rival Blue Nitro Bottle Pickup Check:
+        // When ANY rival grabs a bottle, immediately consume and hide it cleanly until respawn!
+        if (Array.isArray(rivalsList) && rivalsList.length > 0) {
+          for (let rIdx = 0; rIdx < rivalsList.length; rIdx++) {
+            const rival = rivalsList[rIdx];
+            if (
+              !rival ||
+              rival.eliminated ||
+              (rival.wreckTimer || 0) > 0 ||
+              (rival.spinoutTimer || 0) > 0 ||
+              (rival.nitroSegments || 0) >= 4
+            ) {
+              continue;
+            }
+            const rivalSignedDelta =
+              ((node.s - rival.s + totalLength * 0.5) % totalLength) - totalLength * 0.5;
+            const rAbsDS = Math.abs(rivalSignedDelta);
+            const rAbsDLat = Math.abs((rival.lateralOffset || 0) - node.latOffset);
+            if (rAbsDS < 0.0132 && rAbsDLat < 0.0056 && (rival.hopHeight || 0) < 0.0065) {
+              node.respawnTimer = RESPAWN_DURATION_SEC;
+              node.bottleHolder.visible = false;
+              node.group.visible = false;
+              rival.nitroSegments = Math.min(4, (rival.nitroSegments || 0) + 1);
+              if (vfxManager && vfxManager.spawnNitroPickupBurst && isWithinCullWindow) {
+                vfxManager.spawnNitroPickupBurst(
+                  node.worldPos,
+                  node.worldNormal,
+                  node.variant.primaryHex,
+                  node.variant.accentHex
+                );
+              }
+              break;
+            }
+          }
         }
       }
     }
   }
 
   function reset() {
+    clusterCollectedLap.clear();
+    clusterMissedLap.clear();
     for (let i = 0; i < pickupNodes.length; i++) {
       pickupNodes[i].respawnTimer = 0.0;
       pickupNodes[i].respawnPopTimer = 0.0;
       pickupNodes[i].bottleHolder.visible = true;
       pickupNodes[i].bottleHolder.scale.setScalar(1.0);
+      pickupNodes[i].group.visible = true;
     }
   }
 
@@ -673,6 +879,7 @@ export function createNitroBottlePickupSystem(scene) {
 
   return {
     rootGroup,
+    getPickupNodes: () => pickupNodes,
     buildForSpline,
     update,
     reset,

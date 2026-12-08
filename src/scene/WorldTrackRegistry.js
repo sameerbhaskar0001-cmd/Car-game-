@@ -868,13 +868,14 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
   const isSnowGlb = Boolean(descriptor.isCustomSnowGlb);
   const coordMultiplier = isDriftGlb ? DRIFT_TARGET_GLB_SCALE / DRIFT_GLB_SCALE_FACTOR : 1.0;
   const coordScale = WORLD_TRACK_SCALE * coordMultiplier;
-  const TRACK_WIDTH_MULTIPLIER = isDriftGlb ? 1.0 : isSnowGlb ? 1.40 : 1.54;
-  const baseWidthRaw =
-    (typeof json.width === 'number' ? json.width : 18.0) * TRACK_WIDTH_MULTIPLIER * coordMultiplier;
-  const baseWidthM = baseWidthRaw * WORLD_TRACK_SCALE;
+  const GROUNDED_ROAD_WIDTH_M = 22.0;
+  const GROUNDED_WIDTH_WU = Number((GROUNDED_ROAD_WIDTH_M * 0.003388).toFixed(5)); // 0.07454 WU (22.0m)
+  const GROUNDED_HALF_WIDTH_WU = Number((GROUNDED_WIDTH_WU * 0.5).toFixed(5)); // 0.03727 WU (11.0m)
+  const baseWidthRaw = GROUNDED_ROAD_WIDTH_M;
+  const baseWidthM = GROUNDED_WIDTH_WU;
   const worldUp = new THREE.Vector3(0, 1, 0);
 
-  // 1. Convert centerLine points to scaled 3D world coordinates
+  // 1. Convert centerLine points to scaled 3D world coordinates (strictly 22.0m grounded road width)
   const rawPositions = new Array(N);
   const rawWidths = new Float32Array(N);
   const rawLeftWidths = new Float32Array(N);
@@ -890,21 +891,12 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       BASE_GROUND_Y + pt.y * coordScale,
       pt.z * coordScale
     );
-    const ptWidthRaw =
-      typeof pt.width === 'number'
-        ? (isDriftGlb ? THREE.MathUtils.clamp(pt.width, 12.0, 14.0) : pt.width)
-        : 18.0;
-    const baseHalfRaw = ptWidthRaw * 0.5;
-    const leftHalfRaw =
-      typeof pt.leftWidth === 'number' && pt.leftWidth > 4.0 ? pt.leftWidth : baseHalfRaw;
-    const rightHalfRaw =
-      typeof pt.rightWidth === 'number' && pt.rightWidth > 4.0 ? pt.rightWidth : baseHalfRaw;
 
-    rawWidths[i] = ptWidthRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
-    rawLeftWidths[i] = leftHalfRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
-    rawRightWidths[i] = rightHalfRaw * TRACK_WIDTH_MULTIPLIER * coordScale;
-    rawRailL[i] = typeof pt.railL === 'number' ? pt.railL : 1;
-    rawRailR[i] = typeof pt.railR === 'number' ? pt.railR : 1;
+    rawWidths[i] = GROUNDED_WIDTH_WU;
+    rawLeftWidths[i] = GROUNDED_HALF_WIDTH_WU;
+    rawRightWidths[i] = GROUNDED_HALF_WIDTH_WU;
+    rawRailL[i] = 1;
+    rawRailR[i] = 1;
     rawBanks[i] = typeof pt.bank === 'number' ? pt.bank : 0.0;
   }
 
@@ -937,7 +929,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       const pNext = positions[(i + 1) % N];
       const pPrev = positions[(i - 1 + N) % N];
       const dy = (pNext.y - pPrev.y) * 0.5;
-      const dHoriz = Math.max(1e-5, Math.hypot( pNext.x - pPrev.x, pNext.z - pPrev.z ) * 0.5);
+      const dHoriz = Math.max(1e-5, Math.hypot(pNext.x - pPrev.x, pNext.z - pPrev.z) * 0.5);
       tangents[i] = new THREE.Vector3(pt.dirX, dy / dHoriz, pt.dirZ).normalize();
     } else {
       const pPrev = positions[(i - 1 + N) % N];
@@ -1030,7 +1022,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
     const rlRaw = rawRacingLine[bestRlIdx];
     _diff.subVectors(rlPt, positions[i]);
     const halfW = rawWidths[i] * 0.5;
-    // Clamp racing line lateral offset comfortably inside the drivable lane corridor
+    // Clamp racing line lateral offset comfortably inside the 22.0m drivable lane corridor
     const latOff = THREE.MathUtils.clamp(_diff.dot(rights[i]), -halfW * 0.65, halfW * 0.65);
     const spd = typeof rlRaw.speed === 'number' ? rlRaw.speed : avgRacingSpeed;
 
@@ -1052,10 +1044,11 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
     sampleRacingOffsets.set(nextOff);
   }
 
+  const startFinishIdx = N > 1 ? 1 : 0;
+  const startFinishArc = arcLengths[startFinishIdx] || 0.0;
+
   // 5. Build samples array compatible with KartPhysicsController, RivalRacersController, PowerupManager & RealWorldMapBuilder
   const samples = new Array(N);
-  // StartLine in the GLB is at [235.649, 0.04, 1.214] which corresponds to sample index 1
-  const startFinishIdx = N > 1 ? 1 : 0;
 
   for (let i = 0; i < N; i++) {
     const u = arcLengths[i] / totalLength;
@@ -1096,19 +1089,19 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       half_width_m: Number((widthM * 0.5).toFixed(5)),
       left_width_m: Number(rawLeftWidths[i].toFixed(5)),
       right_width_m: Number(rawRightWidths[i].toFixed(5)),
-      has_rail_left: Boolean(rawRailL[i]),
-      has_rail_right: Boolean(rawRailR[i]),
+      has_rail_left: true,
+      has_rail_right: true,
+      isOpenSkyEdge: false,
+      noDirtShoulder: false,
       is_drift_glb: isDriftGlb,
       racing_line_offset_m: Number(sampleRacingOffsets[i].toFixed(5)),
       racing_line_speed_mps: Number(sampleRacingSpeeds[i].toFixed(2)),
       racing_line_speed_factor: Number(sampleRacingFactors[i].toFixed(4)),
       viaductFactor: Number((centerLine[i]?.viaductFactor || 0).toFixed(4)),
-      isBridge: (centerLine[i]?.viaductFactor || 0) > 0.15 || pos.y > BASE_GROUND_Y + 0.012,
-      isTunnel: false,
+      isBridge: Boolean(centerLine[i]?.isBridge),
+      isTunnel: Boolean(centerLine[i]?.isTunnel),
     };
   }
-
-  const startFinishArc = samples[startFinishIdx].arc_length_m;
 
   // 6. Project sequential checkpoints (Checkpoint_00 .. Checkpoint_07) onto spline
   const checkpoints = rawCheckpoints.map((cp, idx) => {
@@ -1136,8 +1129,8 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       position: [cpWorld.x, cpWorld.y, cpWorld.z],
       rawPosition: [cp.x, cp.y, cp.z],
       direction: [cp.dirX ?? smoothTangents[bestIdx].x, 0, cp.dirZ ?? smoothTangents[bestIdx].z],
-      width_m: (cp.width ? cp.width * coordScale : baseWidthM),
-      rawWidth: cp.width || baseWidthRaw,
+      width_m: GROUNDED_WIDTH_WU,
+      rawWidth: GROUNDED_ROAD_WIDTH_M,
     };
   });
 
@@ -1145,8 +1138,6 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
   checkpoints.sort((a, b) => a.distFromStart - b.distFromStart);
 
   // 7. Project starting grid slots (Grid_1 .. Grid_8) onto spline
-  //    Each slot has exact spline arc-length `s`, signed `offsetFromStart` (negative, behind StartLine),
-  //    `lateralOffset` across the roadbed, `headingYaw`, and 3D world position/direction.
   const gridSlots = rawGrid.map((g, idx) => {
     const gWorld = new THREE.Vector3(
       g.x * coordScale,
@@ -1169,7 +1160,12 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
     const sRight = rights[bestIdx];
     const delta = new THREE.Vector3().subVectors(gWorld, sPt);
     const alongTang = delta.dot(sTang);
-    const latOffset = delta.dot(sRight);
+    const rawLatOffset = delta.dot(sRight);
+    const latOffset = THREE.MathUtils.clamp(
+      rawLatOffset,
+      -GROUNDED_HALF_WIDTH_WU * 0.65,
+      GROUNDED_HALF_WIDTH_WU * 0.65
+    );
     const exactS = ((samples[bestIdx].arc_length_m + alongTang) % totalLength + totalLength) % totalLength;
 
     // Signed distance relative to startFinishArc in [-totalLength/2, +totalLength/2]

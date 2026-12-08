@@ -1373,13 +1373,8 @@ export function buildTrackLandmarks(splineData, parentGroup, options = {}) {
   const startGridSpanHalf = 0.045;
   const startGridWorldCenter = new THREE.Vector3(sPos[0], sPos[1], sPos[2]);
 
-  const themeLandmarks = buildThemeLandmarksAndViaduct(splineData, rootGroup, {
-    trackId,
-    mapId,
-    regGeo,
-    regMat,
-    regTex,
-  });
+  // Heavy mid-track architectural landmarks & viaducts disabled for unobstructed high-speed sightlines
+  const themeLandmarks = [];
 
   const cullableItems = [
     {

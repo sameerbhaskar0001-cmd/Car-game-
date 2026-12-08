@@ -236,28 +236,20 @@ export function buildMicroKart() {
           float tipCut = clamp(1.0 - u + tipLick, 0.0, 1.0);
           float axialEnv = (0.85 + 0.15 * smoothstep(0.0, 0.04, u)) * pow(tipCut, 1.15);
 
-          // Standard Nitro: White-hot nozzle -> Bright Electric Blue inner core -> Blazing Orange/Amber supersonic tips
-          vec3 whiteHot = vec3(1.90, 1.96, 2.05);
-          vec3 nitroBlue = vec3(0.08, 1.28, 2.25);
-          vec3 flameOrange = vec3(2.15, 0.82, 0.12);
-          vec3 flameCrimson = vec3(1.70, 0.28, 0.03);
+          // Pure Electric-Blue Nitro Exhaust Flame (Standard 1-3 Nitro -> Deep Cobalt/Electric Blue; Max 4/4 -> Blazing Cyan-White Plasma)
+          vec3 whiteHot = vec3(1.85, 2.05, 2.25);
+          vec3 nitroBlue = vec3(0.10, 1.38, 2.35);
+          vec3 midBlue = vec3(0.06, 0.85, 2.15);
+          vec3 deepCobaltTip = vec3(0.04, 0.36, 1.68);
 
-          // Maxed (All 4 Upgrades Lv.5/5) Hyper-Gold & Solar-Emerald Afterburner Flame:
-          vec3 maxGoldCore = vec3(2.35, 1.92, 0.25);
-          vec3 maxEmeraldMid = vec3(0.18, 2.25, 1.35);
-          vec3 maxGoldTip = vec3(2.40, 1.45, 0.08);
-          nitroBlue = mix(nitroBlue, maxGoldCore, uMaxUpgradeMix);
-          flameOrange = mix(flameOrange, maxEmeraldMid, uMaxUpgradeMix);
-          flameCrimson = mix(flameCrimson, maxGoldTip, uMaxUpgradeMix);
+          // Max 4/4 Nitro Overdrive: Intense luminous ice-cyan-white core with vivid electric blue sheath
+          vec3 maxCore = vec3(1.55, 2.15, 2.55);
+          vec3 maxMid = vec3(0.18, 1.52, 2.48);
+          vec3 maxTip = vec3(0.06, 0.72, 2.20);
 
-          // 4X Mega Overdrive (Shockwave): Blazing Solar-Gold inner core -> Royal Purple/Magenta plasma -> Ultraviolet tips
-          vec3 shockGoldCore = vec3(2.45, 1.92, 0.28);
-          vec3 shockPurpleMid = vec3(2.10, 0.26, 2.35);
-          vec3 shockVioletTip = vec3(1.35, 0.16, 2.25);
-
-          vec3 innerJetCol = mix(nitroBlue, shockGoldCore, uShockwaveMix);
-          vec3 midFlameCol = mix(flameOrange, shockPurpleMid, uShockwaveMix);
-          vec3 tailTipCol = mix(flameCrimson, shockVioletTip, uShockwaveMix);
+          vec3 innerJetCol = mix(nitroBlue, maxCore, max(uShockwaveMix, uMaxUpgradeMix * 0.35));
+          vec3 midFlameCol = mix(midBlue, maxMid, max(uShockwaveMix, uMaxUpgradeMix * 0.35));
+          vec3 tailTipCol = mix(deepCobaltTip, maxTip, max(uShockwaveMix, uMaxUpgradeMix * 0.35));
 
           vec3 baseCol = mix(innerJetCol, midFlameCol, smoothstep(0.18, 0.58, u));
           baseCol = mix(baseCol, tailTipCol, smoothstep(0.56, 0.94, u));
@@ -739,6 +731,115 @@ export function buildMicroKart() {
   const _backDir = new THREE.Vector3();
   const _spawnPos = new THREE.Vector3();
 
+  // -------------------------------------------------------------------------
+  // 5C. CLEAN AAA GHOST PHASE-IN & GROUND RIPPLE AUTO-RESPAWN EFFECT (Zero Box Wireframe!)
+  // -------------------------------------------------------------------------
+  const holoRespawnGroup = new THREE.Group();
+  holoRespawnGroup.name = 'CleanRespawnPhaseGroup';
+  holoRespawnGroup.visible = false;
+
+  // Sleek soft under-car anchor halo flat on the asphalt
+  const holoBaseRingGeo = new THREE.RingGeometry(0.0086, 0.0108, 36);
+  holoBaseRingGeo.rotateX(-Math.PI / 2);
+  const holoBaseRingMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.58,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const holoBaseRing = new THREE.Mesh(holoBaseRingGeo, holoBaseRingMat);
+  holoBaseRing.position.set(0, 0.00042, 0);
+  holoRespawnGroup.add(holoBaseRing);
+
+  // Expanding outer energy wave ring flat on the road (smooth concentric respawn pulse)
+  const holoScanRingGeo = new THREE.RingGeometry(0.0096, 0.0110, 40);
+  holoScanRingGeo.rotateX(-Math.PI / 2);
+  const holoScanRingMat = new THREE.MeshBasicMaterial({
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.65,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const holoScanRing = new THREE.Mesh(holoScanRingGeo, holoScanRingMat);
+  holoScanRing.position.set(0, 0.00048, 0);
+  holoRespawnGroup.add(holoScanRing);
+  chassisGroup.add(holoRespawnGroup);
+
+  const _holoCyanColor = new THREE.Color(0x38bdf8);
+  const _holoScratchColor = new THREE.Color();
+  const holoModifiedMats = new Set();
+  let holoActivePrev = false;
+
+  function setHologramRespawnIntensity(intensity = 0.0, tSec = 0.0) {
+    const active = intensity > 0.01 && !cockpitRoadOnly;
+    holoRespawnGroup.visible = active;
+    if (active) {
+      const clampedInt = Math.min(1.0, intensity);
+      // Smooth, refined breathing pulse (no harsh epileptic flicker, zero wireframe box)
+      const breathWave = 0.5 + 0.5 * Math.sin(tSec * 14.0);
+      const ghostAlpha = THREE.MathUtils.lerp(0.84, 0.44 + 0.24 * breathWave, clampedInt);
+
+      // Subtle anchor halo beneath car
+      holoBaseRing.scale.setScalar(0.96 + 0.06 * breathWave);
+      holoBaseRingMat.opacity = clampedInt * (0.28 + 0.28 * breathWave);
+
+      // Smoothly expanding flat ground ripple ring
+      const ripplePhase = (tSec * 1.85) % 1.0;
+      const rippleScale = 0.92 + ripplePhase * 0.78;
+      holoScanRing.position.y = 0.00048;
+      holoScanRing.scale.setScalar(rippleScale);
+      holoScanRingMat.opacity = clampedInt * Math.pow(1.0 - ripplePhase, 1.5) * 0.72;
+
+      const sheenMix = 0.24 * clampedInt * (0.65 + 0.35 * breathWave);
+
+      chassisGroup.traverse((child) => {
+        if (!child.isMesh || child === holoBaseRing || child === holoScanRing) return;
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          if (!m.userData._holoSaved) {
+            m.userData._holoSaved = true;
+            m.userData._holoOrigTransparent = Boolean(m.transparent);
+            m.userData._holoOrigOpacity = typeof m.opacity === 'number' ? m.opacity : 1.0;
+            if (m.emissive) {
+              m.userData._holoOrigEmissiveHex = m.emissive.getHex();
+              m.userData._holoOrigEmissiveInt = m.emissiveIntensity ?? 1.0;
+            }
+          }
+          m.transparent = true;
+          m.opacity = Math.min(m.userData._holoOrigOpacity, ghostAlpha);
+          if (m.emissive) {
+            _holoScratchColor
+              .setHex(m.userData._holoOrigEmissiveHex)
+              .lerp(_holoCyanColor, sheenMix);
+            m.emissive.copy(_holoScratchColor);
+            m.emissiveIntensity = Math.max(m.userData._holoOrigEmissiveInt, 0.22 * clampedInt);
+          }
+          holoModifiedMats.add(m);
+        }
+      });
+      holoActivePrev = true;
+    } else if (holoActivePrev) {
+      holoModifiedMats.forEach((m) => {
+        if (m && m.userData && m.userData._holoSaved) {
+          m.transparent = m.userData._holoOrigTransparent;
+          m.opacity = m.userData._holoOrigOpacity;
+          if (m.emissive) {
+            m.emissive.setHex(m.userData._holoOrigEmissiveHex);
+            m.emissiveIntensity = m.userData._holoOrigEmissiveInt;
+          }
+        }
+      });
+      holoModifiedMats.clear();
+      holoActivePrev = false;
+    }
+  }
+
   /**
    * Spins all 4 wheels proportional to forward velocity (`speed` in m/s)
    * and steers front wheel pivots to `steerAngle` (`+0.45` for Left `A`, `-0.45` for Right `D`).
@@ -851,19 +952,41 @@ export function buildMicroKart() {
       attachedCosmoCar.setDriftRotorHeat(smoothRotorHeat, smoothRotorChargeMix);
     }
 
-    // 3. Apply decoupled drift slip-angle yaw + suspension roll/hop + terrain pitch + 360° Mid-Air Stunt Rotations to chassisGroup
+    // 3. Apply decoupled drift slip-angle yaw + suspension roll/hop + terrain pitch + 360° Mid-Air Stunt & Grounded Wreck Tumble Rotations
     const spinT = state.spinoutTimer || 0.0;
+    const wallWreckRealT = state.wallWreckRealTimer || 0.0;
+    const isWallWreckTumbling = wallWreckRealT > 0.0;
+    const wreckProgress = isWallWreckTumbling
+      ? THREE.MathUtils.clamp((0.95 - wallWreckRealT) / 0.95, 0.0, 1.0)
+      : 0.0;
+    const wreckDir = state.spinoutDir || 1;
     const tumblePhase = performance.now() * 0.024;
-    const tumbleRoll = spinT > 0 ? Math.sin(tumblePhase) * 0.42 * Math.min(1.0, spinT * 1.8) : 0.0;
-    const tumblePitch = spinT > 0 ? Math.cos(tumblePhase * 1.3) * 0.28 * Math.min(1.0, spinT * 1.8) : 0.0;
+    const tumbleRoll = isWallWreckTumbling
+      ? wreckDir * wreckProgress * Math.PI * 2.4
+      : spinT > 0 && (state.wallRespawnHoloTimer || 0.0) <= 0.0
+        ? Math.sin(tumblePhase) * 0.36 * Math.min(1.0, spinT * 1.8)
+        : 0.0;
+    // Keep pitch tightly bounded (<= +/- 13 deg) so wrecked car rolls violently on tarmac without standing nose-up!
+    const tumblePitch = isWallWreckTumbling
+      ? Math.sin(wreckProgress * Math.PI * 3.0) * 0.22
+      : spinT > 0 && (state.wallRespawnHoloTimer || 0.0) <= 0.0
+        ? Math.cos(tumblePhase * 1.3) * 0.16 * Math.min(1.0, spinT * 1.8)
+        : 0.0;
+    const wreckYawSpin = isWallWreckTumbling
+      ? wreckDir * wreckProgress * Math.PI * 2.6
+      : 0.0;
+    const wreckRollLiftY = isWallWreckTumbling
+      ? Math.abs(Math.sin(tumbleRoll)) * 0.0024
+      : 0.0;
 
     const landingComp = Math.max(0.0, state.landingCompression || 0.0);
     const landingSquatPitch = Math.sin(landingComp * Math.PI) * 0.065;
 
-    const stuntSpin = state.stuntSpinAngle || 0.0;
+    const stuntSpin = (state.stuntSpinAngle || 0.0) + wreckYawSpin;
     const stuntRoll = state.stuntRollAngle || 0.0;
     const forceLevelLanding =
       Boolean(state.justLanded) ||
+      (state.wallRespawnHoloTimer || 0.0) > 0.0 ||
       (state.isAirborne && (state.stuntProgress || 0.0) >= 0.998) ||
       landingComp > 0.65;
 
@@ -881,12 +1004,13 @@ export function buildMicroKart() {
                 : 0.0
         : 0.0;
 
+    const driftBodyLean = state.isDrifting ? (state.driftAngle || 0.0) * 0.14 : 0.0;
     const targetRoll =
       isIdleShowroom || forceLevelLanding
         ? 0.0
         : hasSpringSusp
-          ? state.suspRoll + tumbleRoll
-          : (state.steerInput || 0.0) * 0.125 + (state.driftAngle || 0.0) * 0.145 + tumbleRoll;
+          ? state.suspRoll + driftBodyLean + tumbleRoll
+          : (state.steerInput || 0.0) * 0.125 + (state.driftAngle || 0.0) * 0.20 + tumbleRoll;
 
     const targetPitch = isIdleShowroom
       ? 0.0
@@ -922,7 +1046,7 @@ export function buildMicroKart() {
     const squashFactor = Math.sin(landingComp * Math.PI);
     const landingSquashY = squashFactor * 0.00148;
     const springHeaveY = hasSpringSusp ? (state.suspHeave || 0.0) : (state.rumbleLift || 0.0);
-    chassisGroup.position.y = springHeaveY - landingSquashY;
+    chassisGroup.position.y = springHeaveY - landingSquashY + wreckRollLiftY;
     chassisGroup.scale.set(
       1.0 + squashFactor * 0.088,
       1.0 - squashFactor * 0.165,
@@ -1830,6 +1954,7 @@ export function buildMicroKart() {
     setBodyKit,
     setCustomParts,
     setDriverProfileCosmetics,
+    setHologramRespawnIntensity,
     setS64LazyLoader,
     updateWheels,
     updateKartVisuals,

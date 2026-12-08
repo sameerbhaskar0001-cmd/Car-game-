@@ -515,13 +515,6 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       visualCue: 'Wide + Calipers',
       accent: '#34d399',
     },
-    {
-      key: 'nitro',
-      label: 'Nitro',
-      shortBoost: '+2 Drift/Nitro',
-      visualCue: 'Cyan Exhaust Glow',
-      accent: '#c084fc',
-    },
   ];
 
   const statBarScaleMax = Math.max(

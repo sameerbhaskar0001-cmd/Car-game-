@@ -561,11 +561,12 @@ export function tagSplineLandmarkZones(splineData, options = {}) {
     samples[i].isTunnel = false;
     samples[i].bridgeValleyFactor = 0;
     samples[i].tunnelRidgeFactor = 0;
+    samples[i].viaductFactor = 0;
   }
 
   const zones = [];
 
-  // 1. Starting Grid Exclusion Zone ('startGrid')
+  // 1. Starting Grid Exclusion Zone ('startGrid') — lightweight start gantry & 3-2-1-GO lights only
   const startHalfSpan = 16;
   for (let k = -startHalfSpan; k <= startHalfSpan; k++) {
     const idx = (startIdx + k + N) % N;
@@ -579,86 +580,8 @@ export function tagSplineLandmarkZones(splineData, options = {}) {
     padSamples: 4,
   });
 
-  // 2. Drivable Elevated Highway Viaduct Exclusion Zone ('viaduct')
-  if (layout.hasViaduct && viaductSpan && viaductSpan.endFrac > viaductSpan.startFrac) {
-    const iStart = Math.max(0, Math.floor(viaductSpan.startFrac * N));
-    const iEnd = Math.min(N - 1, Math.ceil(viaductSpan.endFrac * N));
-    const pad = 5;
-    for (let i = Math.max(0, iStart - pad); i <= Math.min(N - 1, iEnd + pad); i++) {
-      if (!samples[i].landmarkZone) {
-        samples[i].landmarkZone = 'viaduct';
-      }
-    }
-    zones.push({
-      zoneType: 'viaduct',
-      landmarkType: 'elevated_viaduct',
-      stationIdx: Math.round((iStart + iEnd) * 0.5),
-      startIdx: iStart,
-      endIdx: iEnd,
-      halfSpan: Math.round((iEnd - iStart) * 0.5),
-      padSamples: pad,
-    });
-  }
-
-  // 3. Theme-Matched Multi-Part Landmarks ('tunnel' | 'skybridge' | 'bridge' | 'overpass')
-  for (const spec of layout.landmarks || []) {
-    const halfSpan =
-      spec.type === 'arched_mountain_tunnel'
-        ? 18
-        : spec.type === 'htower_suspension_bridge'
-          ? 16
-          : spec.type === 'ribbed_glass_skybridge'
-            ? mapId === 'drift'
-              ? 10
-              : 14
-            : spec.type === 'neon_overhead_gantry'
-              ? 11
-              : 12;
-    const padSamples = 8;
-    const stationIdx = findStation(spec.frac, halfSpan);
-    const zoneType =
-      spec.type === 'arched_mountain_tunnel'
-        ? 'tunnel'
-        : spec.type === 'ribbed_glass_skybridge' || spec.type === 'neon_overhead_gantry'
-          ? 'skybridge'
-          : spec.type === 'htower_suspension_bridge'
-            ? 'bridge'
-            : 'overpass';
-
-    const totalReach = halfSpan + padSamples;
-    for (let k = -totalReach; k <= totalReach; k++) {
-      const idx = (stationIdx + k + N) % N;
-      samples[idx].landmarkZone = zoneType;
-      const uNorm = Math.min(1.0, Math.abs(k) / totalReach);
-      // C1 smooth bell curve (1.0 across center span, tapering smoothly to 0.0 at edges)
-      const bell = Math.max(0.0, 1.0 - uNorm * uNorm * (3.0 - 2.0 * uNorm));
-
-      if (zoneType === 'tunnel') {
-        if (Math.abs(k) <= halfSpan) {
-          samples[idx].isTunnel = true;
-        }
-        samples[idx].tunnelRidgeFactor = Math.max(
-          samples[idx].tunnelRidgeFactor || 0,
-          Number(bell.toFixed(4))
-        );
-      } else if (zoneType === 'bridge') {
-        samples[idx].bridgeValleyFactor = Math.max(
-          samples[idx].bridgeValleyFactor || 0,
-          Number(bell.toFixed(4))
-        );
-      }
-    }
-
-    zones.push({
-      zoneType,
-      landmarkType: spec.type,
-      spec,
-      stationIdx,
-      halfSpan,
-      padSamples,
-    });
-  }
-
+  // Heavy mid-track architectural landmarks (tunnels, skybridges, bridges, viaducts, overpasses)
+  // are intentionally disabled for Race Master pure-reflex clear sightlines at 60-120 FPS.
   splineData.landmarkZones = zones;
   return zones;
 }
@@ -761,7 +684,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
 
   function getSplineBasis(idx, useHorizontalUp = true) {
     const s = samples[((idx % N) + N) % N];
-    const hw = Math.max(s.half_width_m || 0.0305, mapId === 'drift' ? 0.019 : 0.0305);
+    const hw = Math.max(s.half_width_m || 0.0373, mapId === 'drift' ? 0.0258 : 0.0373);
     if (useHorizontalUp) {
       _fwd.set(s.tangent[0], 0, s.tangent[2]);
       if (_fwd.lengthSq() < 1e-8) _fwd.set(0, 0, 1);
@@ -802,7 +725,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
   function isWorldPillarClear(wx, wz, minClearExtra = 0.0086) {
     for (let i = 0; i < N; i += 2) {
       const s = samples[i];
-      const req = (s.half_width_m || 0.0305) + minClearExtra;
+      const req = (s.half_width_m || 0.0373) + minClearExtra;
       const dx = wx - s.position[0];
       const dz = wz - s.position[2];
       if (dx * dx + dz * dz < req * req) {
@@ -863,7 +786,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
     const vGlowCyanParts = [];
     const vGlowAmberParts = [];
 
-    const hwBase = Math.max(samples[iStart]?.half_width_m || 0.0305, 0.0305);
+    const hwBase = Math.max(samples[iStart]?.half_width_m || 0.0373, 0.0373);
     const deckEdgeX = hwBase + 0.0046; // Outer coping sits strictly outside 18.0m road + shoulder!
     const girderBotX = hwBase * 0.72;
 
@@ -1041,7 +964,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
     for (let gIdx = 0; gIdx < gantryFracs.length; gIdx++) {
       const sampleIdx = Math.round(THREE.MathUtils.lerp(iStart, iEnd, gantryFracs[gIdx]));
       const { hw } = getSplineBasis(sampleIdx, true);
-      const colX = Math.max(hw + 0.0096, 0.0405); // >= 11.95m lateral clearance!
+      const colX = Math.max(hw + 0.0096, 0.0470); // >= 13.87m lateral clearance outside 22.0m road!
       const lowY = 0.0298; // ~8.8m vertical clearance!
       const highY = 0.0338;
 
@@ -1205,8 +1128,8 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
     }
 
     const sample0 = samples[centerIdx];
-    const hw0 = Math.max(sample0.half_width_m || 0.0305, mapId === 'drift' ? 0.019 : 0.0305);
-    const latX = Math.max(hw0 + 0.0098, mapId === 'drift' ? 0.0295 : 0.0406); // >= 12.0m outside lanes!
+    const hw0 = Math.max(sample0.half_width_m || 0.0373, mapId === 'drift' ? 0.0258 : 0.0373);
+    const latX = Math.max(hw0 + 0.0098, mapId === 'drift' ? 0.0360 : 0.0472); // >= 13.93m outside 22.0m road!
     const apexH = 0.0322; // ~9.5m vertical clearance!
 
     // 1. Outer Beveled Concrete Abutment Curbs running along both outer sides (|x| >= 12.0m)
@@ -1498,7 +1421,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
     }
 
     // 2. Beveled Octagonal Outer Concrete Support Pillars + Flared V-Cap Hammerheads (strictly |x| >= 12.6m!)
-    const basePillarX = Math.max(hw + 0.0135, 0.0445); // >= 13.1m lateral clearance from road centerline
+    const basePillarX = Math.max(hw + 0.0135, 0.0510); // >= 15.05m lateral clearance from road centerline
     const pillarOffsetsX = [-basePillarX * 2.4, -basePillarX, basePillarX, basePillarX * 2.4];
     const _testWorldA = new THREE.Vector3();
     const _testWorldB = new THREE.Vector3();
@@ -1774,7 +1697,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
 
     const towerOffsets = [-10, 10]; // Twin H-Tower portals spanning ~65m of track
     const sample0 = samples[centerIdx];
-    const hw0 = Math.max(sample0.half_width_m || 0.0305, 0.0305);
+    const hw0 = Math.max(sample0.half_width_m || 0.0373, 0.0373);
     const towerX = Math.max(hw0 + 0.0124, 0.0430); // >= 12.7m lateral offset!
     const towerH = 0.084; // ~24.8m tall towering H-bridge pylons!
     const lowerCrossY = 0.0345; // ~10.2m vertical clearance!
@@ -2112,8 +2035,8 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
     }
 
     const sample0 = samples[centerIdx];
-    const hw0 = Math.max(sample0.half_width_m || 0.0305, 0.0305);
-    const innerLatX = Math.max(hw0 + 0.0094, 0.0402); // >= 11.86m strictly outside 18.0m road & shoulder!
+    const hw0 = Math.max(sample0.half_width_m || 0.0373, 0.0373);
+    const innerLatX = Math.max(hw0 + 0.0094, 0.0468); // >= 13.81m strictly outside 22.0m road & shoulder!
     const outerLatX = innerLatX + 0.0052;
     const wallSpringY = 0.0155; // Vertical wall height (~4.6m) before barrel arch curve starts
     const vaultRadius = 0.0175; // Arch rise (~5.2m) -> crown at ~9.8m clearance!
@@ -2476,7 +2399,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
     const glowBParts = [];
 
     const archOffsets = [-7, 0, 7];
-    const hw0 = Math.max(samples[centerIdx].half_width_m || 0.0305, 0.0305);
+    const hw0 = Math.max(samples[centerIdx].half_width_m || 0.0373, 0.0373);
     const baseLatX = Math.max(hw0 + 0.0124, 0.0432); // >= 12.75m outside 18m road + dirt shoulders!
     const clearY = 0.0306; // ~9.03m overhead clearance!
     const crownY = 0.0382; // ~11.27m upper sculptural crest
@@ -2863,7 +2786,7 @@ export function buildThemeLandmarksAndViaduct(splineData, rootGroup, sharedTools
   //   - 2-Way Crossing Overpass pillars: 0.0445 / 0.003388 = 13.13m, overhead: 0.0302 / 0.003388 = 8.91m
   //   - H-Tower Suspension Bridge towers: 0.0430 / 0.003388 = 12.69m, overhead: 0.0345 / 0.003388 = 10.18m
   //   - Arched Concrete Mountain Tunnel walls: 0.0402 / 0.003388 = 11.87m, overhead: 0.0330 / 0.003388 = 9.74m
-  const minLateralClearanceM = Number((0.0402 / METER_TO_WORLD).toFixed(2));
+  const minLateralClearanceM = Number((0.0468 / METER_TO_WORLD).toFixed(2));
   const minOverheadClearanceM = Number((0.0298 / METER_TO_WORLD).toFixed(2));
 
   splineData.landmarkMathAudit = {

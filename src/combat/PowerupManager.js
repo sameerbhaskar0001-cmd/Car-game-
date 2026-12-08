@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { createNitroBottlePickupSystem } from '../scene/NitroBottlePickups.js';
+import {
+  evalSplitGapLaunchRampHeight,
+  SPLIT_RAMP_LENGTH_WU,
+} from '../scene/SplitRoadSetPieces.js';
 
 /**
  * Dual Pro-Grade Monolithic Stunt Ramps & 3D Nitro Bottle Pickups Manager.
@@ -21,24 +25,24 @@ import { createNitroBottlePickupSystem } from '../scene/NitroBottlePickups.js';
  *        falls back to an unsafe station).
  */
 
-const WORLD_UNITS_PER_METER = 0.003388; // 18.0m road width = 0.060984 world units
+const WORLD_UNITS_PER_METER = 0.003388; // 22.0m road width = 0.074536 world units
 
-// Ramp Type A: Clean 45% Road-Width Flat Spin Ramp (~8.2m wide x 12.6m long x 2.10m peak lip)
-const FLAT_RAMP_WIDTH = 8.2 * WORLD_UNITS_PER_METER; // 0.02778 world units
-const FLAT_RAMP_HALF_W = FLAT_RAMP_WIDTH * 0.5; // 0.01389 world units
+// Ramp Type A: Clean 40% Road-Width Flat Spin Ramp (~9.0m wide x 12.6m long x 2.10m peak lip)
+const FLAT_RAMP_WIDTH = 9.0 * WORLD_UNITS_PER_METER; // 0.03049 world units
+const FLAT_RAMP_HALF_W = FLAT_RAMP_WIDTH * 0.5; // 0.01525 world units
 const FLAT_RAMP_LENGTH = 12.6 * WORLD_UNITS_PER_METER; // 0.04269 world units
 const FLAT_RAMP_HALF_L = FLAT_RAMP_LENGTH * 0.5; // 0.02134 world units
 const FLAT_RAMP_PEAK_H = 2.10 * WORLD_UNITS_PER_METER; // 0.00711 world units (~2.10m launch lip)
-const FLAT_RAMP_LAT_CENTER = 4.25 * WORLD_UNITS_PER_METER; // ±0.01440 world units from road center
+const FLAT_RAMP_LAT_CENTER = 4.65 * WORLD_UNITS_PER_METER; // ±0.01575 world units from road center on 22.0m road
 
-// Ramp Type B: Compact Half-Cut Tilted Barrel-Roll Ramp (~4.2m wide x 10.8m long, 26.2° linear tilt)
-const BARREL_RAMP_WIDTH = 4.2 * WORLD_UNITS_PER_METER; // 0.01423 world units
-const BARREL_RAMP_HALF_W = BARREL_RAMP_WIDTH * 0.5; // 0.00711 world units
+// Ramp Type B: Compact Half-Cut Tilted Barrel-Roll Ramp (~4.6m wide x 10.8m long, ~26° linear tilt)
+const BARREL_RAMP_WIDTH = 4.6 * WORLD_UNITS_PER_METER; // 0.01558 world units
+const BARREL_RAMP_HALF_W = BARREL_RAMP_WIDTH * 0.5; // 0.00779 world units
 const BARREL_RAMP_LENGTH = 10.8 * WORLD_UNITS_PER_METER; // 0.03659 world units
 const BARREL_RAMP_HALF_L = BARREL_RAMP_LENGTH * 0.5; // 0.01830 world units
 const BARREL_RAMP_INNER_H = 0.38 * WORLD_UNITS_PER_METER; // 0.00129 world units inner cut lip
-const BARREL_RAMP_BANK_RISE = 2.07 * WORLD_UNITS_PER_METER; // +0.00701 outer rise -> 2.45m outer crest (~26.2° tilt)
-const BARREL_RAMP_LAT_CENTER = 5.45 * WORLD_UNITS_PER_METER; // ±0.01846 world units outer lane center
+const BARREL_RAMP_BANK_RISE = 2.27 * WORLD_UNITS_PER_METER; // +0.00769 outer rise (~26.2° tilt)
+const BARREL_RAMP_LAT_CENTER = 6.20 * WORLD_UNITS_PER_METER; // ±0.02101 world units outer lane center on 22.0m road
 const BARREL_RAMP_TILT_RAD = Math.atan2(BARREL_RAMP_BANK_RISE, BARREL_RAMP_WIDTH); // ~26.24° exact geometric tilt
 
 // Deeply recessed foundation skirt so ramps remain 100% grounded into asphalt even over subtle hills/dips
@@ -694,6 +698,8 @@ export function createPowerupManager(initialSplineData, scene) {
   ];
 
   let jumpRamps = [];
+  let splitGapConfig = initialSplineData.splitGapConfig || null;
+  let splitGapLaunchCooldown = 0.0;
 
   function clearMountedInstances() {
     for (let i = 0; i < jumpRamps.length; i++) {
@@ -748,6 +754,8 @@ export function createPowerupManager(initialSplineData, scene) {
       return (
         Boolean(s.landmarkZone) ||
         Boolean(s.isTunnel) ||
+        Boolean(s.isSplitGap) ||
+        Boolean(s.splitGapZone) ||
         (s.viaductFactor || 0) > 0.01 ||
         (s.bridgeValleyFactor || 0) > 0.01 ||
         (s.tunnelRidgeFactor || 0) > 0.01
@@ -942,6 +950,8 @@ export function createPowerupManager(initialSplineData, scene) {
     samples = splineData.samples;
     N = samples.length;
     totalLength = splineData.total_length_m || 3.8371;
+    splitGapConfig = splineData.splitGapConfig || null;
+    splitGapLaunchCooldown = 0.0;
     const isDriftGlbArena = Boolean(samples[0] && samples[0].is_drift_glb);
 
     // Enforce max 2 stunt ramps per track (1 Flat Spin + 1 Compact Half-Cut Barrel-Roll)
@@ -1034,26 +1044,23 @@ export function createPowerupManager(initialSplineData, scene) {
 
     jumpRamps = builtRamps;
 
-    // 2. Build 3D Nitro Bottle Pickups (`nitro.glb`) adjusted cleanly outside ramp meshes
-    // (Ground Boost Pads are completely removed: pass [] for boostPads)
-    nitroBottleSystem.buildForSpline(splineData, samplePoint, [], jumpRamps);
+    // Pure Reflex Mode: All Blue nitro.glb road pickups are completely removed.
   }
 
   // Initial mount
   buildTrackFeatures(initialSplineData);
 
   /**
-   * Main 60-120FPS update step for Dual Monolithic Stunt Ramps & 3D Nitro Bottle Pickups
+   * Main 60-120FPS update step for Stunt Ramps (Zero Nitro pickups)
    */
-  function update(dt, playerState, rivalsList, audioSynth, _currentRank, vfxManager) {
+  function update(dt, playerState, rivalsList, _audioSynth, _currentRank, _vfxManager) {
     const tSec = performance.now() * 0.001;
-    nitroBottleSystem.update(dt, playerState, audioSynth, vfxManager);
 
     // Smoothly scroll animated neon `>>>` chevron deck textures forward toward the launch lip
     flatDeckTex.offset.y = -((tSec * 1.45) % 1.0);
     barrelDeckTex.offset.y = -((tSec * 1.55) % 1.0);
 
-    // Update Dual Monolithic Stunt Ramps
+    // Update Dual Monolithic Stunt Ramps + Step 2A Split-Road Jump Launch Ramp
     playerState.onRampSurface = false;
     playerState.rampSurfaceHeight = 0.0;
     if (!playerState.isAirborne) {
@@ -1063,6 +1070,12 @@ export function createPowerupManager(initialSplineData, scene) {
         1.0 - Math.exp(-16.0 * dt)
       );
     }
+
+    if (splitGapLaunchCooldown > 0) {
+      splitGapLaunchCooldown = Math.max(0.0, splitGapLaunchCooldown - dt);
+    }
+
+    // Step 2A cut-road split jump ramps are completely removed for continuous 22.0m asphalt roads.
 
     for (let jIdx = 0; jIdx < jumpRamps.length; jIdx++) {
       const ramp = jumpRamps[jIdx];
@@ -1142,27 +1155,24 @@ export function createPowerupManager(initialSplineData, scene) {
             playerState.velocityHeading = playerState.headingYaw;
 
             const speedRatio = THREE.MathUtils.clamp(
-              (playerState.speed || 0.14) / (0.184 * topMult),
-              0.62,
-              1.42
+              (playerState.speed || 0.13) / (0.172 * topMult),
+              0.70,
+              1.25
             );
-            const isOverdriveLaunch = (playerState.shockwaveTimer || 0) > 0;
-            const isNitroLaunch = isOverdriveLaunch || (playerState.boostActive || 0) > 0;
-            const boostLiftMult = isOverdriveLaunch ? 1.14 : isNitroLaunch ? 1.08 : 1.0;
-
+            // Controlled, punchy stunt-ramp jump arc (~4.5m-6.0m peak height, ~42m-58m jump distance, ~0.82s-0.96s airtime)
             if (ramp.type === 'barrel_roll') {
-              const launchHopVel = 0.076 * (0.76 + 0.28 * speedRatio) * boostLiftMult;
+              const launchHopVel = 0.055 * (0.86 + 0.16 * speedRatio);
               playerState.hopVel = Math.max(playerState.hopVel || 0.0, launchHopVel);
-              playerState.rampPitch = -0.20;
+              playerState.rampPitch = -0.17;
               playerState.stuntType = 'barrel';
               playerState.stuntDir = ramp.rollSign;
               playerState.stuntInitialRoll =
                 playerState.rampRoll || ramp.rollSign * BARREL_RAMP_TILT_RAD;
               playerState.pendingStuntRewardType = 'barrel';
             } else {
-              const launchHopVel = 0.072 * (0.76 + 0.28 * speedRatio) * boostLiftMult;
+              const launchHopVel = 0.052 * (0.86 + 0.16 * speedRatio);
               playerState.hopVel = Math.max(playerState.hopVel || 0.0, launchHopVel);
-              playerState.rampPitch = -0.21;
+              playerState.rampPitch = -0.18;
               playerState.stuntType = 'flatspin';
               playerState.stuntDir = ramp.side === -1 ? 1 : -1;
               playerState.stuntInitialRoll = 0.0;
@@ -1196,7 +1206,6 @@ export function createPowerupManager(initialSplineData, scene) {
             rival.hopHeight = Math.max(rival.hopHeight || 0.0, deckH);
             if (u >= 0.66 && (rival.hopVel || 0) < 0.015) {
               rival.hopVel = 0.044;
-              rival.boostTimer = 1.25;
               rival.stuntSpinTimer = 0.64;
               rival.stuntSpinDir = ramp.side === -1 ? 1 : -1;
             }
@@ -1215,6 +1224,7 @@ export function createPowerupManager(initialSplineData, scene) {
     for (let i = 0; i < jumpRamps.length; i++) {
       jumpRamps[i].playerCooldown = 0.0;
     }
+    splitGapLaunchCooldown = 0.0;
     nitroBottleSystem.reset();
   }
 
@@ -1252,6 +1262,8 @@ export function createPowerupManager(initialSplineData, scene) {
 
   return {
     rootGroup,
+    getNitroPickupNodes: () => [],
+    getJumpRamps: () => jumpRamps,
     update,
     rebuildForSpline,
     reset,

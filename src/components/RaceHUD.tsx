@@ -15,6 +15,7 @@ import {
   requestMotionSensorPermissions,
   subscribeTiltSteering,
 } from '../utils/motionSensor';
+import { BossBadgeIcon } from './BossBadgeIcon';
 
 interface RaceHUDProps {
   telemetry: RaceTelemetry;
@@ -40,20 +41,25 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const activeModeId: RaceModeId = telemetry.modeId || raceMode || 'circuit';
   const equippedTitleSpec =
     DRIVER_TITLES.find((t) => t.id === driverProfile.equippedTitleId) || DRIVER_TITLES[0];
+  const equippedBossBadgeId =
+    driverProfile.equippedBossBadgeId &&
+    driverProfile.rivalBossBadges?.[driverProfile.equippedBossBadgeId] === 'unlocked'
+      ? driverProfile.equippedBossBadgeId
+      : null;
+  const isFinishCelebration = Boolean(telemetry.finishCelebrationActive);
+  const finishCelebrationRank = telemetry.finishCelebrationRank || telemetry.positionRank || 1;
   const [activeControls, setActiveControls] = useState<{
     left: boolean;
     right: boolean;
     forward: boolean;
     backward: boolean;
     drift: boolean;
-    nitro: boolean;
   }>({
     left: false,
     right: false,
     forward: false,
     backward: false,
     drift: false,
-    nitro: false,
   });
 
   // Clear all touch controls when unmounting
@@ -73,13 +79,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     },
     []
   );
-
-  const handleNitroTrigger = useCallback((isDown: boolean) => {
-    setActiveControls((prev) => ({ ...prev, nitro: isDown }));
-    if (isDown) {
-      window.__theRaceEngine?.triggerNitro();
-    }
-  }, []);
 
   const [tiltSteerNormalized, setTiltSteerNormalized] = useState<number>(0);
   const recenterSensorRef = useRef<(() => void) | null>(null);
@@ -136,7 +135,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
   const playerTagRef = useRef<HTMLDivElement | null>(null);
   const rivalTagRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const rivalDistRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const rivalArrowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Subscribe to per-frame 60/120FPS 3D-to-2D roof anchor projection (ZERO lag, ZERO CSS transition!)
@@ -149,7 +147,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
       if (pEl) {
         if (frame.player.visible) {
           pEl.style.visibility = 'visible';
-          pEl.style.transform = `translate3d(${frame.player.xPx.toFixed(1)}px, ${frame.player.yPx.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          pEl.style.transform = `translate3d(${frame.player.xPx.toFixed(1)}px, ${frame.player.yPx.toFixed(1)}px, 0) translate(-50%, -132%)`;
         } else {
           pEl.style.visibility = 'hidden';
         }
@@ -170,14 +168,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         el.style.visibility = 'visible';
         el.style.opacity = (tag.opacity ?? 0.94).toFixed(2);
         el.style.transform = `translate3d(${tag.xPx.toFixed(1)}px, ${tag.yPx.toFixed(1)}px, 0) translate(-50%, -100%)`;
-
-        const distSpan = rivalDistRefs.current[tag.id];
-        if (distSpan) {
-          const distText = `${Math.max(1, Math.abs(Math.round(tag.distMeters)))}m`;
-          if (distSpan.textContent !== distText) {
-            distSpan.textContent = distText;
-          }
-        }
 
         const accent = tag.isLeader ? '#fb7185' : tag.color || '#38bdf8';
         const arrowEl = rivalArrowRefs.current[tag.id];
@@ -200,26 +190,13 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     };
   }, []);
 
-  const isBoosting = telemetry.boostActive > 0.05;
-  const isShockwave = Boolean(telemetry.shockwaveActive);
   const isNearMiss = Boolean(telemetry.nearMissActive);
   const autoGasEnabled = appSettings.autoAccelerate ?? telemetry.autoGas ?? true;
-  const showSpeedLines = appSettings.speedLinesAndShake !== false;
   const driftCharge = telemetry.driftCharge ?? 0;
   const driftBoostTier =
     telemetry.driftBoostTier ??
     (driftCharge >= 0.85 ? 3 : driftCharge >= 0.45 ? 2 : driftCharge >= 0.16 ? 1 : 0);
   const driftFillPct = Math.min(100, Math.round(driftCharge * 100));
-
-  // 4-Segment Nitro Gauge Math (Each segment = 0.25 of boostCharge in [0..1])
-  const clampedBoostCharge = Math.min(1, Math.max(0, telemetry.boostCharge ?? 0));
-  const nitroPercent = Math.round(clampedBoostCharge * 100);
-  const filledNitroSegments =
-    clampedBoostCharge >= 0.99
-      ? 4
-      : Math.min(3, Math.floor((clampedBoostCharge + 0.005) / 0.25));
-  const isOverdriveReady = filledNitroSegments === 4;
-  const isStandardNitroReady = filledNitroSegments >= 1 && filledNitroSegments < 4;
   const rank = telemetry.positionRank || 1;
 
   // Mode-specific live HUD metrics
@@ -263,142 +240,104 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
       }}
     >
-      {/* SUBTLE SLIPSTREAM DRAFTING AIRFLOW LINES (< 25m BEHIND A RIVAL) */}
-      {showSpeedLines && telemetry.slipstreamActive && !isBoosting && !isShockwave && (
-        <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-          <svg
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full opacity-35"
-          >
-            <defs>
-              <linearGradient id="slipLineL" x1="0%" y1="50%" x2="100%" y2="50%">
-                <stop offset="0%" stopColor="#bae6fd" stopOpacity="0.65" />
-                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-              </linearGradient>
-              <linearGradient id="slipLineR" x1="100%" y1="50%" x2="0%" y2="50%">
-                <stop offset="0%" stopColor="#bae6fd" stopOpacity="0.65" />
-                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            {[
-              [0, 20, 14, 30],
-              [0, 40, 13, 45],
-              [0, 62, 13, 60],
-              [0, 80, 15, 73],
-              [100, 20, 86, 30],
-              [100, 40, 87, 45],
-              [100, 62, 87, 60],
-              [100, 80, 85, 73],
-            ].map(([x1, y1, x2, y2], idx) => (
-              <line
-                key={idx}
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
-                stroke={x1 < 50 ? 'url(#slipLineL)' : 'url(#slipLineR)'}
-                strokeWidth="0.18"
-                strokeLinecap="round"
-              />
-            ))}
-          </svg>
+      {/* Pure Reflex Race Master Mode — Zero Nitro speed-line clutter */}
+
+      {/* ASPHALT DRAMATIC BLACKOUT FRAMING (0.07s Dark Impact Pulse + Heavy Edge Vignette + Top/Bottom Cinematic Letterbox Bars) */}
+      {((telemetry.crashBlackoutIntensity ?? 0) > 0.01 ||
+        (telemetry.crashImpactFlash ?? 0) > 0.01) && (
+        <div className="fixed inset-0 pointer-events-none z-25 overflow-hidden">
+          {/* Heavy Black Edge-Vignette Darkening so bright sparks, flying debris & tumbling car pop with intense contrast */}
+          <div
+            className="absolute inset-0"
+            style={{
+              opacity: Math.min(1, telemetry.crashBlackoutIntensity ?? 0),
+              background:
+                'radial-gradient(ellipse 56% 52% at 50% 50%, rgba(0, 0, 0, 0.04) 30%, rgba(0, 0, 0, 0.62) 68%, rgba(0, 0, 0, 0.94) 100%)',
+            }}
+          />
+          {/* Crisp 0.07s Dark Impact Pulse Flash right on collision frame */}
+          {(telemetry.crashImpactFlash ?? 0) > 0.01 && (
+            <div
+              className="absolute inset-0"
+              style={{
+                backgroundColor: 'rgb(2, 6, 16)',
+                opacity: Math.min(0.76, (telemetry.crashImpactFlash ?? 0) * 0.76),
+              }}
+            />
+          )}
+          {/* Top & Bottom Cinematic Black Letterbox Bars */}
+          <div
+            className="absolute top-0 inset-x-0 h-[9.5vh] max-h-20 bg-black shadow-[0_8px_24px_rgba(0,0,0,0.95)]"
+            style={{
+              transform: `translateY(${((Math.min(1, telemetry.crashBlackoutIntensity ?? 0) - 1) * 100).toFixed(1)}%)`,
+              willChange: 'transform',
+            }}
+          />
+          <div
+            className="absolute bottom-0 inset-x-0 h-[9.5vh] max-h-20 bg-black shadow-[0_-8px_24px_rgba(0,0,0,0.95)]"
+            style={{
+              transform: `translateY(${((1 - Math.min(1, telemetry.crashBlackoutIntensity ?? 0)) * 100).toFixed(1)}%)`,
+              willChange: 'transform',
+            }}
+          />
         </div>
       )}
 
-      {/* NITRO / SHOCKWAVE ONLY: SCREEN-EDGE SPEED LINES & SUBTLE PERIPHERAL MOTION BLUR */}
-      {showSpeedLines && (isBoosting || isShockwave) && (
-        <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
-          {/* 1. Subtle edge-only peripheral motion blur (center 60% remains 100% razor-sharp) */}
+      {/* ASPHALT 8 SHATTERED WINDSHIELD GLASS EDGE OVERLAY (0.95s on Player High-Speed Guardrail Wreck) */}
+      {(telemetry.shatteredGlassIntensity ?? 0) > 0.01 && (
+        <div
+          className="fixed inset-0 pointer-events-none z-26 overflow-hidden"
+          style={{
+            opacity: Math.min(1, telemetry.shatteredGlassIntensity ?? 0),
+          }}
+        >
+          {/* Subtle crimson impact edge vignette (center remains crystal-clear so tumbling car stays visible) */}
           <div
-            className="absolute inset-0 transition-opacity duration-150"
+            className="absolute inset-0"
             style={{
-              backdropFilter: isShockwave ? 'blur(2.8px)' : 'blur(2.0px)',
-              WebkitBackdropFilter: isShockwave ? 'blur(2.8px)' : 'blur(2.0px)',
-              maskImage:
-                'radial-gradient(ellipse 66% 62% at 50% 52%, transparent 56%, rgba(0, 0, 0, 0.45) 82%, black 100%)',
-              WebkitMaskImage:
-                'radial-gradient(ellipse 66% 62% at 50% 52%, transparent 56%, rgba(0, 0, 0, 0.45) 82%, black 100%)',
-              background: isShockwave
-                ? 'radial-gradient(ellipse 72% 68% at 50% 52%, transparent 60%, rgba(168, 85, 247, 0.20) 86%, rgba(251, 191, 36, 0.30) 100%)'
-                : 'radial-gradient(ellipse 72% 68% at 50% 52%, transparent 62%, rgba(14, 165, 233, 0.14) 88%, rgba(249, 115, 22, 0.22) 100%)',
+              background:
+                'radial-gradient(ellipse 64% 60% at 50% 50%, transparent 52%, rgba(244, 63, 94, 0.22) 82%, rgba(225, 29, 72, 0.44) 100%)',
             }}
           />
-
-          {/* 2. Crisp radial edge-only speed lines streaming along outer screen borders */}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full opacity-85"
+            className="absolute inset-0 w-full h-full"
           >
-            <defs>
-              <linearGradient id="nitroLineL" x1="0%" y1="50%" x2="100%" y2="50%">
-                <stop offset="0%" stopColor={isShockwave ? '#c084fc' : '#38bdf8'} stopOpacity="0.92" />
-                <stop offset="100%" stopColor={isShockwave ? '#fbbf24' : '#fb923c'} stopOpacity="0" />
-              </linearGradient>
-              <linearGradient id="nitroLineR" x1="100%" y1="50%" x2="0%" y2="50%">
-                <stop offset="0%" stopColor={isShockwave ? '#c084fc' : '#38bdf8'} stopOpacity="0.92" />
-                <stop offset="100%" stopColor={isShockwave ? '#fbbf24' : '#fb923c'} stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            {[
-              [0, 6, 18, 20],
-              [0, 16, 15, 27],
-              [0, 28, 17, 35],
-              [0, 41, 14, 44],
-              [0, 53, 16, 53],
-              [0, 66, 15, 62],
-              [0, 78, 18, 70],
-              [0, 91, 20, 78],
-              [100, 6, 82, 20],
-              [100, 16, 85, 27],
-              [100, 28, 83, 35],
-              [100, 41, 86, 44],
-              [100, 53, 84, 53],
-              [100, 66, 85, 62],
-              [100, 78, 82, 70],
-              [100, 91, 80, 78],
-              [14, 0, 25, 13],
-              [30, 0, 36, 10],
-              [70, 0, 64, 10],
-              [86, 0, 75, 13],
-              [16, 100, 26, 86],
-              [34, 100, 39, 89],
-              [66, 100, 61, 89],
-              [84, 100, 74, 86],
-            ].map(([x1, y1, x2, y2], idx) => (
-              <line
-                key={idx}
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
-                stroke={
-                  idx < 8
-                    ? 'url(#nitroLineL)'
-                    : idx < 16
-                      ? 'url(#nitroLineR)'
-                      : isShockwave
-                        ? idx % 2 === 0
-                          ? '#e879f9'
-                          : '#fbbf24'
-                        : idx % 2 === 0
-                          ? '#38bdf8'
-                          : '#fdba74'
-                }
-                strokeWidth={isShockwave ? (idx % 3 === 0 ? '0.50' : '0.32') : idx % 3 === 0 ? '0.36' : '0.22'}
-                strokeLinecap="round"
-                strokeOpacity={isShockwave ? '0.78' : '0.62'}
-              />
-            ))}
+            {/* Top-Left Shatter Spiderweb */}
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.82">
+              <path d="M0,0 L16,14 L26,27 M16,14 L24,9 M16,14 L11,28 M0,19 L14,22 L22,34 M9,0 L14,12 M0,35 L11,28 L18,41" strokeWidth="0.34" />
+              <path d="M4,8 L12,4 L20,12 L15,21 L6,24" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="0,0 13,5 7,15" fill="rgba(224,242,254,0.22)" stroke="rgba(255,255,255,0.6)" strokeWidth="0.16" />
+              <polygon points="13,5 21,11 15,17" fill="rgba(186,230,253,0.14)" stroke="rgba(255,255,255,0.45)" strokeWidth="0.14" />
+            </g>
+            {/* Top-Right Shatter Spiderweb */}
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.86">
+              <path d="M100,0 L83,15 L72,26 M83,15 L74,8 M83,15 L89,29 M100,21 L85,24 L76,36 M90,0 L85,12 M100,38 L88,30 L81,43" strokeWidth="0.36" />
+              <path d="M96,9 L87,5 L79,13 L85,23 L95,26" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="100,0 86,6 92,16" fill="rgba(224,242,254,0.24)" stroke="rgba(255,255,255,0.65)" strokeWidth="0.16" />
+              <polygon points="86,6 78,12 84,18" fill="rgba(186,230,253,0.15)" stroke="rgba(255,255,255,0.45)" strokeWidth="0.14" />
+            </g>
+            {/* Bottom-Left Shatter Spiderweb */}
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.84">
+              <path d="M0,100 L18,84 L30,73 M18,84 L28,91 M18,84 L12,69 M0,78 L15,75 L24,63 M11,100 L16,88 M0,62 L12,70" strokeWidth="0.35" />
+              <path d="M5,91 L14,95 L23,86 L17,76 L7,73" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="0,100 15,94 8,83" fill="rgba(224,242,254,0.22)" stroke="rgba(255,255,255,0.6)" strokeWidth="0.16" />
+            </g>
+            {/* Bottom-Right Shatter Spiderweb */}
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.84">
+              <path d="M100,100 L82,83 L70,71 M82,83 L72,90 M82,83 L88,67 M100,77 L85,74 L76,61 M89,100 L84,87 M100,60 L88,69" strokeWidth="0.35" />
+              <path d="M95,91 L86,95 L77,85 L83,75 L94,72" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="100,100 85,93 92,82" fill="rgba(224,242,254,0.24)" stroke="rgba(255,255,255,0.6)" strokeWidth="0.16" />
+            </g>
           </svg>
         </div>
       )}
 
       {/* ULTRA-MINIMAL BORDERLESS ROOF-LOCKED OVERHEAD TAGS (Closest 3 AI Rivals Ahead Within 40m Only) */}
       <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
-        {/* 1. Player Car Overhead Achievement Title Tag (Borderless floating text, fades above 120 KMH) */}
-        {telemetry.cameraMode !== 3 && (
+        {/* 1. Ultra-Transparent Subtle Equipped Profile Tag (+ Equipped Rival Boss Badge) */}
+        {telemetry.cameraMode !== 3 && !isFinishCelebration && (
           <div
             ref={playerTagRef}
             style={{
@@ -406,29 +345,46 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               top: 0,
               visibility: 'hidden',
               willChange: 'transform',
-              opacity: telemetry.speedKmh > 120 ? 0.32 : 0.85,
+              opacity: telemetry.speedKmh > 135 ? 0.34 : 0.48,
             }}
             className="absolute flex flex-col items-center transition-opacity duration-300 ease-out"
           >
-            <span
-              className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-[0.14em] uppercase whitespace-nowrap leading-none"
+            <div
+              className="flex items-center gap-1 px-2 py-[2px] rounded-full bg-slate-950/25 border"
               style={{
-                color: equippedTitleSpec.accentHex,
-                textShadow: '0 1px 3px rgba(0, 0, 0, 0.96), 0 0 8px rgba(0, 0, 0, 0.85)',
+                borderColor: `${equippedTitleSpec.accentHex}30`,
               }}
             >
-              {equippedTitleSpec.label}
-            </span>
+              {equippedBossBadgeId ? (
+                <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={11} />
+              ) : (
+                <span
+                  className="w-1 h-1 rounded-full shrink-0 opacity-75"
+                  style={{
+                    backgroundColor: equippedTitleSpec.accentHex,
+                  }}
+                />
+              )}
+              <span
+                className="font-['Orbitron'] font-bold text-[6.5px] sm:text-[7.5px] tracking-[0.12em] uppercase whitespace-nowrap leading-none"
+                style={{
+                  color: equippedTitleSpec.accentHex,
+                  textShadow: '0 1px 2px rgba(0, 0, 0, 0.7)',
+                }}
+              >
+                {equippedTitleSpec.label}
+              </span>
+            </div>
             <div
-              className="w-0 h-0 border-l-[3px] border-r-[3px] border-t-[4px] border-l-transparent border-r-transparent mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+              className="w-0 h-0 border-l-[2.5px] border-r-[2.5px] border-t-[3px] border-l-transparent border-r-transparent mt-[2px]"
               style={{
-                borderTopColor: equippedTitleSpec.accentHex,
+                borderTopColor: `${equippedTitleSpec.accentHex}55`,
               }}
             />
           </div>
         )}
 
-        {/* 2. Ultra-Minimal Borderless AI Rival Overhead Tags (Closest 3 Rivals Ahead Within 40m Only: "DADDY 18m" + tiny chevron) */}
+        {/* 2. Minimal Arrow-Only AI Rival Location Markers (No rival names — clean location chevron only) */}
         {activeModeId !== 'time_attack' &&
           (Array.isArray(telemetry.rivals) && telemetry.rivals.length > 0
             ? telemetry.rivals
@@ -441,7 +397,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               ]
           ).map((rival) => {
             const rivalAccent = rival.isLeader ? '#fb7185' : rival.color || '#38bdf8';
-            const dist = Math.max(1, Math.abs(Math.round(rival.distMeters ?? 0)));
             return (
               <div
                 key={rival.id}
@@ -457,28 +412,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 className="absolute flex flex-col items-center"
               >
                 <div
-                  className="flex items-baseline gap-1 whitespace-nowrap leading-none"
-                  style={{
-                    textShadow: '0 1px 3px rgba(0, 0, 0, 0.96), 0 0 7px rgba(0, 0, 0, 0.85)',
-                  }}
-                >
-                  <span className="font-['Orbitron'] font-extrabold text-[9px] sm:text-[10px] tracking-[0.08em] text-white uppercase leading-none">
-                    {rival.name}
-                  </span>
-                  <span
-                    ref={(el) => {
-                      rivalDistRefs.current[rival.id] = el;
-                    }}
-                    className="font-['Orbitron'] font-bold text-[8px] sm:text-[9px] tabular-nums text-cyan-300 leading-none"
-                  >
-                    {dist}m
-                  </span>
-                </div>
-                <div
                   ref={(el) => {
                     rivalArrowRefs.current[rival.id] = el;
                   }}
-                  className="w-0 h-0 border-l-[3px] border-r-[3px] border-t-[4px] border-l-transparent border-r-transparent mt-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]"
+                  className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[7px] border-l-transparent border-r-transparent drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]"
                   style={{
                     borderTopColor: rivalAccent,
                   }}
@@ -538,6 +475,11 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               <span className="text-[7px] sm:text-[9px] font-black tracking-wider">
                 {rankSuffix}
               </span>
+              {telemetry.duelRivalId && (
+                <span className="ml-1 text-[8px] font-black tracking-wider opacity-85">
+                  1v1
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -623,11 +565,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             <span
               className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white tabular-nums leading-none"
               style={{
-                textShadow: isShockwave
-                  ? '0 0 18px rgba(232, 121, 249, 0.98)'
-                  : isBoosting
-                    ? '0 0 14px rgba(0, 240, 255, 0.95)'
-                    : '0 2px 6px rgba(0, 0, 0, 0.95)',
+                textShadow: '0 2px 6px rgba(0, 0, 0, 0.95)',
               }}
             >
               {telemetry.speedKmh}
@@ -639,7 +577,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
           <div className="flex flex-col items-end border-l border-white/15 pl-1.5 sm:pl-2">
             <div className="font-['Orbitron'] italic font-black text-[9px] sm:text-xs tracking-tight sm:tracking-wider text-white leading-none whitespace-nowrap">
-              LAP <span className="text-cyan-400">{telemetry.lapCount}</span>/3
+              LAP <span className="text-cyan-400">{telemetry.lapCount}</span>/
+              {telemetry.totalLaps || (telemetry.duelRivalId ? 2 : 3)}
             </div>
             <div className="font-mono font-bold text-[8px] sm:text-[11px] text-amber-300 tabular-nums tracking-tight mt-0.5 leading-none whitespace-nowrap">
               {formatRaceTime(telemetry.totalRaceTime || telemetry.currentLapTime)}
@@ -705,64 +644,152 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ELIMINATION ROUND STATUS ALERT */}
-      {activeModeId === 'elimination' && telemetry.actionBanner && telemetry.countdownStep === 0 && (
-        <div className="fixed top-12 sm:top-14 inset-x-0 pointer-events-none flex justify-center z-40 px-4">
-          <div
-            className="px-3 py-0.5 rounded-lg bg-slate-950/85 border font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-widest uppercase shadow-xl backdrop-blur-sm"
-            style={{
-              borderColor: telemetry.actionBannerColor || '#f97316',
-              color: telemetry.actionBannerColor || '#f97316',
-            }}
-          >
-            {telemetry.actionBanner}
+      {/* ASPHALT 8 BOLD GOLDEN-YELLOW RIGHT-SIDE KNOCKDOWN COMBO CALLOUT + EQUIPPED PROFILE TAG */}
+      {telemetry.knockdownFlashActive &&
+        (telemetry.knockdownComboCount ?? 0) > 0 &&
+        telemetry.countdownStep === 0 && (
+          <div className="fixed right-3 sm:right-5 top-[40%] -translate-y-1/2 z-40 pointer-events-none flex flex-col items-end">
+            <div className="flex flex-col items-end px-3.5 py-2 rounded-xl bg-gradient-to-l from-amber-500/30 via-yellow-500/20 to-slate-950/90 border-r-4 border-y border-l border-amber-300/90 shadow-[0_0_28px_rgba(250,204,21,0.55)] -skew-x-12">
+              <div className="flex items-center gap-1.5 skew-x-12 mb-0.5 leading-none">
+                {equippedBossBadgeId && (
+                  <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={16} glow />
+                )}
+                <span
+                  className="px-1.5 py-[2px] rounded-full bg-slate-950/80 border font-['Orbitron'] font-extrabold text-[7px] sm:text-[8px] tracking-[0.12em] uppercase"
+                  style={{
+                    color: equippedTitleSpec.accentHex,
+                    borderColor: `${equippedTitleSpec.accentHex}66`,
+                  }}
+                >
+                  {equippedTitleSpec.label}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1.5 skew-x-12 leading-none">
+                <span
+                  className="font-['Orbitron'] italic font-black text-sm sm:text-xl tracking-wider uppercase text-amber-300"
+                  style={{
+                    textShadow:
+                      '0 0 16px rgba(250, 204, 21, 0.92), 0 2px 6px rgba(0, 0, 0, 0.96)',
+                  }}
+                >
+                  KNOCKDOWN
+                </span>
+                <span
+                  className="font-['Orbitron'] italic font-black text-lg sm:text-2xl text-white tabular-nums"
+                  style={{
+                    textShadow:
+                      '0 0 18px rgba(251, 191, 36, 0.98), 0 2px 6px rgba(0, 0, 0, 0.98)',
+                  }}
+                >
+                  ×{telemetry.knockdownComboCount}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 mt-1 skew-x-12 leading-none">
+                <span className="font-['Orbitron'] font-extrabold text-[8px] sm:text-[10px] tracking-widest uppercase text-amber-100">
+                  {telemetry.knockdownType || 'TAKEDOWN'}
+                  {telemetry.knockdownVictimName ? ` · ${telemetry.knockdownVictimName}` : ''}
+                </span>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* HIGH-SPEED NEAR MISS (+0.5 NITRO) HUD FLASH BADGE (< 3.2m at >= 150 KMH) */}
-      {isNearMiss && !telemetry.stuntCalloutText && telemetry.countdownStep === 0 && (
-        <div className="fixed top-13 sm:top-15 inset-x-0 pointer-events-none flex justify-center z-40 px-4">
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-950/85 border border-cyan-400/80 shadow-[0_0_18px_rgba(0,240,255,0.65)] backdrop-blur-sm animate-pulse">
-            <span className="font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-widest text-cyan-300 uppercase">
-              NEAR MISS
-            </span>
-            <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] text-amber-300 tracking-wider">
-              +0.5 NITRO
-            </span>
+      {/* UNIFIED NON-OVERLAPPING TOP-CENTER CALLOUT STACK (WRECKED / CLOSE DODGE / STUNTS / NEAR MISS / ELIMINATION) */}
+      {telemetry.countdownStep === 0 &&
+        (Boolean(telemetry.stuntCalloutText) ||
+          Boolean(telemetry.closeDodgeActive) ||
+          isNearMiss ||
+          (activeModeId === 'elimination' && Boolean(telemetry.actionBanner))) && (
+          <div className="fixed top-12 sm:top-14 inset-x-0 pointer-events-none flex flex-col items-center gap-1.5 z-40 px-4">
+            {/* 1. Primary Stunt / Wreck / Barrel Takedown Callout */}
+            {telemetry.stuntCalloutText && (
+              <div
+                className={`flex items-center gap-2 px-3.5 py-1 rounded-lg bg-slate-950/90 border ${
+                  telemetry.stuntCalloutType === 'wall_wreck'
+                    ? 'border-rose-400/95 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
+                    : telemetry.stuntCalloutType === 'barrel_takedown'
+                      ? 'border-orange-400/95 shadow-[0_0_24px_rgba(249,115,22,0.88)]'
+                      : telemetry.stuntCalloutType === 'barrel'
+                        ? 'border-amber-400/90 shadow-[0_0_22px_rgba(192,132,252,0.75)]'
+                        : 'border-cyan-400/90 shadow-[0_0_20px_rgba(0,240,255,0.7)]'
+                }`}
+              >
+                <span
+                  className={`font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-widest uppercase ${
+                    telemetry.stuntCalloutType === 'wall_wreck'
+                      ? 'text-rose-300'
+                      : telemetry.stuntCalloutType === 'barrel_takedown'
+                        ? 'text-orange-300'
+                        : telemetry.stuntCalloutType === 'barrel'
+                          ? 'text-purple-300'
+                          : 'text-cyan-300'
+                  }`}
+                >
+                  {telemetry.stuntCalloutType === 'wall_wreck'
+                    ? 'WRECKED!'
+                    : telemetry.stuntCalloutType === 'barrel_takedown'
+                      ? 'BARREL TAKEDOWN!'
+                      : telemetry.stuntCalloutType === 'barrel'
+                        ? 'BARREL ROLL'
+                        : '360° FLAT SPIN'}
+                </span>
+                {telemetry.stuntCalloutType !== 'wall_wreck' &&
+                  telemetry.stuntCalloutType !== 'barrel_takedown' && (
+                    <span className="font-['Orbitron'] font-extrabold text-[9px] sm:text-[11px] text-amber-300 tracking-wider">
+                      MEGA AIR
+                    </span>
+                  )}
+              </div>
+            )}
+
+            {/* 2. Crisp CLOSE DODGE! Callout (stacks cleanly below primary callout, zero overlap) */}
+            {telemetry.closeDodgeActive && (
+              <div
+                style={{
+                  opacity: Math.max(0, Math.min(1, (telemetry.closeDodgeIntensity ?? 1) * 1.45)),
+                }}
+                className="flex items-center px-3.5 py-0.5 rounded-lg bg-slate-950/90 border border-amber-400/85 shadow-[0_0_18px_rgba(250,204,21,0.58)] transition-opacity duration-100 ease-out"
+              >
+                <span className="font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-[0.16em] text-amber-300 uppercase">
+                  CLOSE DODGE!
+                </span>
+              </div>
+            )}
+
+            {/* 3. Clean NEAR MISS Badge (auto-fades cleanly in 0.9s, stacks cleanly below) */}
+            {isNearMiss && !telemetry.closeDodgeActive && (
+              <div
+                style={{
+                  opacity: Math.max(0, Math.min(1, (telemetry.nearMissIntensity ?? 1) * 1.45)),
+                }}
+                className="flex items-center px-3 py-0.5 rounded-lg bg-slate-950/85 border border-sky-400/75 shadow-[0_0_16px_rgba(14,165,233,0.55)] transition-opacity duration-100 ease-out"
+              >
+                <span className="font-['Orbitron'] italic font-black text-[9px] sm:text-[11px] tracking-[0.16em] text-sky-300 uppercase">
+                  NEAR MISS
+                </span>
+              </div>
+            )}
+
+            {/* 4. Elimination Round Status Alert */}
+            {activeModeId === 'elimination' && telemetry.actionBanner && (
+              <div
+                className="px-3 py-0.5 rounded-lg bg-slate-950/85 border font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-widest uppercase shadow-xl"
+                style={{
+                  borderColor: telemetry.actionBannerColor || '#f97316',
+                  color: telemetry.actionBannerColor || '#f97316',
+                }}
+              >
+                {telemetry.actionBanner}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* CRISP MID-AIR STUNT TOUCHDOWN CALLOUT HUD BADGE */}
-      {telemetry.stuntCalloutText && telemetry.countdownStep === 0 && (
-        <div className="fixed top-13 sm:top-15 inset-x-0 pointer-events-none flex justify-center z-40 px-4">
-          <div
-            className={`flex items-center gap-2 px-3.5 py-1 rounded-lg bg-slate-950/90 border backdrop-blur-sm ${
-              telemetry.stuntCalloutType === 'barrel'
-                ? 'border-amber-400/90 shadow-[0_0_22px_rgba(192,132,252,0.75)]'
-                : 'border-cyan-400/90 shadow-[0_0_20px_rgba(0,240,255,0.7)]'
-            }`}
-          >
-            <span
-              className={`font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-widest uppercase ${
-                telemetry.stuntCalloutType === 'barrel' ? 'text-purple-300' : 'text-cyan-300'
-              }`}
-            >
-              {telemetry.stuntCalloutType === 'barrel' ? 'BARREL ROLL' : '360° FLAT SPIN'}
-            </span>
-            <span className="font-['Orbitron'] font-extrabold text-[9px] sm:text-[11px] text-amber-300 tracking-wider">
-              MEGA AIR
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* CENTER 3 - 2 - 1 - GO! RACE START COUNTDOWN OVERLAY */}
+      {/* CENTER 3 - 2 - 1 - GO! RACE START COUNTDOWN OVERLAY + EQUIPPED PROFILE TAG */}
       {(telemetry.countdownStep > 0 || telemetry.countdownStep === -1) && (
-        <div className="fixed inset-0 pointer-events-none flex items-center justify-center z-40">
+        <div className="fixed inset-0 pointer-events-none flex flex-col items-center justify-center gap-3 z-40">
           <div
-            className={`font-['Orbitron'] italic font-black text-7xl sm:text-8xl tracking-wider ${
+            className={`font-['Orbitron'] italic font-black text-7xl sm:text-8xl tracking-wider leading-none ${
               telemetry.countdownStep === -1 ? 'text-emerald-300 scale-110' : 'text-white animate-pulse'
             }`}
             style={{
@@ -774,11 +801,84 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           >
             {telemetry.countdownStep === -1 ? 'GO!' : telemetry.countdownStep}
           </div>
+          <div
+            className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-950/85 border shadow-[0_4px_20px_rgba(0,0,0,0.8)]"
+            style={{
+              borderColor: `${equippedTitleSpec.accentHex}75`,
+            }}
+          >
+            {equippedBossBadgeId ? (
+              <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={18} glow />
+            ) : (
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{
+                  backgroundColor: equippedTitleSpec.accentHex,
+                  boxShadow: `0 0 8px ${equippedTitleSpec.accentHex}`,
+                }}
+              />
+            )}
+            <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.12em] uppercase text-white">
+              {driverProfile.driverName || 'RACER'}
+            </span>
+            <span aria-hidden="true" className="text-slate-500 text-xs">
+              ·
+            </span>
+            <span
+              className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.16em] uppercase"
+              style={{
+                color: equippedTitleSpec.accentHex,
+              }}
+            >
+              {equippedTitleSpec.label}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* CINEMATIC AAA VICTORY / FINISH CELEBRATION OVERLAY */}
+      {isFinishCelebration && (
+        <div className="fixed inset-0 pointer-events-none z-40 flex flex-col justify-between">
+          <div className="w-full h-[8vh] bg-gradient-to-b from-black/85 to-transparent" />
+          <div className="flex flex-col items-center justify-center -mt-12 px-4 text-center">
+            {equippedBossBadgeId && (
+              <div className="mb-2">
+                <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={44} glow />
+              </div>
+            )}
+            <div
+              className={`font-['Orbitron'] italic font-black text-4xl sm:text-6xl tracking-[0.12em] uppercase leading-none ${
+                finishCelebrationRank === 1 ? 'text-amber-300' : 'text-white'
+              }`}
+              style={{
+                textShadow:
+                  finishCelebrationRank === 1
+                    ? '0 0 36px rgba(250, 204, 21, 0.85), 0 6px 24px rgba(0, 0, 0, 0.95)'
+                    : '0 0 24px rgba(56, 189, 248, 0.7), 0 6px 24px rgba(0, 0, 0, 0.95)',
+              }}
+            >
+              {finishCelebrationRank === 1 ? 'VICTORY' : 'FINISHED'}
+            </div>
+            <div className="mt-2 font-['Orbitron'] font-bold text-xs sm:text-sm tracking-[0.26em] uppercase text-slate-100 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              {finishCelebrationRank === 1
+                ? '1ST PLACE'
+                : finishCelebrationRank === 2
+                  ? '2ND PLACE'
+                  : finishCelebrationRank === 3
+                    ? '3RD PLACE'
+                    : `${finishCelebrationRank}TH PLACE`}
+            </div>
+          </div>
+          <div className="w-full h-[9vh] bg-gradient-to-t from-black/85 to-transparent" />
         </div>
       )}
 
       {/* ASPHALT 9 CLEAN ERGONOMIC MOBILE CONTROLS (ZERO OVERLAP EVEN ON 340PX PORTRAIT!) */}
-      <div className="w-full flex items-end justify-between pb-1.5 sm:pb-2 pointer-events-none">
+      <div
+        className={`w-full flex items-end justify-between pb-1.5 sm:pb-2 pointer-events-none transition-opacity duration-200 ${
+          isFinishCelebration ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
         {/* BOTTOM-LEFT: Calibrated Tilt Steering Gauge + Center Button | Touch Arrow Buttons */}
         {appSettings.controlMode === 'tilt' ? (
           <div
@@ -910,10 +1010,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
-        {/* OPTION A HUD: BOTTOM-CENTER 4-SEGMENT NITRO GAUGE BAR (+ SLIM DRIFT CHARGE BAR ABOVE WHEN DRIFTING) */}
+        {/* BOTTOM-CENTER: SLIM DRIFT CHARGE BAR ONLY WHEN DRIFTING (Zero Nitro Bar) */}
         <div className="pointer-events-none flex flex-col items-center gap-1.5 mb-1 sm:mb-1.5">
           {telemetry.isDrifting && (
-            <div className="w-24 sm:w-32 h-1.5 rounded-full bg-slate-950/80 border border-white/20 overflow-hidden shadow-md">
+            <div className="w-28 sm:w-36 h-1.5 rounded-full bg-slate-950/80 border border-white/20 overflow-hidden shadow-md">
               <div
                 className={`h-full transition-all duration-75 ${
                   driftBoostTier >= 3
@@ -928,71 +1028,14 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               />
             </div>
           )}
-
-          {/* Horizontal 4-Segment Nitro Bar (Segments 1-3 Cyan-Blue, Segment 4 Purple-Gold Overdrive) */}
-          <div
-            className={`flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/75 border backdrop-blur-sm transition-shadow duration-150 ${
-              isShockwave || isOverdriveReady
-                ? 'border-amber-300/80 shadow-[0_0_20px_rgba(168,85,247,0.75),0_0_10px_rgba(251,191,36,0.55)]'
-                : isBoosting || isStandardNitroReady
-                  ? 'border-cyan-400/60 shadow-[0_0_14px_rgba(0,240,255,0.4)]'
-                  : 'border-white/15 shadow-lg'
-            }`}
-            role="meter"
-            aria-label="4-Segment Nitro Gauge"
-            aria-valuenow={nitroPercent}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            {[0, 1, 2, 3].map((segIdx) => {
-              const segStart = segIdx * 0.25;
-              const segProgress = Math.min(
-                1,
-                Math.max(0, (clampedBoostCharge - segStart) / 0.25)
-              );
-              const isSegFull = segProgress >= 0.98;
-              const isFourthOverdriveSeg = segIdx === 3;
-
-              return (
-                <div
-                  key={segIdx}
-                  className={`relative w-8 sm:w-12 h-2.5 sm:h-3 rounded-[4px] overflow-hidden border transition-all duration-100 -skew-x-12 ${
-                    isSegFull
-                      ? isFourthOverdriveSeg
-                        ? 'border-amber-300 shadow-[0_0_12px_rgba(168,85,247,0.95),0_0_6px_rgba(251,191,36,0.85)]'
-                        : 'border-cyan-200 shadow-[0_0_10px_rgba(0,240,255,0.85)]'
-                      : 'border-white/15 bg-slate-900/90'
-                  }`}
-                >
-                  <div
-                    className={`h-full transition-all duration-100 ${
-                      isShockwave
-                        ? 'bg-gradient-to-r from-purple-500 via-fuchsia-400 to-amber-300 animate-pulse'
-                        : isFourthOverdriveSeg
-                          ? isSegFull
-                            ? 'bg-gradient-to-r from-purple-500 via-fuchsia-400 to-amber-300 animate-pulse'
-                            : 'bg-gradient-to-r from-purple-600/75 to-amber-400/75'
-                          : isSegFull
-                            ? 'bg-gradient-to-r from-cyan-400 via-sky-300 to-cyan-100'
-                            : 'bg-gradient-to-r from-cyan-500/70 to-sky-400/70'
-                    }`}
-                    style={{
-                      width: `${isShockwave ? 100 : Math.round(segProgress * 100)}%`,
-                    }}
-                  />
-                </div>
-              );
-            })}
-          </div>
         </div>
 
-        {/* BOTTOM-RIGHT: SLEEK CIRCULAR BRAKE BUTTON (LEFT) + CIRCULAR NOS BOTTLE & FLAME SYMBOL BUTTON (RIGHT) */}
+        {/* BOTTOM-RIGHT: PURE REFLEX BRAKE / DRIFT BUTTON (+ OPTIONAL MANUAL GAS PEDAL, ZERO NITRO BUTTON) */}
         <div
           className="pointer-events-auto flex items-end gap-2.5 sm:gap-3.5"
           role="group"
           aria-label="Driving Controls"
         >
-          {/* CIRCULAR OBSIDIAN-GLASS BRAKE BUTTON (Positioned cleanly to the left of the Nitro button) */}
           <button
             type="button"
             onTouchStart={(e) => {
@@ -1017,117 +1060,19 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             onMouseUp={() => setDirectionState('drift', false)}
             onMouseLeave={() => setDirectionState('drift', false)}
             aria-label="Brake or Drift"
-            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex flex-col items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
+            className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full flex flex-col items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
               activeControls.drift
                 ? 'bg-rose-500/60 border-rose-200 text-white scale-95 shadow-[0_0_22px_rgba(244,63,94,0.88)]'
                 : 'bg-slate-950/60 border-white/25 text-slate-200 shadow-lg'
             }`}
           >
-            <span className="font-['Orbitron'] italic font-black text-[9px] sm:text-[10px] tracking-wider uppercase leading-none">
+            <span className="font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-wider uppercase leading-none">
               BRAKE
             </span>
           </button>
 
-          {/* RIGHT COLUMN: Circular NOS Nitrous Bottle & Flame Symbol Action Button (above Gas pedal if Manual Gas) */}
           <div className="flex flex-col items-center gap-2">
-            {/* CIRCULAR OBSIDIAN-GLASS NOS NITROUS BOTTLE & FLAME ACTION BUTTON (Zero SHOCK text!) */}
-            <button
-              type="button"
-              onTouchStart={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                handleNitroTrigger(true);
-              }}
-              onTouchEnd={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                handleNitroTrigger(false);
-              }}
-              onTouchCancel={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                handleNitroTrigger(false);
-              }}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleNitroTrigger(true);
-              }}
-              onMouseUp={() => handleNitroTrigger(false)}
-              onMouseLeave={() => handleNitroTrigger(false)}
-              aria-label="Trigger Nitro or 4X Mega Overdrive"
-              className={`relative overflow-hidden rounded-full flex items-center justify-center border-2 transition-all select-none touch-none cursor-pointer backdrop-blur-md ${
-                autoGasEnabled
-                  ? 'w-16 h-16 sm:w-20 sm:h-20'
-                  : 'w-15 h-15 sm:w-18 sm:h-18'
-              } ${
-                isShockwave
-                  ? 'bg-gradient-to-br from-purple-600/90 via-fuchsia-500/90 to-amber-400/90 border-amber-200 text-white scale-95 shadow-[0_0_32px_rgba(168,85,247,0.98),0_0_18px_rgba(251,191,36,0.95)]'
-                  : activeControls.nitro || isBoosting
-                    ? 'bg-cyan-400/85 border-white text-slate-950 scale-95 shadow-[0_0_26px_rgba(0,240,255,0.95)]'
-                    : isOverdriveReady
-                      ? 'bg-slate-950/80 border-amber-300 text-amber-200 shadow-[0_0_26px_rgba(168,85,247,0.95),0_0_14px_rgba(251,191,36,0.85)] animate-pulse'
-                      : isStandardNitroReady
-                        ? 'bg-slate-950/75 border-cyan-400 text-cyan-300 shadow-[0_0_20px_rgba(0,240,255,0.68)] animate-pulse'
-                        : 'bg-slate-950/55 border-slate-600/50 text-slate-500 shadow-lg'
-              }`}
-            >
-              {/* Subtle internal liquid charge fill */}
-              <div
-                className={`absolute inset-x-0 bottom-0 pointer-events-none transition-all duration-150 ${
-                  isOverdriveReady || isShockwave
-                    ? 'bg-gradient-to-t from-purple-600/65 via-fuchsia-500/45 to-amber-400/40'
-                    : isStandardNitroReady || isBoosting
-                      ? 'bg-gradient-to-t from-cyan-500/45 via-sky-400/30 to-cyan-300/20'
-                      : 'bg-cyan-500/10'
-                }`}
-                style={{ height: `${nitroPercent}%` }}
-              />
-
-              {/* Glowing NOS Nitrous Bottle & Exhaust Flame Vector Icon */}
-              <svg
-                className={`relative z-10 w-8 h-8 sm:w-10 sm:h-10 transition-transform ${
-                  isOverdriveReady || isShockwave
-                    ? 'drop-shadow-[0_0_10px_rgba(251,191,36,0.95)]'
-                    : isStandardNitroReady || isBoosting
-                      ? 'drop-shadow-[0_0_8px_rgba(0,240,255,0.9)]'
-                      : ''
-                }`}
-                viewBox="0 0 32 32"
-                fill="none"
-              >
-                {/* Outer Exhaust Flame Plume behind/around the NOS Bottle */}
-                <path
-                  d="M16 2C19.2 6.4 24.5 10.5 24.5 17.5C24.5 22.8 20.8 27.2 16 29.5C11.2 27.2 7.5 22.8 7.5 17.5C7.5 12.6 10.6 8.8 12.8 5.8C13.2 7.9 14.3 9.1 15.1 9.8C14.6 6.8 15.1 4.1 16 2Z"
-                  fill="currentColor"
-                  fillOpacity={isOverdriveReady || isStandardNitroReady || isBoosting || isShockwave ? '0.28' : '0.12'}
-                />
-                {/* Angled High-Pressure NOS Nitrous Bottle Cylinder + Domed Shoulder + Valve */}
-                <g transform="rotate(24 16 16)">
-                  {/* Valve Handwheel & Neck */}
-                  <rect x="14.2" y="3.5" width="3.6" height="1.6" rx="0.8" fill="currentColor" />
-                  <rect x="15.1" y="5.1" width="1.8" height="2.0" fill="currentColor" />
-                  {/* Side Nozzle Port */}
-                  <path d="M16.9 6.0H19.0V7.3H16.9V6.0Z" fill="currentColor" />
-                  {/* Bottle Domed Tank Body */}
-                  <path
-                    d="M11.5 11.2C11.5 8.7 13.5 6.8 16 6.8C18.5 6.8 20.5 8.7 20.5 11.2V22.4C20.5 23.7 19.4 24.8 18.1 24.8H13.9C12.6 24.8 11.5 23.7 11.5 22.4V11.2Z"
-                    stroke="currentColor"
-                    strokeWidth="2.0"
-                    fill="currentColor"
-                    fillOpacity="0.22"
-                  />
-                  {/* Twin Telemetry Bands & Central Flame Emblem on Bottle */}
-                  <line x1="12.2" y1="12.2" x2="19.8" y2="12.2" stroke="currentColor" strokeWidth="1.5" />
-                  <line x1="12.2" y1="20.6" x2="19.8" y2="20.6" stroke="currentColor" strokeWidth="1.5" />
-                  <path
-                    d="M16 13.4C17.2 14.9 18.1 16.1 18.1 17.5C18.1 18.7 17.2 19.6 16 19.6C14.8 19.6 13.9 18.7 13.9 17.5C13.9 16.1 14.8 14.9 16 13.4Z"
-                    fill="currentColor"
-                  />
-                </g>
-              </svg>
-            </button>
-
-            {/* OPTIONAL MANUAL GAS PEDAL (DIRECTLY BELOW NITRO BUTTON WHEN AUTO GAS IS OFF) */}
+            {/* OPTIONAL MANUAL GAS PEDAL (WHEN AUTO GAS IS OFF) */}
             {!autoGasEnabled && (
               <button
                 type="button"

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import {
+  evalSplitGapCatchRampHeight,
+  WORLD_UNITS_PER_METER,
+} from '../scene/SplitRoadSetPieces.js';
 
 /**
  * 60FPS Spline-Assisted Banked Coaster Surface & Vehicle Controller.
@@ -33,12 +37,14 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
   let sectorStartArcs = {};
   let trackCheckpoints = [];
   let playerGridSlot = null;
+  let splitGapConfig = null;
 
   function buildSplineTables(nextSplineData) {
     samples = nextSplineData.samples;
     N = samples.length;
     totalLength = nextSplineData.total_length_m || 3.2825;
     trackCheckpoints = Array.isArray(nextSplineData.checkpoints) ? nextSplineData.checkpoints : [];
+    splitGapConfig = nextSplineData.splitGapConfig || null;
     // Place player at the back of the 6-car 2x3 staggered grid (gridSlots[5] = 6th place) so all 5 rivals start ahead!
     playerGridSlot =
       Array.isArray(nextSplineData.gridSlots) && nextSplineData.gridSlots.length > 0
@@ -53,9 +59,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     smoothNormals = samples.map((s) => new THREE.Vector3().fromArray(s.normal).normalize());
     smoothRights = samples.map((s) => new THREE.Vector3().fromArray(s.right).normalize());
     smoothBanks = samples.map((s) => s.bank_deg || 0);
-    smoothHalfWidths = samples.map((s) => s.half_width_m || 0.01705);
-    smoothLeftWidths = samples.map((s) => s.left_width_m || s.half_width_m || 0.01705);
-    smoothRightWidths = samples.map((s) => s.right_width_m || s.half_width_m || 0.01705);
+    smoothHalfWidths = samples.map((s) => s.half_width_m || 0.03727);
+    smoothLeftWidths = samples.map((s) => s.left_width_m || s.half_width_m || 0.03727);
+    smoothRightWidths = samples.map((s) => s.right_width_m || s.half_width_m || 0.03727);
     sampleHasRailLeft = samples.map((s) => s.has_rail_left !== false);
     sampleHasRailRight = samples.map((s) => s.has_rail_right !== false);
     isCustomDriftGlbTrack = Boolean(samples[0] && samples[0].is_drift_glb);
@@ -264,6 +270,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     out.rightWidth = rightWidth;
     out.hasRailLeft = sampleHasRailLeft[i0];
     out.hasRailRight = sampleHasRailRight[i0];
+    out.isOpenSkyEdge = false;
     out.racingLineOffset = racingLineOffset;
     out.racingLineSpeedFactor = racingLineSpeedFactor;
     out.signedCurvature = signedCurvature;
@@ -272,11 +279,18 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     out.hasDirtShoulder =
       !isCustomDriftGlbTrack &&
       !s0.isTunnel &&
+      !s0.noDirtShoulder &&
       (s0.viaductFactor || 0) < 0.05 &&
       (s0.bridgeValleyFactor || 0) < 0.05 &&
       s0.landmarkZone !== 'tunnel' &&
       s0.landmarkZone !== 'viaduct' &&
       s0.landmarkZone !== 'bridge';
+    out.isRollercoasterCrest = Boolean(s0.isRollercoasterCrest || s1.isRollercoasterCrest);
+    out.coasterWaveIndex = s0.coasterWaveIndex || s1.coasterWaveIndex || 0;
+    out.isDamCompressionBasin = Boolean(s0.isDamCompressionBasin || s1.isDamCompressionBasin);
+    out.isHighBankedBowl = Boolean(s0.isHighBankedBowl || s1.isHighBankedBowl);
+    out.isNarrowSkydeck = Boolean(s0.isNarrowSkydeck || s1.isNarrowSkydeck);
+    out.isSwitchbackChicane = Boolean(s0.isSwitchbackChicane || s1.isSwitchbackChicane);
     return out;
   }
 
@@ -344,12 +358,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     steerHoldDir: 0,
     driftReleaseGrace: 0.0,
     cornerCleanTimer: 0.0,
-    boostCharge: 1.0, // 0.0 to 1.0 (4 segments of 0.25 each)
-    boostActive: 0.0, // remaining standard turbo boost timer
-    shockwaveTimer: 0.0, // remaining 4X Mega Overdrive timer
-    justTriggeredOverdrive: false, // one-frame pulse for Sonic Boom shockwave ring
+    boostCharge: 0.0, // 0.0 to 1.0 (4 segments of 0.25 each — earned strictly from blue road Nitro bottles)
+    boostActive: 0.0, // remaining active Nitro boost timer
+    activeNitroTier: 0, // 1, 2, 3, or 4 (Max) — scales exact power & duration to collected Nitro count
+    shockwaveTimer: 0.0, // remaining Max 4/4 Blue Nitro timer
+    justTriggeredOverdrive: false, // one-frame pulse for electric-blue Sonic Boom ring
     wallScrapeSparkTimer: 0.0, // continuous metallic wall-scrape spark cadence
-    slipstreamTimer: 0.0, // remaining aerodynamic slipstream draft timer
+    slipstreamTimer: 0.0, // unused (slipstream removed)
     nearMissFlashTimer: 0.0,
     nearMissCount: 0,
     lastNitroPickupVariant: null,
@@ -393,6 +408,40 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     rampSurfaceHeight: 0.0,
     spinoutTimer: 0.0,
     spinoutDir: 1,
+    wallWreckTimer: 0.0,
+    wallWreckRealTimer: 0.0,
+    wallRespawnHoloTimer: 0.0,
+    wallWreckSide: 1,
+    justTriggeredWallWreck: false,
+    shatteredGlassTimer: 0.0,
+    hitStopTimer: 0.0,
+    knockdownComboCount: 0,
+    knockdownComboTimer: 0.0,
+    knockdownFlashTimer: 0.0,
+    knockdownTriggerCooldown: 0.0,
+    takedownSurgeTimer: 0.0,
+    takedownSpeedFloor: 0.0,
+    knockdownType: null,
+    knockdownVictimName: '',
+    knockdownStabilizeTimer: 0.0,
+    justTriggeredKnockdown: false,
+    knockdownRivalId: null,
+    knockdownSide: 1,
+    raceMissedNitroCount: 0,
+    raceCollectedNitroCount: 0,
+    raceDryCatchRampCount: 0,
+    raceDryZeroNitroCatchRamps: 0,
+    raceChasmFallCount: 0,
+    raceGuardrailWreckCount: 0,
+    raceMaxWreckSpeedKmh: 0,
+    raceKnockdownCount: 0,
+    raceKnockedDownRivalIds: [],
+    closeDodgeFlashTimer: 0.0,
+    raceCloseDodgeCount: 0,
+    raceObstacleHitCount: 0,
+    raceFirstObstacleHitLabel: null,
+    raceFirstObstacleHitSpeedKmh: 0,
+    raceBarrelTakedownCount: 0,
     carImpactTimer: 0.0,
     cameraShake: 0.0,
     pendingImpactCount: 0,
@@ -417,6 +466,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     wasCountdownLocked: false,
     launchWindowTimer: 0.0,
     lapCount: 1,
+    totalLaps: 3,
     lapDistanceTraveled: 0.0,
     totalDistanceTraveled: 0.0,
     currentLapTime: 0.0,
@@ -465,7 +515,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     );
   }
 
-  function computeRailZone(latOffset, leftW = 0.03049, rightW = 0.03049) {
+  function computeRailZone(latOffset, leftW = 0.03727, rightW = 0.03727) {
     const sideW = latOffset >= 0 ? rightW : leftW;
     const railInset = isCustomDriftGlbTrack ? 0.0046 : 0.0042;
     const curbInset = isCustomDriftGlbTrack ? 0.0062 : 0.0064;
@@ -487,7 +537,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     const wheelBaseHalf = 0.0056;
     const aheadFrame = sampleTrackAtArcLength(state.s + wheelBaseHalf, _nextSampleOut);
     const rearFrame = sampleTrackAtArcLength(state.s - wheelBaseHalf, _rearSampleOut);
-    const halfW = newFrame.halfWidth || 0.03049;
+    const halfW = newFrame.halfWidth || 0.03727;
     const leftW = newFrame.leftWidth || halfW;
     const rightW = newFrame.rightWidth || halfW;
     state.sector = newFrame.sector;
@@ -550,8 +600,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.curbRumble > 0
         ? Math.abs(Math.sin(state.s * 620.0)) * 0.00024 * state.curbRumble
         : 0.0;
-    // Uncapped Mega-Air vertical clearance (supports 9m-14m+ jumps smoothly above the road spline)
-    const jumpLift = Math.min(0.060, Math.max(0.0, state.hopHeight || 0.0));
+    // Supports full punchy ramp airtime AND negative vertical elevation on the lower Catch-Ramp / chasm drop
+    const jumpLift = Math.min(0.060, Math.max(-0.024, state.hopHeight || 0.0));
 
     // 0.00015 matches the beveled asphalt road crown (0.00016) with slight tire contact patch compression
     // so all 4 tires sit grounded directly on the road surface with zero floating gap
@@ -659,7 +709,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.steeringAway = false;
     state.lastRoadTurnDeg = 0.0;
     state.lastSteerTurnDeg = 0.0;
+    state.boostCharge = 0.0;
     state.boostActive = 0.0;
+    state.activeNitroTier = 0;
     state.shockwaveTimer = 0.0;
     state.slipstreamTimer = 0.0;
     state.nearMissFlashTimer = 0.0;
@@ -698,6 +750,34 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.suspHeaveVel = 0.0;
     state.onRampSurface = false;
     state.rampSurfaceHeight = 0.0;
+    state.onCatchRamp = false;
+    state.splitGapJumpActive = false;
+    state.splitGapJumpUsedNitro = false;
+    state.chasmRecoveryTimer = 0.0;
+    state.justHitCatchRamp = false;
+    state.justClearedSplitGap = false;
+    state.justStartedChasmRecovery = false;
+    state.coasterHopCooldown = 0.0;
+    state.damCompressionCooldown = 0.0;
+    state.wallWreckTimer = 0.0;
+    state.wallWreckRealTimer = 0.0;
+    state.wallRespawnHoloTimer = 0.0;
+    state.wallWreckSide = 1;
+    state.justTriggeredWallWreck = false;
+    state.shatteredGlassTimer = 0.0;
+    state.hitStopTimer = 0.0;
+    state.knockdownComboCount = 0;
+    state.knockdownComboTimer = 0.0;
+    state.knockdownFlashTimer = 0.0;
+    state.knockdownTriggerCooldown = 0.0;
+    state.takedownSurgeTimer = 0.0;
+    state.takedownSpeedFloor = 0.0;
+    state.knockdownType = null;
+    state.knockdownVictimName = '';
+    state.knockdownStabilizeTimer = 0.0;
+    state.justTriggeredKnockdown = false;
+    state.knockdownRivalId = null;
+    state.knockdownSide = 1;
     state.spinoutTimer = 0.0;
     state.carImpactTimer = 0.0;
     state.cameraShake = 0.0;
@@ -748,6 +828,21 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.raceLongestDriftSec = 0.0;
     state.raceTopSpeedKmh = 0;
     state.raceHeavyWallImpacts = 0;
+    state.raceMissedNitroCount = 0;
+    state.raceCollectedNitroCount = 0;
+    state.raceDryCatchRampCount = 0;
+    state.raceDryZeroNitroCatchRamps = 0;
+    state.raceChasmFallCount = 0;
+    state.raceGuardrailWreckCount = 0;
+    state.raceMaxWreckSpeedKmh = 0;
+    state.raceKnockdownCount = 0;
+    state.raceKnockedDownRivalIds = [];
+    state.closeDodgeFlashTimer = 0.0;
+    state.raceCloseDodgeCount = 0;
+    state.raceObstacleHitCount = 0;
+    state.raceFirstObstacleHitLabel = null;
+    state.raceFirstObstacleHitSpeedKmh = 0;
+    state.raceBarrelTakedownCount = 0;
     kbKeys.forward = false;
     kbKeys.backward = false;
     kbKeys.left = false;
@@ -813,67 +908,25 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     syncCombinedKeys();
   }
 
+  // Grounded, calibrated 1 / 2 / 3 / 4 Blue Nitro Tier Table (speed bonus in world units/sec; * 864 = KMH):
+  //   Tier 1 (1 blue bottle): 1.50s, +18 KMH (+0.02083 WU/s), 1.24x accel
+  //   Tier 2 (2 blue bottles): 2.40s, +28 KMH (+0.03241 WU/s), 1.34x accel
+  //   Tier 3 (3 blue bottles): 3.30s, +38 KMH (+0.04398 WU/s), 1.44x accel
+  //   Tier 4 (4 blue bottles - MAX): 4.20s, +48 KMH (+0.05556 WU/s), 1.56x accel
+  const NITRO_TIER_CONFIG = [
+    { dur: 0.0, speedAdd: 0.0, accelMult: 1.0, kick: 0.0 },
+    { dur: 1.50, speedAdd: 18.0 / 864.0, accelMult: 1.24, kick: 0.0085 },
+    { dur: 2.40, speedAdd: 28.0 / 864.0, accelMult: 1.34, kick: 0.0125 },
+    { dur: 3.30, speedAdd: 38.0 / 864.0, accelMult: 1.44, kick: 0.0165 },
+    { dur: 4.20, speedAdd: 48.0 / 864.0, accelMult: 1.56, kick: 0.0215 },
+  ];
+
   function triggerNitroBoost() {
-    if (state.countdownLocked || state.raceFinished) return false;
-    // 4-Segment Nitro Gauge: each segment is 0.25 (25% of 1.0 full bar)
-    if (state.boostCharge >= 0.245) {
-      if (state.autopilot) setAutopilot(false);
-      const nitroPowerMult = state.nitroPowerMultiplier || 1.0;
-      const nitroDurMult = state.nitroDurationMultiplier || 1.0;
-
-      // Check if all 4/4 segments are filled -> Trigger 4X MEGA OVERDRIVE!
-      const isMegaOverdriveReady = state.boostCharge >= 0.99;
-      if (isMegaOverdriveReady) {
-        state.raceNitroCount = (state.raceNitroCount || 0) + 1;
-        state.raceShockwaveCount = (state.raceShockwaveCount || 0) + 1;
-        state.justTriggeredOverdrive = true;
-        const overdriveDur = 2.85 * nitroDurMult;
-        state.shockwaveTimer = overdriveDur;
-        state.boostActive = Math.max(state.boostActive, overdriveDur);
-        state.boostCharge = 0.0; // Consume all 4/4 segments for 4X Mega Overdrive
-
-        const overdriveCap =
-          (state.isAirborne ? 0.305 : state.isDrifting ? 0.198 : 0.242) *
-          state.topSpeedMultiplier *
-          nitroPowerMult;
-        const instantKick = (state.isAirborne ? 0.052 : 0.030) * nitroPowerMult;
-        state.speed = Math.max(
-          state.speed,
-          Math.min(state.speed + instantKick, overdriveCap)
-        );
-        // Mid-Air Overdrive Propulsion: extra forward air-thrust & subtle aerodynamic glide lift
-        if (state.isAirborne) {
-          state.hopVel = Math.max(state.hopVel + 0.018, 0.020);
-        }
-        state.cameraShake = Math.max(state.cameraShake || 0.0, 0.38);
-      } else {
-        // 1 to 3 segments available -> Consume filled segments (1, 2, or 3) for standard cyan-blue Nitro boost
-        const filledSegments = Math.min(
-          3,
-          Math.max(1, Math.floor((state.boostCharge + 0.005) / 0.25))
-        );
-        state.raceNitroCount = (state.raceNitroCount || 0) + 1;
-        const boostDur = (0.75 + filledSegments * 0.50) * nitroDurMult;
-        state.boostActive = Math.max(state.boostActive, boostDur);
-        state.boostCharge = Math.max(0.0, state.boostCharge - filledSegments * 0.25);
-
-        const stdNitroCap =
-          ((state.isAirborne ? 0.252 : 0.196) + filledSegments * 0.009) *
-          state.topSpeedMultiplier *
-          nitroPowerMult;
-        const instantKick =
-          ((state.isAirborne ? 0.030 : 0.014) + filledSegments * 0.004) * nitroPowerMult;
-        state.speed = Math.max(
-          state.speed,
-          Math.min(state.speed + instantKick, stdNitroCap)
-        );
-        // Mid-Air Nitro Propulsion: firing Nitro while airborne extends jump distance by ~35-45%
-        if (state.isAirborne) {
-          state.hopVel = Math.max(state.hopVel + 0.012, 0.012);
-        }
-      }
-      return true;
-    }
+    // Pure Reflex Race Master Mode: Nitro boost system is completely disabled.
+    state.boostCharge = 0.0;
+    state.boostActive = 0.0;
+    state.shockwaveTimer = 0.0;
+    state.activeNitroTier = 0;
     return false;
   }
 
@@ -894,19 +947,19 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.nitroDurationMultiplier = nitroDurationMultiplier;
     state.isMaxUpgraded = Boolean(isMaxUpgraded);
 
-    const manualMaxSpeed = Number((0.184 * state.topSpeedMultiplier).toFixed(5));
-    const topSpeedKmh = Number((manualMaxSpeed * 1168.478).toFixed(1));
-    const manualAccel = Number((0.132 * state.accelMultiplier).toFixed(5));
+    const manualMaxSpeed = Number((0.172 * state.topSpeedMultiplier).toFixed(5));
+    const topSpeedKmh = Number((manualMaxSpeed * 864.0).toFixed(1));
+    const manualAccel = Number((0.128 * state.accelMultiplier).toFixed(5));
     const gripMultiplier = Number(state.handlingMultiplier.toFixed(4));
     const baseDriftAngle = Number((0.36 * state.driftAngleMultiplier).toFixed(4));
     const baseDriftAngleDeg = Number(((baseDriftAngle * 180) / Math.PI).toFixed(2));
     const maxDriftAngle = Number((0.465 * state.driftAngleMultiplier).toFixed(4));
     const maxDriftAngleDeg = Number(((maxDriftAngle * 180) / Math.PI).toFixed(2));
     const nitroMaxSpeed = Number(
-      (0.232 * state.topSpeedMultiplier * state.nitroPowerMultiplier).toFixed(5)
+      (manualMaxSpeed + (48.0 / 864.0) * state.nitroPowerMultiplier).toFixed(5)
     );
-    const nitroBoostAccel = Number((0.225 * state.nitroPowerMultiplier).toFixed(5));
-    const nitroDurationSec = Number((1.65 * state.nitroDurationMultiplier).toFixed(3));
+    const nitroBoostAccel = Number((manualAccel * 1.56 * state.nitroPowerMultiplier).toFixed(5));
+    const nitroDurationSec = Number((4.2 * state.nitroDurationMultiplier).toFixed(3));
 
     console.log('[KartPhysicsController] setVehicleStats', {
       topSpeedMultiplier: state.topSpeedMultiplier,
@@ -962,8 +1015,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE') {
         kbKeys.drift = true;
         if (state.autopilot) setAutopilot(false);
-      } else if (code === 'Space' || code === 'KeyN') {
-        triggerNitroBoost();
       } else if (code === 'KeyP') {
         setAutopilot(!state.autopilot);
       } else if (code === 'KeyR') {
@@ -1003,13 +1054,14 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.activeKeysStr = computeActiveKeysStr();
     state.signedCurvature = frame.signedCurvature;
 
-    // Calibrated Heavy Supercar Pacing:
-    // Commanding normal cruise (~215 km/h) + smooth twin-turbo Nitro surge (~268 km/h) with zero elastic yo-yo!
-    const manualMaxSpeed = 0.184 * state.topSpeedMultiplier;
-    const boostMaxSpeed = 0.232 * state.topSpeedMultiplier * (state.nitroPowerMultiplier || 1.0);
-    const autopilotCruiseSpeed = 0.152 * state.topSpeedMultiplier;
-    // Heavy torque-rich launch & progressive high-gear pull
-    const manualAccel = 0.132 * (state.accelMultiplier || 1.0);
+    // Calibrated Grounded Supercar Pacing (unified 1:1 with HUD: speed * 864 = KMH):
+    // Level-1 starter car (0.94x) cruises cleanly at ~140 KMH (up to ~188 KMH on Max 4/4 Blue Nitro),
+    // scaling progressively to ~200+ KMH cruise / ~255 KMH Max Nitro on top upgraded hypercars!
+    const manualMaxSpeed = 0.172 * state.topSpeedMultiplier;
+    const boostMaxSpeed =
+      manualMaxSpeed + (48.0 / 864.0) * (state.nitroPowerMultiplier || 1.0);
+    const autopilotCruiseSpeed = 0.145 * state.topSpeedMultiplier;
+    const manualAccel = 0.128 * (state.accelMultiplier || 1.0);
 
     if (state.railHitCooldown > 0) {
       state.railHitCooldown = Math.max(0.0, state.railHitCooldown - clampedDt);
@@ -1059,18 +1111,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           -state.driftDir * 0.20,
           driftAlpha
         );
-        state.boostCharge = Math.min(1.0, state.boostCharge + clampedDt * 0.28);
+        state.boostCharge = 0.0;
       } else {
         state.isDrifting = false;
         state.driftDir = 0;
         state.driftAngle = THREE.MathUtils.lerp(state.driftAngle, 0.0, driftAlpha);
       }
-
-      if (frame.sector === 6 && state.boostCharge > 0.45) {
-        // Fire gentle turbo boost ONLY on Sector 6 Logitech G915 straightaway in Autopilot
-        state.boostActive = 0.45;
-        state.boostCharge = Math.max(0.2, state.boostCharge - clampedDt * 0.35);
-      }
+      state.boostActive = 0.0;
     } else if (state.raceFinished) {
       // Cinematic Victory Finish Cruise: lock out manual input & coast heroically across the finish line
       throttle = 0.0;
@@ -1123,11 +1170,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       }
     }
 
-    const hasCornerSteerIntent = Math.abs(turnRight) > 0.08;
+    const hasCornerSteerIntent =
+      Math.abs(turnRight) > 0.08 ||
+      ((state.recentSteerTimer || 0) > 0.08 && Math.abs(frame.signedCurvature) > 0.14);
     const manualBrakeToDrift = Boolean(
       !isAiCruise &&
         !state.countdownLocked &&
-        Math.abs(state.speed) > 0.055 &&
+        Math.abs(state.speed) > 0.048 &&
         (keys.drift || keys.backward) &&
         hasCornerSteerIntent
     );
@@ -1180,10 +1229,14 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
     if (state.boostActive > 0) {
       state.boostActive = Math.max(0.0, state.boostActive - clampedDt);
-    } else if (!state.isDrifting && state.spinoutTimer <= 0) {
-      // Passive ambient trickle charge
-      state.boostCharge = Math.min(1.0, state.boostCharge + clampedDt * 0.09);
+      if (state.boostActive <= 0.0) {
+        state.activeNitroTier = 0;
+        state.shockwaveTimer = 0.0;
+      }
+    } else {
+      state.activeNitroTier = 0;
     }
+    // Strictly NO passive / auto Nitro recharge! Nitro is earned ONLY by collecting blue road Nitro bottles.
 
     // Longitudinal speed update
     const sWrapped = ((state.s % totalLength) + totalLength) % totalLength;
@@ -1239,52 +1292,92 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.speed += (autoAccel + gravitySlopeAccel) * clampedDt;
       state.speed = THREE.MathUtils.clamp(state.speed, 0.0, boostMaxSpeed);
     } else {
-      // Manual mode: Subtle realistic slope physics — natural speed gain on downhill drops,
-      // fair uphill resistance so Nitro feels punchy and rewarding on climbs!
-      const isNitroBoosting = state.boostActive > 0.0;
+      // Manual mode: Grounded realistic car physics + exact 1/2/3/4 Blue Nitro tiers + responsive braking & high-speed drifting!
+      // CRITICAL: Pressing BRAKE without steering immediately cancels active Nitro so the brake pedal ALWAYS works!
+      if (state.isBraking || throttle < 0) {
+        state.boostActive = 0.0;
+        state.shockwaveTimer = 0.0;
+        state.activeNitroTier = 0;
+      }
+
+      const isNitroBoosting = state.boostActive > 0.0 && throttle >= 0 && !state.isBraking;
+      const activeTierIdx = isNitroBoosting
+        ? Math.min(4, Math.max(1, state.activeNitroTier || (state.shockwaveTimer > 0 ? 4 : 1)))
+        : 0;
+      const activeTierCfg = NITRO_TIER_CONFIG[activeTierIdx];
+      const nitroPowerMult = state.nitroPowerMultiplier || 1.0;
+
       const effectiveSlopeTopDelta =
         frame.slope > 0
           ? isNitroBoosting
-            ? 0.0
-            : -Math.min(0.068, frame.slope * 0.46)
-          : Math.min(0.085, -frame.slope * 0.56);
+            ? -Math.min(0.020, frame.slope * 0.16)
+            : -Math.min(0.058, frame.slope * 0.42)
+          : Math.min(0.055, -frame.slope * 0.42);
       const dynamicManualTopFactor = THREE.MathUtils.clamp(
         1.0 + effectiveSlopeTopDelta,
-        0.925,
-        1.09
+        0.935,
+        1.055
       );
-      const shockwaveBonus = state.shockwaveTimer > 0 ? 1.16 : 1.03;
-      const slipstreamBonus = state.slipstreamTimer > 0 ? 1.105 : 1.0;
-      const exitSurgeBonus = (state.cornerExitSurgeTimer || 0) > 0 ? 1.065 : 1.0;
-      // Mid-Air Nitro Propulsion: firing Nitro/Overdrive before launch or mid-air adds strong jet air-thrust (~35-45% farther jump!)
-      const airNitroBoostMult =
-        state.isAirborne && isNitroBoosting
-          ? state.shockwaveTimer > 0
-            ? 1.22
-            : 1.15
-          : 1.0;
+      const exitSurgeBonus = (state.cornerExitSurgeTimer || 0) > 0 ? 1.08 : 1.0;
 
-      // Corner Speed Retention: retain ~82%-85% of entry/top speed during active drifts (up to 96% when boosting)
-      const driftSpeedFactor = state.isDrifting
+      // Grounded tier-exact top speed:
+      // Off-Nitro: manualMaxSpeed | On-Nitro: manualMaxSpeed + Tier(1..4) speedAdd (ZERO spaceship/flying multiplier!)
+      const rawCruiseOrNitroMax = isNitroBoosting
+        ? manualMaxSpeed + activeTierCfg.speedAdd * nitroPowerMult
+        : manualMaxSpeed * exitSurgeBonus;
+
+      // Controllable High-Speed & Nitro Cornering Speed:
+      // Entering a Brake+Steer drift keeps exciting cornering speed (85% off-Nitro, 89% during Nitro)
+      // while letting the rear kick out cleanly around the apex!
+      const driftTargetSpeed = state.isDrifting
         ? isNitroBoosting
-          ? 0.96
-          : 0.845
-        : 1.0;
+          ? Math.min(rawCruiseOrNitroMax * 0.89, manualMaxSpeed * 1.05)
+          : manualMaxSpeed * 0.85
+        : rawCruiseOrNitroMax;
+
       const baseDriftFloor = state.isDrifting
-        ? Math.max((state.driftEntrySpeed || manualMaxSpeed) * 0.80, manualMaxSpeed * 0.78)
+        ? Math.min(manualMaxSpeed * 0.81, Math.max((state.driftEntrySpeed || manualMaxSpeed) * 0.76, manualMaxSpeed * 0.72))
         : 0.0;
       const currentManualMaxSpeed = Math.max(
         baseDriftFloor,
-        (isNitroBoosting
-          ? boostMaxSpeed * shockwaveBonus * airNitroBoostMult
-          : manualMaxSpeed * slipstreamBonus * exitSurgeBonus) *
-          dynamicManualTopFactor *
-          driftSpeedFactor
+        driftTargetSpeed * dynamicManualTopFactor
       );
-      if (throttle === 0 && !isNitroBoosting) {
-        // Heavy momentum coasting friction + natural downhill roll / uphill drag
+
+      if (throttle < 0 || state.isBraking) {
+        // Dedicated Carbon-Ceramic Braking Branch (ALWAYS takes immediate priority, even if Nitro was active!)
+        const gravitySlopeAccel = -frame.slope * 0.20;
+        const AUTO_GAS_BRAKE_MIN_SPEED = 55.0 / 864.0;
+        const brakeInput = Math.min(-0.65, throttle);
+        if (state.autoGas) {
+          if (state.speed > AUTO_GAS_BRAKE_MIN_SPEED) {
+            const brakePower = state.speed > manualMaxSpeed * 0.70 ? 0.82 : 1.05;
+            const engineAccel = 1.18 * brakePower * brakeInput;
+            state.speed = Math.max(
+              AUTO_GAS_BRAKE_MIN_SPEED,
+              state.speed + (engineAccel + gravitySlopeAccel) * clampedDt
+            );
+          } else {
+            state.speed = Math.min(
+              AUTO_GAS_BRAKE_MIN_SPEED,
+              state.speed + manualAccel * 0.85 * clampedDt
+            );
+          }
+        } else if (state.speed > 0.012) {
+          const brakePower = state.speed > manualMaxSpeed * 0.70 ? 0.82 : 1.05;
+          const engineAccel = 1.18 * brakePower * brakeInput;
+          state.speed = Math.max(0.0, state.speed + (engineAccel + gravitySlopeAccel) * clampedDt);
+        } else {
+          const engineAccel = 0.18 * brakeInput;
+          const maxReverseSpeed = -0.10 * state.topSpeedMultiplier;
+          state.speed = Math.max(
+            maxReverseSpeed,
+            state.speed + (engineAccel + gravitySlopeAccel * 0.5) * clampedDt
+          );
+        }
+      } else if (throttle === 0 && !isNitroBoosting) {
+        // Realistic momentum coasting drag
         const coastSlopeAccel = -frame.slope * 0.16;
-        const coastDecel = (0.048 + Math.abs(state.speed) * 0.20) * clampedDt;
+        const coastDecel = (0.048 + Math.abs(state.speed) * 0.22) * clampedDt;
         state.speed += coastSlopeAccel * clampedDt;
         if (Math.abs(state.speed) <= coastDecel) {
           state.speed = 0.0;
@@ -1295,97 +1388,58 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.speed = 0.0;
         }
       } else {
-        // Realistic grade gravity: boosts downhill acceleration slightly, adds climb resistance
-        // when off-Nitro, and cuts uphill drag by 70% while Nitro/Shockwave is firing!
         const gravitySlopeAccel =
           frame.slope > 0
-            ? -frame.slope * (isNitroBoosting ? 0.065 : 0.215)
-            : -frame.slope * 0.22;
-        let engineAccel = 0.0;
-        if (throttle > 0 || isNitroBoosting) {
-          const effThrottle = Math.max(throttle, isNitroBoosting ? 1.0 : 0.0);
-          const normSpeed = THREE.MathUtils.clamp(Math.abs(state.speed) / manualMaxSpeed, 0.0, 1.2);
+            ? -frame.slope * (isNitroBoosting ? 0.09 : 0.20)
+            : -frame.slope * 0.19;
+        const effThrottle = Math.max(throttle, isNitroBoosting ? 1.0 : 0.0);
+        const normSpeed = THREE.MathUtils.clamp(Math.abs(state.speed) / manualMaxSpeed, 0.0, 1.2);
+        const lowToMidRamp = THREE.MathUtils.smoothstep(normSpeed, 0.0, 0.45);
+        const highEndTaper = THREE.MathUtils.smoothstep(normSpeed, 0.85, 1.10);
+        const progressiveCurveFactor = 0.96 + 0.16 * lowToMidRamp - 0.14 * highEndTaper;
+        const cornerExitTorqueMult = (state.cornerExitSurgeTimer || 0) > 0 ? 1.25 : 1.0;
 
-          const lowToMidRamp = THREE.MathUtils.smoothstep(normSpeed, 0.0, 0.45);
-          const highEndTaper = THREE.MathUtils.smoothstep(normSpeed, 0.85, 1.10);
-          const progressiveCurveFactor = 0.96 + 0.18 * lowToMidRamp - 0.12 * highEndTaper;
-          const cornerExitTorqueMult = (state.cornerExitSurgeTimer || 0) > 0 ? 1.44 : 1.0;
-          const slipstreamAccelMult = state.slipstreamTimer > 0 ? 1.24 : 1.0;
+        let baseEngine =
+          (isNitroBoosting
+            ? manualAccel *
+              activeTierCfg.accelMult *
+              (state.isDrifting ? 0.82 : 1.0) *
+              nitroPowerMult
+            : manualAccel * progressiveCurveFactor * cornerExitTorqueMult) *
+          effThrottle;
 
-          const nitroPowerMult = state.nitroPowerMultiplier || 1.0;
-          const airJetThrustMult = state.isAirborne && isNitroBoosting ? 1.42 : 1.0;
-          let baseEngine =
-            (isNitroBoosting
-              ? (state.isDrifting ? 0.190 : 0.244) * nitroPowerMult * airJetThrustMult
-              : manualAccel * progressiveCurveFactor * cornerExitTorqueMult * slipstreamAccelMult) *
-            effThrottle;
+        if (frame.slope > 0 && !state.isAirborne) {
+          baseEngine = Math.max(baseEngine, Math.abs(gravitySlopeAccel) + 0.052);
+        }
 
-          // Keep a clean low-speed hill-start torque floor so the car never stalls on steep grades
-          if (frame.slope > 0 && !state.isAirborne) {
-            baseEngine = Math.max(baseEngine, Math.abs(gravitySlopeAccel) + 0.055);
-          }
-
-          if (state.speed > currentManualMaxSpeed) {
-            // Smooth, gradual aerodynamic drag curve after boost ends (rate 0.38)
-            // and gentle tire-scrub settle when entering a drift (rate 0.44) — retains 78%-85% speed with zero abrupt drop!
-            const excessRatio = THREE.MathUtils.clamp(
-              (state.speed - currentManualMaxSpeed) / Math.max(0.02, manualMaxSpeed * 0.35),
-              0.0,
-              1.0
-            );
-            const postBoostBleedRate = state.isAirborne ? 0.12 : 0.36 + 0.18 * excessRatio;
-            const bleedRate = state.isDrifting ? 0.44 : postBoostBleedRate;
-            state.speed = THREE.MathUtils.lerp(
-              state.speed,
-              currentManualMaxSpeed,
-              1.0 - Math.exp(-bleedRate * clampedDt)
-            );
-          } else {
-            engineAccel = state.speed < -0.008 ? 0.90 * effThrottle : baseEngine;
-            state.speed = Math.min(
-              currentManualMaxSpeed,
-              state.speed + (engineAccel + gravitySlopeAccel) * clampedDt
-            );
-          }
-          // Enforce corner speed retention floor during powered drifts so speed never bogs down below ~78% of entry speed
-          if (state.isDrifting && effThrottle > 0.2 && state.speed < baseDriftFloor) {
-            state.speed = THREE.MathUtils.lerp(
-              state.speed,
-              baseDriftFloor,
-              1.0 - Math.exp(-4.5 * clampedDt)
-            );
-          }
-        } else if (throttle < 0) {
-          const AUTO_GAS_BRAKE_MIN_SPEED = 65.0 / (240.0 * 3.6); // 65 KMH rolling arcade floor when Auto-Accelerate is ON
-          if (state.autoGas) {
-            if (state.speed > AUTO_GAS_BRAKE_MIN_SPEED) {
-              // Scrub corner speed smoothly when holding BRAKE, never dropping below 65 KMH
-              const highSpeedBrakeSoftener = state.speed > manualMaxSpeed * 0.62 ? 0.52 : 0.88;
-              engineAccel = 1.05 * highSpeedBrakeSoftener * throttle;
-              state.speed = Math.max(
-                AUTO_GAS_BRAKE_MIN_SPEED,
-                state.speed + (engineAccel + gravitySlopeAccel) * clampedDt
-              );
-            } else {
-              // Keep rolling forward at 65 KMH if Auto-Accelerate is ON (never dead-stop at 0 KMH)
-              state.speed = Math.min(
-                AUTO_GAS_BRAKE_MIN_SPEED,
-                state.speed + manualAccel * 0.85 * clampedDt
-              );
-            }
-          } else if (state.speed > 0.012) {
-            // Progressive carbon-ceramic braking: controlled speed trim at high speed without harsh bog-down
-            const highSpeedBrakeSoftener = state.speed > manualMaxSpeed * 0.62 ? 0.52 : 0.88;
-            engineAccel = 1.05 * highSpeedBrakeSoftener * throttle;
-            state.speed = Math.max(0.0, state.speed + (engineAccel + gravitySlopeAccel) * clampedDt);
-          } else {
-            engineAccel = 0.18 * throttle; // Smooth reverse acceleration
-            const maxReverseSpeed = -0.11 * state.topSpeedMultiplier;
-            state.speed = Math.max(
-              maxReverseSpeed,
-              state.speed + (engineAccel + gravitySlopeAccel * 0.5) * clampedDt
-            );
-          }
+        if (state.speed > currentManualMaxSpeed) {
+          // Crisp corner-entry tire-scrub deceleration when drifting at high speed / Nitro (rate 2.65),
+          // and smooth aerodynamic coast-down when Nitro ends (rate 0.65)
+          const excessRatio = THREE.MathUtils.clamp(
+            (state.speed - currentManualMaxSpeed) / Math.max(0.02, manualMaxSpeed * 0.30),
+            0.0,
+            1.0
+          );
+          const postBoostBleedRate = state.isAirborne ? 0.16 : 0.62 + 0.28 * excessRatio;
+          const bleedRate = state.isDrifting ? 2.65 : postBoostBleedRate;
+          state.speed = THREE.MathUtils.lerp(
+            state.speed,
+            currentManualMaxSpeed,
+            1.0 - Math.exp(-bleedRate * clampedDt)
+          );
+        } else {
+          const engineAccel = state.speed < -0.008 ? 0.90 * effThrottle : baseEngine;
+          state.speed = Math.min(
+            currentManualMaxSpeed,
+            state.speed + (engineAccel + gravitySlopeAccel) * clampedDt
+          );
+        }
+        if (state.isDrifting && effThrottle > 0.2 && state.speed < baseDriftFloor) {
+          state.speed = THREE.MathUtils.lerp(
+            state.speed,
+            baseDriftFloor,
+            1.0 - Math.exp(-4.5 * clampedDt)
+          );
         }
       }
     }
@@ -1421,13 +1475,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
       const highSpeedFactor = THREE.MathUtils.smoothstep(speedRatio, 0.40, 1.05);
       const sensResponseScale = THREE.MathUtils.lerp(0.75, 1.35, (steeringSensitivity - 0.5));
-      // Silky-smooth progressive steering rack
+      // Crisp, planted steering rack — stays sharp and responsive at high speed and during Nitro!
       const steerInputRate =
         analogSteer !== null
-          ? 22.0
+          ? 24.0
           : Math.abs(turnRight) > 0.02
-            ? THREE.MathUtils.lerp(8.0, isOnStraightaway ? 6.2 : 7.4, highSpeedFactor) * sensResponseScale
-            : 12.0;
+            ? THREE.MathUtils.lerp(11.5, isOnStraightaway ? 8.8 : 10.2, highSpeedFactor) * sensResponseScale
+            : 14.5;
 
       state.steerSmooth = THREE.MathUtils.lerp(
         state.steerSmooth,
@@ -1438,20 +1492,19 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.steerSmooth = 0.0;
       }
 
-      const steerSpeedFactor = THREE.MathUtils.clamp(Math.abs(state.speed) / 0.045, 0.25, 1.0);
+      const steerSpeedFactor = THREE.MathUtils.clamp(Math.abs(state.speed) / 0.042, 0.30, 1.0);
       // Tilt Steering already scales its quadratic curve by steeringSensitivity in motionSensor.ts
       const sensitivityFactor = analogSteer !== null ? 1.0 : steeringSensitivity;
       const handlingBoost = (state.handlingMultiplier || 1.0) * sensitivityFactor;
 
-      // Real inertial heading physics relative to curved spline tangent:
-      // 1. Track curvature turns the road tangent underneath a straight-moving car (+geomCurv * ds),
-      //    so WITHOUT steering input, the car naturally runs straight off into the outer guardrail!
-      // 2. Player steering actively rotates the car's heading into the corner.
       const dsForward = state.speed * Math.cos(prevYaw) * clampedDt;
       const roadTurnRad = (frame.geomCurvature || 0.0) * dsForward;
 
-      const maxYawLimit = state.isDrifting ? 0.62 : 0.52;
-      const baseSteerTurnRate = (state.isDrifting ? 2.85 : 2.35) * steerSpeedFactor * handlingBoost;
+      const maxYawLimit = state.isDrifting ? 0.64 : 0.54;
+      // High-bite corner turn-in & drift carving authority even under high speed or Nitro!
+      const nitroGripAssist = state.boostActive > 0 ? 1.12 : 1.0;
+      const baseSteerTurnRate =
+        (state.isDrifting ? 3.45 : 2.68) * steerSpeedFactor * handlingBoost * nitroGripAssist;
       const isAirborneOrOnRamp = Boolean(state.isAirborne || state.onRampSurface);
       const steerTurnRad = isAirborneOrOnRamp
         ? 0.0
@@ -1471,10 +1524,18 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         casterCorrection = -prevYaw * (1.0 - Math.exp(-2.2 * clampedDt));
       }
 
+      // Track 8 (22° High-Speed Banked Bowl Curve): inward centripetal banking grip compensation
+      // so the player can carry 100% full Blue Nitro speed around the 22° banked bowl without washing out!
+      let bankCentripetalAssist = 0.0;
+      if (!isAirborneOrOnRamp && Math.abs(frame.bankDeg || 0.0) >= 10.0) {
+        const bankRad = THREE.MathUtils.degToRad(frame.bankDeg || 0.0);
+        bankCentripetalAssist = -Math.sin(bankRad) * 0.42 * dsForward / Math.max(0.01, frame.halfWidth || 0.03727);
+      }
+
       const nextYaw = isAirborneOrOnRamp
         ? prevYaw
         : THREE.MathUtils.clamp(
-            prevYaw + roadTurnRad + steerTurnRad + casterCorrection,
+            prevYaw + roadTurnRad + bankCentripetalAssist + steerTurnRad + casterCorrection,
             -maxYawLimit,
             maxYawLimit
           );
@@ -1520,18 +1581,19 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       }
 
       const holdingDriftButton = Boolean(keys.drift || keys.backward);
-      const onStraightawayReleased = !inCurve && !holdingDriftButton;
+      const onStraightawayReleased =
+        !inCurve && !holdingDriftButton && (state.driftReleaseGrace || 0.0) <= 0.0;
 
-      // Once intentionally initiated via BRAKE + Steer, allow holding the slide
-      // while Brake is held or while actively holding the same steering direction through the curve;
-      // straightening out or counter-steering exits cleanly.
+      // Once intentionally initiated via BRAKE + Steer, let the player feather counter-steer and hold
+      // sweeping Asphalt-style powerslides smoothly through the entire bend before snapping out cleanly!
       const continueExistingDrift =
         state.isDrifting &&
-        state.speed > manualMaxSpeed * 0.34 &&
+        state.speed > manualMaxSpeed * 0.30 &&
         !onStraightawayReleased &&
         (manualBrakeToDrift ||
           (holdingDriftButton && turnSign !== -state.driftDir) ||
-          (inCurve && turnSign === state.driftDir));
+          (inCurve && turnSign === state.driftDir) ||
+          (state.driftReleaseGrace || 0.0) > 0.0);
 
       const wantsDrift = Boolean(
         !state.countdownLocked &&
@@ -1553,14 +1615,21 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.isDrifting = true;
           state.justStartedDrift = true;
           state.driftDuration = 0.0;
-          state.driftEntrySpeed = Math.max(state.speed, manualMaxSpeed * 0.80);
+          state.driftEntrySpeed = Math.max(state.speed, manualMaxSpeed * 0.82);
           state.driftDir =
             turnSign ||
             state.lastSteerSign ||
             Math.sign(frame.signedCurvature) ||
             Math.sign(state.steerInput) ||
             1;
-          state.driftReleaseGrace = 0.16;
+          state.driftReleaseGrace = 0.24;
+          // Tactile rear-end kick-out whip & brief entry micro-shake so you FEEL the rear tires break loose!
+          state.driftAngle = THREE.MathUtils.lerp(
+            state.driftAngle || 0.0,
+            -state.driftDir * 0.34,
+            0.55
+          );
+          state.cameraShake = Math.max(state.cameraShake || 0.0, 0.085);
           if ((state.driftChainTimer || 0.0) > 0.0) {
             state.driftCombo = Math.min(5, (state.driftCombo || 1) + 1);
           } else {
@@ -1572,84 +1641,81 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           manualBrakeToDrift ||
           (holdingDriftButton && turnSign === 0)
         ) {
-          state.driftReleaseGrace = 0.16;
+          state.driftReleaseGrace = 0.22;
         } else {
-          const drainRate = turnSign === -state.driftDir ? 3.2 : 2.0;
+          const drainRate = turnSign === -state.driftDir ? 2.4 : 1.55;
           state.driftReleaseGrace = Math.max(
             0.0,
             (state.driftReleaseGrace || 0.0) - clampedDt * drainRate
           );
         }
         state.driftDuration = (state.driftDuration || 0.0) + clampedDt;
-        state.driftChainTimer = 2.4;
+        state.driftChainTimer = 2.6;
         if (!state.countdownLocked && !state.raceFinished) {
           state.raceDriftMeters = (state.raceDriftMeters || 0.0) + Math.abs(state.speed) * 240.0 * clampedDt;
           state.raceLongestDriftSec = Math.max(state.raceLongestDriftSec || 0.0, state.driftDuration);
         }
 
-        // Drift charge scales strictly to the 1.5s intentional drift-exit boost threshold
+        // Drift charge scales strictly to visual drift tier & score — ZERO Nitro charging from drifting!
         const pushingIntoDrift = turnSign === state.driftDir || manualBrakeToDrift;
         const counterFeather = turnSign === -state.driftDir;
-        state.driftChargeTimer = Math.min(1.0, (state.driftDuration || 0.0) / 1.5);
+        state.driftChargeTimer = Math.min(1.0, (state.driftDuration || 0.0) / 1.35);
         state.driftBoostTier =
-          state.driftDuration >= 1.5
+          state.driftDuration >= 1.35
             ? 3
-            : state.driftDuration >= 1.0
+            : state.driftDuration >= 0.85
               ? 2
-              : state.driftDuration >= 0.45
+              : state.driftDuration >= 0.35
                 ? 1
                 : 0;
-        state.boostCharge = Math.min(1.0, state.boostCharge + clampedDt * 0.52);
 
-        // Decoupled 25°–35° Inward Visual Drift Body Angle (0.436 rad = 25°, 0.611 rad = 35°):
-        const minDriftRad = 0.436;
-        const maxDriftRad = 0.611;
-        const tierProgress = THREE.MathUtils.clamp((state.driftDuration || 0.0) / 1.5, 0.0, 1.0);
+        // Visceral, deep 27°–42° Arcade Powerslide Body Angle with crisp counter-steer modulation:
+        const minDriftRad = 0.47; // ~27° crisp tail-out angle on entry
+        const maxDriftRad = 0.72; // ~41° deep sideways powerslide when fully committed
+        const tierProgress = THREE.MathUtils.clamp((state.driftDuration || 0.0) / 1.2, 0.0, 1.0);
         const steerCommit =
           manualBrakeToDrift
-            ? 0.80 + 0.20 * tierProgress
+            ? 0.82 + 0.18 * tierProgress
             : pushingIntoDrift
-              ? 0.62 + 0.38 * tierProgress
+              ? 0.68 + 0.32 * tierProgress
               : counterFeather
                 ? 0.18
-                : 0.42 + 0.25 * tierProgress;
+                : 0.48 + 0.24 * tierProgress;
         const rawTargetRad = THREE.MathUtils.lerp(minDriftRad, maxDriftRad, steerCommit);
         const driftAngleMult = state.driftAngleMultiplier || 1.0;
-        const targetMagnitude = THREE.MathUtils.clamp(rawTargetRad * driftAngleMult, 0.35, 0.64);
+        const targetMagnitude = THREE.MathUtils.clamp(rawTargetRad * driftAngleMult, 0.40, 0.74);
         const targetSlipAngle = -state.driftDir * targetMagnitude;
+        const slipSnapRate = Math.abs(targetSlipAngle) > Math.abs(state.driftAngle || 0.0) ? 14.2 : 9.8;
         state.driftAngle = THREE.MathUtils.lerp(
           state.driftAngle,
           targetSlipAngle,
-          1.0 - Math.exp(-8.8 * clampedDt)
+          1.0 - Math.exp(-slipSnapRate * clampedDt)
         );
 
         // Live Drift Score Accrual
         const speedFactor = THREE.MathUtils.clamp(state.speed / Math.max(0.08, manualMaxSpeed), 0.35, 1.45);
-        const tierMult = 1.0 + (state.driftBoostTier || 0) * 0.35;
+        const tierMult = 1.0 + (state.driftBoostTier || 0) * 0.38;
         const comboMult = state.driftCombo || 1;
-        const ptsDelta = clampedDt * 380.0 * speedFactor * tierMult * comboMult;
+        const ptsDelta = clampedDt * 420.0 * speedFactor * tierMult * comboMult;
         state.currentDriftPoints = (state.currentDriftPoints || 0) + ptsDelta;
         state.driftScore = Math.round((state.driftScore || 0) + ptsDelta);
       } else {
         if (state.isDrifting && state.speed > 0.045) {
           const sustainedDriftSec = state.driftDuration || 0.0;
           const comboMult = state.driftCombo || 1;
-          state.lateralVel = (state.lateralVel || 0.0) * 0.35;
+          state.lateralVel = (state.lateralVel || 0.0) * 0.28;
 
-          // Automatic drift-exit mini-boost triggers ONLY after an intentional drift held >= 1.5 seconds!
-          // SHOCK button remains the primary way to trigger Nitro.
-          if (sustainedDriftSec >= 1.5) {
-            state.boostActive = Math.max(state.boostActive, 1.15);
-            state.driftExitBoostTimer = 0.75;
-            state.cornerExitSurgeTimer = Math.max(state.cornerExitSurgeTimer || 0.0, 0.75);
-            state.speed = Math.max(state.speed, Math.min(state.speed + 0.018, manualMaxSpeed * 1.10));
-            state.boostCharge = Math.min(1.0, state.boostCharge + 0.18);
-            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.14);
-            state.justFiredDriftBoostTier = 3;
-            state.driftScore = Math.round((state.driftScore || 0) + 350 * comboMult);
+          // Punchy mechanical rear-tire hook-up exit surge on sustained drifts (NO fake Nitro activation, NO free boostCharge!)
+          if (sustainedDriftSec >= 0.75) {
+            const surgeDur = sustainedDriftSec >= 1.35 ? 0.72 : 0.52;
+            state.cornerExitSurgeTimer = Math.max(state.cornerExitSurgeTimer || 0.0, surgeDur);
+            state.driftExitBoostTimer = Math.max(state.driftExitBoostTimer || 0.0, surgeDur);
+            state.speed = Math.min(manualMaxSpeed * 1.075, state.speed + 0.0085);
+            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.06);
+            state.driftScore = Math.round((state.driftScore || 0) + 380 * comboMult);
           } else {
             state.driftScore = Math.round(
-              (state.driftScore || 0) + Math.round(sustainedDriftSec * 120) * comboMult
+              (state.driftScore || 0) + Math.round(sustainedDriftSec * 140) * comboMult
             );
           }
         }
@@ -1667,7 +1733,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
             state.driftCombo = 1;
           }
         }
-        // Smoothly damp visualYaw (driftAngle) back to 0.0 with zero snap-back wobble
+        // Crisp counter-snap damping back to 0.0 with zero sloppy wobble
         state.driftAngle = THREE.MathUtils.lerp(
           state.driftAngle,
           0.0,
@@ -1678,29 +1744,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         }
       }
 
-      // Clean Apex Nitro Charge only (no automatic corner-exit speed bursts on normal turns)
-      const cleanHalfW = frame.halfWidth || 0.03049;
-      if (
-        state.railImpactActive ||
-        state.speed <= 0.08 ||
-        Math.abs(state.lateralOffset) >= cleanHalfW - 0.0046
-      ) {
-        state.cornerCleanTimer = 0.0;
-      } else if (
-        Math.abs(frame.signedCurvature) > 0.20 &&
-        state.speed > 0.10 &&
-        Math.abs(state.lateralOffset) < cleanHalfW - 0.0052 &&
-        !state.railImpactActive
-      ) {
-        state.cornerCleanTimer += clampedDt;
-      } else if (Math.abs(frame.signedCurvature) < 0.16) {
-        if (state.cornerCleanTimer >= 0.45 && throttle > 0) {
-          state.boostCharge = Math.min(1.0, (state.boostCharge || 0.0) + 0.06);
-          state.cornerCleanTimer = 0.0;
-        } else {
-          state.cornerCleanTimer = Math.max(0.0, state.cornerCleanTimer - clampedDt * 2.0);
-        }
-      }
       if (!state.countdownLocked && !state.raceFinished) {
         const curKmh = Math.round(Math.abs(state.speed) * 240.0 * 3.6);
         if (curKmh > (state.raceTopSpeedKmh || 0)) {
@@ -1712,7 +1755,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
     // 2. Clean Predictable Racing Arc Path (Zero Fishtailing)
     let lateralDot = 0.0;
-    const halfW = frame.halfWidth || 0.03049;
+    const halfW = frame.halfWidth || 0.03727;
     const rawSideLimit =
       state.lateralOffset >= 0
         ? (frame.rightWidth || halfW)
@@ -1726,10 +1769,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     const driftClearance = Math.abs(Math.sin(state.driftAngle || 0.0)) * 0.0016;
     const hasDirtShoulderNow = Boolean(frame.hasDirtShoulder);
     const dirtShoulderAllow = hasDirtShoulderNow ? 0.0046 : 0.0;
-    const railInset = (isCustomDriftGlbTrack ? 0.0046 : 0.0036) + driftClearance - dirtShoulderAllow;
-    const curbInset = (isCustomDriftGlbTrack ? 0.0062 : 0.0034) + driftClearance;
+    // Keep a genuine ~1.1m drivable red-and-white apex kerb zone strictly inside the physical guardrail
+    // on EVERY track section (including bridges, viaducts, and kerbed corners without dirt shoulders)
+    // so riding apex kerbs delivers tactile rumble & corner grip with ZERO -40 KMH speed slash!
+    const railInset = (isCustomDriftGlbTrack ? 0.0036 : 0.0020) + driftClearance * 0.45 - dirtShoulderAllow;
+    const curbInset = (isCustomDriftGlbTrack ? 0.0068 : 0.0062) + driftClearance * 0.45;
     const curbStartLat = Math.max(0.0040, rawSideLimit - curbInset);
-    const railLimitLat = Math.max(0.0055, rawSideLimit - railInset);
+    const railLimitLat = Math.max(curbStartLat + 0.0032, rawSideLimit - railInset);
 
     if ((state.postLandingGraceTimer || 0) > 0) {
       state.postLandingGraceTimer = Math.max(0.0, state.postLandingGraceTimer - clampedDt);
@@ -1742,14 +1788,19 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     } else {
       const handlingBoost = state.handlingMultiplier || 1.0;
       // True velocity projection along spline normal/right + active steering carve:
-      // Moves strictly along the car's world momentum vector (headingYaw), so curves require steering!
+      // During active drifts, combine authentic outward rear-end slide weight with strong inward apex carving
+      // so the player can visibly drift wide or tuck tight onto the apex via counter-steer!
+      const driftOutwardSlide = state.isDrifting
+        ? Math.sin(state.driftAngle || 0.0) * Math.abs(state.speed) * 0.022
+        : 0.0;
       const driftCarveControl = state.isDrifting
-        ? state.steerSmooth * Math.abs(state.speed) * 0.036 * handlingBoost
+        ? state.steerSmooth * Math.abs(state.speed) * 0.048 * handlingBoost
         : 0.0;
       lateralDot =
         state.speed * (-Math.sin(state.velocityHeading)) +
-        state.steerSmooth * state.speed * (state.isDrifting ? 0.038 : 0.045) * handlingBoost +
-        driftCarveControl;
+        state.steerSmooth * state.speed * (state.isDrifting ? 0.040 : 0.045) * handlingBoost +
+        driftCarveControl +
+        driftOutwardSlide;
     }
     // Apply & decay any elastic bumper-to-bumper lateral knockback impulse from AI rival collisions
     if (state.knockbackLateralVel) {
@@ -1769,6 +1820,23 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     } else if (state.isAirborne || (state.hopHeight || 0) > 0.00025) {
       lateralDot = state.speed * (-Math.sin(state.velocityHeading || 0.0));
       state.lateralVel = lateralDot;
+    }
+
+    // Stabilize player steering & preserve attacker momentum surge during the dramatic Knockdown slow-mo!
+    if ((state.knockdownStabilizeTimer || 0.0) > 0.0 && !isAiCruise) {
+      const centerReturnLat = THREE.MathUtils.clamp(-state.lateralOffset * 1.4, -0.016, 0.016);
+      lateralDot = lateralDot * 0.35 + centerReturnLat * 0.65;
+      state.headingYaw = THREE.MathUtils.lerp(
+        state.headingYaw,
+        0.0,
+        1.0 - Math.exp(-9.5 * clampedDt)
+      );
+      state.velocityHeading = state.headingYaw;
+    }
+    if ((state.takedownSurgeTimer || 0.0) > 0.0 && !isAiCruise && (state.wallWreckRealTimer || 0.0) <= 0.0) {
+      if ((state.takedownSpeedFloor || 0.0) > 0.0 && state.speed < state.takedownSpeedFloor) {
+        state.speed = state.takedownSpeedFloor;
+      }
     }
 
     // Critically-Damped Lateral Arc Tracking (zero fishtailing on drift exit!)
@@ -1803,11 +1871,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         ? frame.hasRailRight !== false
         : frame.hasRailLeft !== false;
     const postCurbStartLat = Math.max(0.0040, postRawSideLimit - curbInset);
-    const postRailLimitLat = Math.max(0.0055, postRawSideLimit - railInset);
+    const postRailLimitLat = Math.max(postCurbStartLat + 0.0032, postRawSideLimit - railInset);
 
     const absLat = Math.abs(state.lateralOffset);
     const signLatCurrent = postSignLat;
-    // Detect when outer rear tire(s) touch the 1.5m brown dirt/gravel shoulder outside the 18.0m asphalt
+    // Detect when outer rear tire(s) touch the 1.5m brown dirt/gravel shoulder outside the 22.0m asphalt
     const dirtStartLat = Math.max(0.0050, postRawSideLimit - 0.0030 - driftClearance * 0.5);
     const isTouchingDirtShoulder =
       hasDirtShoulderNow &&
@@ -1820,7 +1888,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       ? THREE.MathUtils.clamp((absLat - dirtStartLat) / 0.0042, 0.25, 1.0)
       : 0.0;
     state.angledIntoRail =
-      absLat >= postCurbStartLat + 0.0006 &&
+      absLat >= postRailLimitLat - 0.0008 &&
       ((signLatCurrent > 0 && state.headingYaw < -0.05) ||
         (signLatCurrent < 0 && state.headingYaw > 0.05));
     state.steeringAway =
@@ -1839,14 +1907,17 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     let isSlidingAlongRail = false;
 
     if (absLat >= postCurbStartLat && absLat < postRailLimitLat) {
-      // Stage 1 — Outer Curb / 1.5m Dirt Shoulder: tactile gravel vibration with negligible speed drag
-      state.curbRumble = inLandingGrace
-        ? 0.0
-        : THREE.MathUtils.clamp(
-            (absLat - postCurbStartLat) / Math.max(0.0005, postRailLimitLat - postCurbStartLat),
-            0.0,
-            1.0
-          );
+      // Stage 1 — Red-and-White Apex Kerb / Dirt Shoulder: tactile rumble + planted cornering grip, ZERO speed slash!
+      const kerbDepth = THREE.MathUtils.clamp(
+        (absLat - postCurbStartLat) / Math.max(0.0008, postRailLimitLat - postCurbStartLat),
+        0.0,
+        1.0
+      );
+      state.curbRumble = inLandingGrace ? 0.0 : 0.22 + kerbDepth * 0.56;
+      // Subtle planted apex grip: smoothly damp excessive outward slide without cutting forward speed
+      if (!inLandingGrace && !isAiCruise && (state.lateralVel || 0) * signLatCurrent > 0) {
+        state.lateralVel *= Math.exp(-3.4 * clampedDt);
+      }
     } else if (absLat >= postRailLimitLat) {
       const signLat = postSignLat;
       if (inLandingGrace) {
@@ -1862,11 +1933,59 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           1.0 - Math.exp(-16.0 * clampedDt)
         );
         state.velocityHeading = state.headingYaw;
+      } else if (!postSideHasRail || frame.isOpenSkyEdge) {
+        // 55% OPEN SKY DROP-OFF EDGE (No Guardrail!):
+        // Do NOT clamp the car at a barrier. If steering mistakes or overspeeding carry the car
+        // past the sheer 13.5m asphalt edge, plunge off the sky-deck into a blackout slow-motion WRECKED! fall!
+        if (isAiCruise) {
+          state.lateralOffset = signLat * (postCurbStartLat - 0.0004);
+          state.lateralVel = 0.0;
+        } else {
+          state.curbRumble = 0.82;
+          const sheerDropLimit = postRawSideLimit + 0.00045;
+          const canTriggerEdgePlunge =
+            !state.countdownLocked &&
+            !state.raceFinished &&
+            (state.wallWreckRealTimer || 0.0) <= 0.0 &&
+            (state.wallRespawnHoloTimer || 0.0) <= 0.0 &&
+            (state.chasmRecoveryTimer || 0.0) <= 0.0;
+
+          if (absLat >= sheerDropLimit && canTriggerEdgePlunge) {
+            const curSpeedKmh = Math.abs(state.speed) * 864.0;
+            state.isSkyEdgeFall = true;
+            state.wallWreckRealTimer = 0.95;
+            state.wallWreckTimer = 0.95;
+            state.wallRespawnHoloTimer = 0.0;
+            state.wallWreckSide = signLat || 1;
+            state.justTriggeredWallWreck = true;
+            state.shatteredGlassTimer = 0.95;
+            state.hitStopTimer = 0.045;
+            state.spinoutTimer = 0.95;
+            state.spinoutDir = signLat || 1;
+            state.hopVel = -0.024;
+            state.hopHeight = -0.0012;
+            state.isAirborne = true;
+            state.boostActive = 0.0;
+            state.shockwaveTimer = 0.0;
+            state.activeNitroTier = 0;
+            state.isDrifting = false;
+            state.driftAngle = 0.0;
+            state.lateralVel = signLat * 0.015;
+            state.knockbackLateralVel = 0.0;
+            state.speed = Math.max(0.032, state.speed * 0.42);
+            state.carImpactTimer = 0.65;
+            state.cameraShake = 0.82;
+            state.raceChasmFallCount = (state.raceChasmFallCount || 0) + 1;
+            state.raceGuardrailWreckCount = (state.raceGuardrailWreckCount || 0) + 1;
+            state.raceMaxWreckSpeedKmh = Math.max(
+              state.raceMaxWreckSpeedKmh || 0,
+              Math.round(curSpeedKmh)
+            );
+            setActionBanner('WRECKED!', '#f43f5e', 1.25);
+          }
+        }
       } else {
-        // Stage 2 — Symmetric Smooth Guardrail Tangent Slide (BOTH Left & Right):
-        // Clamps lateral position strictly inside barrier posts & kerbs, zeroes outward velocity,
-        // slides smoothly forward along the track tangent, and caps speed loss at <= 20%
-        // (strict >= 80% entry-speed floor, NEVER stalling to 9–34 KMH!).
+        // Stage 2 — Symmetric Smooth Guardrail Tangent Slide (45% Guarded Sectors ONLY):
         isSlidingAlongRail = true;
         state.curbRumble = 0.68;
         if (!state.onRampSurface) {
@@ -1880,20 +1999,37 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
             (signLat > 0 && turnRight < -0.05) || (signLat < 0 && turnRight > 0.05);
           const outwardAngle = Math.max(0.0, signLat > 0 ? -state.headingYaw : state.headingYaw);
           const curSpeedAbs = Math.abs(state.speed);
+          const curSpeedKmh = curSpeedAbs * 864.0;
 
-          // Record entry speed once per guardrail scrape so continuous contact applies real racing risk
+          // Compute true guardrail impact angle in degrees
+          const latApproachRad = Math.atan2(
+            Math.max(0.0, (state.lateralVel || 0.0) * signLat),
+            Math.max(0.025, curSpeedAbs)
+          );
+          const driftIntoRailRad =
+            state.isDrifting && (state.driftAngle || 0.0) * -signLat > 0
+              ? Math.abs(state.driftAngle || 0.0) * 0.35
+              : 0.0;
+          const outerTurnAttackRad =
+            signLat * (frame.geomCurvature || 0.0) < -0.10
+              ? Math.min(0.24, Math.abs(frame.geomCurvature || 0.0) * 0.16)
+              : 0.0;
+          const impactAngleRad =
+            Math.max(outwardAngle, latApproachRad) + driftIntoRailRad + outerTurnAttackRad;
+          const impactAngleDeg = THREE.MathUtils.radToDeg(impactAngleRad);
+
           if ((state.railScrapeGraceTimer || 0.0) <= 0.0 || (state.railScrapeEntrySpeed || 0.0) <= 0.0) {
             state.railScrapeEntrySpeed = Math.max(curSpeedAbs, 0.03);
           }
           state.railScrapeGraceTimer = 0.85;
-          const minAllowedScrapeSpeed = Math.max(0.042, state.railScrapeEntrySpeed * 0.42);
+          const minAllowedScrapeSpeed = Math.max(0.042, state.railScrapeEntrySpeed * 0.48);
 
           const genuineRailHit =
             postSideHasRail &&
             (outwardAngle > 0.04 || Math.abs(state.lateralVel || 0) > 0.0035 || state.isDrifting) &&
             curSpeedAbs > 0.025;
 
-          // Strictly clamp inside guardrail boundary & zero any outward/rebound lateral velocity (zero ping-pong!)
+          // Strictly clamp inside guardrail boundary & zero any outward/rebound lateral velocity
           state.lateralOffset = signLat * (postRailLimitLat - 0.00008);
           if ((state.lateralVel || 0) * signLat > 0) {
             state.lateralVel = 0.0;
@@ -1906,21 +2042,6 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
             state.railImpactActive = true;
             state.railHitCooldown = 0.38;
 
-            // Real racing wall-scrape risk: sharp speed drop (25%-50% depending on angle), heavy camera jolt, dense metallic sparks!
-            // Zero inward rebound velocity so high-speed wall hits still never ping-pong across the track.
-            const impactAngleNorm = THREE.MathUtils.clamp(outwardAngle / 0.44, 0.0, 1.0);
-            const speedRetention = THREE.MathUtils.lerp(0.75, 0.50, impactAngleNorm);
-            state.lateralVel = 0.0;
-            state.knockbackLateralVel = 0.0;
-            if (state.speed > 0) {
-              state.speed = Math.max(minAllowedScrapeSpeed, state.speed * speedRetention);
-            }
-            // Deflect heading cleanly parallel to the barrier tangent
-            state.headingYaw *= 0.10;
-            state.velocityHeading = state.headingYaw;
-            state.carImpactTimer = Math.max(state.carImpactTimer || 0.0, 0.32);
-            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.28 + impactAngleNorm * 0.34);
-
             _impactPos
               .copy(frame.position)
               .addScaledVector(frame.right, signLat * postRailLimitLat)
@@ -1930,27 +2051,102 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               .multiplyScalar(-signLat)
               .addScaledVector(frame.normal, 0.35)
               .normalize();
-            const hitSeverity = THREE.MathUtils.clamp(
-              (curSpeedAbs / 0.14) * THREE.MathUtils.clamp(0.55 + outwardAngle * 1.9, 0.55, 1.0),
-              0.45,
-              1.0
-            );
-            if (hitSeverity >= 0.55 && !state.countdownLocked && !state.raceFinished) {
+
+            // Strict High-Speed Guardrail Wreck Threshold ONLY (>= 168 KMH at >= 38 deg impact angle):
+            const isHardHighSpeedSlam =
+              !state.countdownLocked &&
+              !state.raceFinished &&
+              (state.wallWreckRealTimer || 0.0) <= 0.0 &&
+              (state.wallRespawnHoloTimer || 0.0) <= 0.0 &&
+              (state.chasmRecoveryTimer || 0.0) <= 0.0 &&
+              curSpeedKmh >= 168.0 &&
+              impactAngleDeg >= 38.0;
+
+            if (isHardHighSpeedSlam) {
+              state.isSkyEdgeFall = false;
+              state.wallWreckRealTimer = 0.95;
+              state.wallWreckTimer = 0.95;
+              state.wallRespawnHoloTimer = 0.0;
+              state.wallWreckSide = -signLat || 1;
+              state.justTriggeredWallWreck = true;
+              state.shatteredGlassTimer = 0.95;
+              state.hitStopTimer = 0.045;
+              state.spinoutTimer = 0.95;
+              state.spinoutDir = -signLat || 1;
+              // Grounded violent roll/spin hop (strictly <= 1.0m max bounce, NEVER floating nose-up!)
+              state.hopVel = 0.0145;
+              state.hopHeight = Math.max(state.hopHeight || 0.0, 0.0004);
+              state.isAirborne = true;
+              state.boostActive = 0.0;
+              state.shockwaveTimer = 0.0;
+              state.activeNitroTier = 0;
+              state.isDrifting = false;
+              state.driftAngle = 0.0;
+              state.lateralVel = -signLat * 0.0115;
+              state.knockbackLateralVel = 0.0;
+              state.speed = Math.max(0.032, state.speed * 0.34);
+              state.carImpactTimer = 0.65;
+              state.cameraShake = 0.78;
               state.raceHeavyWallImpacts = (state.raceHeavyWallImpacts || 0) + 1;
-            }
-            if (state.pendingImpactCount < state.pendingImpacts.length) {
-              const slot = state.pendingImpacts[state.pendingImpactCount++];
-              slot.pos.copy(_impactPos);
-              slot.normal.copy(_impactNormal);
-              slot.severity = hitSeverity;
-            }
-            if (onRailImpactCallback) {
-              onRailImpactCallback(hitSeverity, _impactPos, _impactNormal);
+              state.raceGuardrailWreckCount = (state.raceGuardrailWreckCount || 0) + 1;
+              state.raceMaxWreckSpeedKmh = Math.max(
+                state.raceMaxWreckSpeedKmh || 0,
+                Math.round(curSpeedKmh)
+              );
+              setActionBanner('WRECKED!', '#f43f5e', 1.25);
+
+              if (state.pendingImpactCount < state.pendingImpacts.length) {
+                const slot = state.pendingImpacts[state.pendingImpactCount++];
+                slot.pos.copy(_impactPos);
+                slot.normal.copy(_impactNormal);
+                slot.severity = 1.0;
+              }
+              if (onRailImpactCallback) {
+                onRailImpactCallback(1.0, _impactPos, _impactNormal);
+              }
+            } else {
+              // Shallow Scrape (< 38 deg / non-slam wall impact):
+              const impactAngleNorm = THREE.MathUtils.clamp(impactAngleDeg / 38.0, 0.0, 1.0);
+              const speedRetention =
+                impactAngleDeg < 20.0
+                  ? THREE.MathUtils.lerp(0.96, 0.90, impactAngleDeg / 20.0)
+                  : impactAngleDeg < 30.0
+                    ? THREE.MathUtils.lerp(0.90, 0.80, (impactAngleDeg - 20.0) / 10.0)
+                    : THREE.MathUtils.lerp(0.80, 0.64, (impactAngleDeg - 30.0) / 8.0);
+              state.lateralVel = 0.0;
+              state.knockbackLateralVel = 0.0;
+              if (state.speed > 0) {
+                state.speed = Math.max(minAllowedScrapeSpeed, state.speed * speedRetention);
+              }
+              state.headingYaw *= 0.12;
+              state.velocityHeading = state.headingYaw;
+              state.carImpactTimer = Math.max(state.carImpactTimer || 0.0, 0.28);
+              state.cameraShake = Math.max(
+                state.cameraShake || 0.0,
+                0.24 + impactAngleNorm * 0.30
+              );
+
+              const hitSeverity = THREE.MathUtils.clamp(
+                (curSpeedAbs / 0.14) * THREE.MathUtils.clamp(0.50 + impactAngleNorm * 0.50, 0.50, 0.95),
+                0.42,
+                0.95
+              );
+              if (hitSeverity >= 0.60 && !state.countdownLocked && !state.raceFinished) {
+                state.raceHeavyWallImpacts = (state.raceHeavyWallImpacts || 0) + 1;
+              }
+              if (state.pendingImpactCount < state.pendingImpacts.length) {
+                const slot = state.pendingImpacts[state.pendingImpactCount++];
+                slot.pos.copy(_impactPos);
+                slot.normal.copy(_impactNormal);
+                slot.severity = hitSeverity;
+              }
+              if (onRailImpactCallback) {
+                onRailImpactCallback(hitSeverity, _impactPos, _impactNormal);
+              }
             }
           }
 
-          if (steeringAway) {
-            // Player actively steers back onto the asphalt -> release rail contact cleanly
+          if (steeringAway && (state.wallWreckTimer || 0.0) <= 0.55) {
             state.railImpactActive = false;
             state.wallStuckTimer = 0.0;
             state.wallScrapeSparkTimer = 0.0;
@@ -1962,11 +2158,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               );
               state.velocityHeading = state.headingYaw;
             }
-            state.lateralVel = Math.abs(state.lateralVel || 0) > 0.002 ? state.lateralVel * 0.35 : (state.lateralVel || 0);
+            state.lateralVel =
+              Math.abs(state.lateralVel || 0) > 0.002 ? state.lateralVel * 0.35 : state.lateralVel || 0;
           } else {
-            // Heavy metallic barrier grind: meaningful speed bleed, tactile rattle shake, and continuous spark spray!
-            if (state.speed > minAllowedScrapeSpeed) {
-              const heavyScrapeDecel = 0.165 * clampedDt;
+            if (state.speed > minAllowedScrapeSpeed && (state.wallWreckTimer || 0.0) <= 0.0) {
+              const heavyScrapeDecel = 0.135 * clampedDt;
               state.speed = Math.max(minAllowedScrapeSpeed, state.speed - heavyScrapeDecel);
             }
             if (postSideHasRail && curSpeedAbs > 0.03) {
@@ -1974,7 +2170,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               state.cameraShake = Math.max(state.cameraShake || 0.0, 0.12);
               state.wallScrapeSparkTimer = (state.wallScrapeSparkTimer || 0.0) - clampedDt;
               if (state.wallScrapeSparkTimer <= 0.0) {
-                state.wallScrapeSparkTimer = 0.055;
+                state.wallScrapeSparkTimer = 0.052;
                 _impactPos
                   .copy(frame.position)
                   .addScaledVector(frame.right, signLat * postRailLimitLat)
@@ -2009,14 +2205,16 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.wallStuckTimer = 0.0;
     }
 
-    // Hard final safety clamp so the car never climbs kerbs or clips outside guardrail posts
-    const hardLeftLimit = Math.max(0.0055, (frame.leftWidth || halfW) - railInset);
-    const hardRightLimit = Math.max(0.0055, (frame.rightWidth || halfW) - railInset);
-    state.lateralOffset = THREE.MathUtils.clamp(
-      state.lateralOffset,
-      -(hardLeftLimit - 0.0003),
-      hardRightLimit - 0.0003
-    );
+    // Hard final safety clamp ONLY on guarded sectors (never clamp on open sky drop-off edges!)
+    if (postSideHasRail && !frame.isOpenSkyEdge && !state.isSkyEdgeFall) {
+      const hardLeftLimit = Math.max(0.0055, (frame.leftWidth || halfW) - railInset);
+      const hardRightLimit = Math.max(0.0055, (frame.rightWidth || halfW) - railInset);
+      state.lateralOffset = THREE.MathUtils.clamp(
+        state.lateralOffset,
+        -(hardLeftLimit - 0.0003),
+        hardRightLimit - 0.0003
+      );
+    }
 
     // Advance arc-length s along periodic loop projected by cos(velocityHeading) and inside-apex racing line factor
     const prevS = state.s;
@@ -2066,23 +2264,23 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.totalDistanceTraveled = (state.totalDistanceTraveled ?? 0.0) + ds;
       }
 
-      // Reliable finish-line crossing detection:
-      // Checks forward arc-crossing across startFinishArc once the car has passed sequential checkpoints
-      // and driven at least 65% of a lap OR if net lap distance traveled reaches 100% of totalLength.
+      // Exact Finish-Line Crossing Detection:
+      // Only triggers when the car physically crosses startFinishArc forward on this frame
+      // (zero premature distance-threshold trigger while the car is still far from the gantry!).
       if (state.speed > 0 && state.currentLapTime > 3.0) {
         const distBefore =
           ((startFinishArc - prevS) % totalLength + totalLength) % totalLength;
         const minCheckpointsRequired =
-          trackCheckpoints.length > 0 ? Math.max(1, Math.floor(trackCheckpoints.length * 0.5)) : 0;
+          trackCheckpoints.length > 0 ? Math.max(1, Math.floor(trackCheckpoints.length * 0.6)) : 0;
         const checkpointsOk = (state.checkpointsPassedCount || 0) >= minCheckpointsRequired;
         const crossedFinishLine =
+          ds > 0 &&
           distBefore > 0 &&
-          distBefore <= Math.max(ds * 2.5, 0.045) &&
-          state.lapDistanceTraveled >= totalLength * 0.65 &&
+          distBefore <= ds + 0.0006 &&
+          state.lapDistanceTraveled >= totalLength * 0.72 &&
           checkpointsOk;
-        const completedFullLoopDistance = state.lapDistanceTraveled >= totalLength * 0.995;
 
-        if (crossedFinishLine || completedFullLoopDistance) {
+        if (crossedFinishLine) {
           state.lapDistanceTraveled = 0.0;
           state.checkpointsPassedCount = 1;
           state.nextCheckpointIdx = trackCheckpoints.length > 1 ? 1 : 0;
@@ -2093,7 +2291,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.lapTimes.push(state.lastLapTime);
           state.currentLapTime = 0.0;
 
-          if (state.lapCount < 3) {
+          const targetTotalLaps = Math.max(1, state.totalLaps || 3);
+          if (state.lapCount < targetTotalLaps) {
             const completedLap = state.lapCount;
             state.lapCount += 1;
             if (onLapCompleteCallback) {
@@ -2106,7 +2305,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               );
             }
           } else {
-            // 3 Laps Completed (~45-70s full match) -> Trigger Cinematic Victory Finish Roll-Out!
+            // Target Laps Completed (3 for standard races, 2 for 1v1 Showdown Duels) -> Trigger Cinematic Finish!
             state.finishTotalTime = state.totalRaceTime;
             state.raceFinished = true;
             state.raceClockActive = false;
@@ -2123,7 +2322,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
               onLapCompleteCallback(
                 state.lastLapTime,
                 state.bestLapTime,
-                3,
+                targetTotalLaps,
                 state.finishTotalTime,
                 true
               );
@@ -2140,106 +2339,387 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       }
     }
 
-    // Vertical hop suspension, Mega-Air ballistic trajectory (9m-14m height, 1.5s-2.0s hang-time) & 360° Mid-Air Stunts
+    // Vertical hop suspension, Split-Road Gap Catch-Ramp / Chasm Recovery & Step 2B Rollercoaster Hops / Dam Compression
     const wasAirborne = Boolean(state.isAirborne);
     if ((state.landingCompression || 0.0) > 0.0) {
       // Exact 0.15s crisp touchdown suspension compression squash cycle
       state.landingCompression = Math.max(0.0, state.landingCompression - clampedDt * 6.67);
     }
+    if ((state.coasterHopCooldown || 0.0) > 0.0) {
+      state.coasterHopCooldown = Math.max(0.0, state.coasterHopCooldown - clampedDt);
+    }
+    if ((state.damCompressionCooldown || 0.0) > 0.0) {
+      state.damCompressionCooldown = Math.max(0.0, state.damCompressionCooldown - clampedDt);
+    }
 
-    if (state.hopHeight > 0 || state.hopVel !== 0) {
-      const isAirNitro =
-        !state.onRampSurface &&
-        ((state.boostActive || 0) > 0 || (state.shockwaveTimer || 0) > 0);
-      const gravity = isAirNitro
-        ? (state.shockwaveTimer || 0) > 0
-          ? 0.074
-          : 0.080
-        : 0.092;
-      state.hopHeight = Math.min(0.060, state.hopHeight + state.hopVel * clampedDt);
-      state.hopVel -= gravity * clampedDt;
-      if (state.onRampSurface && state.hopHeight < (state.rampSurfaceHeight || 0)) {
-        state.hopHeight = state.rampSurfaceHeight || 0;
+    // Track 7 (Steep Dam Spillway Plunge): Sharp compression G-out pull-out at the base of the -15m plunge
+    if (
+      frame.isDamCompressionBasin &&
+      !state.isAirborne &&
+      !state.countdownLocked &&
+      !state.raceFinished &&
+      (state.damCompressionCooldown || 0.0) <= 0.0 &&
+      state.speed > manualMaxSpeed * 0.72
+    ) {
+      state.damCompressionCooldown = 1.6;
+      state.landingCompression = Math.max(state.landingCompression || 0.0, 0.85);
+      state.cameraShake = Math.max(state.cameraShake || 0.0, 0.18);
+      state.cornerExitSurgeTimer = Math.max(state.cornerExitSurgeTimer || 0.0, 0.55);
+      setActionBanner('SPILLWAY COMPRESSION G-OUT!', '#ff9e00', 1.45);
+    }
+
+    // Track 9 (Triple-Wave Rollercoaster Humped Straight): Light airtime hops when cresting the 3 waves with Blue Nitro!
+    if (
+      frame.isRollercoasterCrest &&
+      !state.isAirborne &&
+      !state.onRampSurface &&
+      !state.countdownLocked &&
+      !state.raceFinished &&
+      (state.coasterHopCooldown || 0.0) <= 0.0 &&
+      state.speed >= manualMaxSpeed * 0.85
+    ) {
+      state.coasterHopCooldown = 0.42;
+      const isNitroCrest = (state.boostActive || 0.0) > 0.02 || (state.shockwaveTimer || 0.0) > 0.02;
+      if (isNitroCrest) {
+        const tierIdx = Math.min(4, Math.max(1, state.activeNitroTier || 2));
+        // Crisp light airtime hop (~2.0m–2.8m peak height) when hit with Blue Nitro!
+        state.hopVel = 0.034 + tierIdx * 0.0024;
+        state.hopHeight = Math.max(state.hopHeight || 0.0, 0.00055);
+        state.isAirborne = true;
+        state.driftScore = Math.round((state.driftScore || 0) + 180);
+        const waveNum = frame.coasterWaveIndex || 1;
+        setActionBanner(`WAVE ${waveNum}/3 NITRO CREST HOP! +180`, '#38bdf8', 1.25);
+      } else if (state.speed >= manualMaxSpeed * 0.94) {
+        // Gentle suspension unweighting hop when cresting at full base speed without Nitro
+        state.hopVel = 0.019;
+        state.hopHeight = Math.max(state.hopHeight || 0.0, 0.00045);
+        state.isAirborne = true;
       }
-      state.isAirborne = !state.onRampSurface && state.hopHeight > 0.00035;
-      if (state.isAirborne) {
-        state.maxAirborneHeight = Math.max(state.maxAirborneHeight || 0.0, state.hopHeight);
+    }
+
+    // 2-Phase High-Speed Guardrail Wreck OR Open Sky-Edge Plunge Wreck:
+    // Phase 1 (0.95s real-time during 0.22x slow-mo): Grounded violent tumble/spin (<= 1.0m bounce) OR sky-edge plunge
+    // Phase 2 (1.1s real-time at 1.0x speed): Clean center-road auto-respawn with visible flashing cyan hologram!
+    if ((state.wallWreckRealTimer || 0.0) > 0.0) {
+      state.wallWreckTimer = state.wallWreckRealTimer;
+      state.speed *= Math.exp(-3.6 * clampedDt);
+      if (state.isSkyEdgeFall) {
+        // Plunging off the open sky-elevated road edge into the abyss during the 0.95s slow-mo!
+        state.hopHeight = Math.max(-0.022, (state.hopHeight || 0.0) - 0.032 * clampedDt);
+        state.rampRoll = (state.wallWreckSide || 1) * 0.38;
+        state.rampPitch = 0.22;
+      } else if ((state.hopHeight || 0.0) > 0.003388) {
+        // Grounded wreck bounce strictly <= 1.0m (0.003388 world units)
+        state.hopHeight = 0.003388;
+        if (state.hopVel > 0.0) state.hopVel = 0.0;
       }
-
-      // Compute exact remaining flight time before touchdown (hopHeight === 0)
-      const timeToLanding =
-        !state.onRampSurface && state.hopHeight > 0
-          ? (state.hopVel +
-              Math.sqrt(Math.max(0.0, state.hopVel * state.hopVel + 2.0 * gravity * state.hopHeight))) /
-            gravity
-          : 0.0;
-      const inFinalLevelingWindow = !state.onRampSurface && timeToLanding <= 0.15;
-
-      // Smoothly pitch chassis nose upward during ascent and guarantee 0° pitch during the final 0.15s before touchdown
-      if (inFinalLevelingWindow) {
-        const levelAlpha = Math.max(
-          1.0 - THREE.MathUtils.clamp(timeToLanding / 0.15, 0.0, 1.0),
-          1.0 - Math.exp(-28.0 * clampedDt)
+      state.wallScrapeSparkTimer = (state.wallScrapeSparkTimer || 0.0) - clampedDt;
+      if (state.wallScrapeSparkTimer <= 0.0 && state.pendingImpactCount < state.pendingImpacts.length) {
+        state.wallScrapeSparkTimer = 0.045;
+        const slot = state.pendingImpacts[state.pendingImpactCount++];
+        slot.pos.copy(frame.position).addScaledVector(frame.right, state.lateralOffset);
+        slot.normal.copy(frame.normal);
+        slot.severity = 0.92;
+      }
+    } else if ((state.wallRespawnHoloTimer || 0.0) > 0.0) {
+      state.isSkyEdgeFall = false;
+      state.wallWreckTimer = 0.0;
+      state.spinoutTimer = 0.0;
+      state.hopHeight = 0.0;
+      state.hopVel = 0.0;
+      state.rampPitch = 0.0;
+      state.rampRoll = 0.0;
+      state.isAirborne = false;
+      // Smoothly center on the 13.5m asphalt road during the initial 0.32s of the 1.1s holographic recovery, then hand back full control!
+      const recBlend = state.wallRespawnHoloTimer > 0.78 ? 1.0 - Math.exp(-16.0 * clampedDt) : 0.0;
+      if (recBlend > 0.0) {
+        state.lateralOffset = THREE.MathUtils.lerp(state.lateralOffset, 0.0, recBlend);
+        state.lateralVel = 0.0;
+        state.headingYaw = THREE.MathUtils.lerp(state.headingYaw, 0.0, recBlend);
+        state.velocityHeading = state.headingYaw;
+        state.driftAngle = 0.0;
+        state.isDrifting = false;
+      }
+      const recoveryTargetSpeed = 0.132 * (state.topSpeedMultiplier || 1.0);
+      if (state.speed < recoveryTargetSpeed) {
+        state.speed = THREE.MathUtils.lerp(
+          state.speed,
+          recoveryTargetSpeed,
+          1.0 - Math.exp(-11.0 * clampedDt)
         );
-        state.rampPitch = THREE.MathUtils.lerp(state.rampPitch || 0.0, 0.0, levelAlpha);
-        state.rampRoll = THREE.MathUtils.lerp(state.rampRoll || 0.0, 0.0, levelAlpha);
-        state.suspRoll = THREE.MathUtils.lerp(state.suspRoll || 0.0, 0.0, levelAlpha);
-        state.suspRollVel = 0.0;
-      } else {
-        const targetAirPitch = state.onRampSurface
-          ? -0.15
-          : state.hopVel >= 0
-            ? THREE.MathUtils.clamp(-state.hopVel * 3.2, -0.18, -0.02)
-            : state.hopHeight < 0.0012
-              ? 0.0
-              : THREE.MathUtils.clamp(-state.hopVel * 1.6, 0.0, 0.06);
-        state.rampPitch = THREE.MathUtils.lerp(
-          state.rampPitch || 0.0,
-          targetAirPitch,
-          1.0 - Math.exp(-15.0 * clampedDt)
-        );
       }
+      state.postLandingGraceTimer = Math.max(state.postLandingGraceTimer || 0.0, 0.35);
+    } else {
+      state.isSkyEdgeFall = false;
+      state.wallWreckTimer = 0.0;
+    }
 
-      if (state.stuntType) {
-        // Dynamically size the 360° rotation window so it finishes strictly 0.15s before landing touchdown
-        state.stuntElapsed = (state.stuntElapsed || 0.0) + clampedDt;
-        const totalFlightTime = state.stuntElapsed + timeToLanding;
-        const activeSpinWindow = Math.max(0.32, totalFlightTime - 0.15);
-        const p = THREE.MathUtils.clamp(state.stuntElapsed / activeSpinWindow, 0.0, 1.0);
-        state.stuntProgress = p;
-        const dir = state.stuntDir || 1;
+    // Fast 0.85s Holographic Track-Recovery Respawn after falling into a Split-Road Chasm
+    if ((state.chasmRecoveryTimer || 0.0) > 0.0) {
+      state.chasmRecoveryTimer = Math.max(0.0, state.chasmRecoveryTimer - clampedDt);
+      const recFrac = 1.0 - state.chasmRecoveryTimer / 0.85;
+      state.hopHeight = THREE.MathUtils.lerp(0.0032, 0.0, Math.min(1.0, recFrac * 1.4));
+      state.hopVel = 0.0;
+      state.isAirborne = false;
+      state.onCatchRamp = false;
+      state.lateralOffset = THREE.MathUtils.lerp(state.lateralOffset, 0.0, 1.0 - Math.exp(-14.0 * clampedDt));
+      state.lateralVel = 0.0;
+      state.headingYaw = 0.0;
+      state.velocityHeading = 0.0;
+      state.driftAngle = 0.0;
+      state.isDrifting = false;
+      state.boostActive = 0.0;
+      state.shockwaveTimer = 0.0;
+      state.rampPitch = 0.0;
+      state.rampRoll = 0.0;
+      state.speed = THREE.MathUtils.lerp(state.speed, 0.122, 1.0 - Math.exp(-8.0 * clampedDt));
+      if (state.chasmRecoveryTimer <= 0.0) {
+        state.hopHeight = 0.0;
+        state.postLandingGraceTimer = 0.5;
+      }
+    } else {
+      // Evaluate Split-Road Gap floor height (open chasm front vs lower rough Emergency Catch-Ramp vs Side-Catwalk)
+      let floorHeight = 0.0;
+      let overOpenChasm = false;
+      let overCatchRamp = false;
+      let dFromGapStart = 0.0;
 
-        if (p >= 0.998 || inFinalLevelingWindow) {
-          // Final 0.15s before landing: lock roll and spin to 0° flush with the road spline normal
-          state.stuntRollAngle = 0.0;
-          state.stuntSpinAngle = 0.0;
-          state.rampRoll = 0.0;
-        } else {
-          // Smooth C1 cubic Hermite easing across the 360° maneuver
-          const eased = p * p * (3.0 - 2.0 * p);
-          if (state.stuntType === 'barrel') {
-            const initRoll = state.stuntInitialRoll || dir * 0.488692;
-            const fullTurn = dir * Math.PI * 2.0;
-            state.stuntRollAngle = initRoll + (fullTurn - initRoll) * eased;
-            state.stuntSpinAngle = 0.0;
-            state.rampRoll = 0.0;
-          } else if (state.stuntType === 'flatspin') {
-            state.stuntSpinAngle = dir * eased * Math.PI * 2.0;
-            state.stuntRollAngle = 0.0;
-            state.rampRoll = 0.0;
+      if (splitGapConfig && !state.countdownLocked && !state.raceFinished && !state.autopilot) {
+        dFromGapStart =
+          ((state.s - splitGapConfig.gapStartS + totalLength * 0.5) % totalLength) -
+          totalLength * 0.5;
+        const inGapSpan =
+          dFromGapStart > 0.0022 && dFromGapStart < splitGapConfig.gapLengthWu - 0.0008;
+        const onSideCatwalk =
+          Math.abs(state.lateralOffset - splitGapConfig.catwalkLatOffset) <=
+            splitGapConfig.catwalkHalfW + 0.0014 && (state.hopHeight || 0.0) <= 0.0022;
+
+        if (inGapSpan && !onSideCatwalk && !state.onRampSurface) {
+          const catchStartWu = splitGapConfig.catchRampStartOffsetM * WORLD_UNITS_PER_METER;
+          if (dFromGapStart >= catchStartWu) {
+            const catchSpanWu = Math.max(
+              0.01,
+              splitGapConfig.gapLengthWu - catchStartWu + 2.5 * WORLD_UNITS_PER_METER
+            );
+            const catchT = THREE.MathUtils.clamp((dFromGapStart - catchStartWu) / catchSpanWu, 0.0, 1.0);
+            floorHeight = evalSplitGapCatchRampHeight(catchT);
+            overCatchRamp = true;
+          } else {
+            floorHeight = -0.026;
+            overOpenChasm = true;
           }
         }
       }
 
-      if (state.hopHeight <= 0) {
-        const completedStunt = state.stuntType || state.pendingStuntRewardType || null;
-        const hadStunt = Boolean(completedStunt) || (state.maxAirborneHeight || 0.0) > 0.0045;
-        state.completedStuntType = completedStunt || (hadStunt ? 'flatspin' : null);
-        state.pendingStuntRewardType = null;
-        state.hopHeight = 0;
-        state.hopVel = 0;
-        state.rampPitch = 0.0;
-        state.rampRoll = 0.0;
+      const needsVerticalSim =
+        state.hopHeight > floorHeight + 0.00005 ||
+        state.hopHeight < floorHeight - 0.00005 ||
+        state.hopVel !== 0 ||
+        overOpenChasm ||
+        overCatchRamp;
+
+      if (needsVerticalSim && !state.onRampSurface) {
+        // Crisp, grounded stunt-ramp gravity (4.5m-6.0m peak height & 42m-58m jump distance)
+        const gravity = 0.148;
+        state.hopHeight = Math.min(0.021, state.hopHeight + state.hopVel * clampedDt);
+        state.hopVel -= gravity * clampedDt;
+        state.isAirborne = state.hopHeight > floorHeight + 0.00045;
+        if (state.isAirborne) {
+          state.maxAirborneHeight = Math.max(state.maxAirborneHeight || 0.0, state.hopHeight);
+        }
+
+        // Open Chasm Fall Detection -> Fast 0.85s Holographic Track-Recovery Respawn onto Main Landing Deck!
+        if (overOpenChasm && state.hopHeight < -0.0092) {
+          state.chasmRecoveryTimer = 0.85;
+          state.justStartedChasmRecovery = true;
+          state.raceChasmFallCount = (state.raceChasmFallCount || 0) + 1;
+          state.splitGapJumpActive = false;
+          state.onCatchRamp = false;
+          state.s = (splitGapConfig.gapEndS + 10.0 * WORLD_UNITS_PER_METER) % totalLength;
+          state.lateralOffset = 0.0;
+          state.lateralVel = 0.0;
+          state.headingYaw = 0.0;
+          state.velocityHeading = 0.0;
+          state.driftAngle = 0.0;
+          state.isDrifting = false;
+          state.hopHeight = 0.0032;
+          state.hopVel = 0.0;
+          state.isAirborne = false;
+          state.boostActive = 0.0;
+          state.shockwaveTimer = 0.0;
+          state.speed = 0.120; // ~104 KMH rolling recovery onto the Main Landing Deck
+          state.cameraShake = 0.42;
+        } else {
+          // Compute remaining flight time before touchdown against current floorHeight
+          const heightAboveFloor = Math.max(0.0, state.hopHeight - floorHeight);
+          const timeToLanding =
+            heightAboveFloor > 0
+              ? (state.hopVel +
+                  Math.sqrt(Math.max(0.0, state.hopVel * state.hopVel + 2.0 * gravity * heightAboveFloor))) /
+                gravity
+              : 0.0;
+          const inFinalLevelingWindow = timeToLanding <= 0.15;
+
+          if (inFinalLevelingWindow) {
+            const levelAlpha = Math.max(
+              1.0 - THREE.MathUtils.clamp(timeToLanding / 0.15, 0.0, 1.0),
+              1.0 - Math.exp(-28.0 * clampedDt)
+            );
+            state.rampPitch = THREE.MathUtils.lerp(state.rampPitch || 0.0, 0.0, levelAlpha);
+            state.rampRoll = THREE.MathUtils.lerp(state.rampRoll || 0.0, 0.0, levelAlpha);
+            state.suspRoll = THREE.MathUtils.lerp(state.suspRoll || 0.0, 0.0, levelAlpha);
+            state.suspRollVel = 0.0;
+          } else {
+            const targetAirPitch =
+              state.hopVel >= 0
+                ? THREE.MathUtils.clamp(-state.hopVel * 3.2, -0.18, -0.02)
+                : heightAboveFloor < 0.0012
+                  ? 0.0
+                  : THREE.MathUtils.clamp(-state.hopVel * 1.6, 0.0, 0.06);
+            state.rampPitch = THREE.MathUtils.lerp(
+              state.rampPitch || 0.0,
+              targetAirPitch,
+              1.0 - Math.exp(-15.0 * clampedDt)
+            );
+          }
+
+          if (state.stuntType) {
+            state.stuntElapsed = (state.stuntElapsed || 0.0) + clampedDt;
+            const totalFlightTime = state.stuntElapsed + timeToLanding;
+            const activeSpinWindow = Math.max(0.32, totalFlightTime - 0.15);
+            const p = THREE.MathUtils.clamp(state.stuntElapsed / activeSpinWindow, 0.0, 1.0);
+            state.stuntProgress = p;
+            const dir = state.stuntDir || 1;
+
+            if (p >= 0.998 || inFinalLevelingWindow) {
+              state.stuntRollAngle = 0.0;
+              state.stuntSpinAngle = 0.0;
+              state.rampRoll = 0.0;
+            } else {
+              const eased = p * p * (3.0 - 2.0 * p);
+              if (state.stuntType === 'barrel') {
+                const initRoll = state.stuntInitialRoll || dir * 0.488692;
+                const fullTurn = dir * Math.PI * 2.0;
+                state.stuntRollAngle = initRoll + (fullTurn - initRoll) * eased;
+                state.stuntSpinAngle = 0.0;
+                state.rampRoll = 0.0;
+              } else if (state.stuntType === 'flatspin') {
+                state.stuntSpinAngle = dir * eased * Math.PI * 2.0;
+                state.stuntRollAngle = 0.0;
+                state.rampRoll = 0.0;
+              }
+            }
+          }
+
+          if (state.hopHeight <= floorHeight) {
+            if (overCatchRamp) {
+              // SHORT LANDING ONTO LOWER ROUGH EMERGENCY CATCH-RAMP (~95 KMH penalty + heavy suspension thud!)
+              const firstCatchImpact = !state.onCatchRamp;
+              state.onCatchRamp = true;
+              state.hopHeight = floorHeight;
+              state.hopVel = 0.0;
+              state.isAirborne = false;
+              state.rampPitch = -0.11;
+              state.rampRoll = 0.0;
+              state.curbRumble = Math.max(state.curbRumble || 0.0, 0.85);
+              state.stuntType = null;
+              state.pendingStuntRewardType = null;
+              state.splitGapJumpActive = false;
+
+              // Steep speed penalty down to ~95 KMH (0.110 WU/s) on the rough Catch-Ramp
+              const catchCapSpeed = 95.0 / 864.0;
+              if (firstCatchImpact) {
+                state.justHitCatchRamp = true;
+                state.raceDryCatchRampCount = (state.raceDryCatchRampCount || 0) + 1;
+                if (!state.splitGapJumpUsedNitro) {
+                  state.raceDryZeroNitroCatchRamps = (state.raceDryZeroNitroCatchRamps || 0) + 1;
+                }
+                state.speed = Math.min(state.speed, catchCapSpeed);
+                state.boostActive = 0.0;
+                state.shockwaveTimer = 0.0;
+                state.landingCompression = 1.0;
+                state.carImpactTimer = Math.max(state.carImpactTimer || 0.0, 0.36);
+                state.cameraShake = Math.max(state.cameraShake || 0.0, 0.48);
+                _impactPos
+                  .copy(frame.position)
+                  .addScaledVector(frame.right, state.lateralOffset)
+                  .addScaledVector(frame.normal, floorHeight + 0.0012);
+                _impactNormal.copy(frame.normal);
+                if (state.pendingImpactCount < state.pendingImpacts.length) {
+                  const slot = state.pendingImpacts[state.pendingImpactCount++];
+                  slot.pos.copy(_impactPos);
+                  slot.normal.copy(_impactNormal);
+                  slot.severity = 0.96;
+                }
+              } else {
+                state.speed = Math.min(state.speed, catchCapSpeed * 1.06);
+              }
+            } else {
+              // Normal road / Main Landing Deck touchdown
+              const clearedSplitGapNow =
+                Boolean(state.splitGapJumpActive) &&
+                Boolean(splitGapConfig) &&
+                dFromGapStart >= splitGapConfig.gapLengthWu - 0.002;
+              const completedStunt = state.stuntType || state.pendingStuntRewardType || null;
+              const hadStunt = Boolean(completedStunt) || (state.maxAirborneHeight || 0.0) > 0.0045;
+              state.completedStuntType = clearedSplitGapNow
+                ? 'split_gap'
+                : completedStunt || (hadStunt ? 'flatspin' : null);
+              state.pendingStuntRewardType = null;
+              state.splitGapJumpActive = false;
+              state.onCatchRamp = false;
+              state.hopHeight = 0;
+              state.hopVel = 0;
+              state.rampPitch = 0.0;
+              state.rampRoll = 0.0;
+              state.isAirborne = false;
+              state.stuntType = null;
+              state.stuntProgress = 0.0;
+              state.stuntElapsed = 0.0;
+              state.stuntInitialRoll = 0.0;
+              state.stuntRollAngle = 0.0;
+              state.stuntSpinAngle = 0.0;
+              state.suspRoll = 0.0;
+              state.suspRollVel = 0.0;
+              if (wasAirborne) {
+                state.postLandingGraceTimer = 0.55;
+                state.landingCompression = 1.0;
+                state.carImpactTimer = Math.max(state.carImpactTimer || 0.0, 0.28);
+                state.justLanded = true;
+                state.justLandedStunt = hadStunt;
+                if (clearedSplitGapNow) {
+                  state.justClearedSplitGap = true;
+                }
+                state.maxAirborneHeight = 0.0;
+                _impactPos
+                  .copy(frame.position)
+                  .addScaledVector(frame.right, state.lateralOffset)
+                  .addScaledVector(frame.normal, 0.0012);
+                _impactNormal.copy(frame.normal);
+                if (state.pendingImpactCount < state.pendingImpacts.length) {
+                  const slot = state.pendingImpacts[state.pendingImpactCount++];
+                  slot.pos.copy(_impactPos);
+                  slot.normal.copy(_impactNormal);
+                  slot.severity = hadStunt || clearedSplitGapNow ? 0.98 : 0.82;
+                }
+              }
+            }
+          }
+        }
+      } else if (state.onRampSurface) {
+        state.hopHeight = state.rampSurfaceHeight || 0;
+        state.isAirborne = false;
+        state.onCatchRamp = false;
+        state.stuntRollAngle = state.rampRoll || 0.0;
+        state.stuntSpinAngle = 0.0;
+        state.rampPitch = THREE.MathUtils.lerp(
+          state.rampPitch || 0.0,
+          -0.18,
+          1.0 - Math.exp(-16.0 * clampedDt)
+        );
+      } else {
+        state.onCatchRamp = false;
+        state.hopHeight = 0.0;
         state.isAirborne = false;
         state.stuntType = null;
         state.stuntProgress = 0.0;
@@ -2247,57 +2727,17 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.stuntInitialRoll = 0.0;
         state.stuntRollAngle = 0.0;
         state.stuntSpinAngle = 0.0;
-        state.suspRoll = 0.0;
-        state.suspRollVel = 0.0;
-        if (wasAirborne) {
-          // Trigger Landing Juice: 0.55s post-landing wall grace window + suspension compression bounce + tire dust/spark burst!
-          state.postLandingGraceTimer = 0.55;
-          state.landingCompression = 1.0;
-          state.carImpactTimer = Math.max(state.carImpactTimer || 0.0, 0.28);
-          state.justLanded = true;
-          state.justLandedStunt = hadStunt;
-          state.maxAirborneHeight = 0.0;
-          _impactPos
-            .copy(frame.position)
-            .addScaledVector(frame.right, state.lateralOffset)
-            .addScaledVector(frame.normal, 0.0012);
-          _impactNormal.copy(frame.normal);
-          if (state.pendingImpactCount < state.pendingImpacts.length) {
-            const slot = state.pendingImpacts[state.pendingImpactCount++];
-            slot.pos.copy(_impactPos);
-            slot.normal.copy(_impactNormal);
-            slot.severity = hadStunt ? 0.98 : 0.82;
-          }
-        }
+        state.rampRoll = THREE.MathUtils.lerp(
+          state.rampRoll || 0.0,
+          0.0,
+          1.0 - Math.exp(-18.0 * clampedDt)
+        );
+        state.rampPitch = THREE.MathUtils.lerp(
+          state.rampPitch || 0.0,
+          0.0,
+          1.0 - Math.exp(-14.0 * clampedDt)
+        );
       }
-    } else if (state.onRampSurface) {
-      state.hopHeight = state.rampSurfaceHeight || 0;
-      state.isAirborne = false;
-      state.stuntRollAngle = state.rampRoll || 0.0;
-      state.stuntSpinAngle = 0.0;
-      state.rampPitch = THREE.MathUtils.lerp(
-        state.rampPitch || 0.0,
-        -0.18,
-        1.0 - Math.exp(-16.0 * clampedDt)
-      );
-    } else {
-      state.isAirborne = false;
-      state.stuntType = null;
-      state.stuntProgress = 0.0;
-      state.stuntElapsed = 0.0;
-      state.stuntInitialRoll = 0.0;
-      state.stuntRollAngle = 0.0;
-      state.stuntSpinAngle = 0.0;
-      state.rampRoll = THREE.MathUtils.lerp(
-        state.rampRoll || 0.0,
-        0.0,
-        1.0 - Math.exp(-18.0 * clampedDt)
-      );
-      state.rampPitch = THREE.MathUtils.lerp(
-        state.rampPitch || 0.0,
-        0.0,
-        1.0 - Math.exp(-14.0 * clampedDt)
-      );
     }
 
     // Re-evaluate exact 3D pose & right-handed orientation quaternion on the banked spline
@@ -2406,6 +2846,54 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     resetToStart();
   }
 
+  function triggerObstacleWreck(sideDir = 1, obstacleLabel = 'Obstacle', impactSpeedKmh = 150, isBarrelExplosion = false) {
+    if (
+      state.countdownLocked ||
+      state.raceFinished ||
+      (state.wallWreckRealTimer || 0.0) > 0.0 ||
+      (state.wallRespawnHoloTimer || 0.0) > 0.0 ||
+      (state.chasmRecoveryTimer || 0.0) > 0.0
+    ) {
+      return false;
+    }
+
+    const dir = sideDir >= 0 ? 1 : -1;
+    const roundedKmh = Math.max(85, Math.round(impactSpeedKmh || Math.abs(state.speed || 0) * 864.0));
+
+    state.wallWreckRealTimer = 0.95;
+    state.wallWreckTimer = 0.95;
+    state.wallRespawnHoloTimer = 0.0;
+    state.wallWreckSide = dir;
+    state.justTriggeredWallWreck = true;
+    state.shatteredGlassTimer = 0.95;
+    state.hitStopTimer = 0.045;
+    state.spinoutTimer = 0.95;
+    state.spinoutDir = dir;
+    // Grounded violent roll/spin bounce (<= 1.2m height, zero rocket-floating)
+    state.hopVel = isBarrelExplosion ? 0.020 : 0.017;
+    state.hopHeight = Math.max(state.hopHeight || 0.0, 0.0005);
+    state.isAirborne = true;
+    state.boostActive = 0.0;
+    state.shockwaveTimer = 0.0;
+    state.activeNitroTier = 0;
+    state.isDrifting = false;
+    state.driftAngle = 0.0;
+    state.lateralVel = dir * 0.0135;
+    state.knockbackLateralVel = 0.0;
+    state.speed = Math.max(0.032, (state.speed || 0.08) * 0.30);
+    state.carImpactTimer = 0.68;
+    state.cameraShake = isBarrelExplosion ? 0.92 : 0.80;
+    state.raceHeavyWallImpacts = (state.raceHeavyWallImpacts || 0) + 1;
+    state.raceObstacleHitCount = (state.raceObstacleHitCount || 0) + 1;
+    if (!state.raceFirstObstacleHitLabel) {
+      state.raceFirstObstacleHitLabel = obstacleLabel;
+      state.raceFirstObstacleHitSpeedKmh = roundedKmh;
+    }
+    state.raceMaxWreckSpeedKmh = Math.max(state.raceMaxWreckSpeedKmh || 0, roundedKmh);
+    setActionBanner('WRECKED!', '#f43f5e', 1.25);
+    return true;
+  }
+
   return {
     world,
     state,
@@ -2426,7 +2914,13 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     clearTouchKeys,
     setAnalogSteer,
     setSteeringSensitivity,
+    setTotalLaps: (laps) => {
+      const clamped = Math.min(5, Math.max(1, Math.round(Number(laps) || 3)));
+      state.totalLaps = clamped;
+    },
+    getTotalLaps: () => Math.max(1, state.totalLaps || 3),
     triggerNitroBoost,
+    triggerObstacleWreck,
     setVehicleStats,
     notifyLightsOut,
     onLapComplete: (cb) => {

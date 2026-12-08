@@ -5,6 +5,8 @@ import { buildCornerWarningChevrons } from './CornerChevronBuilder.js';
 import { buildTrackLandmarks } from './TrackLandmarkBuilder.js';
 import { tagSplineLandmarkZones } from './TrackLandmarkAssemblies.js';
 import { buildRoadsideVillageHouses } from './VillageHousesBuilder.js';
+import { tagSplitRoadSetPiece, buildSplitRoadSetPiece } from './SplitRoadSetPieces.js';
+import { tagContinuousRoadSetPiece, buildContinuousRoadSetPiece } from './ContinuousRoadSetPieces.js';
 
 /**
  * SlowRoads-Style Procedural Rolling Hills & Wide Sweeping Racing World Builder (Step 1 Overhaul).
@@ -346,50 +348,66 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   ctx.fillStyle = isNeonHighway ? '#1c212b' : '#252932';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Ultra-subtle smooth aggregate variation (low amplitude -> zero shimmering noise!)
+  // 2. Subtle high-craft asphalt aggregate grain contrast (crisp tactile road texture without shimmering!)
   const img = ctx.getImageData(0, 0, w, h);
   const data = img.data;
-  const baseR = isNeonHighway ? 27 : 37;
-  const baseG = isNeonHighway ? 32 : 41;
-  const baseB = isNeonHighway ? 42 : 49;
+  const baseR = isNeonHighway ? 26 : 36;
+  const baseG = isNeonHighway ? 31 : 40;
+  const baseB = isNeonHighway ? 41 : 48;
   let rng = 24681357;
   for (let i = 0; i < data.length; i += 4) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-    const n = ((rng >>> 24) / 255 - 0.5) * 9.0;
-    data[i + 0] = Math.max(12, Math.min(255, baseR + n));
-    data[i + 1] = Math.max(14, Math.min(255, baseG + n));
-    data[i + 2] = Math.max(18, Math.min(255, baseB + n));
+    const raw = (rng >>> 24) / 255;
+    let n = (raw - 0.5) * 18.0;
+    // Occasional fine mineral aggregate highlight or dark tarmac pore
+    if (raw > 0.945) n += 11.0;
+    else if (raw < 0.055) n -= 9.0;
+    data[i + 0] = Math.max(10, Math.min(255, baseR + n));
+    data[i + 1] = Math.max(12, Math.min(255, baseG + n));
+    data[i + 2] = Math.max(15, Math.min(255, baseB + n * 1.04));
     data[i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
 
-  // 3. Soft longitudinal wheel-track polish + realistic rubber tire marks across 3.5-lane highway lanes
+  // 2B. Subtle medium-scale weathered asphalt patches for realistic speed-read depth
+  for (let p = 0; p < 140; p++) {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    const px = ((rng >>> 16) / 65535) * w;
+    const py = ((rng & 0xffff) / 65535) * h;
+    const pr = 14 + (p % 6) * 8;
+    ctx.fillStyle = p % 2 === 0 ? 'rgba(14, 17, 23, 0.08)' : 'rgba(92, 102, 118, 0.045)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, pr * 0.7, pr * 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. Soft longitudinal wheel-track polish + realistic rubber tire marks across highway lanes
   for (const laneCenter of [0.19, 0.395, 0.605, 0.81]) {
     const gx = laneCenter * w;
     const grad = ctx.createLinearGradient(gx - 85, 0, gx + 85, 0);
-    grad.addColorStop(0.0, 'rgba(10, 12, 16, 0.0)');
-    grad.addColorStop(0.32, 'rgba(10, 12, 16, 0.16)');
-    grad.addColorStop(0.5, 'rgba(20, 24, 32, 0.04)');
-    grad.addColorStop(0.68, 'rgba(10, 12, 16, 0.16)');
-    grad.addColorStop(1.0, 'rgba(10, 12, 16, 0.0)');
+    grad.addColorStop(0.0, 'rgba(8, 10, 14, 0.0)');
+    grad.addColorStop(0.32, 'rgba(8, 10, 14, 0.22)');
+    grad.addColorStop(0.5, 'rgba(24, 28, 36, 0.05)');
+    grad.addColorStop(0.68, 'rgba(8, 10, 14, 0.22)');
+    grad.addColorStop(1.0, 'rgba(8, 10, 14, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(gx - 85, 0, 170, h);
 
     // Subtle rubber tire-groove streaks inside each wheel track
-    ctx.fillStyle = 'rgba(8, 10, 14, 0.14)';
-    ctx.fillRect(Math.round(gx - 34), 0, 12, h);
-    ctx.fillRect(Math.round(gx + 22), 0, 12, h);
+    ctx.fillStyle = 'rgba(6, 8, 12, 0.20)';
+    ctx.fillRect(Math.round(gx - 34), 0, 13, h);
+    ctx.fillRect(Math.round(gx + 22), 0, 13, h);
   }
 
   // Longitudinal tar seam repair lines & faint corner braking rubber streaks
-  ctx.fillStyle = 'rgba(12, 15, 20, 0.24)';
+  ctx.fillStyle = 'rgba(10, 13, 18, 0.30)';
   ctx.fillRect(Math.round(w * 0.5 - 16), 0, 3, h);
   for (let s = 0; s < 14; s++) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
     const sx = Math.round(w * (0.14 + ((rng >>> 16) / 65535) * 0.72));
     const sy = Math.round(((rng & 0xffff) / 65535) * (h - 220));
     const sh = 110 + (s % 4) * 35;
-    ctx.fillStyle = 'rgba(9, 11, 16, 0.14)';
+    ctx.fillStyle = 'rgba(7, 9, 14, 0.18)';
     ctx.fillRect(sx, sy, 6, sh);
     ctx.fillRect(sx + 54, sy + 8, 6, sh);
   }
@@ -409,28 +427,19 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   ctx.fillStyle = rightBevel;
   ctx.fillRect(w * 0.925, 0, w * 0.075, h);
 
-  // 5. Crisp solid white outer edge boundary lines (slightly luminous cool white on midnight highway)
-  ctx.fillStyle = isNeonHighway ? 'rgba(165, 243, 252, 0.95)' : 'rgba(242, 246, 250, 0.92)';
-  ctx.fillRect(Math.round(w * 0.088), 0, 14, h);
-  ctx.fillRect(Math.round(w * 0.912) - 14, 0, 14, h);
+  // 5. Crisp solid white outer edge boundary lines (clean, uncluttered framing on wide 22.0m road)
+  ctx.fillStyle = isNeonHighway ? 'rgba(165, 243, 252, 0.85)' : 'rgba(240, 244, 248, 0.80)';
+  ctx.fillRect(Math.round(w * 0.072), 0, 10, h);
+  ctx.fillRect(Math.round(w * 0.928) - 10, 0, 10, h);
 
-  // 6. Crisp highway dashed double-centerline (3.5-lane wide highway divider)
-  ctx.fillStyle = isNeonHighway ? 'rgba(224, 242, 254, 0.92)' : 'rgba(244, 247, 252, 0.88)';
-  const dashCount = 4;
+  // 6. Clean, sparse single dashed centerline (uncluttered high-speed asphalt look — no crowded multi-lane stripes)
+  ctx.fillStyle = isNeonHighway ? 'rgba(215, 240, 255, 0.82)' : 'rgba(240, 244, 248, 0.78)';
+  const dashCount = 2;
   const dashStep = h / dashCount;
-  const dashLen = dashStep * 0.48;
+  const dashLen = dashStep * 0.28;
   for (let i = 0; i < dashCount; i++) {
-    const y0 = Math.round(i * dashStep + dashStep * 0.14);
-    ctx.fillRect(Math.round(w * 0.5) - 9, y0, 6, Math.round(dashLen));
-    ctx.fillRect(Math.round(w * 0.5) + 3, y0, 6, Math.round(dashLen));
-  }
-
-  // Crisp secondary dashed highway lane markings for 3.5-4 car side-by-side overtaking & future traffic lanes
-  ctx.fillStyle = isNeonHighway ? 'rgba(165, 243, 252, 0.82)' : 'rgba(238, 243, 249, 0.78)';
-  for (let i = 0; i < dashCount; i++) {
-    const y0 = Math.round(i * dashStep + dashStep * 0.15);
-    ctx.fillRect(Math.round(w * 0.295) - 4, y0, 8, Math.round(dashLen * 0.76));
-    ctx.fillRect(Math.round(w * 0.705) - 4, y0, 8, Math.round(dashLen * 0.76));
+    const y0 = Math.round(i * dashStep + dashStep * 0.36);
+    ctx.fillRect(Math.round(w * 0.5) - 4, y0, 8, Math.round(dashLen));
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -851,6 +860,18 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   // Pre-tag all landmark exclusion zones ('startGrid', 'viaduct', 'tunnel', 'skybridge', 'bridge', 'overpass')
   // on splineData and samples[i].landmarkZone before any roadside props or vegetation are placed.
   tagSplineLandmarkZones(splineData, { trackId: activeTrackId, mapId: safeMapId });
+  // All 11 tracks use smooth continuous 22.0m asphalt roads (Step 2A cut-road chasms & split ramps removed)
+  if (splineData) {
+    splineData.splitGapConfig = null;
+    for (let i = 0; i < N; i++) {
+      samples[i].isSplitGap = false;
+      samples[i].gapChasmDrop = 0;
+      samples[i].splitGapZone = null;
+    }
+  }
+  // Step 2B: Smooth continuous-road banking / chicane features (no road holes)
+  tagContinuousRoadSetPiece(splineData, { trackId: activeTrackId, mapId: safeMapId });
+  const splitGapChasmDepthWu = 0;
 
   const mapDefault = getDefaultEnvironmentForMap(safeMapId, activeTrackId);
   let currentSeason = normalizeSeasonMode(initialEnv?.season || mapDefault.season);
@@ -944,6 +965,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     viaductFactor: 0,
     bridgeValleyFactor: 0,
     tunnelRidgeFactor: 0,
+    gapChasmDrop: 0,
+    step2BTerrainDrop: 0,
     landmarkZone: null,
   };
 
@@ -960,6 +983,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     let bestViaduct = 0;
     let bestBridgeValley = 0;
     let bestTunnelRidge = 0;
+    let bestGapChasmDrop = 0;
+    let bestStep2BTerrainDrop = 0;
     let bestLandmarkZone = null;
 
     if (bucket && bucket.length > 0) {
@@ -990,6 +1015,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           bestViaduct = (s0.viaductFactor || 0) * (1.0 - t) + (s1.viaductFactor || 0) * t;
           bestBridgeValley = (s0.bridgeValleyFactor || 0) * (1.0 - t) + (s1.bridgeValleyFactor || 0) * t;
           bestTunnelRidge = (s0.tunnelRidgeFactor || 0) * (1.0 - t) + (s1.tunnelRidgeFactor || 0) * t;
+          bestGapChasmDrop = (s0.gapChasmDrop || 0) * (1.0 - t) + (s1.gapChasmDrop || 0) * t;
+          bestStep2BTerrainDrop = (s0.step2BTerrainDrop || 0) * (1.0 - t) + (s1.step2BTerrainDrop || 0) * t;
           bestLandmarkZone = s0.landmarkZone || s1.landmarkZone || null;
           const rx = s0.right[0] * (1.0 - t) + s1.right[0] * t;
           const ry = s0.right[1] * (1.0 - t) + s1.right[1] * t;
@@ -1013,6 +1040,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           bestViaduct = s0.viaductFactor || 0;
           bestBridgeValley = s0.bridgeValleyFactor || 0;
           bestTunnelRidge = s0.tunnelRidgeFactor || 0;
+          bestGapChasmDrop = s0.gapChasmDrop || 0;
+          bestStep2BTerrainDrop = s0.step2BTerrainDrop || 0;
           bestLandmarkZone = s0.landmarkZone || null;
           bestSignedLat = dx * s0.right[0] + dz * s0.right[2];
           bestBankY = bestSignedLat * s0.right[1];
@@ -1028,6 +1057,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     out.viaductFactor = bestViaduct;
     out.bridgeValleyFactor = bestBridgeValley;
     out.tunnelRidgeFactor = bestTunnelRidge;
+    out.gapChasmDrop = bestGapChasmDrop;
+    out.step2BTerrainDrop = bestStep2BTerrainDrop;
     out.landmarkZone = bestLandmarkZone;
     return out;
   }
@@ -1072,10 +1103,18 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
    * Samples the terrain heightfield height at (x, z), STRICTLY depressed underneath the road
    * & inner shoulder corridor so terrain triangles can NEVER poke through the asphalt!
    */
+  const SKY_GAUNTLET_ABYSS_DROP_WU = 0.0;
+
   function sampleTerrainGridY(x, z, qOut = null) {
     const q = queryNearestRoad(x, z, qOut || _roadQueryOut);
     const edgeDist = q.dist - q.halfW;
-    const valleyDrop = (q.viaductFactor || 0) * 0.032 + (q.bridgeValleyFactor || 0) * 0.025;
+    const chasmFade = 1.0 - smoothstepJS(0.055, 0.145, Math.max(0.0, edgeDist));
+    const valleyDrop =
+      SKY_GAUNTLET_ABYSS_DROP_WU +
+      (q.viaductFactor || 0) * 0.022 +
+      (q.bridgeValleyFactor || 0) * 0.025 +
+      (q.gapChasmDrop || 0) * splitGapChasmDepthWu * chasmFade +
+      (q.step2BTerrainDrop || 0) * chasmFade;
     const tunnelLift =
       (q.tunnelRidgeFactor || 0) *
       0.026 *
@@ -1083,11 +1122,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       (1.0 - smoothstepJS(0.11, 0.24, edgeDist));
     const roadSurfaceY = q.roadY + q.bankY - valleyDrop;
 
-    // HARD ANTI-CLIPPING TRENCH:
-    // Any terrain grid vertex within 0.044 world units of the asphalt edge
-    // is strictly buried 0.018 units underneath the spline-extruded embankment ribbon!
-    const TRENCH_OUT = 0.044;
-    const BLEND_OUT = 0.105;
+    const TRENCH_OUT = 0.048;
+    const BLEND_OUT = 0.112;
     const rawHill = sampleNaturalHillY(x, z, q.roadY - valleyDrop) + tunnelLift;
 
     if (edgeDist <= TRENCH_OUT) {
@@ -1095,10 +1131,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     }
 
     if (edgeDist < BLEND_OUT) {
-      // Smoothly rise from the buried trench up to meet the outer spline embankment edge
       const t = smoothstepJS(TRENCH_OUT, BLEND_OUT, edgeDist);
       const buriedY = roadSurfaceY - 0.018;
-      // Match embankment outer blend height smoothly
       const embTarget = roadSurfaceY - 0.0005 + (rawHill - (roadSurfaceY - 0.0005)) * smoothstepJS(0.014, BLEND_OUT, edgeDist);
       return buriedY * (1.0 - t) + embTarget * t;
     }
@@ -1110,7 +1144,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   function sampleVisibleGroundY(x, z, qOut = null) {
     const q = queryNearestRoad(x, z, qOut || _roadQueryOut);
     const edgeDist = q.dist - q.halfW;
-    const valleyDrop = (q.viaductFactor || 0) * 0.032 + (q.bridgeValleyFactor || 0) * 0.025;
+    const chasmFade = 1.0 - smoothstepJS(0.055, 0.145, Math.max(0.0, edgeDist));
+    const valleyDrop =
+      SKY_GAUNTLET_ABYSS_DROP_WU +
+      (q.viaductFactor || 0) * 0.022 +
+      (q.bridgeValleyFactor || 0) * 0.025 +
+      (q.gapChasmDrop || 0) * splitGapChasmDepthWu * chasmFade +
+      (q.step2BTerrainDrop || 0) * chasmFade;
     const tunnelLift =
       (q.tunnelRidgeFactor || 0) *
       0.026 *
@@ -1456,10 +1496,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         let vy;
         let vz;
 
-        const vDrop = (s.viaductFactor || 0) * 0.032 + (s.bridgeValleyFactor || 0) * 0.025;
+        const vDrop =
+          (s.viaductFactor || 0) * 0.022 +
+          (s.bridgeValleyFactor || 0) * 0.025 +
+          (s.gapChasmDrop || 0) * splitGapChasmDepthWu +
+          (s.step2BTerrainDrop || 0);
         if (c <= 1) {
-          // Inner verge stations follow exact banked road frame cleanly below asphalt edge
-          // (and drop smoothly down to valley floor along elevated highway viaduct & suspension bridge spans!)
+          // Inner verge stations sit flush at the road edge (unless depressed for a bridge/viaduct)
           const lat = side * (hw + off);
           vx = px + rx * lat + nx * embDips[c];
           vy = py + ry * lat + ny * embDips[c] - vDrop;
@@ -1476,15 +1519,16 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           const anchorY = edgeY - 0.00055 - vDrop;
           let blendedY = anchorY + (naturalY - anchorY) * embBlends[c] + embDips[c];
 
-          // Gentle inner-slope clamp so immediate shoulder rolls smoothly out from the verge
           if (c === 2 && (s.tunnelRidgeFactor || 0) < 0.05) {
             blendedY = Math.min(blendedY, edgeY - vDrop + 0.0032);
           }
 
-          // Cross-track safety clamp: if another road segment is nearby, keep embankment strictly underneath it
           const qSafe = queryNearestRoad(vx, vz, qLocal);
           if (qSafe.dist < qSafe.halfW + 0.018) {
-            const safeDrop = (qSafe.viaductFactor || 0) * 0.032 + (qSafe.bridgeValleyFactor || 0) * 0.025;
+            const safeDrop =
+              SKY_GAUNTLET_ABYSS_DROP_WU +
+              (qSafe.viaductFactor || 0) * 0.022 +
+              (qSafe.bridgeValleyFactor || 0) * 0.025;
             blendedY = Math.min(blendedY, qSafe.roadY + qSafe.bankY - 0.006 - safeDrop);
           }
           vy = blendedY;
@@ -1589,7 +1633,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       roadUvs[vIdx * 2 + 1] = vCoord;
     }
 
-    if (i < N) {
+    if (i < N && !s.isSplitGap) {
       for (let c = 0; c < COLS - 1; c++) {
         const a = i * COLS + c;
         const b = a + 1;
@@ -1702,9 +1746,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
     const sampleHasDirtShoulder = (s) =>
       !s.isTunnel &&
+      !s.isSplitGap &&
+      !s.noDirtShoulder &&
       s.landmarkZone !== 'tunnel' &&
       s.landmarkZone !== 'viaduct' &&
       s.landmarkZone !== 'bridge' &&
+      s.landmarkZone !== 'split_gap' &&
       (s.viaductFactor || 0) <= 0.04 &&
       (s.bridgeValleyFactor || 0) <= 0.04;
 
@@ -1840,11 +1887,11 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     const sPrev = samples[(i - 3 + N) % N];
     const sCur = samples[i];
     const sNext = samples[(i + 3) % N];
+    const sStep = samples[(i + 1) % N];
+    if (sCur.isSplitGap || sStep.isSplitGap || sCur.landmarkZone === 'split_gap') continue;
     const crossY = sPrev.tangent[2] * sNext.tangent[0] - sPrev.tangent[0] * sNext.tangent[2];
     const turnMag = Math.abs(crossY);
     if (turnMag < 0.064) continue;
-
-    const sStep = samples[(i + 1) % N];
     // Place apex kerb on both inner apex and outer exit shoulder of wide cinematic drift corners
     const sides = turnMag > 0.095 ? [-1, 1] : [crossY > 0 ? 1 : -1];
     for (let sIdx = 0; sIdx < sides.length; sIdx++) {
@@ -2032,7 +2079,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   const viaductSamples = [];
   for (let i = 0; i < N; i += 8) {
     const s = samples[i];
-    if ((s.viaductFactor || 0) > 0.04 || (s.bridgeValleyFactor || 0) > 0.04 || s.landmarkZone === 'bridge') continue; // Dedicated Viaduct & H-Tower Suspension Bridge build custom piers & deck!
+    if (
+      (s.viaductFactor || 0) > 0.04 ||
+      (s.bridgeValleyFactor || 0) > 0.04 ||
+      s.landmarkZone === 'bridge' ||
+      s.landmarkZone === 'split_gap' ||
+      s.isSplitGap
+    ) continue; // Dedicated Viaduct, H-Tower Suspension Bridge & Split-Road Set-Pieces build custom piers & deck!
     const groundUnder = sampleNaturalHillY(s.position[0], s.position[2], BASE_GROUND_Y);
     const clearanceAboveGround = s.position[1] - groundUnder;
     if (s.position[1] > BASE_GROUND_Y + 0.022 && clearanceAboveGround > 0.016) {
@@ -2387,7 +2440,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       })
     );
     const catEyeMatrices = [];
-    const catEyeStride = 3;
+    const catEyeStride = 7;
     for (let i = 2; i < N; i += catEyeStride) {
       const s = samples[i];
       if (s.landmarkZone || (s.viaductFactor || 0) > 0.02) continue;
@@ -2471,69 +2524,67 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     }
   }
 
-  // Roadside Variety 1: Low-profile outer-corner guardrails (on tighter mountain bends)
+  // Roadside Variety 1: Continuous Corrugated Steel W-Beam Guardrails on Both Sides
   const railPostGeo = trackGeo(new THREE.BoxGeometry(0.00048, 0.0028, 0.00048));
   const railMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xc2cbd4,
-      roughness: 0.44,
-      metalness: 0.64,
+      roughness: 0.38,
+      metalness: 0.72,
     })
   );
   const railBeamGeos = [];
   const railPostMatrices = [];
 
   for (let i = 0; i < N; i++) {
-    const sPrev = samples[(i - 3 + N) % N];
     const sCur = samples[i];
     const sStep = samples[(i + 1) % N];
-    if (
-      sCur.landmarkZone ||
-      sStep.landmarkZone ||
-      (sCur.viaductFactor || 0) > 0.02 ||
-      (sStep.viaductFactor || 0) > 0.02
-    ) {
-      continue;
-    }
-    const sNext = samples[(i + 3) % N];
-    const crossY = sPrev.tangent[2] * sNext.tangent[0] - sPrev.tangent[0] * sNext.tangent[2];
-    const turnMag = Math.abs(crossY);
-    if (turnMag < 0.064) continue;
+    if (sCur.isSplitGap || sStep.isSplitGap) continue;
 
-    const outerSide = crossY > 0 ? -1 : 1;
-    const hw0 = (sCur.half_width_m || 0.0305) + 0.0058;
-    const hw1 = (sStep.half_width_m || 0.0305) + 0.0058;
+    const hw0 = (sCur.half_width_m || 0.03727) + 0.0046;
+    const hw1 = (sStep.half_width_m || 0.03727) + 0.0046;
 
-    _pA.set(
-      sCur.position[0] + sCur.right[0] * outerSide * hw0,
-      sCur.position[1] + sCur.right[1] * outerSide * hw0 + 0.0017,
-      sCur.position[2] + sCur.right[2] * outerSide * hw0
-    );
-    _pB.set(
-      sStep.position[0] + sStep.right[0] * outerSide * hw1,
-      sStep.position[1] + sStep.right[1] * outerSide * hw1 + 0.0017,
-      sStep.position[2] + sStep.right[2] * outerSide * hw1
-    );
+    for (const side of [-1, 1]) {
+      const hasRailOnSide =
+        side < 0 ? sCur.has_rail_left !== false : sCur.has_rail_right !== false;
 
-    const segLen = _pA.distanceTo(_pB);
-    if (segLen < 0.0005 || segLen > 0.05) continue;
+      if (hasRailOnSide) {
+        _pA.set(
+          sCur.position[0] + sCur.right[0] * side * hw0 + sCur.normal[0] * 0.0014,
+          sCur.position[1] + sCur.right[1] * side * hw0 + sCur.normal[1] * 0.0014,
+          sCur.position[2] + sCur.right[2] * side * hw0 + sCur.normal[2] * 0.0014
+        );
+        _pB.set(
+          sStep.position[0] + sStep.right[0] * side * hw1 + sStep.normal[0] * 0.0014,
+          sStep.position[1] + sStep.right[1] * side * hw1 + sStep.normal[1] * 0.0014,
+          sStep.position[2] + sStep.right[2] * side * hw1 + sStep.normal[2] * 0.0014
+        );
 
-    const beamGeo = new THREE.BoxGeometry(0.00038, 0.00095, segLen + 0.0005);
-    _segDir.subVectors(_pB, _pA).normalize();
-    const mid = _pA.clone().lerp(_pB, 0.5);
-    _dummy.position.copy(mid);
-    _dummy.quaternion.setFromUnitVectors(_unitZ, _segDir);
-    _dummy.scale.set(1, 1, 1);
-    _dummy.updateMatrix();
-    beamGeo.applyMatrix4(_dummy.matrix);
-    railBeamGeos.push(beamGeo);
+        const segLen = _pA.distanceTo(_pB);
+        if (segLen >= 0.0005 && segLen <= 0.05) {
+          const beamGeo = new THREE.BoxGeometry(0.00042, 0.00095, segLen + 0.0004);
+          _segDir.subVectors(_pB, _pA).normalize();
+          const mid = _pA.clone().lerp(_pB, 0.5);
+          _dummy.position.copy(mid);
+          _dummy.quaternion.setFromUnitVectors(_unitZ, _segDir);
+          _dummy.scale.set(1, 1, 1);
+          _dummy.updateMatrix();
+          beamGeo.applyMatrix4(_dummy.matrix);
+          railBeamGeos.push(beamGeo);
 
-    if (i % 3 === 0) {
-      _dummy.position.set(_pA.x, _pA.y - 0.0011, _pA.z);
-      _dummy.quaternion.identity();
-      _dummy.scale.set(1, 1, 1);
-      _dummy.updateMatrix();
-      railPostMatrices.push(_dummy.matrix.clone());
+          if (i % 3 === 0) {
+            _dummy.position.set(
+              _pA.x - sCur.normal[0] * 0.0008,
+              _pA.y - sCur.normal[1] * 0.0008,
+              _pA.z - sCur.normal[2] * 0.0008
+            );
+            _dummy.quaternion.identity();
+            _dummy.scale.set(1, 1, 1);
+            _dummy.updateMatrix();
+            railPostMatrices.push(_dummy.matrix.clone());
+          }
+        }
+      }
     }
   }
 
@@ -2584,6 +2635,16 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
   // Signature Track Architectural Trademarks & Living Overhead Crossing Highway Flyovers
   const trackLandmarks = buildTrackLandmarks(splineData, rootGroup, {
+    trackId: activeTrackId,
+    mapId: safeMapId,
+    timeOfDay: currentTimeOfDay,
+  });
+
+  // Step 2A Split-Road Jump Set-Piece disabled — all 11 tracks are continuous 22.0m asphalt roads
+  const splitRoadSetPiece = null;
+
+  // Step 2B: Signature Continuous-Road Driving Set-Piece (Remaining 5 Existing Tracks Only; 280m/80m proximity culled)
+  const continuousRoadSetPiece = buildContinuousRoadSetPiece(splineData, rootGroup, {
     trackId: activeTrackId,
     mapId: safeMapId,
     timeOfDay: currentTimeOfDay,
@@ -3278,6 +3339,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       if (trackLandmarks && trackLandmarks.setTimeOfDay) {
         trackLandmarks.setTimeOfDay(next);
       }
+      if (splitRoadSetPiece && splitRoadSetPiece.setTimeOfDay) {
+        splitRoadSetPiece.setTimeOfDay(next);
+      }
+      if (continuousRoadSetPiece && continuousRoadSetPiece.setTimeOfDay) {
+        continuousRoadSetPiece.setTimeOfDay(next);
+      }
       if (villageHouses && villageHouses.setTimeOfDay) {
         villageHouses.setTimeOfDay(next);
       }
@@ -3396,6 +3463,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       if (trackLandmarks && trackLandmarks.update) {
         trackLandmarks.update(elapsedSec, anchorPos, playerState);
       }
+      if (splitRoadSetPiece && splitRoadSetPiece.update) {
+        splitRoadSetPiece.update(elapsedSec, dt, playerState);
+      }
+      if (continuousRoadSetPiece && continuousRoadSetPiece.update) {
+        continuousRoadSetPiece.update(elapsedSec, playerState);
+      }
     }
 
     function dispose() {
@@ -3404,6 +3477,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       }
       if (trackLandmarks && trackLandmarks.dispose) {
         trackLandmarks.dispose();
+      }
+      if (splitRoadSetPiece && splitRoadSetPiece.dispose) {
+        splitRoadSetPiece.dispose();
+      }
+      if (continuousRoadSetPiece && continuousRoadSetPiece.dispose) {
+        continuousRoadSetPiece.dispose();
       }
       if (villageHouses && villageHouses.dispose) {
         villageHouses.dispose();

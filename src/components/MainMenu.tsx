@@ -34,10 +34,12 @@ interface MainMenuProps {
   driverProfile: DriverProfileState;
   nextRewardProgressPct: number;
   claimableAchievementsCount: number;
+  unreadInboxCount: number;
   onStartRace: () => void;
   onOpenEvents: () => void;
   onOpenGarage: () => void;
   onOpenMissions: () => void;
+  onOpenInbox: () => void;
   onOpenSettings: () => void;
   onOpenProfile: () => void;
 }
@@ -59,10 +61,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   driverProfile,
   nextRewardProgressPct,
   claimableAchievementsCount,
+  unreadInboxCount,
   onStartRace,
   onOpenEvents,
   onOpenGarage,
   onOpenMissions,
+  onOpenInbox,
   onOpenSettings,
   onOpenProfile,
 }) => {
@@ -225,7 +229,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </button>
         </div>
 
-        {/* Top-Right: Skewed Dark Glass Coins Pill + Settings Gear Button aligned on the same row */}
+        {/* Top-Right: Skewed Dark Glass Coins Pill + Settings Gear Button (with Inbox stacked cleanly below Settings) */}
         <div className="pointer-events-auto flex items-center gap-2 shrink-0 pr-0.5">
           {/* Dark Glass Coins Pill */}
           <div
@@ -256,43 +260,97 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
           </div>
 
-          {/* Dark Glass Settings Button */}
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            style={{
-              touchAction: 'manipulation',
-              transform: 'skewX(-10deg)',
-              background:
-                'linear-gradient(135deg, rgba(16, 22, 32, 0.82) 0%, rgba(8, 11, 18, 0.90) 100%)',
-              boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.72)',
-            }}
-            aria-label="Settings"
-            title="Settings"
-            className="h-7 sm:h-7.5 px-2.5 sm:px-3 rounded border border-white/20 hover:border-cyan-400/60 text-slate-200 hover:text-white flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-          >
-            <div
-              className="flex items-center gap-1.5"
-              style={{ transform: 'skewX(10deg)' }}
+          {/* Settings Button with Rival Inbox anchored directly underneath */}
+          <div className="relative flex flex-col items-end">
+            {/* Dark Glass Settings Button */}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              style={{
+                touchAction: 'manipulation',
+                transform: 'skewX(-10deg)',
+                background:
+                  'linear-gradient(135deg, rgba(16, 22, 32, 0.82) 0%, rgba(8, 11, 18, 0.90) 100%)',
+                boxShadow:
+                  'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.72)',
+              }}
+              aria-label="Settings"
+              title="Settings"
+              className="h-7 sm:h-7.5 px-2.5 sm:px-3 rounded border border-white/20 hover:border-cyan-400/60 text-slate-200 hover:text-white flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
             >
-              <svg
-                className="w-3.5 h-3.5 text-slate-300 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+              <div
+                className="flex items-center gap-1.5"
+                style={{ transform: 'skewX(10deg)' }}
               >
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-              <span className="text-[10px] sm:text-[11px] font-semibold tracking-wide">
-                Settings
-              </span>
-            </div>
-          </button>
+                <svg
+                  className="w-3.5 h-3.5 text-slate-300 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
+                <span className="text-[10px] sm:text-[11px] font-semibold tracking-wide">
+                  Settings
+                </span>
+              </div>
+            </button>
+
+            {/* Dark Glass Rival Inbox / Messages Button directly below Settings */}
+            <button
+              type="button"
+              onClick={onOpenInbox}
+              style={{
+                touchAction: 'manipulation',
+                transform: 'skewX(-10deg)',
+                background:
+                  'linear-gradient(135deg, rgba(16, 22, 32, 0.86) 0%, rgba(8, 11, 18, 0.94) 100%)',
+                boxShadow:
+                  unreadInboxCount > 0
+                    ? 'inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 0 16px rgba(56, 189, 248, 0.35), 0 6px 16px rgba(0, 0, 0, 0.72)'
+                    : 'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px rgba(0, 0, 0, 0.72)',
+              }}
+              aria-label="Open Rival Inbox Messages"
+              title="Rival Inbox Messages"
+              className={`absolute right-0 top-full mt-2 h-7 sm:h-7.5 px-2.5 sm:px-3 rounded border flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
+                unreadInboxCount > 0
+                  ? 'border-cyan-400/75 text-white hover:border-cyan-300'
+                  : 'border-white/20 text-slate-200 hover:border-cyan-400/60 hover:text-white'
+              }`}
+            >
+              <div
+                className="flex items-center gap-1.5"
+                style={{ transform: 'skewX(10deg)' }}
+              >
+                <svg
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    unreadInboxCount > 0 ? 'text-cyan-300' : 'text-slate-300'
+                  }`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                  <polyline points="22,6 12,13 2,6" />
+                </svg>
+                <span className="text-[10px] sm:text-[11px] font-semibold tracking-wide whitespace-nowrap">
+                  Inbox
+                </span>
+                {unreadInboxCount > 0 && (
+                  <span className="min-w-[16px] h-4 px-1 rounded-full bg-cyan-400 text-slate-950 font-['Orbitron'] font-black text-[9px] tabular-nums flex items-center justify-center leading-none shadow-[0_0_10px_rgba(34,211,238,0.8)]">
+                    {unreadInboxCount}
+                  </span>
+                )}
+              </div>
+            </button>
+          </div>
         </div>
       </header>
 

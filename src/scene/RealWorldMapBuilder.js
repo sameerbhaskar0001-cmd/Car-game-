@@ -365,19 +365,19 @@ function createHighResRoadTexture(safeMapId) {
     return (seed - 1) / 2147483646;
   };
 
-  for (let i = 0; i < 18000; i++) {
+  for (let i = 0; i < 24000; i++) {
     const x = Math.floor(rand() * size);
     const y = Math.floor(rand() * size);
     const w = 1 + Math.floor(rand() * 2);
     const h = 2 + Math.floor(rand() * 5);
     if (safeMapId === 'city') {
-      ctx.fillStyle = rand() > 0.55 ? 'rgba(148, 163, 184, 0.07)' : 'rgba(2, 6, 15, 0.42)';
+      ctx.fillStyle = rand() > 0.52 ? 'rgba(168, 185, 208, 0.11)' : 'rgba(2, 6, 15, 0.48)';
     } else if (safeMapId === 'canyon') {
-      ctx.fillStyle = rand() > 0.48 ? 'rgba(226, 232, 240, 0.14)' : 'rgba(9, 14, 24, 0.36)';
+      ctx.fillStyle = rand() > 0.48 ? 'rgba(226, 232, 240, 0.18)' : 'rgba(8, 12, 22, 0.42)';
     } else if (safeMapId === 'desert') {
-      ctx.fillStyle = rand() > 0.50 ? 'rgba(251, 146, 60, 0.08)' : 'rgba(12, 8, 6, 0.38)';
+      ctx.fillStyle = rand() > 0.50 ? 'rgba(251, 146, 60, 0.12)' : 'rgba(10, 6, 5, 0.44)';
     } else {
-      ctx.fillStyle = rand() > 0.52 ? 'rgba(203, 213, 225, 0.08)' : 'rgba(4, 7, 15, 0.38)';
+      ctx.fillStyle = rand() > 0.50 ? 'rgba(214, 224, 236, 0.12)' : 'rgba(4, 7, 15, 0.44)';
     }
     ctx.fillRect(x, y, w, h);
   }

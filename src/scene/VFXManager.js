@@ -29,9 +29,8 @@ export function createVFXManager(scene) {
   const _color = new THREE.Color();
 
   // =========================================================================
-  // 0. SONIC BOOM SHOCKWAVE RING (4X MEGA OVERDRIVE IGNITION) & FEATHERED SLIPSTREAM WISPS
+  // 0. ELECTRIC-BLUE SONIC BOOM RING (MAX 4/4 NITRO IGNITION)
   // =========================================================================
-  // Soft radial Mach-cone condensation halo texture (zero hard geometric ring edges!)
   const sonicHaloCanvas = document.createElement('canvas');
   sonicHaloCanvas.width = 128;
   sonicHaloCanvas.height = 128;
@@ -39,10 +38,10 @@ export function createVFXManager(scene) {
   shCtx.clearRect(0, 0, 128, 128);
   const shGrad = shCtx.createRadialGradient(64, 64, 18, 64, 64, 62);
   shGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
-  shGrad.addColorStop(0.46, 'rgba(56, 189, 248, 0.14)');
-  shGrad.addColorStop(0.68, 'rgba(233, 213, 255, 0.85)');
-  shGrad.addColorStop(0.80, 'rgba(168, 85, 247, 0.42)');
-  shGrad.addColorStop(1.0, 'rgba(168, 85, 247, 0.0)');
+  shGrad.addColorStop(0.46, 'rgba(56, 189, 248, 0.16)');
+  shGrad.addColorStop(0.68, 'rgba(224, 242, 254, 0.85)');
+  shGrad.addColorStop(0.80, 'rgba(14, 165, 233, 0.44)');
+  shGrad.addColorStop(1.0, 'rgba(2, 132, 199, 0.0)');
   shCtx.fillStyle = shGrad;
   shCtx.fillRect(0, 0, 128, 128);
   const sonicHaloTex = new THREE.CanvasTexture(sonicHaloCanvas);
@@ -53,7 +52,7 @@ export function createVFXManager(scene) {
   sonicBoomGroup.visible = false;
   const sonicRingGeo = new THREE.TorusGeometry(0.0046, 0.00038, 10, 36);
   const sonicRingMat = new THREE.MeshBasicMaterial({
-    color: 0xe9d5ff,
+    color: 0xbae6fd,
     transparent: true,
     opacity: 0.0,
     blending: THREE.AdditiveBlending,
@@ -77,79 +76,7 @@ export function createVFXManager(scene) {
 
   let sonicBoomActive = false;
   let sonicBoomAge = 0.0;
-  const SONIC_BOOM_DUR = 0.46;
-
-  // Soft needle-tapered aerodynamic slipstream vapor texture (0% alpha on all 4 edges — ZERO blocky white strips!)
-  const slipCanvas = document.createElement('canvas');
-  slipCanvas.width = 64;
-  slipCanvas.height = 128;
-  const slCtx = slipCanvas.getContext('2d');
-  slCtx.clearRect(0, 0, 64, 128);
-  // Longitudinal soft fade (0 at tip & tail, smooth luminous needle peak)
-  for (let y = 0; y < 128; y++) {
-    const v = y / 127;
-    const lenFade = Math.sin(v * Math.PI);
-    const tailFade = Math.pow(lenFade, 1.8) * (1.0 - 0.35 * v);
-    const halfSpan = Math.max(1.0, 26.0 * Math.pow(lenFade, 0.85));
-    const xGrad = slCtx.createLinearGradient(32 - halfSpan, 0, 32 + halfSpan, 0);
-    xGrad.addColorStop(0.0, 'rgba(186, 230, 253, 0.0)');
-    xGrad.addColorStop(0.35, `rgba(186, 230, 253, ${(0.22 * tailFade).toFixed(3)})`);
-    xGrad.addColorStop(0.50, `rgba(240, 249, 255, ${(0.62 * tailFade).toFixed(3)})`);
-    xGrad.addColorStop(0.65, `rgba(186, 230, 253, ${(0.22 * tailFade).toFixed(3)})`);
-    xGrad.addColorStop(1.0, 'rgba(186, 230, 253, 0.0)');
-    slCtx.fillStyle = xGrad;
-    slCtx.fillRect(0, y, 64, 1);
-  }
-  const slipstreamTex = new THREE.CanvasTexture(slipCanvas);
-  slipstreamTex.needsUpdate = true;
-
-  // Crossed X-profile ultra-slender aerodynamic filament geometry so it reads softly from any chase angle
-  const MAX_SLIP_LINES = 6;
-  const slipRibbonW = 0.00058;
-  const slipRibbonL = 0.0145;
-  const slipGeo = new THREE.BufferGeometry();
-  const sHW = slipRibbonW * 0.5;
-  const sHL = slipRibbonL * 0.5;
-  const slipPositions = new Float32Array([
-    // Plane 1 (horizontal)
-    -sHW, 0, -sHL,   sHW, 0, -sHL,   -sHW, 0, sHL,
-     sHW, 0, -sHL,   sHW, 0,  sHL,   -sHW, 0, sHL,
-    // Plane 2 (vertical)
-    0, -sHW, -sHL,   0,  sHW, -sHL,   0, -sHW, sHL,
-    0,  sHW, -sHL,   0,  sHW,  sHL,   0, -sHW, sHL,
-  ]);
-  const slipUvs = new Float32Array([
-    0, 0,  1, 0,  0, 1,
-    1, 0,  1, 1,  0, 1,
-    0, 0,  1, 0,  0, 1,
-    1, 0,  1, 1,  0, 1,
-  ]);
-  slipGeo.setAttribute('position', new THREE.BufferAttribute(slipPositions, 3));
-  slipGeo.setAttribute('uv', new THREE.BufferAttribute(slipUvs, 2));
-
-  const slipMat = new THREE.MeshBasicMaterial({
-    map: slipstreamTex,
-    color: 0xe0f2fe,
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-  const slipMesh = new THREE.InstancedMesh(slipGeo, slipMat, MAX_SLIP_LINES);
-  slipMesh.name = 'SlipstreamAirflowLines';
-  slipMesh.frustumCulled = false;
-  slipMesh.visible = false;
-  rootGroup.add(slipMesh);
-  const slipPhases = new Float32Array(MAX_SLIP_LINES);
-  // Hugging the car's low wheel arches & side-mirror wake (never floating awkwardly high above the roof!)
-  const slipLatSlots = new Float32Array([-0.0029, -0.0022, -0.0014, 0.0014, 0.0022, 0.0029]);
-  const slipHeightSlots = new Float32Array([0.00075, 0.00125, 0.00165, 0.00165, 0.00125, 0.00075]);
-  for (let i = 0; i < MAX_SLIP_LINES; i++) {
-    slipPhases[i] = i / MAX_SLIP_LINES;
-  }
-  let slipBlend = 0.0;
+  const SONIC_BOOM_DUR = 0.44;
 
   function spawnSonicBoomRing(pos, tangent, normal) {
     if (!pos || !tangent || !normal) return;
@@ -321,15 +248,20 @@ export function createVFXManager(scene) {
         float alpha = clamp(shape * vAlpha, 0.0, 0.62);
         if (alpha < 0.006) discard;
 
-        // White/light-grey billowing tire smoke on asphalt, golden-brown dust cloud on dirt shoulders
+        // White/light-grey billowing tire smoke on asphalt (0), golden-brown dirt dust (+1), or thick dark charcoal crash smoke (-1)!
         float topLit = smoothstep(-0.42, 0.44, -centered.y);
         float coreBright = smoothstep(0.14, 0.86, cloudDensity);
         float shadeT = clamp(topLit * 0.58 + coreBright * 0.42, 0.0, 1.0);
-        vec3 baseLightCol = mix(uSmokeColor, uDustColor, vDustMix);
-        vec3 baseShadowCol = mix(uSmokeShadow, uDustShadow, vDustMix);
+        float posDust = clamp(vDustMix, 0.0, 1.0);
+        float darkWreckMix = clamp(-vDustMix, 0.0, 1.0);
+        vec3 baseLightCol = mix(uSmokeColor, uDustColor, posDust);
+        vec3 baseShadowCol = mix(uSmokeShadow, uDustShadow, posDust);
         vec3 col = mix(baseShadowCol, baseLightCol, shadeT);
         col *= uLightFactor;
-        gl_FragColor = vec4(col, alpha);
+        vec3 darkSmokeCol = mix(vec3(0.05, 0.055, 0.07), vec3(0.22, 0.24, 0.28), shadeT);
+        col = mix(col, darkSmokeCol, darkWreckMix);
+        float finalAlpha = mix(alpha, clamp(shape * vAlpha * 1.28, 0.0, 0.78), darkWreckMix);
+        gl_FragColor = vec4(col, finalAlpha);
       }
     `,
   });
@@ -440,10 +372,10 @@ export function createVFXManager(scene) {
   }
 
   // =========================================================================
-  // 2. FLUSH ROAD SKID-MARK RING BUFFER (InstancedMesh, 360 segments)
+  // 2. FLUSH ROAD SKID-MARK RING BUFFER (InstancedMesh, 420 segments)
   // =========================================================================
-  const MAX_SKIDS = 360;
-  const skidGeo = new THREE.PlaneGeometry(0.00088, 1.0);
+  const MAX_SKIDS = 420;
+  const skidGeo = new THREE.PlaneGeometry(0.00132, 1.0);
   skidGeo.rotateX(-Math.PI / 2);
 
   const skidAlphaArr = new Float32Array(MAX_SKIDS);
@@ -452,7 +384,7 @@ export function createVFXManager(scene) {
   skidGeo.setAttribute('aInstanceAlpha', skidAlphaAttr);
 
   const skidMat = new THREE.MeshBasicMaterial({
-    color: 0x0a0d12,
+    color: 0x040609,
     transparent: true,
     opacity: 1.0,
     depthWrite: false,
@@ -472,8 +404,9 @@ export function createVFXManager(scene) {
   rootGroup.add(skidMesh);
 
   const skidAge = new Float32Array(MAX_SKIDS);
+  const skidPeakAlpha = new Float32Array(MAX_SKIDS);
   const skidActive = new Uint8Array(MAX_SKIDS);
-  const SKID_MAX_LIFETIME = 4.2;
+  const SKID_MAX_LIFETIME = 6.8;
   let skidCursor = 0;
 
   let hasPrevSkid = false;
@@ -494,10 +427,10 @@ export function createVFXManager(scene) {
   skidMesh.instanceMatrix.needsUpdate = true;
   skidAlphaAttr.needsUpdate = true;
 
-  function stampSkidSegment(pA, pB, trackNormal, widthScale = 1.0) {
+  function stampSkidSegment(pA, pB, trackNormal, widthScale = 1.0, peakAlpha = 0.80) {
     _dir.subVectors(pB, pA);
     const segLen = _dir.length();
-    if (segLen < 0.00035 || segLen > 0.0095) return;
+    if (segLen < 0.00032 || segLen > 0.0115) return;
     _dir.divideScalar(segLen);
 
     const idx = skidCursor;
@@ -512,13 +445,14 @@ export function createVFXManager(scene) {
     _v2.copy(pA).add(pB).multiplyScalar(0.5);
     _dummy.position.copy(_v2);
     _dummy.quaternion.setFromRotationMatrix(_rotMat);
-    _dummy.scale.set(widthScale, 1.0, segLen * 1.06);
+    _dummy.scale.set(widthScale, 1.0, segLen * 1.12);
     _dummy.updateMatrix();
 
     skidMesh.setMatrixAt(idx, _dummy.matrix);
     skidAge[idx] = 0.0;
     skidActive[idx] = 1;
-    skidAlphaArr[idx] = 0.56;
+    skidPeakAlpha[idx] = peakAlpha;
+    skidAlphaArr[idx] = peakAlpha;
   }
 
   // =========================================================================
@@ -685,6 +619,104 @@ export function createVFXManager(scene) {
   sparkMesh.instanceMatrix.needsUpdate = true;
   if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
   sparkAlphaAttr.needsUpdate = true;
+
+  // =========================================================================
+  // 3B. POOLED 3D FLYING WRECK DEBRIS SHRAPNEL (InstancedMesh, 96 shards, 1 draw call)
+  // =========================================================================
+  const MAX_DEBRIS = 96;
+  const debrisGeo = new THREE.BoxGeometry(0.00055, 0.00022, 0.00095);
+  const debrisMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.34,
+    metalness: 0.72,
+  });
+  const debrisMesh = new THREE.InstancedMesh(debrisGeo, debrisMat, MAX_DEBRIS);
+  debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  debrisMesh.frustumCulled = false;
+  debrisMesh.name = 'VFXWreckDebrisPool';
+  rootGroup.add(debrisMesh);
+
+  const debrisPosX = new Float32Array(MAX_DEBRIS);
+  const debrisPosY = new Float32Array(MAX_DEBRIS);
+  const debrisPosZ = new Float32Array(MAX_DEBRIS);
+  const debrisVelX = new Float32Array(MAX_DEBRIS);
+  const debrisVelY = new Float32Array(MAX_DEBRIS);
+  const debrisVelZ = new Float32Array(MAX_DEBRIS);
+  const debrisRotX = new Float32Array(MAX_DEBRIS);
+  const debrisRotY = new Float32Array(MAX_DEBRIS);
+  const debrisRotZ = new Float32Array(MAX_DEBRIS);
+  const debrisAngX = new Float32Array(MAX_DEBRIS);
+  const debrisAngY = new Float32Array(MAX_DEBRIS);
+  const debrisAngZ = new Float32Array(MAX_DEBRIS);
+  const debrisAge = new Float32Array(MAX_DEBRIS);
+  const debrisMaxAge = new Float32Array(MAX_DEBRIS);
+  const debrisFloorY = new Float32Array(MAX_DEBRIS);
+  const debrisScale = new Float32Array(MAX_DEBRIS);
+  const debrisActive = new Uint8Array(MAX_DEBRIS);
+  let debrisCursor = 0;
+
+  for (let i = 0; i < MAX_DEBRIS; i++) {
+    debrisAge[i] = 999.0;
+    debrisMaxAge[i] = 1.0;
+    debrisActive[i] = 0;
+    _color.setHex(0x1f2937);
+    debrisMesh.setColorAt(i, _color);
+    _dummy.position.set(0, -20, 0);
+    _dummy.scale.setScalar(0.0001);
+    _dummy.updateMatrix();
+    debrisMesh.setMatrixAt(i, _dummy.matrix);
+  }
+  debrisMesh.instanceMatrix.needsUpdate = true;
+  if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true;
+
+  /**
+   * Spawn a visceral burst of 3D tumbling car body panels, carbon-fiber shards & hot metal debris
+   * during Asphalt 8 Knockdowns and High-Speed Guardrail Wrecks.
+   */
+  function spawnWreckDebris(originPos, impulseDir, carColorHex = '#ef4444', count = 24) {
+    if (!originPos) return;
+    const nVec = impulseDir || _up;
+    const burstCount = Math.max(6, Math.min(36, Math.round(count * particleBudgetScale)));
+
+    for (let i = 0; i < burstCount; i++) {
+      const idx = debrisCursor;
+      debrisCursor = (debrisCursor + 1) % MAX_DEBRIS;
+
+      debrisPosX[idx] = originPos.x + (Math.random() - 0.5) * 0.0024;
+      debrisPosY[idx] = originPos.y + 0.0006 + Math.random() * 0.0016;
+      debrisPosZ[idx] = originPos.z + (Math.random() - 0.5) * 0.0024;
+
+      const ang = Math.random() * Math.PI * 2.0;
+      const outSpeed = 0.028 + Math.random() * 0.058;
+      debrisVelX[idx] = Math.cos(ang) * outSpeed + nVec.x * 0.025;
+      debrisVelY[idx] = 0.036 + Math.random() * 0.055;
+      debrisVelZ[idx] = Math.sin(ang) * outSpeed + nVec.z * 0.025;
+
+      debrisRotX[idx] = Math.random() * Math.PI * 2.0;
+      debrisRotY[idx] = Math.random() * Math.PI * 2.0;
+      debrisRotZ[idx] = Math.random() * Math.PI * 2.0;
+      debrisAngX[idx] = (Math.random() - 0.5) * 26.0;
+      debrisAngY[idx] = (Math.random() - 0.5) * 26.0;
+      debrisAngZ[idx] = (Math.random() - 0.5) * 26.0;
+
+      debrisAge[idx] = 0.0;
+      debrisMaxAge[idx] = 0.72 + Math.random() * 0.58;
+      debrisFloorY[idx] = originPos.y + 0.00015;
+      debrisScale[idx] = 0.62 + Math.random() * 1.15;
+      debrisActive[idx] = 1;
+
+      const pick = Math.random();
+      if (pick < 0.44) {
+        _color.set(carColorHex || '#ef4444'); // painted chassis shard
+      } else if (pick < 0.78) {
+        _color.setHex(0x181c26); // carbon fiber / bumper piece
+      } else {
+        _color.setHex(0xcbd5e1); // metallic chrome / shattered glass sliver
+      }
+      debrisMesh.setColorAt(idx, _color);
+    }
+    if (debrisMesh.instanceColor) debrisMesh.instanceColor.needsUpdate = true;
+  }
 
   /**
    * Spawn a burst of bright orange/yellow collision sparks at `contactPos`.
@@ -854,10 +886,15 @@ export function createVFXManager(scene) {
     _bodyRight.crossVectors(_bodyFwd, state.normal).normalize();
 
     const absDriftSlip = Math.abs(state.driftAngle || 0.0);
+    const isSharpBrakeSteer =
+      Boolean(state.isBraking) &&
+      Math.abs(state.steerSmooth || 0.0) > 0.24 &&
+      speedMag > 0.032 &&
+      !state.countdownLocked &&
+      !isAirborne;
     const isDriftingActive =
-      Boolean(state.isDrifting) &&
-      absDriftSlip > 0.13 &&
-      speedMag > 0.028 &&
+      ((Boolean(state.isDrifting) && absDriftSlip > 0.10) || isSharpBrakeSteer) &&
+      speedMag > 0.026 &&
       !state.countdownLocked &&
       !isAirborne;
     const isBrakingSmokeActive =
@@ -881,14 +918,14 @@ export function createVFXManager(scene) {
 
     // ---------------------------------------------------------------------
     // A. Compute Rear Tire Ground Contact Points & Stamp Skid Marks + Dual Smoke/Dust
-    //    - Main asphalt road -> White/light-grey billowing tire smoke (dustMix = 0.0)
+    //    - Main asphalt road -> Crisp dark tire skid marks + billowing tire smoke (dustMix = 0.0)
     //    - 1.5m outer dirt shoulder -> Golden-brown dust cloud (dustMix = 1.0)
     // ---------------------------------------------------------------------
     if (isSlippingOnAsphalt) {
       // Exact rear tire contact patch coordinates on road surface
       const tireHalfW = 0.00405 * kScale;
       const rearWheelZ = 0.0066 * kScale;
-      const tireRadiusY = 0.00010;
+      const tireRadiusY = 0.00012;
 
       _v0
         .copy(state.position)
@@ -899,44 +936,60 @@ export function createVFXManager(scene) {
       currRightTirePos.copy(_v0).addScaledVector(_bodyRight, tireHalfW);
 
       if (hasPrevSkid) {
-        if (leftTireDustMix < 0.5) {
-          stampSkidSegment(prevLeftTirePos, currLeftTirePos, state.normal, kScale * 0.98);
-        }
-        if (rightTireDustMix < 0.5) {
-          stampSkidSegment(prevRightTirePos, currRightTirePos, state.normal, kScale * 0.98);
+        // Only lay heavy dark rubber on genuinely deep drifts (absDriftSlip > ~13 deg);
+        // keep light/shallow drifts clean or barely scuffed, and keep light brake taps subtle.
+        const heavyDriftNorm = THREE.MathUtils.clamp((absDriftSlip - 0.22) / 0.36, 0.0, 1.0);
+        const heavyDriftCurve = heavyDriftNorm * heavyDriftNorm;
+        const shouldStampDriftSkid = isDriftingActive && heavyDriftNorm > 0.08;
+        const shouldStampHardBrakeSkid =
+          !isDriftingActive && isBrakingSmokeActive && speedMag > 0.072;
+
+        if (shouldStampDriftSkid || shouldStampHardBrakeSkid) {
+          const skidPeak = shouldStampDriftSkid
+            ? THREE.MathUtils.lerp(0.12, 0.84, heavyDriftCurve)
+            : THREE.MathUtils.clamp((speedMag - 0.072) * 3.0, 0.10, 0.28);
+          const skidWidth = kScale * (shouldStampDriftSkid
+            ? THREE.MathUtils.lerp(0.86, 1.24, heavyDriftCurve)
+            : 0.86);
+          if (leftTireDustMix < 0.5) {
+            stampSkidSegment(prevLeftTirePos, currLeftTirePos, state.normal, skidWidth, skidPeak);
+          }
+          if (rightTireDustMix < 0.5) {
+            stampSkidSegment(prevRightTirePos, currRightTirePos, state.normal, skidWidth, skidPeak);
+          }
         }
       }
 
-      const lowSpeedMult = THREE.MathUtils.clamp(1.38 - speedNorm * 0.78, 0.42, 1.38);
+      const lowSpeedMult = THREE.MathUtils.clamp(1.42 - speedNorm * 0.72, 0.52, 1.42);
       const emitInterval = isDriftingActive
-        ? THREE.MathUtils.lerp(0.032, 0.015, THREE.MathUtils.clamp((lowSpeedMult - 0.42) / 0.96, 0.0, 1.0))
+        ? THREE.MathUtils.lerp(0.022, 0.012, THREE.MathUtils.clamp((lowSpeedMult - 0.52) / 0.90, 0.0, 1.0))
         : 0.036;
       smokeEmitAccum += clampedDt;
       if (smokeEmitAccum >= emitInterval) {
         smokeEmitAccum = 0;
         const carrySpeed = speedMag * 0.24;
-        const rearPeel = 0.010 + speedMag * 0.028;
+        const rearPeel = 0.012 + speedMag * 0.032;
         const wakeVx = state.tangent.x * carrySpeed - _bodyFwd.x * rearPeel;
-        const wakeVy = state.tangent.y * carrySpeed + (isDriftingActive ? 0.0030 : 0.0020);
+        const wakeVy = state.tangent.y * carrySpeed + (isDriftingActive ? 0.0038 : 0.0020);
         const wakeVz = state.tangent.z * carrySpeed - _bodyFwd.z * rearPeel;
         const driftSign = Math.sign(state.driftAngle || 0.0);
-        const slideOut = isDriftingActive ? (0.010 + absDriftSlip * 0.022) : 0.004;
+        const slideOut = isDriftingActive ? (0.015 + absDriftSlip * 0.032) : 0.004;
         const sideSprayX = _bodyRight.x * driftSign * slideOut;
         const sideSprayZ = _bodyRight.z * driftSign * slideOut;
 
         const basePeakAlpha = isDriftingActive
-          ? THREE.MathUtils.clamp((0.26 + absDriftSlip * 0.42) * lowSpeedMult, 0.20, 0.52)
+          ? THREE.MathUtils.clamp((0.36 + absDriftSlip * 0.48) * lowSpeedMult, 0.28, 0.64)
           : THREE.MathUtils.clamp(0.18 * lowSpeedMult, 0.11, 0.24);
 
-        const subSteps = isDriftingActive && lowSpeedMult > 0.85 ? 2 : 1;
+        const subSteps = isDriftingActive && (lowSpeedMult > 0.75 || absDriftSlip > 0.35) ? 2 : 1;
         for (let step = 0; step < subSteps; step++) {
           const frac = hasPrevSkid ? (step + 1) / subSteps : 1.0;
-          const layerScale = kScale * (isDriftingActive ? (0.76 + step * 0.16) * (0.85 + lowSpeedMult * 0.25) : 0.62);
-          const layerAlpha = basePeakAlpha * (1.0 - step * 0.14);
+          const layerScale = kScale * (isDriftingActive ? (0.92 + step * 0.20) * (0.88 + lowSpeedMult * 0.26) : 0.62);
+          const layerAlpha = basePeakAlpha * (1.0 - step * 0.12);
           const backLag = (0.0008 + step * 0.0009) * kScale;
-          const upLift = 0.00008 + step * 0.00008;
+          const upLift = 0.00009 + step * 0.00009;
           const puffLife = isDriftingActive
-            ? 1.25 + (lowSpeedMult * 0.36) + Math.random() * 0.22
+            ? 1.38 + (lowSpeedMult * 0.38) + Math.random() * 0.24
             : 1.0 + Math.random() * 0.25;
 
           const lx = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.x, currLeftTirePos.x, frac) : currLeftTirePos.x;
@@ -1045,16 +1098,16 @@ export function createVFXManager(scene) {
       currRightTrailPos.copy(_v0).addScaledVector(_bodyRight, trailHalfW);
 
       if (hasPrevTrail) {
-        const wScale = kScale * (isShockActive ? 1.18 : 0.96);
-        const startA = isShockActive ? 0.78 : 0.64;
+        const wScale = kScale * (isShockActive ? 1.14 : 0.92);
+        const startA = isShockActive ? 0.74 : 0.56;
         if (isShockActive) {
-          // 4X Mega Overdrive: Royal Purple + Solar Gold twin plasma road trails
-          stampRoadTrailSegment(prevLeftTrailPos, currLeftTrailPos, state.normal, wScale, 1.45, 0.25, 1.85, startA);
-          stampRoadTrailSegment(prevRightTrailPos, currRightTrailPos, state.normal, wScale, 1.95, 1.38, 0.16, startA);
+          // Max 4/4 Blue Nitro: Blazing electric sapphire + ice-cyan-white twin road trails
+          stampRoadTrailSegment(prevLeftTrailPos, currLeftTrailPos, state.normal, wScale, 0.28, 1.35, 2.0, startA);
+          stampRoadTrailSegment(prevRightTrailPos, currRightTrailPos, state.normal, wScale, 0.28, 1.35, 2.0, startA);
         } else {
-          // Electric cyan-blue + subtle warm orange heat streaks behind twin tailpipes
-          stampRoadTrailSegment(prevLeftTrailPos, currLeftTrailPos, state.normal, wScale, 0.16, 0.95, 1.65, startA);
-          stampRoadTrailSegment(prevRightTrailPos, currRightTrailPos, state.normal, wScale, 1.55, 0.58, 0.14, startA * 0.92);
+          // Standard 1-3 Blue Nitro: Clean electric blue road trails behind twin tailpipes
+          stampRoadTrailSegment(prevLeftTrailPos, currLeftTrailPos, state.normal, wScale, 0.12, 0.88, 1.75, startA);
+          stampRoadTrailSegment(prevRightTrailPos, currRightTrailPos, state.normal, wScale, 0.12, 0.88, 1.75, startA);
         }
       }
       prevLeftTrailPos.copy(currLeftTrailPos);
@@ -1158,9 +1211,9 @@ export function createVFXManager(scene) {
           skidMesh.setMatrixAt(i, _dummy.matrix);
         } else {
           const lifeFrac = skidAge[i] / SKID_MAX_LIFETIME;
-          // Hold crisp dark rubber tread for first 55% of life, then fade smoothly to 0
-          const fade = lifeFrac < 0.55 ? 1.0 : 1.0 - (lifeFrac - 0.55) / 0.45;
-          skidAlphaArr[i] = 0.72 * fade;
+          // Hold crisp dark rubber tread for first 60% of life, then fade smoothly to 0
+          const fade = lifeFrac < 0.60 ? 1.0 : 1.0 - (lifeFrac - 0.60) / 0.40;
+          skidAlphaArr[i] = (skidPeakAlpha[i] || 0.80) * fade;
         }
       }
     }
@@ -1254,7 +1307,59 @@ export function createVFXManager(scene) {
     }
 
     // ---------------------------------------------------------------------
-    // F. Step 4X Mega Overdrive Sonic Boom Ring & 3D Slipstream Airflow Ribbons
+    // E2. Step Pooled 3D Flying Wreck Debris Shrapnel
+    // ---------------------------------------------------------------------
+    let anyDebrisDirty = false;
+    for (let i = 0; i < MAX_DEBRIS; i++) {
+      if (!debrisActive[i]) continue;
+      anyDebrisDirty = true;
+      debrisAge[i] += clampedDt;
+      if (debrisAge[i] >= debrisMaxAge[i]) {
+        debrisActive[i] = 0;
+        _dummy.position.set(0, -20, 0);
+        _dummy.scale.setScalar(0.0001);
+        _dummy.updateMatrix();
+        debrisMesh.setMatrixAt(i, _dummy.matrix);
+      } else {
+        const lifeT = THREE.MathUtils.clamp(debrisAge[i] / debrisMaxAge[i], 0.0, 1.0);
+        debrisPosX[i] += debrisVelX[i] * clampedDt;
+        debrisPosY[i] += debrisVelY[i] * clampedDt;
+        debrisPosZ[i] += debrisVelZ[i] * clampedDt;
+
+        debrisVelY[i] -= 0.24 * clampedDt;
+        if (debrisPosY[i] < debrisFloorY[i] && debrisVelY[i] < 0) {
+          debrisPosY[i] = debrisFloorY[i];
+          debrisVelY[i] = -debrisVelY[i] * 0.46;
+          debrisVelX[i] *= 0.74;
+          debrisVelZ[i] *= 0.74;
+          debrisAngX[i] *= 0.72;
+          debrisAngY[i] *= 0.72;
+          debrisAngZ[i] *= 0.72;
+        }
+
+        const drag = Math.exp(-1.1 * clampedDt);
+        debrisVelX[i] *= drag;
+        debrisVelZ[i] *= drag;
+
+        debrisRotX[i] += debrisAngX[i] * clampedDt;
+        debrisRotY[i] += debrisAngY[i] * clampedDt;
+        debrisRotZ[i] += debrisAngZ[i] * clampedDt;
+
+        const shrink = lifeT > 0.72 ? 1.0 - (lifeT - 0.72) / 0.28 : 1.0;
+        const sc = Math.max(0.0001, debrisScale[i] * shrink);
+        _dummy.position.set(debrisPosX[i], debrisPosY[i], debrisPosZ[i]);
+        _dummy.rotation.set(debrisRotX[i], debrisRotY[i], debrisRotZ[i]);
+        _dummy.scale.set(sc, sc * 0.85, sc * 1.15);
+        _dummy.updateMatrix();
+        debrisMesh.setMatrixAt(i, _dummy.matrix);
+      }
+    }
+    if (anyDebrisDirty) {
+      debrisMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // ---------------------------------------------------------------------
+    // F. Step Max 4/4 Blue Nitro Sonic Boom Ring
     // ---------------------------------------------------------------------
     if (sonicBoomActive) {
       sonicBoomAge += clampedDt;
@@ -1266,50 +1371,12 @@ export function createVFXManager(scene) {
         sonicHaloMat.opacity = 0.0;
       } else {
         const easeOut = 1.0 - Math.pow(1.0 - u, 3.0);
-        const ringScale = 1.0 + easeOut * 7.2;
-        sonicBoomGroup.scale.set(ringScale, ringScale, 1.0 + easeOut * 1.4);
+        const ringScale = 1.0 + easeOut * 6.4;
+        sonicBoomGroup.scale.set(ringScale, ringScale, 1.0 + easeOut * 1.2);
         const fade = Math.pow(1.0 - u, 1.55);
-        sonicRingMat.opacity = 0.88 * fade;
-        sonicHaloMat.opacity = 0.56 * fade;
+        sonicRingMat.opacity = 0.84 * fade;
+        sonicHaloMat.opacity = 0.52 * fade;
       }
-    }
-
-    const isSlipActive =
-      (state.slipstreamTimer || 0.0) > 0.02 &&
-      speedMag > 0.055 &&
-      !isAirborne &&
-      !state.countdownLocked;
-    slipBlend = THREE.MathUtils.lerp(
-      slipBlend,
-      isSlipActive ? 1.0 : 0.0,
-      1.0 - Math.exp(-clampedDt * (isSlipActive ? 10.0 : 12.0))
-    );
-    if (slipBlend > 0.02) {
-      slipMesh.visible = true;
-      slipMat.opacity = 0.28 * slipBlend;
-      _v0.copy(_bodyRight).negate();
-      _rotMat.makeBasis(_v0, state.normal, _bodyFwd);
-      _quat.setFromRotationMatrix(_rotMat);
-      for (let i = 0; i < MAX_SLIP_LINES; i++) {
-        slipPhases[i] = (slipPhases[i] + clampedDt * (3.2 + speedMag * 10.5)) % 1.0;
-        const alongZ = THREE.MathUtils.lerp(0.015, -0.013, slipPhases[i]);
-        const archLift = Math.sin(slipPhases[i] * Math.PI) * 0.00028;
-        const spreadX = slipLatSlots[i] * (0.92 + 0.18 * slipPhases[i]);
-        _dummy.position
-          .copy(state.position)
-          .addScaledVector(_bodyFwd, alongZ)
-          .addScaledVector(_bodyRight, spreadX)
-          .addScaledVector(state.normal, slipHeightSlots[i] + archLift);
-        _dummy.quaternion.copy(_quat);
-        const lenPulse = 0.78 + Math.sin(slipPhases[i] * Math.PI) * 0.55;
-        _dummy.scale.set(1.0, 1.0, lenPulse);
-        _dummy.updateMatrix();
-        slipMesh.setMatrixAt(i, _dummy.matrix);
-      }
-      slipMesh.instanceMatrix.needsUpdate = true;
-    } else if (slipMesh.visible) {
-      slipMesh.visible = false;
-      slipMat.opacity = 0.0;
     }
   }
 
@@ -1385,45 +1452,121 @@ export function createVFXManager(scene) {
   }
 
   /**
-   * Emits golden-brown dirt shoulder dust clouds whenever any AI rival's rear tires touch
-   * the outer 1.5m dirt/gravel shoulder (reuses the single zero-GC GPU Points draw call).
+   * Emits golden-brown dirt shoulder dust clouds, AI rival corner drift rear-tire smoke,
+   * and thick wreck smoke + sparks during Heavy Takedowns and High-Speed Guardrail Slams
+   * (reuses the single zero-GC GPU Points and InstancedMesh draw calls).
    */
   function emitRivalDirtDust(dt, rivals, playerState) {
-    if (!rootGroup.visible || !Array.isArray(rivals) || rivals.length === 0) return;
+    if (!rootGroup.visible || !Array.isArray(rivals)) return;
     if (playerState && playerState.countdownLocked) return;
     const clampedDt = Math.min(dt, 0.05);
     rivalDustEmitAccum += clampedDt;
     if (rivalDustEmitAccum < 0.042) return;
     rivalDustEmitAccum = 0.0;
 
+    // Player High-Speed Guardrail Wreck: thick dark black/charcoal crash smoke clouds + tumbling sparks
+    if (playerState && (playerState.wallWreckRealTimer || 0.0) > 0.04 && playerState.position) {
+      for (let p = 0; p < 2; p++) {
+        spawnSmokePuff(
+          playerState.position.x + (Math.random() - 0.5) * 0.0028,
+          playerState.position.y + 0.00055,
+          playerState.position.z + (Math.random() - 0.5) * 0.0028,
+          (Math.random() - 0.5) * 0.016,
+          0.0085 + Math.random() * 0.0065,
+          (Math.random() - 0.5) * 0.016,
+          0.78 + Math.random() * 0.24,
+          0.66,
+          1.35,
+          -1.0
+        );
+      }
+    }
+
     for (let i = 0; i < rivals.length; i++) {
       const r = rivals[i];
-      if (!r || r.eliminated || !r.mesh || !r.mesh.visible || !r.onDirtShoulder) continue;
+      if (!r || r.eliminated || !r.mesh || !r.mesh.visible) continue;
       const rSpeed = Math.abs(r.speed || 0.0);
-      if (rSpeed < 0.025 || (r.hopHeight || 0.0) > 0.0008) continue;
 
       _sprayBack.set(0, 0, -1).applyQuaternion(r.mesh.quaternion);
       _sprayRight.set(1, 0, 0).applyQuaternion(r.mesh.quaternion);
-      const side = r.dirtShoulderSide || 1;
-      // Rival mesh local +X is LEFT (makeBasis(left, normal, tangent)), so outer side = -side * localX
-      _v0
-        .copy(r.position)
-        .addScaledVector(_sprayRight, -side * 0.0018)
-        .addScaledVector(_sprayBack, 0.0028);
-      _v0.y += 0.00028;
 
-      spawnSmokePuff(
-        _v0.x + (Math.random() - 0.5) * 0.0004,
-        _v0.y,
-        _v0.z + (Math.random() - 0.5) * 0.0004,
-        _sprayBack.x * (0.010 + rSpeed * 0.24) + (Math.random() - 0.5) * 0.006,
-        0.0046 + rSpeed * 0.024 + Math.random() * 0.002,
-        _sprayBack.z * (0.010 + rSpeed * 0.24) + (Math.random() - 0.5) * 0.006,
-        0.56,
-        0.44,
-        1.05,
-        1.0
-      );
+      // 1. Heavy Takedown ("Tehas-Nehas" Wreck): thick dark smoke clouds, metallic spark showers & asphalt bounce debris!
+      if ((r.wreckTimer || 0.0) > 0.12) {
+        _v0.copy(r.position).addScaledVector(_sprayBack, 0.0010);
+        _v0.y += 0.00045;
+        spawnSmokePuff(
+          _v0.x + (Math.random() - 0.5) * 0.0024,
+          _v0.y,
+          _v0.z + (Math.random() - 0.5) * 0.0024,
+          (Math.random() - 0.5) * 0.016,
+          0.0088 + Math.random() * 0.0065,
+          (Math.random() - 0.5) * 0.016,
+          0.82,
+          0.68,
+          1.45,
+          -1.0
+        );
+        if (r.justBouncedWreck) {
+          r.justBouncedWreck = false;
+          _v1.set(0, 1, 0);
+          spawnCollisionSparks(_v0, _v1, 24, 1.2);
+          spawnWreckDebris(_v0, _v1, r.color || '#ef4444', 12);
+        } else if ((r.takedownSparkTimer || 0.0) > 0.0) {
+          _v1.set(0, 1, 0);
+          spawnCollisionSparks(_v0, _v1, 12, 0.96);
+        }
+        continue;
+      }
+
+      if (rSpeed < 0.025 || (r.hopHeight || 0.0) > 0.0008) continue;
+
+      // 2. Real AI Corner Drifting: white/grey rear-tire smoke puffs from both rear wheels!
+      if (r.isDrifting && Math.abs(r.driftAngle || 0.0) > 0.11) {
+        const isDriftSpecialist = r.archetype === 'drifter';
+        for (let sideSign = -1; sideSign <= 1; sideSign += 2) {
+          _v0
+            .copy(r.position)
+            .addScaledVector(_sprayRight, sideSign * 0.00155)
+            .addScaledVector(_sprayBack, 0.0026);
+          _v0.y += 0.00024;
+          spawnSmokePuff(
+            _v0.x + (Math.random() - 0.5) * 0.0003,
+            _v0.y,
+            _v0.z + (Math.random() - 0.5) * 0.0003,
+            _sprayBack.x * (0.009 + rSpeed * 0.22) + (Math.random() - 0.5) * 0.005,
+            0.0042 + rSpeed * 0.020 + Math.random() * 0.002,
+            _sprayBack.z * (0.009 + rSpeed * 0.22) + (Math.random() - 0.5) * 0.005,
+            0.52,
+            isDriftSpecialist ? 0.52 : 0.40,
+            isDriftSpecialist ? 1.16 : 0.98,
+            0.0
+          );
+        }
+      }
+
+      // 3. Outer 1.5m Dirt/Gravel Shoulder golden-brown dust clouds
+      if (r.onDirtShoulder) {
+        const side = r.dirtShoulderSide || 1;
+        // Rival mesh local +X is LEFT (makeBasis(left, normal, tangent)), so outer side = -side * localX
+        _v0
+          .copy(r.position)
+          .addScaledVector(_sprayRight, -side * 0.0018)
+          .addScaledVector(_sprayBack, 0.0028);
+        _v0.y += 0.00028;
+
+        spawnSmokePuff(
+          _v0.x + (Math.random() - 0.5) * 0.0004,
+          _v0.y,
+          _v0.z + (Math.random() - 0.5) * 0.0004,
+          _sprayBack.x * (0.010 + rSpeed * 0.24) + (Math.random() - 0.5) * 0.006,
+          0.0046 + rSpeed * 0.024 + Math.random() * 0.002,
+          _sprayBack.z * (0.010 + rSpeed * 0.24) + (Math.random() - 0.5) * 0.006,
+          0.56,
+          0.44,
+          1.05,
+          1.0
+        );
+      }
     }
   }
 
@@ -1549,14 +1692,22 @@ export function createVFXManager(scene) {
     }
     sparkMesh.instanceMatrix.needsUpdate = true;
     sparkAlphaAttr.needsUpdate = true;
+
+    for (let i = 0; i < MAX_DEBRIS; i++) {
+      debrisActive[i] = 0;
+      debrisAge[i] = 999.0;
+      _dummy.position.set(0, -20, 0);
+      _dummy.scale.setScalar(0.0001);
+      _dummy.updateMatrix();
+      debrisMesh.setMatrixAt(i, _dummy.matrix);
+    }
+    debrisMesh.instanceMatrix.needsUpdate = true;
+
     sonicBoomActive = false;
     sonicBoomAge = 0.0;
     sonicBoomGroup.visible = false;
     sonicRingMat.opacity = 0.0;
     sonicHaloMat.opacity = 0.0;
-    slipBlend = 0.0;
-    slipMesh.visible = false;
-    slipMat.opacity = 0.0;
   }
 
   function setVisible(vis) {
@@ -1570,9 +1721,6 @@ export function createVFXManager(scene) {
     sonicRingMat.dispose();
     sonicHaloGeo.dispose();
     sonicHaloMat.dispose();
-    slipstreamTex.dispose();
-    slipGeo.dispose();
-    slipMat.dispose();
     smokeCloudTex.dispose();
     smokeGeo.dispose();
     smokeMat.dispose();
@@ -1583,11 +1731,53 @@ export function createVFXManager(scene) {
     trailMat.dispose();
     sparkGeo.dispose();
     sparkMat.dispose();
+    debrisGeo.dispose();
+    debrisMat.dispose();
+  }
+
+  /**
+   * Immediate thick dark charcoal/black impact smoke burst on Knockdowns & High-Speed Player Wrecks.
+   */
+  function spawnWreckSmokeBurst(pos, count = 10) {
+    if (!pos) return;
+    const total = Math.max(4, Math.round(count * particleBudgetScale));
+    for (let i = 0; i < total; i++) {
+      const ang = (i / total) * Math.PI * 2.0 + Math.random() * 0.5;
+      const spd = 0.010 + Math.random() * 0.018;
+      spawnSmokePuff(
+        pos.x + (Math.random() - 0.5) * 0.0026,
+        pos.y + 0.0006 + Math.random() * 0.0010,
+        pos.z + (Math.random() - 0.5) * 0.0026,
+        Math.cos(ang) * spd,
+        0.009 + Math.random() * 0.008,
+        Math.sin(ang) * spd,
+        0.84 + Math.random() * 0.28,
+        0.72,
+        1.45,
+        -1.0
+      );
+    }
+  }
+
+  /**
+   * Fiery explosion burst when a car or rival detonates Explosive Red Fuel Barrels.
+   * Reuses the existing spark, debris, and smoke pools for zero extra draw calls.
+   */
+  function spawnBarrelExplosion(pos) {
+    if (!pos) return;
+    const upDir = new THREE.Vector3(0, 1, 0);
+    spawnCollisionSparks(pos, upDir, 44, 1.55);
+    spawnWreckDebris(pos, upDir, '#ef4444', 28);
+    spawnWreckDebris(pos, upDir, '#f97316', 18);
+    spawnWreckSmokeBurst(pos, 16);
   }
 
   return {
     rootGroup,
     spawnCollisionSparks,
+    spawnWreckDebris,
+    spawnWreckSmokeBurst,
+    spawnBarrelExplosion,
     spawnLandingBurst,
     spawnNitroPickupBurst,
     spawnSonicBoomRing,

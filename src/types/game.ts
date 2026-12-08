@@ -950,6 +950,7 @@ export function formatCompactCoins(amount: number): string {
 export interface RaceTelemetry {
   speedKmh: number;
   lapCount: number;
+  totalLaps?: number;
   currentLapTime: number;
   totalRaceTime: number;
   bestLapTime: number | null;
@@ -958,7 +959,11 @@ export interface RaceTelemetry {
   shockwaveActive?: boolean;
   slipstreamActive?: boolean;
   nearMissActive?: boolean;
+  nearMissIntensity?: number;
   nearMissCount?: number;
+  closeDodgeActive?: boolean;
+  closeDodgeIntensity?: number;
+  closeDodgeCount?: number;
   autoGas?: boolean;
   weather?: WeatherMode;
   season?: SeasonMode;
@@ -966,11 +971,29 @@ export interface RaceTelemetry {
   actionBanner?: string | null;
   actionBannerColor?: string;
   stuntCalloutText?: string | null;
-  stuntCalloutType?: 'flatspin' | 'barrel' | null;
+  stuntCalloutType?:
+    | 'flatspin'
+    | 'barrel'
+    | 'gap_clear'
+    | 'catch_ramp'
+    | 'chasm_recovery'
+    | 'wall_wreck'
+    | 'barrel_takedown'
+    | null;
+  knockdownComboCount?: number;
+  knockdownFlashActive?: boolean;
+  knockdownType?: string | null;
+  knockdownVictimName?: string | null;
+  knockdownComboRemainingSec?: number;
+  shatteredGlassIntensity?: number;
+  crashBlackoutIntensity?: number;
+  crashImpactFlash?: number;
+  crashCinematicMode?: 'knockdown' | 'player_wreck' | null;
   isDrifting: boolean;
   driftCharge?: number;
   driftBoostTier?: number;
   modeId?: RaceModeId;
+  duelRivalId?: string | null;
   eliminationTimer?: number;
   remainingRacers?: number;
   driftScore?: number;
@@ -1001,6 +1024,8 @@ export interface RaceTelemetry {
     screenY: number;
     onScreen: boolean;
   };
+  finishCelebrationActive?: boolean;
+  finishCelebrationRank?: number;
 }
 
 export type UpgradePartKey = 'engine' | 'turbo' | 'tires' | 'nitro';
@@ -1128,28 +1153,25 @@ export const UPGRADE_STAT_DELTAS: Record<
 export function computeRealPhysicsValues(
   physics: Required<CarPhysicsMultipliers>
 ): RealPhysicsValues {
-  // Base calibrated constants in KartPhysicsController.js:
-  // manualMaxSpeed = 0.184 * topSpeedMultiplier (display scale: * 1168.478 => ~215.0 km/h at 1.0x)
-  // manualAccel = 0.132 * accelMultiplier
-  // baseDriftAngle = 0.36 rad (20.63 deg), maxDriftAngle = 0.465 rad (26.64 deg) * driftAngleMultiplier
-  // nitroMaxSpeed = 0.232 * topSpeedMultiplier * nitroPowerMultiplier
-  // nitroBoostAccel = 0.225 * nitroPowerMultiplier
-  // nitroDurationSec = 1.65 * nitroDurationMultiplier, shockwaveDurationSec = 2.35 * nitroDurationMultiplier
-  const manualMaxSpeed = Number((0.184 * physics.topSpeedMultiplier).toFixed(5));
-  const topSpeedKmh = Number((manualMaxSpeed * 1168.478).toFixed(1));
-  const manualAccel = Number((0.132 * physics.accelMultiplier).toFixed(5));
+  // Base calibrated constants in KartPhysicsController.js (1:1 synced with HUD speedKmh = speed * 864.0):
+  // manualMaxSpeed = 0.172 * topSpeedMultiplier (starter 0.94x => ~140 km/h; S+ upgraded => ~200+ km/h)
+  // manualAccel = 0.128 * accelMultiplier
+  // 4-Tier Blue Nitro: 1=+18km/h (1.5s), 2=+28km/h (2.4s), 3=+38km/h (3.3s), 4/MAX=+48km/h (4.2s)
+  const manualMaxSpeed = Number((0.172 * physics.topSpeedMultiplier).toFixed(5));
+  const topSpeedKmh = Number((manualMaxSpeed * 864.0).toFixed(1));
+  const manualAccel = Number((0.128 * physics.accelMultiplier).toFixed(5));
   const gripMultiplier = Number(physics.handlingMultiplier.toFixed(4));
   const baseDriftAngleRad = Number((0.36 * physics.driftAngleMultiplier).toFixed(4));
   const baseDriftAngleDeg = Number(((baseDriftAngleRad * 180) / Math.PI).toFixed(2));
   const maxDriftAngleRad = Number((0.465 * physics.driftAngleMultiplier).toFixed(4));
   const maxDriftAngleDeg = Number(((maxDriftAngleRad * 180) / Math.PI).toFixed(2));
   const nitroMaxSpeed = Number(
-    (0.232 * physics.topSpeedMultiplier * physics.nitroPowerMultiplier).toFixed(5)
+    (manualMaxSpeed + (48.0 / 864.0) * physics.nitroPowerMultiplier).toFixed(5)
   );
-  const nitroTopSpeedKmh = Number((nitroMaxSpeed * 1168.478).toFixed(1));
-  const nitroBoostAccel = Number((0.225 * physics.nitroPowerMultiplier).toFixed(5));
-  const nitroDurationSec = Number((1.65 * physics.nitroDurationMultiplier).toFixed(3));
-  const shockwaveDurationSec = Number((2.35 * physics.nitroDurationMultiplier).toFixed(3));
+  const nitroTopSpeedKmh = Number((nitroMaxSpeed * 864.0).toFixed(1));
+  const nitroBoostAccel = Number((manualAccel * 1.56 * physics.nitroPowerMultiplier).toFixed(5));
+  const nitroDurationSec = Number((1.50 * physics.nitroDurationMultiplier).toFixed(3));
+  const shockwaveDurationSec = Number((4.20 * physics.nitroDurationMultiplier).toFixed(3));
 
   return {
     manualMaxSpeed,
@@ -1213,7 +1235,7 @@ export function getEffectiveCarPerformance(
   const pr = computeCarPR({ speed, acceleration, handling, drift });
   const carClass: 'D' | 'C' | 'B' | 'A' | 'S' = kit.tier;
 
-  const isMaxUpgraded = eng === 5 && trb === 5 && tir === 5 && nit === 5;
+  const isMaxUpgraded = eng === 5 && trb === 5 && tir === 5;
 
   // Multiplicative compounding for Engine across all 4 stats (matching UI stat deltas +3 Spd, +1 Acc, +1 Grp, +1 Drf):
   // - Engine per level: Top Speed * 1.03 (Lv.5/5 on 1.04 base = 1.04 * 1.03^4 = 1.170529 -> 1.1705),
@@ -1455,6 +1477,89 @@ export interface RivalStandingSnapshot {
   totalDistanceTraveled?: number;
 }
 
+export type RivalId = 'bot_daddy' | 'bot_kira' | 'bot_ghost' | 'bot_goku' | 'bot_erwin';
+export type RivalChallengeStatus = 'locked' | 'challenge' | 'rematch' | 'defeated';
+export type RivalWagerTier = 500 | 1000 | 2500;
+export type BossBadgeStatus = 'locked' | 'unlocked' | 'reclaimed';
+
+export const DEFAULT_RIVAL_BOSS_BADGES: Record<RivalId, BossBadgeStatus> = {
+  bot_goku: 'locked',
+  bot_ghost: 'locked',
+  bot_erwin: 'locked',
+  bot_kira: 'locked',
+  bot_daddy: 'locked',
+};
+
+export interface RivalProfileSpec {
+  id: RivalId;
+  name: string;
+  initials: string;
+  accentHex: string;
+  archetypeLabel: string;
+  drivingStyleIntel: string;
+  bossBadgeTitleId: DriverTitleId;
+  bossBadgeName: string;
+  defaultWager: RivalWagerTier;
+  recommendedTrackId: string;
+  challengeMessage: string;
+  rematchMessage: string;
+  defeatedMessage: string;
+  unlockHint: string;
+}
+
+export interface RivalThreadState {
+  rivalId: RivalId;
+  status: RivalChallengeStatus;
+  unread: boolean;
+  selectedWager: RivalWagerTier;
+  winsAgainst: number;
+  lossesAgainst: number;
+  lastUpdatedAt: number;
+}
+
+export interface ActiveDuelContext {
+  rivalId: RivalId;
+  wager: RivalWagerTier;
+  stakeEquippedBadge: boolean;
+  stakedTitleId: DriverTitleId | null;
+  trackId: string;
+}
+
+export interface RaceTelemetrySummary {
+  missedNitroCount: number;
+  collectedNitroCount: number;
+  dryCatchRampCount: number;
+  dryZeroNitroCatchRamps: number;
+  chasmFallCount: number;
+  guardrailWreckCount: number;
+  maxWreckSpeedKmh: number;
+  knockdownCount: number;
+  knockedDownRivalIds: string[];
+  closeDodgeCount?: number;
+  obstacleHitCount?: number;
+  firstObstacleHitLabel?: string | null;
+  firstObstacleHitSpeedKmh?: number;
+  barrelTakedownCount?: number;
+  topSpeedKmh: number;
+  driftMeters: number;
+  winnerTimeDeltaSec: number;
+  winnerName: string | null;
+}
+
+export interface DuelFinishOutcome {
+  rivalId: RivalId;
+  rivalName: string;
+  won: boolean;
+  wager: RivalWagerTier;
+  coinDelta: number;
+  badgeUnlockedName: string | null;
+  badgeLostName: string | null;
+  bossBadgeClaimedRivalId?: RivalId | null;
+  bossBadgeRevokedRivalId?: RivalId | null;
+  bossBadgeName?: string | null;
+  rematchTriggered: boolean;
+}
+
 export interface RaceFinishResult {
   totalTime: number;
   bestLap: number;
@@ -1462,12 +1567,16 @@ export interface RaceFinishResult {
   coinsEarned: number;
   xpEarned?: number;
   starsEarned?: number;
-  finishRank: number; // 1..6
+  finishRank: number; // 1..6 (1..2 in 1v1 Showdown)
   mapId?: MapId;
+  trackId?: string;
   modeId?: RaceModeId;
   driftScore?: number;
   eliminated?: boolean;
   rivalStandings?: RivalStandingSnapshot[];
+  telemetrySummary?: RaceTelemetrySummary;
+  duelOutcome?: DuelFinishOutcome | null;
+  totalLaps?: number;
 }
 
 export type ControlMode = 'touch' | 'tilt';
@@ -1504,7 +1613,11 @@ export interface TheRaceEngineBridge {
   setScreen: (screen: GameState) => void;
   getScreen: () => GameState;
   setPaused?: (paused: boolean) => void;
-  startRace: (modeId?: RaceModeId) => void;
+  startRace: (
+    modeId?: RaceModeId,
+    options?: { duelRivalId?: string | null; holdForPreRaceIntel?: boolean }
+  ) => void;
+  beginRaceCountdown?: () => void;
   setRaceMode?: (modeId: RaceModeId) => void;
   getRaceMode?: () => RaceModeId;
   setMap?: (mapId: MapId, trackId?: string) => void;
@@ -1616,6 +1729,23 @@ export interface TheRaceEngineBridge {
       raceLongestDriftSec?: number;
       raceTopSpeedKmh?: number;
       raceHeavyWallImpacts?: number;
+      raceMissedNitroCount?: number;
+      raceCollectedNitroCount?: number;
+      raceDryCatchRampCount?: number;
+      raceDryZeroNitroCatchRamps?: number;
+      raceChasmFallCount?: number;
+      raceGuardrailWreckCount?: number;
+      raceMaxWreckSpeedKmh?: number;
+      raceKnockdownCount?: number;
+      raceKnockedDownRivalIds?: string[];
+      raceCloseDodgeCount?: number;
+      raceObstacleHitCount?: number;
+      raceFirstObstacleHitLabel?: string | null;
+      raceFirstObstacleHitSpeedKmh?: number;
+      raceBarrelTakedownCount?: number;
+      duelRivalId?: string | null;
+      winnerTimeDeltaSec?: number;
+      winnerName?: string | null;
     }) => void
   ) => () => void;
 }
@@ -1680,7 +1810,12 @@ export type DriverTitleId =
   | 'ghost_driver'
   | 'tuner_pro'
   | 'apex_engineer'
-  | 'legendary_tourist';
+  | 'legendary_tourist'
+  | 'boss_daddy'
+  | 'boss_kira'
+  | 'boss_ghost'
+  | 'boss_goku'
+  | 'boss_erwin';
 
 export interface DriverTitleSpec {
   id: DriverTitleId;
@@ -1710,6 +1845,114 @@ export const DRIVER_TITLES: DriverTitleSpec[] = [
   { id: 'tuner_pro', label: 'TUNER PRO', accentHex: '#3B82F6', unlockHint: 'Master Mechanic · Silver' },
   { id: 'apex_engineer', label: 'APEX ENGINEER', accentHex: '#10B981', unlockHint: 'Master Mechanic · Apex' },
   { id: 'legendary_tourist', label: 'LEGENDARY TOURIST', accentHex: '#F59E0B', unlockHint: 'Map Explorer · Apex' },
+  { id: 'boss_daddy', label: 'KINGPIN HEAVY CREST', accentHex: '#9333EA', unlockHint: 'Defeat DADDY in a 1v1 Duel' },
+  { id: 'boss_kira', label: 'KIRA APEX CROWN', accentHex: '#06B6D4', unlockHint: 'Defeat KIRA in a 1v1 Duel' },
+  { id: 'boss_ghost', label: 'PHANTOM SHADOW MASK', accentHex: '#14B8A6', unlockHint: 'Defeat GHOST in a 1v1 Duel' },
+  { id: 'boss_goku', label: 'SAIYAN KI CREST', accentHex: '#FACC15', unlockHint: 'Defeat GOKU in a 1v1 Duel' },
+  { id: 'boss_erwin', label: 'COMMANDER WINGS EMBLEM', accentHex: '#10B981', unlockHint: 'Defeat ERWIN in a 1v1 Duel' },
+];
+
+export const RIVAL_PROFILES: RivalProfileSpec[] = [
+  {
+    id: 'bot_daddy',
+    name: 'DADDY',
+    initials: 'DD',
+    accentHex: '#9333EA',
+    archetypeLabel: 'Drift Specialist',
+    drivingStyleIntel:
+      'DADDY: Wide corner drifter — dive inside the apex and pull away on long straights.',
+    bossBadgeTitleId: 'boss_daddy',
+    bossBadgeName: 'Kingpin Heavy Crest',
+    defaultWager: 500,
+    recommendedTrackId: 'sr-spring-sunset',
+    challengeMessage:
+      'Saw you sliding through traffic. Meet me 1v1 on Spring Sunset — no pack to hide behind, winner takes double.',
+    rematchMessage:
+      'One clean run does not settle it. Put your coins and my Kingpin Heavy Crest back on the line right now.',
+    defeatedMessage:
+      'Clean lines and sharper exits. The Kingpin Heavy Crest is yours — call me out anytime you want another high-stakes run.',
+    unlockHint: 'Win a standard race or knock down DADDY to unlock.',
+  },
+  {
+    id: 'bot_ghost',
+    name: 'GHOST',
+    initials: 'GH',
+    accentHex: '#14B8A6',
+    archetypeLabel: 'Aggressive Side-Rammer',
+    drivingStyleIntel:
+      'GHOST: Aggressive side-rammer — watch for the amber side flash and counter with a sharp Drift-Slam.',
+    bossBadgeTitleId: 'boss_ghost',
+    bossBadgeName: 'Phantom Shadow Mask',
+    defaultWager: 1000,
+    recommendedTrackId: 'sr-spring-night',
+    challengeMessage:
+      'You barely survived the last pack. Step onto Spring Night for a pure 1v1 showdown — watch your doors.',
+    rematchMessage:
+      'Still licking your fenders? Double down and prove you can keep the Phantom Shadow Mask without hitting the rail.',
+    defeatedMessage:
+      'You read every side-swipe and countered hard. Respect — the Phantom Shadow Mask is yours.',
+    unlockHint: 'Win a standard race or knock down GHOST to unlock.',
+  },
+  {
+    id: 'bot_kira',
+    name: 'KIRA',
+    initials: 'KR',
+    accentHex: '#06B6D4',
+    archetypeLabel: 'Clean Technical Ace',
+    drivingStyleIntel:
+      'KIRA: Clean apex specialist — carries razor-sharp speed through corners; brake late and hold the inside line.',
+    bossBadgeTitleId: 'boss_kira',
+    bossBadgeName: 'Kira Apex Crown',
+    defaultWager: 1000,
+    recommendedTrackId: 'sr-summer-day',
+    challengeMessage:
+      'Your split times caught my eye. Bring your best tune to Summer Day — pure pace, zero traffic.',
+    rematchMessage:
+      'Your exits were two tenths slow on the final sector. Come back and defend the Kira Apex Crown.',
+    defeatedMessage:
+      'Flawless cornering pace and zero wasted momentum. You earned the Kira Apex Crown.',
+    unlockHint: 'Win a standard race or knock down KIRA to unlock.',
+  },
+  {
+    id: 'bot_goku',
+    name: 'GOKU',
+    initials: 'GK',
+    accentHex: '#FACC15',
+    archetypeLabel: 'High-Speed Pace Runner',
+    drivingStyleIntel:
+      'GOKU: Relentless high-speed pace — stay clean off the guardrails and chain tight corner exits.',
+    bossBadgeTitleId: 'boss_goku',
+    bossBadgeName: 'Saiyan Ki Crest',
+    defaultWager: 2500,
+    recommendedTrackId: 'sr-summer-night',
+    challengeMessage:
+      'Heard you have been clearing every pack on the circuit. Let us test pure raw pace on Summer Night — 2,500 Coins on the line.',
+    rematchMessage:
+      'You are getting faster, I will give you that. Ready for Round 2 with the Saiyan Ki Crest on the line?',
+    defeatedMessage:
+      'Now that was real speed. Take the Saiyan Ki Crest — next time I am bringing an even sharper setup.',
+    unlockHint: 'Win a standard race or knock down GOKU to unlock.',
+  },
+  {
+    id: 'bot_erwin',
+    name: 'ERWIN',
+    initials: 'EW',
+    accentHex: '#10B981',
+    archetypeLabel: 'Touge Drift Tactician',
+    drivingStyleIntel:
+      'ERWIN: Technical hairpin specialist — brake cleanly into switchbacks and whip cleanly through the apex.',
+    bossBadgeTitleId: 'boss_erwin',
+    bossBadgeName: 'Commander Wings Emblem',
+    defaultWager: 2500,
+    recommendedTrackId: 'sr-autumn-day',
+    challengeMessage:
+      'Straight-line speed is easy. Beat me 1v1 through the hairpins of Autumn Day and claim my Commander Wings Emblem.',
+    rematchMessage:
+      'The mountain bends took your momentum. Adjust your braking point and defend the Commander Wings Emblem.',
+    defeatedMessage:
+      'Commanding line through every hairpin. The Commander Wings Emblem belongs on your banner.',
+    unlockHint: 'Win a standard race or knock down ERWIN to unlock.',
+  },
 ];
 
 export type PlateStyleId = 'classic_white' | 'carbon_fiber' | 'neon_cyan' | 'gold_vip';
@@ -1747,7 +1990,7 @@ export const UNDERBODY_NEONS: UnderbodyNeonSpec[] = [
   { id: 'none', name: 'None', hex: '#475569' },
   { id: 'electric_cyan', name: 'Electric Cyan', hex: '#22D3EE' },
   { id: 'crimson_pulse', name: 'Crimson Pulse', hex: '#F43F5E', unlockHint: 'Champion Ladder · Gold' },
-  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', unlockHint: 'Boost Addict · Gold' },
+  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', unlockHint: 'Apex Consistency · Gold' },
   { id: 'emerald_venom', name: 'Emerald Venom', hex: '#10B981', unlockHint: 'Road Warrior · Gold' },
   { id: 'solar_gold', name: 'Solar Gold', hex: '#FACC15', unlockHint: 'Master Mechanic · Gold' },
 ];
@@ -1755,10 +1998,10 @@ export const UNDERBODY_NEONS: UnderbodyNeonSpec[] = [
 export type AchievementCategoryId = 'speed_nitro' | 'drift_mastery' | 'race_wins' | 'garage';
 
 export const ACHIEVEMENT_CATEGORIES: { id: AchievementCategoryId; label: string }[] = [
-  { id: 'speed_nitro', label: 'Speed & Nitro' },
+  { id: 'speed_nitro', label: 'Speed' },
   { id: 'drift_mastery', label: 'Drift Mastery' },
   { id: 'race_wins', label: 'Race Wins' },
-  { id: 'garage', label: 'Garage & Tour' },
+  { id: 'garage', label: 'Garage' },
 ];
 
 export type AchievementCosmeticReward =
@@ -1844,26 +2087,26 @@ export const MASTER_ACHIEVEMENT_CARDS: MasterAchievementCardSpec[] = [
   {
     id: 'boost_addict',
     category: 'speed_nitro',
-    title: 'Boost Addict',
-    description: 'Trigger nitro boosts and purple shockwave surges',
+    title: 'Apex Consistency',
+    description: 'Stack race victories and clean finishes across pure-pace events',
     tiers: [
-      { tier: 0, tierLabel: 'BRONZE', target: 20, unit: 'x', rewardCoins: 2000, goalText: 'Use 20 nitro boosts' },
-      { tier: 1, tierLabel: 'SILVER', target: 80, unit: 'x', rewardCoins: 6500, rewardCosmetic: { type: 'title', id: 'nitro_runner', label: 'NITRO RUNNER' }, goalText: 'Use 80 nitro boosts' },
-      { tier: 2, tierLabel: 'GOLD', target: 250, unit: 'x', rewardCoins: 16000, rewardCosmetic: { type: 'underbody', id: 'purple_plasma', label: 'Purple Plasma' }, goalText: 'Use 250 nitro boosts' },
-      { tier: 3, tierLabel: 'APEX LEGEND', target: 750, unit: 'x', rewardCoins: 40000, rewardCosmetic: { type: 'title', id: 'shockwave_god', label: 'SHOCKWAVE GOD' }, goalText: 'Use 750 nitro boosts' },
+      { tier: 0, tierLabel: 'BRONZE', target: 3, rewardCoins: 2000, goalText: 'Earn 3 combined wins & clean finishes' },
+      { tier: 1, tierLabel: 'SILVER', target: 15, rewardCoins: 6500, rewardCosmetic: { type: 'title', id: 'nitro_runner', label: 'APEX RUNNER' }, goalText: 'Earn 15 combined wins & clean finishes' },
+      { tier: 2, tierLabel: 'GOLD', target: 45, rewardCoins: 16000, rewardCosmetic: { type: 'underbody', id: 'purple_plasma', label: 'Purple Plasma' }, goalText: 'Earn 45 combined wins & clean finishes' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 120, rewardCoins: 40000, rewardCosmetic: { type: 'title', id: 'shockwave_god', label: 'APEX LEGEND' }, goalText: 'Earn 120 combined wins & clean finishes' },
     ],
-    getValue: (profile) => profile.stats.totalNitroUsed,
+    getValue: (profile, career) => career.totalWins + profile.stats.cleanWins,
   },
   {
     id: 'velocity_demon',
     category: 'speed_nitro',
     title: 'Velocity Demon',
-    description: 'Reach extreme top speeds across high-speed straights',
+    description: 'Hit blistering top speeds on clean high-speed straights',
     tiers: [
-      { tier: 0, tierLabel: 'BRONZE', target: 220, unit: 'KMH', rewardCoins: 2500, goalText: 'Reach 220 KMH top speed' },
-      { tier: 1, tierLabel: 'SILVER', target: 270, unit: 'KMH', rewardCoins: 8000, rewardCosmetic: { type: 'title', id: 'speed_demon', label: 'SPEED DEMON' }, goalText: 'Reach 270 KMH top speed' },
-      { tier: 2, tierLabel: 'GOLD', target: 320, unit: 'KMH', rewardCoins: 20000, rewardCosmetic: { type: 'plate', id: 'neon_cyan', label: 'Neon Cyan' }, goalText: 'Reach 320 KMH top speed' },
-      { tier: 3, tierLabel: 'APEX LEGEND', target: 360, unit: 'KMH', rewardCoins: 50000, rewardCosmetic: { type: 'title', id: 'mach_one', label: 'MACH ONE' }, goalText: 'Reach 360 KMH top speed' },
+      { tier: 0, tierLabel: 'BRONZE', target: 165, unit: 'KMH', rewardCoins: 2500, goalText: 'Reach 165 KMH top speed' },
+      { tier: 1, tierLabel: 'SILVER', target: 180, unit: 'KMH', rewardCoins: 8000, rewardCosmetic: { type: 'title', id: 'speed_demon', label: 'SPEED DEMON' }, goalText: 'Reach 180 KMH top speed' },
+      { tier: 2, tierLabel: 'GOLD', target: 195, unit: 'KMH', rewardCoins: 20000, rewardCosmetic: { type: 'plate', id: 'neon_cyan', label: 'Neon Cyan' }, goalText: 'Reach 195 KMH top speed' },
+      { tier: 3, tierLabel: 'APEX LEGEND', target: 205, unit: 'KMH', rewardCoins: 50000, rewardCosmetic: { type: 'title', id: 'mach_one', label: 'MACH ONE' }, goalText: 'Reach 205 KMH top speed' },
     ],
     getValue: (profile) => profile.stats.topSpeedKmh,
   },
@@ -1993,6 +2236,8 @@ export interface DriverProfileState {
   unlockedTitleIds: DriverTitleId[];
   unlockedPlateStyleIds: PlateStyleId[];
   unlockedUnderbodyIds: UnderbodyNeonId[];
+  rivalBossBadges: Record<RivalId, BossBadgeStatus>;
+  equippedBossBadgeId: RivalId | null;
   claimedAchievementIds: string[]; // backward compat
   claimedTiers: Record<string, number>; // cardId -> claimed tier count (0..4)
   stats: DriverProfileStats;
@@ -2009,6 +2254,8 @@ export const DEFAULT_DRIVER_PROFILE: DriverProfileState = {
   unlockedTitleIds: ['street_rookie'],
   unlockedPlateStyleIds: ['classic_white'],
   unlockedUnderbodyIds: ['none', 'electric_cyan'],
+  rivalBossBadges: { ...DEFAULT_RIVAL_BOSS_BADGES },
+  equippedBossBadgeId: null,
   claimedAchievementIds: [],
   claimedTiers: {},
   stats: {

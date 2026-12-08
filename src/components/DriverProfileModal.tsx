@@ -1,31 +1,20 @@
 import React, { useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  Award,
-  Check,
-  Coins,
-  Crown,
-  Lock,
-  Sparkles,
-  Tag,
-  Trophy,
-  User,
-} from 'lucide-react';
+import { Award, Check, Coins, Lock, Shield, Trophy, User, X } from 'lucide-react';
 import {
   ACHIEVEMENT_CATEGORIES,
   AVATAR_EMBLEMS,
   AchievementCategoryId,
   AvatarId,
-  BODY_KITS,
   DRIVER_TITLES,
   DriverProfileState,
   DriverTitleId,
   MASTER_ACHIEVEMENT_CARDS,
-  MasterAchievementCardSpec,
   MasterAchievementTierSpec,
   PLATE_STYLES,
   PlateStyleId,
   PlayerCareerState,
+  RIVAL_PROFILES,
+  RivalId,
   UNDERBODY_NEONS,
   UnderbodyNeonId,
   findMasterCardForCosmetic,
@@ -35,6 +24,7 @@ import {
   sanitizePlateTextInput,
 } from '../types/game';
 import { DriverAvatarIcon } from './DriverAvatarIcon';
+import { BossBadgeIcon } from './BossBadgeIcon';
 
 interface DriverProfileModalProps {
   profile: DriverProfileState;
@@ -48,7 +38,7 @@ interface DriverProfileModalProps {
   onPlayClick?: (variant?: 'click' | 'equip') => void;
 }
 
-type ProfileTab = 'identity' | 'achievements';
+type ProfileTab = 'profile' | 'badges' | 'career';
 type AchievementFilter = 'all' | AchievementCategoryId;
 
 function formatProgressNumber(val: number, unit?: string): string {
@@ -70,39 +60,38 @@ function getPlatePreviewClasses(styleId: PlateStyleId): {
     case 'carbon_fiber':
       return {
         outer:
-          'bg-[repeating-linear-gradient(135deg,#181c24_0px,#181c24_4px,#0e1117_4px,#0e1117_8px)] border-slate-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_rgba(0,0,0,0.6)]',
-        band: 'bg-slate-800/95 border-r border-slate-600/80 text-slate-300',
-        text: 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]',
+          'bg-[repeating-linear-gradient(135deg,#1e2430_0px,#1e2430_4px,#111620_4px,#111620_8px)] border-slate-500 shadow-md',
+        band: 'bg-slate-800 border-r border-slate-600 text-slate-200',
+        text: 'text-white',
         subText: 'text-slate-400',
-        bolt: 'bg-slate-400/80',
+        bolt: 'bg-slate-400',
       };
     case 'neon_cyan':
       return {
         outer:
-          'bg-gradient-to-b from-[#071824] via-[#04101a] to-[#02080f] border-cyan-400 shadow-[0_0_24px_rgba(34,211,238,0.38),inset_0_0_14px_rgba(34,211,238,0.18)]',
-        band: 'bg-cyan-500/20 border-r border-cyan-400/60 text-cyan-300',
-        text: 'text-[#22D3EE] drop-shadow-[0_0_10px_rgba(34,211,238,0.75)]',
-        subText: 'text-cyan-300/75',
-        bolt: 'bg-cyan-300/80',
+          'bg-gradient-to-b from-[#082032] to-[#04101a] border-cyan-500 shadow-[0_6px_20px_rgba(6,182,212,0.22)]',
+        band: 'bg-cyan-500/20 border-r border-cyan-500/50 text-cyan-300',
+        text: 'text-[#22D3EE]',
+        subText: 'text-cyan-300/80',
+        bolt: 'bg-cyan-400',
       };
     case 'gold_vip':
       return {
         outer:
-          'bg-gradient-to-br from-[#fde047] via-[#eab308] to-[#a16207] border-[#fef08a] shadow-[0_0_26px_rgba(250,204,21,0.35),inset_0_1px_0_rgba(255,255,255,0.65)]',
-        band: 'bg-[#1e1605] border-r border-[#fde047]/60 text-[#FACC15]',
-        text: 'text-[#1c1303] drop-shadow-[0_1px_0_rgba(254,240,138,0.55)]',
-        subText: 'text-[#3b2906]',
-        bolt: 'bg-[#3b2906]/75',
+          'bg-gradient-to-br from-[#fde047] via-[#eab308] to-[#b45309] border-amber-300 shadow-[0_6px_20px_rgba(234,179,8,0.24)]',
+        band: 'bg-[#1c1303] border-r border-amber-300/50 text-[#FACC15]',
+        text: 'text-[#1c1303]',
+        subText: 'text-[#451a03]',
+        bolt: 'bg-[#451a03]/70',
       };
     case 'classic_white':
     default:
       return {
-        outer:
-          'bg-gradient-to-b from-[#f8fafc] via-[#e2e8f0] to-[#cbd5e1] border-slate-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_24px_rgba(0,0,0,0.45)]',
-        band: 'bg-[#1d4ed8] border-r border-blue-900/40 text-white',
-        text: 'text-[#0f172a] drop-shadow-[0_1px_0_rgba(255,255,255,0.7)]',
-        subText: 'text-slate-600',
-        bolt: 'bg-slate-500/70',
+        outer: 'bg-gradient-to-b from-white to-slate-100 border-slate-300 shadow-sm',
+        band: 'bg-[#1d4ed8] border-r border-blue-900/30 text-white',
+        text: 'text-[#0f172a]',
+        subText: 'text-slate-500',
+        bolt: 'bg-slate-400',
       };
   }
 }
@@ -118,48 +107,21 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
   onClose,
   onPlayClick,
 }) => {
-  const [activeTab, setActiveTab] = useState<ProfileTab>('identity');
+  const [activeTab, setActiveTab] = useState<ProfileTab>('profile');
   const [activeCategory, setActiveCategory] = useState<AchievementFilter>('all');
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const leftColScrollRef = useRef<HTMLDivElement | null>(null);
-  const rightColScrollRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const achievementMeta = useMemo(() => {
     const summary = getMasterAchievementSummary(profile, career, ownedCarsCount, maxedCarsCount);
-    const categoryClaimable: Record<AchievementCategoryId, number> = {
-      speed_nitro: 0,
-      drift_mastery: 0,
-      race_wins: 0,
-      garage: 0,
-    };
-    const categoryClaimedTiers: Record<AchievementCategoryId, number> = {
-      speed_nitro: 0,
-      drift_mastery: 0,
-      race_wins: 0,
-      garage: 0,
-    };
-    const categoryTotalTiers: Record<AchievementCategoryId, number> = {
-      speed_nitro: 0,
-      drift_mastery: 0,
-      race_wins: 0,
-      garage: 0,
-    };
-
     const enrichedCards = MASTER_ACHIEVEMENT_CARDS.map((card) => {
       const prog = getMasterAchievementProgress(card, profile, career, ownedCarsCount, maxedCarsCount);
       const claimedTiersMap = profile.claimedTiers || {};
       const claimedCount = Math.min(4, Math.max(0, Number(claimedTiersMap[card.id]) || 0));
-      categoryClaimedTiers[card.category] += claimedCount;
-      categoryTotalTiers[card.category] += 4;
-      if (prog.isClaimable) {
-        categoryClaimable[card.category] += 1;
-      }
       return { card, prog, claimedCount };
     });
-
-    return { summary, categoryClaimable, categoryClaimedTiers, categoryTotalTiers, enrichedCards };
+    return { summary, enrichedCards };
   }, [profile, career, ownedCarsCount, maxedCarsCount]);
 
   const visibleCards = useMemo(
@@ -172,23 +134,35 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
 
   const equippedTitleSpec =
     DRIVER_TITLES.find((t) => t.id === profile.equippedTitleId) ?? DRIVER_TITLES[0];
-  const equippedPlateSpec =
-    PLATE_STYLES.find((p) => p.id === profile.equippedPlateStyleId) ?? PLATE_STYLES[0];
   const equippedNeonSpec =
     UNDERBODY_NEONS.find((n) => n.id === profile.equippedUnderbodyId) ?? UNDERBODY_NEONS[1];
   const plateTheme = getPlatePreviewClasses(profile.equippedPlateStyleId);
+
+  const bossBadgeOrder: RivalId[] = ['bot_goku', 'bot_ghost', 'bot_erwin', 'bot_kira', 'bot_daddy'];
+  const bossBadgesMap = profile.rivalBossBadges || {
+    bot_goku: 'locked',
+    bot_ghost: 'locked',
+    bot_erwin: 'locked',
+    bot_kira: 'locked',
+    bot_daddy: 'locked',
+  };
+  const equippedBossBadgeId: RivalId | null =
+    profile.equippedBossBadgeId && bossBadgesMap[profile.equippedBossBadgeId] === 'unlocked'
+      ? profile.equippedBossBadgeId
+      : null;
+  const unlockedBossBadgesCount = bossBadgeOrder.filter(
+    (id) => bossBadgesMap[id] === 'unlocked'
+  ).length;
+
+  const displayPlateText = (profile.plateText || 'RACER').toUpperCase();
+  const activeAvatar =
+    AVATAR_EMBLEMS.find((a) => a.id === profile.avatarId) || AVATAR_EMBLEMS[0];
 
   const handleSwitchTab = (tab: ProfileTab) => {
     onPlayClick?.('click');
     setActiveTab(tab);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
-    }
-    if (leftColScrollRef.current) {
-      leftColScrollRef.current.scrollTop = 0;
-    }
-    if (rightColScrollRef.current) {
-      rightColScrollRef.current.scrollTop = 0;
     }
   };
 
@@ -198,11 +172,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
       const nextPlate = prev.plateTextCustom
         ? prev.plateText
         : sanitizePlateTextInput(cleaned || 'RACER');
-      return {
-        ...prev,
-        driverName: cleaned,
-        plateText: nextPlate,
-      };
+      return { ...prev, driverName: cleaned, plateText: nextPlate };
     });
   };
 
@@ -221,11 +191,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
 
   const handlePlateTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const cleaned = sanitizePlateTextInput(e.target.value);
-    onUpdateProfile((prev) => ({
-      ...prev,
-      plateText: cleaned,
-      plateTextCustom: true,
-    }));
+    onUpdateProfile((prev) => ({ ...prev, plateText: cleaned, plateTextCustom: true }));
   };
 
   const handlePlateTextBlur = () => {
@@ -238,10 +204,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
           plateTextCustom: false,
         };
       }
-      return {
-        ...prev,
-        plateText: trimmed,
-      };
+      return { ...prev, plateText: trimmed };
     });
   };
 
@@ -263,7 +226,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     const match = findMasterCardForCosmetic(type, id);
     onPlayClick?.('click');
     setActiveCategory('all');
-    setActiveTab('achievements');
+    setActiveTab('career');
     if (match) {
       setHighlightedCardId(match.cardId);
       window.setTimeout(() => {
@@ -300,149 +263,147 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     onUpdateProfile((prev) => ({ ...prev, equippedUnderbodyId: underbodyId }));
   };
 
-  const displayPlateText = (profile.plateText || 'RACER').toUpperCase();
-  const totalUnlockedCosmetics =
-    profile.unlockedTitleIds.length +
-    profile.unlockedPlateStyleIds.length +
-    profile.unlockedUnderbodyIds.length;
-  const maxCosmeticsCount =
-    DRIVER_TITLES.length + PLATE_STYLES.length + UNDERBODY_NEONS.length;
+  const handleToggleBossBadge = (rivalId: RivalId) => {
+    if (bossBadgesMap[rivalId] !== 'unlocked') return;
+    onPlayClick?.('equip');
+    onUpdateProfile((prev) => ({
+      ...prev,
+      equippedBossBadgeId: prev.equippedBossBadgeId === rivalId ? null : rivalId,
+    }));
+  };
 
   return (
     <div
-      className="fixed inset-0 z-50 pointer-events-auto flex flex-col bg-[#060911]/98 text-white select-none overflow-hidden"
-      style={{
-        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
-        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
-        paddingLeft: 'max(0.85rem, env(safe-area-inset-left))',
-        paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
+      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center p-3 sm:p-5 bg-slate-950/60 backdrop-blur-sm select-none font-['Plus_Jakarta_Sans']"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onPlayClick?.('click');
+          onClose();
+        }
       }}
     >
-      {/* Sticky Header + Sub-Tabs Bar */}
-      <div className="w-full max-w-6xl mx-auto shrink-0 border-b border-white/10 pb-2.5 mb-2.5">
-        <header className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              onPlayClick?.('click');
-              onClose();
-            }}
-            style={{ touchAction: 'manipulation' }}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-xs font-bold uppercase tracking-[0.12em] text-white transition active:scale-95 cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#22D3EE]" />
-            <span>Lobby</span>
-          </button>
-
-          <h1
-            className="text-[16px] sm:text-[19px] font-black uppercase tracking-[0.16em] text-white text-center"
-            style={{ fontFamily: "'Orbitron', sans-serif" }}
-          >
-            DRIVER PROFILE
-          </h1>
-
-          <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-900/90 border border-amber-400/35 shrink-0">
-            <Coins className="w-3.5 h-3.5 text-[#FACC15]" />
-            <span
-              className="text-xs sm:text-sm font-black tabular-nums text-[#FACC15]"
-              style={{ fontFamily: "'Orbitron', sans-serif" }}
+      <div className="w-[92vw] max-w-[820px] h-[86vh] max-h-[640px] rounded-2xl bg-[#F8FAFC] text-[#0F172A] border border-slate-200 shadow-[0_28px_72px_rgba(2,6,23,0.45)] flex flex-col overflow-hidden">
+        {/* Clean Light Header */}
+        <header className="px-5 sm:px-6 pt-4 pb-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-slate-200"
+              style={{ backgroundColor: activeAvatar.bgHex }}
             >
-              {coins.toLocaleString()}
-            </span>
+              <DriverAvatarIcon avatarId={profile.avatarId} size={22} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                {equippedBossBadgeId && (
+                  <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={18} />
+                )}
+                <h1 className="font-['Orbitron'] font-black text-sm sm:text-base tracking-wide uppercase text-slate-900 truncate">
+                  {profile.driverName || 'RACER'}
+                </h1>
+              </div>
+              <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-[0.1em] mt-0.5 truncate">
+                {equippedTitleSpec.label}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4 shrink-0">
+            <div className="flex items-center gap-1.5 text-slate-800">
+              <Coins className="w-4 h-4 text-amber-500" />
+              <span className="font-['Orbitron'] text-xs sm:text-sm font-black tabular-nums">
+                {coins.toLocaleString()}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onPlayClick?.('click');
+                onClose();
+              }}
+              aria-label="Close Profile"
+              style={{ touchAction: 'manipulation' }}
+              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center transition active:scale-95 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </header>
 
-        {/* Sub-Tabs Row */}
-        <nav className="flex items-center justify-center gap-2.5 mt-2.5">
+        {/* Clean 3-Tab Segmented Navigation */}
+        <nav className="px-5 sm:px-6 bg-white border-b border-slate-200 flex items-center gap-6 shrink-0">
           <button
             type="button"
-            onClick={() => handleSwitchTab('identity')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-[0.12em] transition cursor-pointer border ${
-              activeTab === 'identity'
-                ? 'bg-[#22D3EE]/15 border-[#22D3EE] text-white shadow-[0_0_18px_rgba(34,211,238,0.2)]'
-                : 'bg-slate-900/75 border-white/10 text-[#94A3B8] hover:text-white hover:border-white/25'
+            onClick={() => handleSwitchTab('profile')}
+            style={{ touchAction: 'manipulation' }}
+            className={`py-3 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap ${
+              activeTab === 'profile'
+                ? 'border-sky-600 text-sky-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <User className="w-3.5 h-3.5 text-[#22D3EE]" />
-            <span>Identity &amp; Garage Card</span>
+            <User className="w-3.5 h-3.5" />
+            <span>Profile</span>
           </button>
 
           <button
             type="button"
-            onClick={() => handleSwitchTab('achievements')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-[0.12em] transition cursor-pointer border ${
-              activeTab === 'achievements'
-                ? 'bg-[#FACC15]/15 border-[#FACC15] text-white shadow-[0_0_18px_rgba(250,204,21,0.2)]'
-                : 'bg-slate-900/75 border-white/10 text-[#94A3B8] hover:text-white hover:border-white/25'
+            onClick={() => handleSwitchTab('badges')}
+            style={{ touchAction: 'manipulation' }}
+            className={`py-3 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap ${
+              activeTab === 'badges'
+                ? 'border-sky-600 text-sky-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <Trophy className="w-3.5 h-3.5 text-[#FACC15]" />
-            <span>Achievements (40)</span>
+            <Shield className="w-3.5 h-3.5" />
+            <span>Boss Badges</span>
+            <span className="text-[11px] font-semibold tabular-nums text-slate-400">
+              {unlockedBossBadgesCount}/5
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSwitchTab('career')}
+            style={{ touchAction: 'manipulation' }}
+            className={`py-3 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap ${
+              activeTab === 'career'
+                ? 'border-sky-600 text-sky-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span>Career</span>
             {achievementMeta.summary.claimableCount > 0 && (
-              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-[#FACC15] text-slate-950 text-[10px] font-black tabular-nums leading-none">
+              <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-black tabular-nums leading-none">
                 {achievementMeta.summary.claimableCount}
               </span>
             )}
           </button>
         </nav>
-      </div>
 
-      {/* Smooth Scrollable Content Area with independent column scroll on Identity tab */}
-      <div
-        ref={scrollContainerRef}
-        className={`flex-1 min-h-0 w-full max-w-6xl mx-auto overscroll-contain pt-0.5 pr-1 ${
-          activeTab === 'identity'
-            ? 'overflow-y-auto md:overflow-hidden pb-[28px] md:pb-0'
-            : 'overflow-y-auto pb-[28px]'
-        }`}
-        style={{ touchAction: 'pan-y' }}
-      >
-        {activeTab === 'identity' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start md:h-full">
-            {/* LEFT COLUMN — DRIVER IDENTITY (Pinned / Independently Scrollable, Zero Empty Void) */}
-            <div
-              ref={leftColScrollRef}
-              className="md:h-full md:overflow-y-auto md:overscroll-contain md:pr-1 md:pb-[28px]"
-              style={{ touchAction: 'pan-y' }}
-            >
-              <section className="rounded-2xl bg-[#0B1220]/95 border border-white/12 p-4 sm:p-5 flex flex-col gap-4">
-                <div className="flex flex-col gap-4">
-                {/* Card Header */}
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <h2
-                      className="text-[16px] sm:text-[18px] font-bold uppercase tracking-[0.14em] text-white"
-                      style={{ fontFamily: "'Orbitron', sans-serif" }}
-                    >
-                      DRIVER IDENTITY
-                    </h2>
-                    <p className="text-[12px] text-[#94A3B8] mt-0.5">
-                      Customize name, plate, and emblem
-                    </p>
-                  </div>
-                  <div
-                    className="px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-[0.12em] whitespace-nowrap"
-                    style={{
-                      color: equippedTitleSpec.accentHex,
-                      borderColor: `${equippedTitleSpec.accentHex}55`,
-                      backgroundColor: `${equippedTitleSpec.accentHex}14`,
-                    }}
-                  >
-                    ★ {equippedTitleSpec.label}
-                  </div>
-                </div>
-
-                {/* Name & Plate Inputs */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1.5">
+        {/* Scrollable Tab Body */}
+        <div
+          ref={scrollContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5"
+          style={{ touchAction: 'pan-y' }}
+        >
+          {/* TAB 1: PROFILE */}
+          {activeTab === 'profile' && (
+            <div className="flex flex-col gap-6 max-w-3xl mx-auto">
+              {/* Identity Inputs & Rear Plate Preview */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-center">
+                <div className="flex flex-col gap-3.5">
+                  <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between">
                       <label
                         htmlFor="driver-name-input"
-                        className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]"
+                        className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500"
                       >
                         Driver Name
                       </label>
-                      <span className="text-[12px] tabular-nums text-[#94A3B8]">
+                      <span className="text-[11px] tabular-nums text-slate-400">
                         {profile.driverName.length}/10
                       </span>
                     </div>
@@ -454,29 +415,29 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                       onChange={handleDriverNameChange}
                       onBlur={handleDriverNameBlur}
                       placeholder="RACER"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-white/15 focus:border-[#22D3EE] focus:outline-none text-sm font-bold uppercase tracking-[0.1em] text-white placeholder:text-slate-600 select-text"
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 focus:border-sky-500 focus:outline-none text-sm font-bold uppercase tracking-[0.1em] text-slate-900 select-text"
                     />
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between">
                       <label
                         htmlFor="plate-text-input"
-                        className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]"
+                        className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500"
                       >
-                        Plate Text
+                        License Plate
                       </label>
                       <div className="flex items-center gap-2">
                         {profile.plateTextCustom && (
                           <button
                             type="button"
                             onClick={handleSyncPlateWithName}
-                            className="text-[11px] font-semibold text-[#22D3EE] hover:underline cursor-pointer"
+                            className="text-[11px] font-semibold text-sky-600 hover:underline cursor-pointer"
                           >
-                            Sync
+                            Sync with name
                           </button>
                         )}
-                        <span className="text-[12px] tabular-nums text-[#94A3B8]">
+                        <span className="text-[11px] tabular-nums text-slate-400">
                           {profile.plateText.length}/8
                         </span>
                       </div>
@@ -489,237 +450,149 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                       onChange={handlePlateTextChange}
                       onBlur={handlePlateTextBlur}
                       placeholder="RACER"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-white/15 focus:border-[#FACC15] focus:outline-none text-sm font-bold uppercase tracking-[0.14em] text-white placeholder:text-slate-600 select-text"
+                      className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 focus:border-sky-500 focus:outline-none text-sm font-bold uppercase tracking-[0.14em] text-slate-900 select-text"
                     />
                   </div>
                 </div>
 
-                {/* Live Rear Number Plate Preview (Never clipped, with Underbody Neon Reflection Bar) */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]">
-                      Live Rear Plate Preview
-                    </span>
-                    <span className="text-[11px] font-semibold text-[#22D3EE]">
-                      {equippedPlateSpec.name}
-                    </span>
-                  </div>
-                  <div className="relative rounded-xl bg-slate-950/90 border border-white/10 p-4 flex flex-col items-center justify-center overflow-hidden">
-                    <div
-                      className={`relative w-full max-w-[290px] h-[72px] rounded-lg border-2 flex overflow-hidden transition-all duration-200 ${plateTheme.outer}`}
-                    >
-                      {/* Left Club Strip */}
-                      <div
-                        className={`w-10 shrink-0 flex flex-col items-center justify-center gap-0.5 ${plateTheme.band}`}
-                      >
-                        <span className="text-[9px] font-black tracking-widest">GT</span>
-                        <span className="text-[10px] font-black tracking-wider">CM</span>
-                      </div>
-
-                      {/* Embossed Plate Characters */}
-                      <div className="flex-1 flex flex-col items-center justify-center relative px-3">
-                        <span
-                          className={`absolute top-1.5 left-2.5 w-1.5 h-1.5 rounded-full ${plateTheme.bolt}`}
-                        />
-                        <span
-                          className={`absolute top-1.5 right-2.5 w-1.5 h-1.5 rounded-full ${plateTheme.bolt}`}
-                        />
-                        <span
-                          className={`text-[23px] font-black tracking-[0.2em] leading-none tabular-nums whitespace-nowrap ${plateTheme.text}`}
-                          style={{ fontFamily: "'Orbitron', sans-serif" }}
-                        >
-                          {displayPlateText}
-                        </span>
-                        <span
-                          className={`text-[9px] font-bold uppercase tracking-[0.24em] mt-1.5 whitespace-nowrap ${plateTheme.subText}`}
-                        >
-                          CHASE MASTER
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Subtle Underbody Neon Preview Strip beneath the bumper plate */}
-                    {equippedNeonSpec.id !== 'none' && (
-                      <div
-                        className="mt-3 w-48 h-1.5 rounded-full transition-all duration-300"
-                        style={{
-                          backgroundColor: equippedNeonSpec.hex,
-                          boxShadow: `0 0 14px ${equippedNeonSpec.hex}, 0 0 24px ${equippedNeonSpec.hex}`,
-                        }}
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* 6 Selectable Avatar Emblems (3-Column Spacious Cards with Full Readable Names: Apex, Turbo, Crown, Nitro, Surge, Shield) */}
-                <div className="flex flex-col gap-2.5">
-                  <span className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]">
-                    Avatar Emblem
-                  </span>
-                  <div className="grid grid-cols-3 gap-3">
-                    {AVATAR_EMBLEMS.map((emblem) => {
-                      const selected = profile.avatarId === emblem.id;
-                      return (
-                        <button
-                          key={emblem.id}
-                          type="button"
-                          onClick={() => handleSelectAvatar(emblem.id)}
-                          className={`rounded-xl p-3 flex items-center gap-2.5 border transition cursor-pointer active:scale-95 ${
-                            selected
-                              ? 'bg-[#22D3EE]/15 border-[#22D3EE] shadow-[0_0_16px_rgba(34,211,238,0.22)]'
-                              : 'bg-slate-950/75 border-white/12 hover:border-white/30'
-                          }`}
-                        >
-                          <div
-                            className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border border-white/10"
-                            style={{ backgroundColor: emblem.bgHex }}
-                          >
-                            <DriverAvatarIcon avatarId={emblem.id} size={20} />
-                          </div>
-                          <div className="flex flex-col items-start min-w-0">
-                            <span className="text-xs font-bold text-white whitespace-nowrap">
-                              {emblem.name}
-                            </span>
-                            <span
-                              className="text-[10px] font-semibold whitespace-nowrap"
-                              style={{ color: selected ? '#22D3EE' : '#94A3B8' }}
-                            >
-                              {selected ? 'Active' : 'Select'}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom Equipped Loadout & Unlock Progress Summary (Balances Left & Right Column Heights) */}
-              <div className="rounded-xl bg-slate-950/85 border border-white/10 p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]">
-                    Profile Cosmetics Unlocked
-                  </span>
-                  <span className="text-xs font-black tabular-nums text-[#FACC15]">
-                    {totalUnlockedCosmetics} / {maxCosmeticsCount}
-                  </span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-slate-900 overflow-hidden border border-white/10">
+                {/* Live Plate Preview */}
+                <div className="flex flex-col items-center justify-center rounded-xl bg-slate-900/95 p-4">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#22D3EE] to-[#FACC15] transition-all duration-300"
-                    style={{
-                      width: `${Math.round((totalUnlockedCosmetics / maxCosmeticsCount) * 100)}%`,
-                    }}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5 pt-0.5">
-                  <div className="rounded-lg bg-slate-900/80 border border-white/8 px-3 py-2 flex items-center justify-between">
-                    <span className="text-[11px] text-[#94A3B8] font-medium">Active Neon</span>
-                    <span
-                      className="text-[11px] font-bold whitespace-nowrap"
-                      style={{
-                        color:
-                          equippedNeonSpec.id === 'none' ? '#94A3B8' : equippedNeonSpec.hex,
-                      }}
+                    className={`relative w-full max-w-[260px] h-[66px] rounded-lg border-2 flex overflow-hidden transition-all duration-200 ${plateTheme.outer}`}
+                  >
+                    <div
+                      className={`w-9 shrink-0 flex flex-col items-center justify-center gap-0.5 ${plateTheme.band}`}
                     >
-                      {equippedNeonSpec.name}
-                    </span>
+                      <span className="text-[8px] font-black tracking-widest">GT</span>
+                      <span className="text-[9px] font-black tracking-wider">CM</span>
+                    </div>
+                    <div className="flex-1 flex flex-col items-center justify-center relative px-2">
+                      <span
+                        className={`absolute top-1.5 left-2 w-1.5 h-1.5 rounded-full ${plateTheme.bolt}`}
+                      />
+                      <span
+                        className={`absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full ${plateTheme.bolt}`}
+                      />
+                      <span
+                        className={`text-xl font-black tracking-[0.18em] leading-none tabular-nums whitespace-nowrap ${plateTheme.text}`}
+                        style={{ fontFamily: "'Orbitron', sans-serif" }}
+                      >
+                        {displayPlateText}
+                      </span>
+                      <span
+                        className={`text-[8px] font-bold uppercase tracking-[0.22em] mt-1 whitespace-nowrap ${plateTheme.subText}`}
+                      >
+                        CHASE MASTER
+                      </span>
+                    </div>
                   </div>
-                  <div className="rounded-lg bg-slate-900/80 border border-white/8 px-3 py-2 flex items-center justify-between">
-                    <span className="text-[11px] text-[#94A3B8] font-medium">Achievements</span>
-                    <span className="text-[11px] font-bold tabular-nums text-[#22D3EE]">
-                      {achievementMeta.summary.totalClaimedTiers} / 40
-                    </span>
-                  </div>
+                  {equippedNeonSpec.id !== 'none' && (
+                    <div
+                      className="mt-2.5 w-40 h-1 rounded-full"
+                      style={{
+                        backgroundColor: equippedNeonSpec.hex,
+                        boxShadow: `0 0 12px ${equippedNeonSpec.hex}`,
+                      }}
+                    />
+                  )}
                 </div>
               </div>
-              </section>
-            </div>
 
-            {/* RIGHT COLUMN — EQUIPPED FLEX & LIFETIME STATS (Independently Scrollable, Zero Truncation) */}
-            <div
-              ref={rightColScrollRef}
-              className="md:h-full md:overflow-y-auto md:overscroll-contain md:pr-1 md:pb-[28px]"
-              style={{ touchAction: 'pan-y' }}
-            >
-              <section className="rounded-2xl bg-[#0B1220]/95 border border-white/12 p-4 sm:p-5 flex flex-col gap-5">
-                <div className="flex flex-col gap-5">
-                <div>
-                  <h2
-                    className="text-[16px] sm:text-[18px] font-bold uppercase tracking-[0.14em] text-white"
-                    style={{ fontFamily: "'Orbitron', sans-serif" }}
-                  >
-                    EQUIPPED FLEX &amp; STATS
-                  </h2>
-                  <p className="text-[12px] text-[#94A3B8] mt-0.5">
-                    Equip titles, plates, and underbody glow
-                  </p>
-                </div>
-
-                {/* Equipped Title Selector — Spacious 2-Column Wide Cards */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]">
-                      Equipped Title
-                    </span>
-                    <span className="text-[11px] font-bold tabular-nums text-[#22D3EE]">
-                      {profile.unlockedTitleIds.length}/{DRIVER_TITLES.length} Unlocked
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {DRIVER_TITLES.map((title) => {
-                      const unlocked = profile.unlockedTitleIds.includes(title.id);
-                      const equipped = profile.equippedTitleId === title.id;
-                      return (
-                        <button
-                          key={title.id}
-                          type="button"
-                          onClick={() => handleEquipTitle(title.id)}
-                          className={`p-3 rounded-xl border text-left transition flex items-center justify-between gap-2 cursor-pointer ${
-                            equipped
-                              ? 'bg-[#22D3EE]/15 border-[#22D3EE] shadow-[0_0_16px_rgba(34,211,238,0.18)]'
-                              : unlocked
-                                ? 'bg-slate-950/80 border-white/12 hover:border-white/30'
-                                : 'bg-slate-950/45 border-white/8 opacity-70 hover:opacity-95 hover:border-[#FACC15]/40'
-                          }`}
+              {/* Avatar Emblem */}
+              <section className="pt-5 border-t border-slate-200 flex flex-col gap-3">
+                <h2 className="text-xs font-bold uppercase tracking-[0.1em] text-slate-500">
+                  Avatar Emblem
+                </h2>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+                  {AVATAR_EMBLEMS.map((emblem) => {
+                    const selected = profile.avatarId === emblem.id;
+                    return (
+                      <button
+                        key={emblem.id}
+                        type="button"
+                        onClick={() => handleSelectAvatar(emblem.id)}
+                        style={{ touchAction: 'manipulation' }}
+                        className={`rounded-xl p-2.5 flex flex-col items-center gap-1.5 border transition cursor-pointer active:scale-95 ${
+                          selected
+                            ? 'bg-sky-50 border-sky-500 text-sky-900'
+                            : 'bg-white border-slate-200 hover:border-slate-300 text-slate-700'
+                        }`}
+                      >
+                        <div
+                          className="w-8 h-8 rounded-lg flex items-center justify-center"
+                          style={{ backgroundColor: emblem.bgHex }}
                         >
-                          <div className="flex flex-col gap-0.5 min-w-0">
-                            <span
-                              className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.05em] leading-snug"
-                              style={{ color: unlocked ? title.accentHex : '#94A3B8' }}
-                            >
-                              {title.label}
-                            </span>
-                            <span className="text-[10px] text-[#94A3B8] leading-tight">
-                              {unlocked
-                                ? equipped
-                                  ? 'Equipped'
-                                  : 'Tap to equip'
-                                : `${title.unlockHint}`}
-                            </span>
-                          </div>
-                          {!unlocked ? (
-                            <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          ) : equipped ? (
-                            <Check className="w-4 h-4 text-[#22D3EE] shrink-0" />
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
+                          <DriverAvatarIcon avatarId={emblem.id} size={18} />
+                        </div>
+                        <span className="text-[11px] font-bold whitespace-nowrap">
+                          {emblem.name}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
+              </section>
 
-                {/* Plate Style Selector — Spacious 2-Column Wide Cards */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]">
-                      Plate Style
-                    </span>
-                    <span className="text-[11px] font-bold tabular-nums text-[#22D3EE]">
-                      {profile.unlockedPlateStyleIds.length}/{PLATE_STYLES.length} Unlocked
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
+              {/* Driver Title */}
+              <section className="pt-5 border-t border-slate-200 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.1em] text-slate-500">
+                    Driver Title
+                  </h2>
+                  <span className="text-[11px] font-semibold tabular-nums text-slate-400">
+                    {profile.unlockedTitleIds.length}/{DRIVER_TITLES.length} Unlocked
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {DRIVER_TITLES.map((title) => {
+                    const unlocked = profile.unlockedTitleIds.includes(title.id);
+                    const equipped = profile.equippedTitleId === title.id;
+                    return (
+                      <button
+                        key={title.id}
+                        type="button"
+                        onClick={() => handleEquipTitle(title.id)}
+                        style={{ touchAction: 'manipulation' }}
+                        className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                          equipped
+                            ? 'bg-sky-50 border-sky-500'
+                            : unlocked
+                              ? 'bg-white border-slate-200 hover:border-slate-300'
+                              : 'bg-slate-100/80 border-slate-200/80 text-slate-400 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div
+                            className={`text-[11px] font-extrabold uppercase tracking-[0.04em] truncate ${
+                              unlocked ? 'text-slate-900' : 'text-slate-400'
+                            }`}
+                          >
+                            {title.label}
+                          </div>
+                          {!unlocked && (
+                            <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                              {title.unlockHint}
+                            </div>
+                          )}
+                        </div>
+                        {!unlocked ? (
+                          <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        ) : equipped ? (
+                          <Check className="w-4 h-4 text-sky-600 shrink-0" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Plate Style & Underbody Neon Side-by-Side */}
+              <div className="pt-5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <section className="flex flex-col gap-2.5">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.1em] text-slate-500">
+                    Plate Style
+                  </h2>
+                  <div className="grid grid-cols-2 gap-2">
                     {PLATE_STYLES.map((style) => {
                       const unlocked = profile.unlockedPlateStyleIds.includes(style.id);
                       const equipped = profile.equippedPlateStyleId === style.id;
@@ -728,54 +601,40 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                           key={style.id}
                           type="button"
                           onClick={() => handleEquipPlateStyle(style.id)}
-                          className={`p-3 rounded-xl border text-left transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                          style={{ touchAction: 'manipulation' }}
+                          className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
                             equipped
-                              ? 'bg-[#22D3EE]/15 border-[#22D3EE] shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                              ? 'bg-sky-50 border-sky-500'
                               : unlocked
-                                ? 'bg-slate-950/80 border-white/12 hover:border-white/30'
-                                : 'bg-slate-950/45 border-white/8 opacity-70 hover:opacity-95 hover:border-[#FACC15]/40'
+                                ? 'bg-white border-slate-200 hover:border-slate-300'
+                                : 'bg-slate-100/80 border-slate-200/80 text-slate-400'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className="w-4 h-2.5 rounded-sm shrink-0 border border-white/20"
+                              className="w-3.5 h-2.5 rounded-sm shrink-0 border border-slate-300"
                               style={{ backgroundColor: style.accentHex }}
                             />
-                            <div className="flex flex-col gap-0.5 min-w-0">
-                              <span className="text-xs font-bold text-white leading-snug">
-                                {style.name}
-                              </span>
-                              <span className="text-[10px] text-[#94A3B8] leading-tight">
-                                {unlocked
-                                  ? equipped
-                                    ? 'Equipped'
-                                    : 'Tap to equip'
-                                  : `${style.unlockHint}`}
-                              </span>
-                            </div>
+                            <span className="text-xs font-semibold truncate">
+                              {style.name}
+                            </span>
                           </div>
                           {!unlocked ? (
-                            <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
                           ) : equipped ? (
-                            <Check className="w-4 h-4 text-[#22D3EE] shrink-0" />
+                            <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                           ) : null}
                         </button>
                       );
                     })}
                   </div>
-                </div>
+                </section>
 
-                {/* Underbody Neon Selector — Spacious 2-Column Wide Cards */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]">
-                      Underbody Neon
-                    </span>
-                    <span className="text-[11px] font-bold tabular-nums text-[#22D3EE]">
-                      {profile.unlockedUnderbodyIds.length}/{UNDERBODY_NEONS.length} Unlocked
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
+                <section className="flex flex-col gap-2.5">
+                  <h2 className="text-xs font-bold uppercase tracking-[0.1em] text-slate-500">
+                    Underbody Glow
+                  </h2>
+                  <div className="grid grid-cols-2 gap-2">
                     {UNDERBODY_NEONS.map((neon) => {
                       const unlocked = profile.unlockedUnderbodyIds.includes(neon.id);
                       const equipped = profile.equippedUnderbodyId === neon.id;
@@ -784,384 +643,321 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                           key={neon.id}
                           type="button"
                           onClick={() => handleEquipUnderbody(neon.id)}
-                          className={`p-3 rounded-xl border text-left transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                          style={{ touchAction: 'manipulation' }}
+                          className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
                             equipped
-                              ? 'bg-[#22D3EE]/15 border-[#22D3EE] shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                              ? 'bg-sky-50 border-sky-500'
                               : unlocked
-                                ? 'bg-slate-950/80 border-white/12 hover:border-white/30'
-                                : 'bg-slate-950/45 border-white/8 opacity-70 hover:opacity-95 hover:border-[#FACC15]/40'
+                                ? 'bg-white border-slate-200 hover:border-slate-300'
+                                : 'bg-slate-100/80 border-slate-200/80 text-slate-400'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className="w-3.5 h-3.5 rounded-full shrink-0"
-                              style={{
-                                backgroundColor: neon.hex,
-                                boxShadow:
-                                  neon.id === 'none' ? 'none' : `0 0 10px ${neon.hex}`,
-                              }}
+                              className="w-3 h-3 rounded-full shrink-0 border border-slate-300"
+                              style={{ backgroundColor: neon.hex }}
                             />
-                            <div className="flex flex-col gap-0.5 min-w-0">
-                              <span className="text-xs font-bold text-white leading-snug">
-                                {neon.name}
-                              </span>
-                              <span className="text-[10px] text-[#94A3B8] leading-tight">
-                                {unlocked
-                                  ? equipped
-                                    ? 'Equipped'
-                                    : 'Tap to equip'
-                                  : `${neon.unlockHint}`}
-                              </span>
-                            </div>
+                            <span className="text-xs font-semibold truncate">{neon.name}</span>
                           </div>
                           {!unlocked ? (
-                            <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
                           ) : equipped ? (
-                            <Check className="w-4 h-4 text-[#22D3EE] shrink-0" />
+                            <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                           ) : null}
                         </button>
                       );
                     })}
                   </div>
-                </div>
+                </section>
               </div>
-
-              {/* 5-Stat Lifetime Summary Row — Clean Single-Line Labels (Races, Wins, Drift, Top KMH, Cars) */}
-              <div className="flex flex-col gap-2 pt-2 border-t border-white/10">
-                <span className="text-[12px] font-semibold text-[#94A3B8] uppercase tracking-[0.08em]">
-                  Lifetime Career Stats
-                </span>
-                <div className="grid grid-cols-5 gap-2.5">
-                  <div className="rounded-xl bg-slate-950/85 border border-white/10 p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-[#94A3B8] font-medium whitespace-nowrap">
-                      Races
-                    </span>
-                    <span className="text-sm sm:text-base font-black tabular-nums text-[#22D3EE] whitespace-nowrap">
-                      {career.totalRaces.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="rounded-xl bg-slate-950/85 border border-white/10 p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-[#94A3B8] font-medium whitespace-nowrap">
-                      Wins
-                    </span>
-                    <span className="text-sm sm:text-base font-black tabular-nums text-[#FACC15] whitespace-nowrap">
-                      {career.totalWins.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="rounded-xl bg-slate-950/85 border border-white/10 p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-[#94A3B8] font-medium whitespace-nowrap">
-                      Drift
-                    </span>
-                    <span className="text-sm sm:text-base font-black tabular-nums text-[#22D3EE] whitespace-nowrap">
-                      {Math.floor(profile.stats.totalDriftMeters).toLocaleString()}m
-                    </span>
-                  </div>
-                  <div className="rounded-xl bg-slate-950/85 border border-white/10 p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-[#94A3B8] font-medium whitespace-nowrap">
-                      Top KMH
-                    </span>
-                    <span className="text-sm sm:text-base font-black tabular-nums text-[#22D3EE] whitespace-nowrap">
-                      {Math.round(profile.stats.topSpeedKmh)}
-                    </span>
-                  </div>
-                  <div className="rounded-xl bg-slate-950/85 border border-white/10 p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-[#94A3B8] font-medium whitespace-nowrap">
-                      Cars
-                    </span>
-                    <span className="text-sm sm:text-base font-black tabular-nums text-[#FACC15] whitespace-nowrap">
-                      {ownedCarsCount}/{BODY_KITS.length}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              </section>
             </div>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            {/* 4 Achievement Category Filter Pills + Completed Counter on Single Clean Row */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPlayClick?.('click');
-                    setActiveCategory('all');
-                    setHighlightedCardId(null);
-                  }}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-bold uppercase tracking-[0.1em] border transition cursor-pointer ${
-                    activeCategory === 'all'
-                      ? 'bg-[#22D3EE]/18 border-[#22D3EE] text-white'
-                      : 'bg-slate-900/80 border-white/12 text-[#94A3B8] hover:text-white hover:border-white/25'
-                  }`}
-                >
-                  <span>All 10</span>
-                  <span className="text-[11px] font-bold tabular-nums text-[#22D3EE]">
-                    {achievementMeta.summary.totalClaimedTiers}/40
-                  </span>
-                  {achievementMeta.summary.claimableCount > 0 && (
-                    <span className="w-2 h-2 rounded-full bg-[#FACC15] shadow-[0_0_8px_#FACC15]" />
-                  )}
-                </button>
+          )}
 
-                {ACHIEVEMENT_CATEGORIES.map((cat) => {
-                  const isActive = activeCategory === cat.id;
-                  const readyCount = achievementMeta.categoryClaimable[cat.id];
-                  const claimedTiersCount = achievementMeta.categoryClaimedTiers[cat.id];
-                  const totalTiersCount = achievementMeta.categoryTotalTiers[cat.id];
+          {/* TAB 2: BOSS BADGES */}
+          {activeTab === 'badges' && (
+            <div className="flex flex-col gap-4 max-w-3xl mx-auto">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <h2 className="text-sm font-extrabold uppercase tracking-[0.08em] text-slate-900">
+                    Rival Boss Emblems
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Defeat rivals in 1v1 Inbox duels to claim their emblem. Losing a rematch revokes it.
+                  </p>
+                </div>
+                <span className="text-xs font-bold tabular-nums text-sky-700">
+                  {unlockedBossBadgesCount} / 5 Claimed
+                </span>
+              </div>
+
+              <div className="flex flex-col divide-y divide-slate-200 bg-white rounded-xl border border-slate-200 overflow-hidden">
+                {bossBadgeOrder.map((rivalId) => {
+                  const rival =
+                    RIVAL_PROFILES.find((r) => r.id === rivalId) || RIVAL_PROFILES[0];
+                  const badgeState = bossBadgesMap[rivalId] || 'locked';
+                  const isUnlocked = badgeState === 'unlocked';
+                  const isReclaimed = badgeState === 'reclaimed';
+                  const isEquipped = isUnlocked && equippedBossBadgeId === rivalId;
+
                   return (
+                    <div
+                      key={rivalId}
+                      className={`px-4 py-3.5 flex items-center justify-between gap-4 transition ${
+                        isEquipped
+                          ? 'bg-sky-50/70'
+                          : isReclaimed
+                            ? 'bg-rose-50/50'
+                            : 'bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-12 h-12 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+                          <BossBadgeIcon
+                            rivalId={rivalId}
+                            state={badgeState}
+                            size={36}
+                            glow={isUnlocked}
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-extrabold text-slate-900">
+                              {rival.bossBadgeName}
+                            </span>
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                              · {rival.name}
+                            </span>
+                          </div>
+
+                          {isReclaimed ? (
+                            <p className="text-xs text-rose-600 font-semibold mt-0.5">
+                              RECLAIMED BY {rival.name} — Win a rematch to reclaim
+                            </p>
+                          ) : isUnlocked ? (
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {isEquipped
+                                ? 'Active on Starting Grid, Race Tag & Results'
+                                : `Claimed by defeating ${rival.name} in 1v1 Showdown`}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-slate-400 mt-0.5">
+                              Defeat {rival.name} in 1v1 Inbox to unlock
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        {isUnlocked ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBossBadge(rivalId)}
+                            style={{ touchAction: 'manipulation' }}
+                            className={`px-4 py-2 rounded-lg text-xs font-['Orbitron'] font-bold uppercase tracking-wider transition cursor-pointer active:scale-95 whitespace-nowrap ${
+                              isEquipped
+                                ? 'bg-sky-600 text-white hover:bg-sky-700'
+                                : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                            }`}
+                          >
+                            {isEquipped ? 'Equipped' : 'Equip'}
+                          </button>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider ${
+                              isReclaimed ? 'text-rose-600' : 'text-slate-400'
+                            }`}
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            {isReclaimed ? 'Revoked' : 'Locked'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: CAREER */}
+          {activeTab === 'career' && (
+            <div className="flex flex-col gap-5 max-w-3xl mx-auto">
+              {/* Clean 4-Metric Lifetime Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 bg-white rounded-xl border border-slate-200 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+                <div className="px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Races
+                  </div>
+                  <div className="font-['Orbitron'] text-lg font-black tabular-nums text-slate-900 mt-0.5">
+                    {career.totalRaces.toLocaleString()}
+                  </div>
+                </div>
+                <div className="px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Wins
+                  </div>
+                  <div className="font-['Orbitron'] text-lg font-black tabular-nums text-amber-600 mt-0.5">
+                    {career.totalWins.toLocaleString()}
+                  </div>
+                </div>
+                <div className="px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Drift Distance
+                  </div>
+                  <div className="font-['Orbitron'] text-lg font-black tabular-nums text-sky-700 mt-0.5">
+                    {Math.floor(profile.stats.totalDriftMeters).toLocaleString()}m
+                  </div>
+                </div>
+                <div className="px-4 py-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Top Speed
+                  </div>
+                  <div className="font-['Orbitron'] text-lg font-black tabular-nums text-slate-900 mt-0.5">
+                    {Math.round(profile.stats.topSpeedKmh)} KMH
+                  </div>
+                </div>
+              </div>
+
+              {/* Filter Row */}
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPlayClick?.('click');
+                      setActiveCategory('all');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                      activeCategory === 'all'
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    All
+                  </button>
+                  {ACHIEVEMENT_CATEGORIES.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
                       onClick={() => {
                         onPlayClick?.('click');
                         setActiveCategory(cat.id);
-                        setHighlightedCardId(null);
                       }}
-                      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-bold uppercase tracking-[0.1em] border transition cursor-pointer ${
-                        isActive
-                          ? 'bg-[#22D3EE]/18 border-[#22D3EE] text-white'
-                          : 'bg-slate-900/80 border-white/12 text-[#94A3B8] hover:text-white hover:border-white/25'
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        activeCategory === cat.id
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      <span>{cat.label}</span>
-                      <span className="text-[11px] font-bold tabular-nums text-[#22D3EE]">
-                        {claimedTiersCount}/{totalTiersCount}
-                      </span>
-                      {readyCount > 0 && (
-                        <span className="w-2 h-2 rounded-full bg-[#FACC15] shadow-[0_0_8px_#FACC15]" />
-                      )}
+                      {cat.label}
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
 
-              <div className="text-[12px] font-semibold text-[#94A3B8]">
-                Master Progress{' '}
-                <span className="font-bold tabular-nums text-[#FACC15]">
+                <span className="text-xs font-semibold tabular-nums text-slate-500">
                   {achievementMeta.summary.totalClaimedTiers} / 40 Tiers
                 </span>
               </div>
-            </div>
 
-            {/* Spacious 2-Column Master Achievement Cards (All 4 Tiers & Unlock Rewards Visible) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {visibleCards.map(({ card, prog, claimedCount }) => {
-                const target = prog.currentTierSpec?.target || 1;
-                const ratio = Math.min(1, Math.max(0, prog.currentValue / Math.max(0.001, target)));
-                const pct = Math.round(ratio * 100);
-                const tierNames = ['Bronze', 'Silver', 'Gold', 'Apex Legend'];
-                const tierShortNames = ['Bronze', 'Silver', 'Gold', 'Apex'];
-                const isHighlighted = highlightedCardId === card.id;
+              {/* Clean Achievement List */}
+              <div className="flex flex-col gap-2.5">
+                {visibleCards.map(({ card, prog, claimedCount }) => {
+                  const activeTier = prog.currentTierSpec;
+                  const isHighlighted = highlightedCardId === card.id;
+                  const pct = prog.isMaxed
+                    ? 100
+                    : Math.min(100, Math.round((prog.currentValue / Math.max(1, activeTier.target)) * 100));
 
-                return (
-                  <article
-                    key={card.id}
-                    ref={(el) => {
-                      cardRefs.current[card.id] = el;
-                    }}
-                    className={`rounded-2xl p-5 border flex flex-col justify-between gap-4 transition ${
-                      prog.isClaimable
-                        ? 'bg-[#0F1A2C]/95 border-[#FACC15]/85 shadow-[0_0_24px_rgba(250,204,21,0.18)]'
-                        : isHighlighted
-                          ? 'bg-[#0F1A2C]/95 border-[#22D3EE] shadow-[0_0_24px_rgba(34,211,238,0.28)]'
-                          : prog.isMaxed
-                            ? 'bg-[#0A111D]/85 border-emerald-400/35'
-                            : 'bg-[#0B1220]/95 border-white/12'
-                    }`}
-                  >
-                    {/* Header Row: Title + Active Tier Badge + Claim Button */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3
-                            className="text-[16px] font-bold uppercase tracking-[0.12em] text-white"
-                            style={{ fontFamily: "'Orbitron', sans-serif" }}
-                          >
-                            {card.title}
-                          </h3>
-                          <span
-                            className={`px-2 py-0.5 rounded border text-[10px] font-extrabold uppercase tracking-wider ${
+                  return (
+                    <article
+                      key={card.id}
+                      ref={(el) => {
+                        cardRefs.current[card.id] = el;
+                      }}
+                      className={`rounded-xl bg-white border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                        isHighlighted
+                          ? 'border-sky-500 ring-2 ring-sky-200'
+                          : prog.isClaimable
+                            ? 'border-amber-400 bg-amber-50/40'
+                            : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Award
+                            className={`w-4 h-4 shrink-0 ${
                               prog.isMaxed
-                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                                : prog.currentTierIndex === 0
-                                  ? 'bg-amber-700/20 border-amber-500/45 text-amber-300'
-                                  : prog.currentTierIndex === 1
-                                    ? 'bg-slate-400/15 border-slate-300/45 text-slate-200'
-                                    : prog.currentTierIndex === 2
-                                      ? 'bg-yellow-500/15 border-yellow-400/50 text-[#FACC15]'
-                                      : 'bg-cyan-500/15 border-cyan-400/50 text-[#22D3EE]'
+                                ? 'text-emerald-600'
+                                : prog.isClaimable
+                                  ? 'text-amber-500'
+                                  : 'text-slate-400'
                             }`}
-                          >
-                            {prog.isMaxed
-                              ? 'MAXED • APEX LEGEND'
-                              : `TIER ${prog.currentTierIndex + 1} • ${tierNames[prog.currentTierIndex].toUpperCase()}`}
+                          />
+                          <h3 className="text-sm font-extrabold text-slate-900">{card.title}</h3>
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            · {prog.isMaxed ? 'Maxed' : activeTier.tierLabel} ({claimedCount}/4)
                           </span>
                         </div>
-                        <p className="text-[12px] text-[#94A3B8] mt-1">
-                          {prog.currentTierSpec?.goalText || card.description}
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {prog.isMaxed ? card.description : activeTier.goalText}
                         </p>
-                      </div>
 
-                      {prog.isClaimable ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onClaimMasterTier(card.id, prog.currentTierIndex, prog.currentTierSpec!)
-                          }
-                          className="shrink-0 px-4 py-2 rounded-xl bg-gradient-to-r from-[#22D3EE] to-[#FACC15] text-slate-950 text-xs font-black uppercase tracking-[0.14em] shadow-[0_0_20px_rgba(250,204,21,0.45)] hover:brightness-110 active:scale-95 transition cursor-pointer"
-                        >
-                          CLAIM
-                        </button>
-                      ) : prog.isMaxed ? (
-                        <div className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-bold uppercase tracking-[0.1em]">
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Maxed</span>
-                        </div>
-                      ) : (
-                        <span className="shrink-0 text-sm font-black tabular-nums text-[#22D3EE]">
-                          {pct}%
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Active Tier Progress Bar */}
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between text-[12px]">
-                        <span className="text-[#94A3B8]">
-                          {prog.isMaxed
-                            ? 'All 4 Tiers Complete'
-                            : `${tierNames[prog.currentTierIndex]} Progress`}
-                        </span>
-                        <span className="font-bold tabular-nums text-[#22D3EE]">
-                          {formatProgressNumber(
-                            Math.min(prog.currentValue, target),
-                            prog.currentTierSpec?.unit
-                          )}{' '}
-                          / {formatProgressNumber(target, prog.currentTierSpec?.unit)}
-                        </span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-slate-900 overflow-hidden border border-white/8">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            prog.isMaxed
-                              ? 'bg-emerald-400'
-                              : 'bg-gradient-to-r from-[#22D3EE] to-[#FACC15]'
-                          }`}
-                          style={{ width: `${prog.isMaxed ? 100 : pct}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Full 4-Tier Milestone Roadmap (Every Cosmetic Unlock & Target Always Visible) */}
-                    <div className="grid grid-cols-2 gap-2 pt-1 border-t border-white/8">
-                      {card.tiers.map((tierSpec, tIdx) => {
-                        const isDone = tIdx < claimedCount;
-                        const isActiveTier = tIdx === claimedCount && !prog.isMaxed;
-                        const isReadyNow = isActiveTier && prog.isClaimable;
-                        return (
-                          <div
-                            key={tIdx}
-                            className={`rounded-xl px-3 py-2 border flex flex-col gap-1 transition ${
-                              isDone
-                                ? 'bg-emerald-500/10 border-emerald-400/35'
-                                : isReadyNow
-                                  ? 'bg-[#FACC15]/12 border-[#FACC15]/75 shadow-[0_0_12px_rgba(250,204,21,0.18)]'
-                                  : isActiveTier
-                                    ? 'bg-[#22D3EE]/10 border-[#22D3EE]/55'
-                                    : 'bg-slate-950/75 border-white/8'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <span
-                                className={`text-[10px] font-extrabold uppercase tracking-wider ${
-                                  isDone
-                                    ? 'text-emerald-300'
-                                    : isReadyNow
-                                      ? 'text-[#FACC15]'
-                                      : isActiveTier
-                                        ? 'text-[#22D3EE]'
-                                        : 'text-slate-400'
-                                }`}
-                              >
-                                {tierShortNames[tIdx]} · {tierSpec.goalText.replace(/^(Win|Drift|Complete|Use|Reach|Hold|Achieve|Own|Install|Race on|Fully max out|Win 1st on)\s+/i, '')}
-                              </span>
-                              {isDone && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
-                            </div>
-
-                            <div className="flex items-center justify-between gap-1.5 text-[11px]">
-                              <span className="font-bold tabular-nums text-[#FACC15]">
-                                +{tierSpec.rewardCoins.toLocaleString()}
-                              </span>
-                              {tierSpec.rewardCosmetic ? (
-                                <span
-                                  className={`font-bold uppercase tracking-wide text-[10px] ${
-                                    tierSpec.rewardCosmetic.type === 'title'
-                                      ? 'text-[#22D3EE]'
-                                      : tierSpec.rewardCosmetic.type === 'plate'
-                                        ? 'text-[#FACC15]'
-                                        : 'text-[#C084FC]'
-                                  }`}
-                                >
-                                  {tierSpec.rewardCosmetic.label}
-                                </span>
-                              ) : (
-                                <span className="text-[10px] text-[#94A3B8]">Coins</span>
-                              )}
-                            </div>
+                        <div className="mt-2.5 flex items-center gap-3">
+                          <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                prog.isMaxed
+                                  ? 'bg-emerald-500'
+                                  : prog.isClaimable
+                                    ? 'bg-amber-500'
+                                    : 'bg-sky-600'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
                           </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Active Reward Summary Row */}
-                    {prog.currentTierSpec && !prog.isMaxed && (
-                      <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-white/8">
-                        <span className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider">
-                          Next Reward:
-                        </span>
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/10 border border-amber-400/25">
-                          <Coins className="w-3.5 h-3.5 text-[#FACC15]" />
-                          <span className="text-xs font-black tabular-nums text-[#FACC15]">
-                            +{prog.currentTierSpec.rewardCoins.toLocaleString()}
+                          <span className="text-[11px] font-bold tabular-nums text-slate-600 shrink-0">
+                            {formatProgressNumber(prog.currentValue, activeTier.unit)} /{' '}
+                            {formatProgressNumber(activeTier.target, activeTier.unit)}
                           </span>
                         </div>
-                        {prog.currentTierSpec.rewardCosmetic && (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-400/10 border border-cyan-400/25">
-                            {prog.currentTierSpec.rewardCosmetic.type === 'title' ? (
-                              <Crown className="w-3.5 h-3.5 text-[#22D3EE]" />
-                            ) : prog.currentTierSpec.rewardCosmetic.type === 'plate' ? (
-                              <Tag className="w-3.5 h-3.5 text-[#FACC15]" />
-                            ) : (
-                              <Sparkles className="w-3.5 h-3.5 text-[#A855F7]" />
+                      </div>
+
+                      <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1.5">
+                        {prog.isMaxed ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                            <Check className="w-4 h-4" />
+                            Completed
+                          </span>
+                        ) : prog.isClaimable ? (
+                          <button
+                            type="button"
+                            onClick={() => onClaimMasterTier(card.id, activeTier.tier, activeTier)}
+                            style={{ touchAction: 'manipulation' }}
+                            className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-['Orbitron'] font-black text-xs uppercase tracking-wider transition active:scale-95 cursor-pointer whitespace-nowrap"
+                          >
+                            Claim +{activeTier.rewardCoins.toLocaleString()}
+                          </button>
+                        ) : (
+                          <div className="text-right">
+                            <div className="text-xs font-bold tabular-nums text-amber-600">
+                              +{activeTier.rewardCoins.toLocaleString()} Coins
+                            </div>
+                            {activeTier.rewardCosmetic && (
+                              <div className="text-[11px] text-slate-500">
+                                + {activeTier.rewardCosmetic.label}
+                              </div>
                             )}
-                            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-white">
-                              {prog.currentTierSpec.rewardCosmetic.label}
-                            </span>
-                            <span className="text-[10px] font-semibold uppercase text-[#94A3B8]">
-                              {prog.currentTierSpec.rewardCosmetic.type === 'title'
-                                ? 'Title'
-                                : prog.currentTierSpec.rewardCosmetic.type === 'plate'
-                                  ? 'Plate'
-                                  : 'Neon'}
-                            </span>
                           </div>
                         )}
                       </div>
-                    )}
-
-                    {prog.isMaxed && (
-                      <div className="flex items-center gap-1.5 pt-1 border-t border-white/8 text-[12px] text-emerald-400 font-bold">
-                        <Award className="w-4 h-4" />
-                        <span>All 4 Tiers &amp; Rewards Claimed</span>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+                    </article>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
