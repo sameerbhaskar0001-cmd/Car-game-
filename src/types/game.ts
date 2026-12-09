@@ -1672,6 +1672,7 @@ export interface TheRaceEngineBridge {
   getGhostEnabled?: () => boolean;
   setCameraMode: (mode: number) => void;
   getCameraMode: () => number;
+  cycleCameraMode?: () => number;
   setAutopilot: (val: boolean) => void;
   toggleAudio: () => boolean;
   setAudioEnabled: (val: boolean) => boolean;

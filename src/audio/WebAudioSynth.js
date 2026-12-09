@@ -181,13 +181,46 @@ export function createDeskRacerHybridAudio(options = {}) {
     return `${url}${sep}${cacheBust}`;
   }
 
+  async function runBoundedAudioTasks(items, concurrency, worker) {
+    const queue = [...items];
+    const limit = Math.max(1, Math.min(concurrency, queue.length));
+    const runners = Array.from({ length: limit }, async () => {
+      while (queue.length > 0) {
+        const nextItem = queue.shift();
+        if (nextItem !== undefined) {
+          await worker(nextItem);
+        }
+      }
+    });
+    await Promise.all(runners);
+  }
+
   function fetchRawArrayBuffer(url) {
     const fullUrl = withCacheBust(url);
     if (!rawArrayBuffers.has(fullUrl)) {
-      const p = fetch(fullUrl).then((resp) => {
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${url}`);
-        return resp.arrayBuffer();
-      });
+      const p = (async () => {
+        let lastErr = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const resp = await fetch(fullUrl);
+            if (!resp.ok) {
+              throw new Error(`HTTP ${resp.status} for ${url}`);
+            }
+            const ct = (resp.headers.get('content-type') || '').toLowerCase();
+            if (ct.includes('text/html')) {
+              throw new Error(`Unexpected HTML response for audio asset ${url}`);
+            }
+            return await resp.arrayBuffer();
+          } catch (err) {
+            lastErr = err;
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, 180 * (attempt + 1)));
+            }
+          }
+        }
+        rawArrayBuffers.delete(fullUrl);
+        throw lastErr || new Error(`Failed to load audio ${url}`);
+      })();
       rawArrayBuffers.set(fullUrl, p);
     }
     return rawArrayBuffers.get(fullUrl);
@@ -225,10 +258,8 @@ export function createDeskRacerHybridAudio(options = {}) {
         MP3_FILES.nothingToWorry,
         `${wavBaseUrl}/${BONUS_WAV_FILES.curb}`,
       ];
-      await Promise.all(
-        urlsToFetch.map((url) =>
-          fetchRawArrayBuffer(url).catch(() => null)
-        )
+      await runBoundedAudioTasks(urlsToFetch, 2, (url) =>
+        fetchRawArrayBuffer(url).catch(() => null)
       );
     })();
     return preloadPromise;
@@ -578,14 +609,12 @@ export function createDeskRacerHybridAudio(options = {}) {
           'nothingToWorry',
         ];
 
-        await Promise.all(
-          mp3Keys.map(async (key) => {
-            const buf = await decodeUrl(MP3_FILES[key]);
-            if (buf) {
-              decodedBuffers[key] = buf;
-            }
-          })
-        );
+        await runBoundedAudioTasks(mp3Keys, 2, async (key) => {
+          const buf = await decodeUrl(MP3_FILES[key]);
+          if (buf) {
+            decodedBuffers[key] = buf;
+          }
+        });
 
         // Wire continuous gapless WebAudio loops for dual drift and cornering bite
         if (decodedBuffers.drift1) {
@@ -725,7 +754,7 @@ export function createDeskRacerHybridAudio(options = {}) {
       turnPanner = turnLp;
     }
 
-    loadAllDecodedBuffers();
+    loadAllDecodedBuffers().catch(() => {});
   }
 
   function ensureRunningForPlayback() {

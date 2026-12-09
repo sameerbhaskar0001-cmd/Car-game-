@@ -37,15 +37,22 @@ function loadCachedDriftGltf() {
   if (!cachedDriftGltfPromise) {
     const loader = getSharedGltfLoader();
     cachedDriftGltfPromise = new Promise((resolve, reject) => {
-      loader.load(
-        DRIFT_GLB_URL,
-        (gltf) => resolve(gltf),
-        undefined,
-        (err) => {
-          cachedDriftGltfPromise = null;
-          reject(err);
-        }
-      );
+      const attemptLoad = (attempt) => {
+        loader.load(
+          DRIFT_GLB_URL,
+          (gltf) => resolve(gltf),
+          undefined,
+          (err) => {
+            if (attempt < 1) {
+              setTimeout(() => attemptLoad(attempt + 1), 250);
+              return;
+            }
+            cachedDriftGltfPromise = null;
+            reject(err);
+          }
+        );
+      };
+      attemptLoad(0);
     });
   }
   return cachedDriftGltfPromise;
@@ -484,31 +491,31 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
 
           if (matName.includes('asphalt') || isRoadMesh) {
             // Preserve authentic Asphalt PBR maps (Image 3 albedo, Image 4 roughnessMap, Image 5 normalMap)
-            // Keep normalScale smooth (0.80) so road looks crisp & photographic without excessive grain!
+            // with high-contrast weathered dark-asphalt micro-grain and tire-wear definition!
             cloned.metalness = 0.0;
             cloned.metalnessMap = null;
-            cloned.roughness = 0.48;
-            cloned.envMapIntensity = 0.56;
+            cloned.roughness = 0.50;
+            cloned.envMapIntensity = 0.58;
             if (cloned.normalMap && cloned.normalScale) {
-              cloned.normalScale.set(0.80, 0.80);
+              cloned.normalScale.set(0.88, 0.88);
             }
             cloned.polygonOffset = true;
             cloned.polygonOffsetFactor = -1;
             cloned.polygonOffsetUnits = -1;
-            cloned.customProgramCacheKey = () => 'drift_asphalt_v3';
+            cloned.customProgramCacheKey = () => 'drift_asphalt_v4';
             cloned.onBeforeCompile = (shader) => {
               shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <map_fragment>',
                 `#include <map_fragment>
-                 // Subtle contrast calibration so circular drift skidmarks pop cleanly without noisy grain
-                 diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.001)), vec3(1.08)) * 0.95;`
+                 // High-contrast weathered dark-asphalt calibration so tire-wear streaks & lane markings pop cleanly
+                 diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.001)), vec3(1.14)) * 0.90;`
               );
             };
             cloned.needsUpdate = true;
             asphaltMats.push({
               mat: cloned,
-              baseRoughness: 0.48,
-              baseEnvInt: 0.56,
+              baseRoughness: 0.50,
+              baseEnvInt: 0.58,
               baseColor: cloned.color ? cloned.color.clone() : new THREE.Color(0xffffff),
             });
           } else if (matName.includes('ground') || isTerrainMesh) {

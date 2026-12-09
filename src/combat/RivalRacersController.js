@@ -2147,6 +2147,58 @@ export function createRivalRacersController(splineData, scene) {
           _tumbleEuler.set(0, 0, skidBodyRoll, 'YXZ');
           _tumbleQuat.setFromEuler(_tumbleEuler);
           rival.mesh.quaternion.multiply(_tumbleQuat);
+        } else {
+          // Grounded visual chassis suspension weight (~4.5° max lateral roll & accel squat / brake nose-dive pitch)
+          const rCurSpeed = rival.speed || 0.0;
+          const rSpeedNorm = THREE.MathUtils.clamp(rCurSpeed / 0.145, 0.0, 1.25);
+          const prevSpd = rival.prevSuspSpeed ?? rCurSpeed;
+          const rLongAccel = THREE.MathUtils.clamp(
+            (rCurSpeed - prevSpd) / Math.max(0.004, dt),
+            -0.35,
+            0.35
+          );
+          rival.prevSuspSpeed = rCurSpeed;
+
+          const rWeaveNorm = THREE.MathUtils.clamp((rival.lateralVel || 0.0) / 0.0075, -1.1, 1.1);
+          // Lateral body roll into left/right turns & lane weaves (~4.5° / 0.0785 rad max)
+          const targetRivalRoll = THREE.MathUtils.clamp(
+            -(rival.headingYaw || 0.0) * (0.45 + 0.55 * rSpeedNorm) * 0.42 +
+              rWeaveNorm * 0.042 -
+              (rival.driftAngle || 0.0) * 0.24 -
+              THREE.MathUtils.clamp((frame.signedCurvature || 0.0) * rSpeedNorm * 0.026, -0.028, 0.028),
+            -0.0785,
+            0.0785
+          );
+
+          // Longitudinal pitch: rear squat during hard acceleration, subtle nose-dive when braking/drifting
+          const isCorneringHard = Math.abs(rival.driftAngle || 0.0) > 0.04;
+          const targetRivalPitch = THREE.MathUtils.clamp(
+            (rLongAccel > 0.004 ? -rLongAccel * 0.16 : -rLongAccel * 0.20) +
+              (isCorneringHard ? 0.018 : 0.0),
+            -0.036,
+            0.038
+          );
+
+          const subDt = Math.min(0.016, Math.max(0.001, dt));
+          const rRollForce = (targetRivalRoll - (rival.suspRoll || 0.0)) * 145.0 - (rival.suspRollVel || 0.0) * 20.5;
+          rival.suspRollVel = (rival.suspRollVel || 0.0) + rRollForce * subDt;
+          rival.suspRoll = THREE.MathUtils.clamp(
+            (rival.suspRoll || 0.0) + rival.suspRollVel * subDt,
+            -0.0785,
+            0.0785
+          );
+
+          const rPitchForce = (targetRivalPitch - (rival.suspPitch || 0.0)) * 165.0 - (rival.suspPitchVel || 0.0) * 22.5;
+          rival.suspPitchVel = (rival.suspPitchVel || 0.0) + rPitchForce * subDt;
+          rival.suspPitch = THREE.MathUtils.clamp(
+            (rival.suspPitch || 0.0) + rival.suspPitchVel * subDt,
+            -0.042,
+            0.044
+          );
+
+          _tumbleEuler.set(rival.suspPitch, 0.0, rival.suspRoll, 'YXZ');
+          _tumbleQuat.setFromEuler(_tumbleEuler);
+          rival.mesh.quaternion.multiply(_tumbleQuat);
         }
       }
 

@@ -4,9 +4,9 @@ export interface TiltSteeringState {
   sensorActive: boolean;
 }
 
-const DEADZONE_DEG = 3.5;
-const MAX_TILT_DEG = 18.0;
-const SMOOTH_ALPHA = 0.22;
+const DEADZONE_DEG = 3.0;
+const MAX_TILT_DEG = 28.0;
+const SMOOTH_ALPHA = 0.20;
 
 /**
  * Requests iOS / WebView DeviceMotion & DeviceOrientation permission if required.
@@ -118,11 +118,11 @@ function readFallbackOrientationDegrees(event: DeviceOrientationEvent): number |
 }
 
 /**
- * Subscribes to calibrated, landscape-aware Gravity-Vector (`DeviceMotionEvent`) Tilt Steering:
+ * Subscribes to calibrated, landscape-aware Gravity-Vector (`DeviceMotionEvent` / `DeviceOrientationEvent`) Tilt Steering:
  * - Auto-calibrates roll baseline on mount / race start (and resettable via `recenter()`).
- * - ±3.5° center deadzone so holding the phone steady keeps the meter at 0% with zero jitter.
- * - Maps up to ±18° full-lock angle scaled by Steering Sensitivity.
- * - Applies smooth low-pass filtering (alpha = 0.22) to eliminate hand jitter & oscillation.
+ * - ±3.0° center deadzone so holding the phone steady keeps the meter at 0% with zero jitter.
+ * - Progressive response curve (gentle micro-adjustments at small tilt angles for high-speed lane precision, full lock at ±28° tilt).
+ * - Applies smooth low-pass filtering (alpha = 0.20) to eliminate hand jitter & oscillation.
  */
 export function subscribeTiltSteering(
   steeringSensitivityPct: number,
@@ -187,14 +187,16 @@ export function subscribeTiltSteering(
 
     let targetNorm = 0;
     if (absDeg > DEADZONE_DEG) {
-      const effectiveSpan = Math.max(5.5, (MAX_TILT_DEG - DEADZONE_DEG) / sensScale);
+      const effectiveSpan = Math.max(10.0, (MAX_TILT_DEG - DEADZONE_DEG) / sensScale);
       const u = Math.min(1.0, (absDeg - DEADZONE_DEG) / effectiveSpan);
-      targetNorm = Math.sign(deltaDeg) * Math.min(1.0, Math.pow(u, 1.2) * 1.25);
+      // Progressive response curve: gentle micro-adjustments at small tilt angles, full lock at 28°
+      const progressive = 0.25 * u + 0.75 * Math.pow(u, 1.55);
+      targetNorm = Math.sign(deltaDeg) * Math.min(1.0, progressive);
     }
 
-    // Exponential low-pass filter (alpha = 0.22) keeps steady holding locked at 0%
+    // Exponential low-pass filter (alpha = 0.20) keeps steady holding locked at 0%
     smoothedSteer = smoothedSteer + SMOOTH_ALPHA * (targetNorm - smoothedSteer);
-    if (targetNorm === 0 && Math.abs(smoothedSteer) < 0.01) {
+    if (targetNorm === 0 && Math.abs(smoothedSteer) < 0.008) {
       smoothedSteer = 0;
     }
 

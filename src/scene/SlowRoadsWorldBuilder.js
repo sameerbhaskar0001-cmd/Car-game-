@@ -333,8 +333,8 @@ function smoothstepJS(edge0, edge1, x) {
 }
 
 /**
- * Generates a silky, crisp dark satin asphalt texture (ZERO harsh static grain!)
- * with razor-sharp solid white outer edge lines and subtle dashed center markings.
+ * Generates a high-contrast procedural weathered dark-asphalt micro-grain texture
+ * with subtle longitudinal tire-wear streaks, solid outer edge lines, and crisp dashed white lane dividers.
  */
 function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   const w = 1024;
@@ -344,102 +344,119 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  // 1. Deep, clean charcoal-slate satin asphalt base
-  ctx.fillStyle = isNeonHighway ? '#1c212b' : '#252932';
+  // 1. Deep, high-contrast dark weathered charcoal-asphalt base
+  ctx.fillStyle = isNeonHighway ? '#12161f' : '#181c24';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. Subtle high-craft asphalt aggregate grain contrast (crisp tactile road texture without shimmering!)
+  // 2. High-contrast procedural weathered dark-asphalt micro-grain (mineral aggregate flecks & bitumen pores)
   const img = ctx.getImageData(0, 0, w, h);
   const data = img.data;
-  const baseR = isNeonHighway ? 26 : 36;
-  const baseG = isNeonHighway ? 31 : 40;
-  const baseB = isNeonHighway ? 41 : 48;
+  const baseR = isNeonHighway ? 18 : 24;
+  const baseG = isNeonHighway ? 22 : 28;
+  const baseB = isNeonHighway ? 31 : 36;
   let rng = 24681357;
   for (let i = 0; i < data.length; i += 4) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
     const raw = (rng >>> 24) / 255;
-    let n = (raw - 0.5) * 18.0;
-    // Occasional fine mineral aggregate highlight or dark tarmac pore
-    if (raw > 0.945) n += 11.0;
-    else if (raw < 0.055) n -= 9.0;
-    data[i + 0] = Math.max(10, Math.min(255, baseR + n));
-    data[i + 1] = Math.max(12, Math.min(255, baseG + n));
-    data[i + 2] = Math.max(15, Math.min(255, baseB + n * 1.04));
+    let n = (raw - 0.5) * 28.0;
+    // Crisp basalt/quartz mineral aggregate highlights & dark weathered bitumen pores
+    if (raw > 0.915) n += 19.0;
+    else if (raw > 0.82) n += 8.5;
+    else if (raw < 0.085) n -= 14.0;
+    data[i + 0] = Math.max(7, Math.min(255, baseR + n));
+    data[i + 1] = Math.max(9, Math.min(255, baseG + n));
+    data[i + 2] = Math.max(12, Math.min(255, baseB + n * 1.05));
     data[i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
 
-  // 2B. Subtle medium-scale weathered asphalt patches for realistic speed-read depth
-  for (let p = 0; p < 140; p++) {
+  // 2B. Weathered asphalt tonal variation & longitudinal aggregate streaks for high-speed motion depth
+  for (let p = 0; p < 220; p++) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
     const px = ((rng >>> 16) / 65535) * w;
     const py = ((rng & 0xffff) / 65535) * h;
-    const pr = 14 + (p % 6) * 8;
-    ctx.fillStyle = p % 2 === 0 ? 'rgba(14, 17, 23, 0.08)' : 'rgba(92, 102, 118, 0.045)';
+    const pr = 10 + (p % 7) * 9;
+    ctx.fillStyle = p % 2 === 0 ? 'rgba(6, 8, 13, 0.13)' : 'rgba(125, 138, 156, 0.07)';
     ctx.beginPath();
-    ctx.ellipse(px, py, pr * 0.7, pr * 1.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py, pr * 0.48, pr * 2.4, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 3. Soft longitudinal wheel-track polish + realistic rubber tire marks across highway lanes
-  for (const laneCenter of [0.19, 0.395, 0.605, 0.81]) {
+  // 3. Longitudinal tire-wear streaks & polished wheel ruts across the highway lanes
+  for (const laneCenter of [0.185, 0.39, 0.61, 0.815]) {
     const gx = laneCenter * w;
-    const grad = ctx.createLinearGradient(gx - 85, 0, gx + 85, 0);
-    grad.addColorStop(0.0, 'rgba(8, 10, 14, 0.0)');
-    grad.addColorStop(0.32, 'rgba(8, 10, 14, 0.22)');
-    grad.addColorStop(0.5, 'rgba(24, 28, 36, 0.05)');
-    grad.addColorStop(0.68, 'rgba(8, 10, 14, 0.22)');
-    grad.addColorStop(1.0, 'rgba(8, 10, 14, 0.0)');
+    const grad = ctx.createLinearGradient(gx - 92, 0, gx + 92, 0);
+    grad.addColorStop(0.0, 'rgba(5, 7, 11, 0.0)');
+    grad.addColorStop(0.26, 'rgba(5, 7, 11, 0.34)');
+    grad.addColorStop(0.5, 'rgba(38, 44, 54, 0.10)');
+    grad.addColorStop(0.74, 'rgba(5, 7, 11, 0.34)');
+    grad.addColorStop(1.0, 'rgba(5, 7, 11, 0.0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(gx - 85, 0, 170, h);
+    ctx.fillRect(gx - 92, 0, 184, h);
 
-    // Subtle rubber tire-groove streaks inside each wheel track
-    ctx.fillStyle = 'rgba(6, 8, 12, 0.20)';
-    ctx.fillRect(Math.round(gx - 34), 0, 13, h);
-    ctx.fillRect(Math.round(gx + 22), 0, 13, h);
+    // Distinct dual-tire rubber wear streaks inside each lane
+    ctx.fillStyle = 'rgba(4, 6, 10, 0.32)';
+    ctx.fillRect(Math.round(gx - 38), 0, 16, h);
+    ctx.fillRect(Math.round(gx + 22), 0, 16, h);
+
+    // Fine micro-grain highlight along the inner edge of each tire wear track
+    ctx.fillStyle = 'rgba(162, 176, 196, 0.055)';
+    ctx.fillRect(Math.round(gx - 20), 0, 4, h);
+    ctx.fillRect(Math.round(gx + 16), 0, 4, h);
   }
 
-  // Longitudinal tar seam repair lines & faint corner braking rubber streaks
-  ctx.fillStyle = 'rgba(10, 13, 18, 0.30)';
-  ctx.fillRect(Math.round(w * 0.5 - 16), 0, 3, h);
-  for (let s = 0; s < 14; s++) {
+  // Longitudinal tar-sealed expansion joints & intermittent high-speed braking rubber streaks
+  ctx.fillStyle = 'rgba(6, 8, 12, 0.44)';
+  ctx.fillRect(Math.round(w * 0.5 - 14), 0, 3, h);
+  ctx.fillRect(Math.round(w * 0.285 + 10), 0, 2, h);
+  ctx.fillRect(Math.round(w * 0.715 - 12), 0, 2, h);
+  for (let s = 0; s < 28; s++) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
-    const sx = Math.round(w * (0.14 + ((rng >>> 16) / 65535) * 0.72));
-    const sy = Math.round(((rng & 0xffff) / 65535) * (h - 220));
-    const sh = 110 + (s % 4) * 35;
-    ctx.fillStyle = 'rgba(7, 9, 14, 0.18)';
-    ctx.fillRect(sx, sy, 6, sh);
-    ctx.fillRect(sx + 54, sy + 8, 6, sh);
+    const sx = Math.round(w * (0.11 + ((rng >>> 16) / 65535) * 0.78));
+    const sy = Math.round(((rng & 0xffff) / 65535) * (h - 240));
+    const sh = 130 + (s % 5) * 34;
+    ctx.fillStyle = 'rgba(4, 6, 11, 0.26)';
+    ctx.fillRect(sx, sy, 5, sh);
+    ctx.fillRect(sx + 52, sy + 6, 5, sh);
   }
 
-  // 4. Clean beveled outer shoulder darkening outside the white edge lines (0..0.065 and 0.935..1.0)
+  // 4. Clean beveled outer shoulder darkening outside the white edge lines (0..0.068 and 0.932..1.0)
   const leftBevel = ctx.createLinearGradient(0, 0, w * 0.075, 0);
-  leftBevel.addColorStop(0.0, 'rgba(30, 31, 30, 0.95)');
-  leftBevel.addColorStop(0.65, 'rgba(24, 27, 32, 0.45)');
-  leftBevel.addColorStop(1.0, 'rgba(24, 27, 32, 0.0)');
+  leftBevel.addColorStop(0.0, 'rgba(14, 16, 20, 0.97)');
+  leftBevel.addColorStop(0.65, 'rgba(16, 19, 25, 0.54)');
+  leftBevel.addColorStop(1.0, 'rgba(16, 19, 25, 0.0)');
   ctx.fillStyle = leftBevel;
   ctx.fillRect(0, 0, w * 0.075, h);
 
   const rightBevel = ctx.createLinearGradient(w, 0, w * 0.925, 0);
-  rightBevel.addColorStop(0.0, 'rgba(30, 31, 30, 0.95)');
-  rightBevel.addColorStop(0.65, 'rgba(24, 27, 32, 0.45)');
-  rightBevel.addColorStop(1.0, 'rgba(24, 27, 32, 0.0)');
+  rightBevel.addColorStop(0.0, 'rgba(14, 16, 20, 0.97)');
+  rightBevel.addColorStop(0.65, 'rgba(16, 19, 25, 0.54)');
+  rightBevel.addColorStop(1.0, 'rgba(16, 19, 28, 0.0)');
   ctx.fillStyle = rightBevel;
   ctx.fillRect(w * 0.925, 0, w * 0.075, h);
 
-  // 5. Crisp solid white outer edge boundary lines (clean, uncluttered framing on wide 22.0m road)
-  ctx.fillStyle = isNeonHighway ? 'rgba(165, 243, 252, 0.85)' : 'rgba(240, 244, 248, 0.80)';
-  ctx.fillRect(Math.round(w * 0.072), 0, 10, h);
-  ctx.fillRect(Math.round(w * 0.928) - 10, 0, 10, h);
+  // 5. Crisp high-contrast solid white outer edge boundary lines
+  ctx.fillStyle = isNeonHighway ? 'rgba(198, 249, 255, 0.95)' : 'rgba(248, 250, 252, 0.94)';
+  ctx.fillRect(Math.round(w * 0.072), 0, 12, h);
+  ctx.fillRect(Math.round(w * 0.928) - 12, 0, 12, h);
 
-  // 6. Clean, sparse single dashed centerline (uncluttered high-speed asphalt look — no crowded multi-lane stripes)
-  ctx.fillStyle = isNeonHighway ? 'rgba(215, 240, 255, 0.82)' : 'rgba(240, 244, 248, 0.78)';
-  const dashCount = 2;
-  const dashStep = h / dashCount;
-  const dashLen = dashStep * 0.28;
-  for (let i = 0; i < dashCount; i++) {
-    const y0 = Math.round(i * dashStep + dashStep * 0.36);
-    ctx.fillRect(Math.round(w * 0.5) - 4, y0, 8, Math.round(dashLen));
+  // 6. Crisp dashed white lane dividers (bold center divider + crisp outer lane guides for high-speed lane precision)
+  const centerDashCount = 3;
+  const centerDashStep = h / centerDashCount;
+  const centerDashLen = centerDashStep * 0.45;
+  ctx.fillStyle = isNeonHighway ? 'rgba(230, 250, 255, 0.96)' : 'rgba(248, 250, 252, 0.95)';
+  for (let i = 0; i < centerDashCount; i++) {
+    const y0 = Math.round(i * centerDashStep + centerDashStep * 0.275);
+    ctx.fillRect(Math.round(w * 0.5) - 6, y0, 12, Math.round(centerDashLen));
+  }
+
+  // Secondary dashed white lane dividers at 0.285 and 0.715
+  ctx.fillStyle = isNeonHighway ? 'rgba(214, 244, 255, 0.86)' : 'rgba(241, 245, 249, 0.84)';
+  const subDashLen = centerDashStep * 0.36;
+  for (let i = 0; i < centerDashCount; i++) {
+    const y0 = Math.round(i * centerDashStep + centerDashStep * 0.32);
+    ctx.fillRect(Math.round(w * 0.285) - 4, y0, 8, Math.round(subDashLen));
+    ctx.fillRect(Math.round(w * 0.715) - 4, y0, 8, Math.round(subDashLen));
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1707,12 +1724,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        // Icy wheel-rut specular sheen in Winter + wet-road mirror reflection response
+        // Subtle specular tire-wear track sheen + icy wheel-rut reflection in Winter + wet-road response
+        float laneClearL = min(abs(vSrRoadUv.x - 0.185), abs(vSrRoadUv.x - 0.39));
+        float laneClearR = min(abs(vSrRoadUv.x - 0.61), abs(vSrRoadUv.x - 0.815));
+        float tireWearSheen = 1.0 - smoothstep(0.0, 0.075, min(laneClearL, laneClearR));
+        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.76, tireWearSheen * 0.65);
         if (uSnowMix > 0.01) {
-          float laneClearL = min(abs(vSrRoadUv.x - 0.19), abs(vSrRoadUv.x - 0.395));
-          float laneClearR = min(abs(vSrRoadUv.x - 0.605), abs(vSrRoadUv.x - 0.81));
-          float rutIce = 1.0 - smoothstep(0.0, 0.09, min(laneClearL, laneClearR));
-          roughnessFactor = mix(roughnessFactor, 0.26, rutIce * uSnowMix * 0.65);
+          roughnessFactor = mix(roughnessFactor, 0.26, tireWearSheen * uSnowMix * 0.65);
         }
         roughnessFactor = mix(roughnessFactor, 0.18, uWetness * 0.78);`
       );

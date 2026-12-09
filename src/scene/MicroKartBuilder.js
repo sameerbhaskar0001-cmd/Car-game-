@@ -1501,13 +1501,18 @@ export function buildMicroKart() {
       ? carIds
       : BODY_KITS.map((k) => normalizeCarId(k.id)).filter((id) => id !== 's64');
     const uniqueIds = Array.from(new Set(ids));
-    const results = await Promise.allSettled(
-      uniqueIds.map((id) => getOrCreateCachedCosmoCar(id, null))
-    );
+    const loaded = [];
+    for (const id of uniqueIds) {
+      try {
+        const inst = await getOrCreateCachedCosmoCar(id, null);
+        if (inst) loaded.push(inst);
+      } catch (_err) {
+        // Ignore non-fatal individual car prewarm error
+      }
+      await new Promise((r) => setTimeout(r, 35));
+    }
     syncActiveCarVisibility();
-    return results
-      .filter((r) => r.status === 'fulfilled' && r.value)
-      .map((r) => r.value);
+    return loaded;
   }
 
   function setAllCachedCarsVisibleForCompile(visible) {

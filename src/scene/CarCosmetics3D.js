@@ -473,7 +473,7 @@ export function createUnderbodyNeonController() {
     }
     neonMesh.visible = true;
     neonMesh.position.y = isShowroom
-      ? 0.00022
+      ? 0.00018
       : 0.00019 - Math.max(0.0, hopHeight) / Math.max(0.2, kScale);
     neonMesh.rotation.z = isShowroom ? 0 : -driftYaw;
 
@@ -485,9 +485,9 @@ export function createUnderbodyNeonController() {
       const s = 1.02 + 0.07 * pulse;
       neonMesh.scale.set(s, s, 1.0);
     } else {
-      // Smooth ambient breathing glow in Garage showroom and normal driving
+      // Smooth ambient breathing glow in Showroom and normal driving
       const breathe = 0.5 + 0.5 * Math.sin(tSec * 3.4);
-      const baseOp = isShowroom ? 0.72 + 0.14 * breathe : 0.66 + 0.12 * breathe;
+      const baseOp = isShowroom ? 0.54 + 0.12 * breathe : 0.66 + 0.12 * breathe;
       neonMat.opacity = baseOp * airAttenuation;
       const s = 0.99 + 0.03 * breathe;
       neonMesh.scale.set(s, s, 1.0);

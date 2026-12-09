@@ -15,35 +15,8 @@ let deskExternalUpgraded = false;
  * Safely upgrades a CanvasTexture in-place if any of the candidate PNG URLs exist
  * (ignoring Vite SPA text/html fallback responses).
  */
-function upgradeDeskTextureIfPresent(targetTex, urls, isSRGB = false) {
-  const urlList = Array.isArray(urls) ? urls : [urls];
-  (async () => {
-    for (const url of urlList) {
-      try {
-        const head = await fetch(url, { method: 'HEAD' });
-        if (!head.ok) continue;
-        const ct = head.headers.get('content-type') || '';
-        if (ct.includes('text/html')) continue;
-
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        await new Promise((resolve, reject) => {
-          img.onload = resolve;
-          img.onerror = reject;
-          img.src = url;
-        });
-        targetTex.dispose();
-        targetTex.image = img;
-        if (isSRGB) {
-          targetTex.colorSpace = THREE.SRGBColorSpace;
-        }
-        targetTex.needsUpdate = true;
-        return;
-      } catch {
-        // Keep procedural fallback canvas
-      }
-    }
-  })();
+function upgradeDeskTextureIfPresent(_targetTex, _urls, _isSRGB = false) {
+  // Procedural CanvasTexture is already bound cleanly with zero network requests.
 }
 
 /**

@@ -36,6 +36,7 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
   const inflight = new Map();
   let activeMapId = null;
   let activeWeather = 'clear';
+  let showroomActive = false;
   let disposed = false;
 
   function computeIntensity(mapId, weather) {
@@ -49,7 +50,9 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
     const rt = pmremCache.get(mapId);
     if (rt && rt.texture) {
       scene.environment = rt.texture;
-      scene.environmentIntensity = computeIntensity(mapId, activeWeather);
+      scene.environmentIntensity = showroomActive
+        ? 0.98
+        : computeIntensity(mapId, activeWeather);
       return true;
     }
     return false;
@@ -66,40 +69,49 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
 
     const url = HDRI_URLS[safeId];
     const promise = new Promise((resolve) => {
-      rgbeLoader.load(
-        url,
-        (rawEquirect) => {
-          if (disposed) {
-            rawEquirect.dispose();
-            resolve(null);
-            return;
-          }
-          try {
-            rawEquirect.mapping = THREE.EquirectangularReflectionMapping;
-            const pmremRT = pmremGenerator.fromEquirectangular(rawEquirect);
-            // Immediately free the large raw float equirectangular texture from VRAM!
-            rawEquirect.dispose();
-            pmremCache.set(safeId, pmremRT);
-
-            if (activeMapId === safeId) {
-              applyCachedEnv(safeId);
+      const attemptLoad = (attempt) => {
+        rgbeLoader.load(
+          url,
+          (rawEquirect) => {
+            if (disposed) {
+              rawEquirect.dispose();
+              resolve(null);
+              return;
             }
-            resolve(pmremRT);
-          } catch (err) {
-            console.warn(`[HDRI] PMREM bake failed for ${safeId}:`, err);
-            rawEquirect.dispose();
+            try {
+              rawEquirect.mapping = THREE.EquirectangularReflectionMapping;
+              const pmremRT = pmremGenerator.fromEquirectangular(rawEquirect);
+              // Immediately free the large raw float equirectangular texture from VRAM!
+              rawEquirect.dispose();
+              pmremCache.set(safeId, pmremRT);
+
+              const targetId = showroomActive ? 'coast' : activeMapId;
+              if (targetId === safeId) {
+                applyCachedEnv(safeId);
+              }
+              resolve(pmremRT);
+            } catch (err) {
+              console.warn(`[HDRI] PMREM bake failed for ${safeId}:`, err);
+              rawEquirect.dispose();
+              resolve(null);
+            }
+          },
+          undefined,
+          (err) => {
+            if (attempt < 1 && !disposed) {
+              setTimeout(() => attemptLoad(attempt + 1), 250);
+              return;
+            }
+            console.warn(`[HDRI] Failed loading ${url}, keeping fallback environment:`, err);
+            const targetId = showroomActive ? 'coast' : activeMapId;
+            if (fallbackEnvTex && targetId === safeId && !scene.environment) {
+              scene.environment = fallbackEnvTex;
+            }
             resolve(null);
           }
-        },
-        undefined,
-        (err) => {
-          console.warn(`[HDRI] Failed loading ${url}, keeping fallback environment:`, err);
-          if (fallbackEnvTex && activeMapId === safeId && !scene.environment) {
-            scene.environment = fallbackEnvTex;
-          }
-          resolve(null);
-        }
-      );
+        );
+      };
+      attemptLoad(0);
     }).finally(() => {
       inflight.delete(safeId);
     });
@@ -113,18 +125,37 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
     activeMapId = safeId;
     activeWeather = weather;
 
-    if (!applyCachedEnv(safeId)) {
+    const targetEnvId = showroomActive ? 'coast' : safeId;
+    if (!applyCachedEnv(targetEnvId)) {
       if (fallbackEnvTex && !scene.environment) {
         scene.environment = fallbackEnvTex;
       }
-      scene.environmentIntensity = computeIntensity(safeId, weather);
-      loadMapHdri(safeId);
+      scene.environmentIntensity = showroomActive
+        ? 0.98
+        : computeIntensity(safeId, weather);
+      loadMapHdri(targetEnvId);
     }
   }
 
   function setShowroomBoost(isShowroom) {
-    const base = computeIntensity(activeMapId || 'coast', activeWeather);
-    scene.environmentIntensity = isShowroom ? Math.min(1.38, base * 1.18) : base;
+    const nextShowroom = Boolean(isShowroom);
+    if (showroomActive === nextShowroom) {
+      if (nextShowroom) {
+        scene.environmentIntensity = 0.98;
+      }
+      return;
+    }
+    showroomActive = nextShowroom;
+    const targetEnvId = showroomActive ? 'coast' : (activeMapId || 'coast');
+    if (!applyCachedEnv(targetEnvId)) {
+      if (fallbackEnvTex && !scene.environment) {
+        scene.environment = fallbackEnvTex;
+      }
+      scene.environmentIntensity = showroomActive
+        ? 0.98
+        : computeIntensity(activeMapId || 'coast', activeWeather);
+      loadMapHdri(targetEnvId);
+    }
   }
 
   function handleContextRestored() {
@@ -140,8 +171,9 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
     }
     pmremGenerator = new THREE.PMREMGenerator(renderer);
     pmremGenerator.compileEquirectangularShader();
-    if (activeMapId) {
-      loadMapHdri(activeMapId);
+    const targetEnvId = showroomActive ? 'coast' : activeMapId;
+    if (targetEnvId) {
+      loadMapHdri(targetEnvId);
     }
   }
 

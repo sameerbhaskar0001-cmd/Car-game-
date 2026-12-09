@@ -207,11 +207,11 @@ export const SUPERCAR_CATALOG = {
   scion_gt: {
     id: 'scion_gt',
     modelFile: '/models/supercars/scion_gt.glb',
-    defaultPaintHex: '#07090d', // Deep Stealth Matte/Satin-Obsidian Black Finish matching reference image
-    paintMetalness: 0.24,
-    paintRoughness: 0.44,
-    paintClearcoat: 0.22,
-    paintClearcoatRoughness: 0.34,
+    defaultPaintHex: '#0c1018', // Deep Metallic Obsidian Clearcoat Finish
+    paintMetalness: 0.64,
+    paintRoughness: 0.18,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.05,
     isKaijuHeroEdition: true,
     targetLength: 0.0212,
     stanceWidthScale: 1.04,
@@ -408,17 +408,24 @@ export function loadSupercarGlb(carId) {
   }
 
   const loader = getSharedGltfLoader();
-  const p = new Promise((resolve, reject) => {
-    loader.load(
-      cfg.modelFile,
-      (gltf) => {
+  const p = (async () => {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const gltf = await new Promise((resolve, reject) => {
+          loader.load(cfg.modelFile, resolve, undefined, reject);
+        });
         rawSupercarCache.set(key, gltf);
-        resolve(gltf);
-      },
-      undefined,
-      (err) => reject(err)
-    );
-  }).finally(() => {
+        return gltf;
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 220));
+        }
+      }
+    }
+    throw lastErr || new Error(`Failed loading supercar ${key}`);
+  })().finally(() => {
     loadPromises.delete(key);
   });
 
@@ -495,10 +502,10 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   const hasCustomPaint = customPaintHex !== null && customPaintHex !== undefined && customPaintHex !== '';
   const resolvedPaintHex = hasCustomPaint ? customPaintHex : cfg.defaultPaintHex;
   const keepStockLivery = Boolean(cfg.preserveTextureWhenDefaultPaint && !hasCustomPaint);
-  const paintMetalness = cfg.paintMetalness ?? 0.78;
-  const paintRoughness = cfg.paintRoughness ?? 0.20;
-  const paintClearcoat = cfg.paintClearcoat ?? 0.92;
-  const paintClearcoatRoughness = cfg.paintClearcoatRoughness ?? 0.08;
+  const paintMetalness = cfg.paintMetalness ?? 0.82;
+  const paintRoughness = cfg.paintRoughness ?? 0.16;
+  const paintClearcoat = cfg.paintClearcoat ?? 1.0;
+  const paintClearcoatRoughness = cfg.paintClearcoatRoughness ?? 0.045;
   const isKaiju = Boolean(cfg.isKaijuHeroEdition);
 
   clonedScene.traverse((obj) => {
@@ -551,11 +558,11 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           roughness: useOrigLivery ? (hasIridescentPreset ? 0.20 : 0.24) : paintRoughness,
           clearcoat: paintClearcoat,
           clearcoatRoughness: paintClearcoatRoughness,
-          reflectivity: isKaiju ? 0.56 : 0.90,
+          reflectivity: isKaiju ? 0.88 : 0.96,
           iridescence: hasIridescentPreset && useOrigLivery ? 0.42 : 0.0,
           iridescenceIOR: 1.65,
           iridescenceThicknessRange: [160, 420],
-          envMapIntensity: isKaiju ? 0.46 : 0.94,
+          envMapIntensity: isKaiju ? 1.24 : 1.32,
           side: srcMat.side ?? THREE.FrontSide,
         });
         if (hasIridescentPreset) {
@@ -567,7 +574,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
         upgraded.userData.preserveStockLivery = Boolean(cfg.preserveTextureWhenDefaultPaint);
         upgraded.userData.stockClearcoat = paintClearcoat;
         upgraded.userData.stockClearcoatRoughness = paintClearcoatRoughness;
-        upgraded.userData.stockEnvMapIntensity = isKaiju ? 0.46 : 0.94;
+        upgraded.userData.stockEnvMapIntensity = isKaiju ? 1.24 : 1.32;
         bodyMaterials.push(upgraded);
       } else if (matchesAny(mName, cfg.redAccentMaterialMatchers)) {
         // Subtle Crimson-Red Aero Trim
@@ -1612,17 +1619,18 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   spoilerAnchor.add(spoiler2Group);
 
   // ---------------------------------------------------------------------------
-  // TANGIBLE 3D UPGRADE PARTS: TWIN TITANIUM EXHAUSTS (Engine/Turbo) + INNER CYAN PLASMA GLOW (Nitro)
+  // TANGIBLE 3D UPGRADE PARTS: KEEP EXTERNAL PROCEDURAL EXHAUST BARRELS HIDDEN
+  // (Each supercar GLB already has its own sculpted rear diffuser & native tailpipes; external cylinders appear detached in mid-air)
   // ---------------------------------------------------------------------------
   const exhaustMountGroup = new THREE.Group();
   exhaustMountGroup.name = 'UpgradeExhaustSystem';
+  exhaustMountGroup.visible = false;
   const exhaustBaseZ =
     rearDiffuserMinZ < Infinity
-      ? Math.max(-carLen * 0.505, rearDiffuserMinZ - carLen * 0.004)
-      : -carLen * 0.482;
+      ? Math.max(-carLen * 0.455, rearDiffuserMinZ + carLen * 0.028)
+      : -carLen * 0.435;
   const exhaustBaseY = Math.max(0.00058, carHeight * 0.125);
   exhaustMountGroup.position.set(0, exhaustBaseY, exhaustBaseZ);
-  assemblyRoot.add(exhaustMountGroup);
 
   // Mount live 3D rear number plate onto the center rear bumper fascia well above the lower diffuser tailpipes
   const plateW = Math.max(0.0024, carWidth * 0.255);
@@ -1632,7 +1640,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   const plateZ =
     rearPlateMinZ < Infinity
       ? Math.max(-carLen * 0.514, rearPlateMinZ - 0.00010)
-      : exhaustBaseZ - 0.00012;
+      : -carLen * 0.482 - 0.00012;
   rearPlateMesh.position.set(0, plateY, plateZ);
   assemblyRoot.add(rearPlateMesh);
 
@@ -1641,96 +1649,36 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     color: new THREE.Color(0x475569),
     metalness: 0.76,
     roughness: 0.36,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.18,
-    iridescence: 0.0,
-    iridescenceIOR: 1.75,
-    envMapIntensity: 1.25,
   });
   const exhaustLipMat = new THREE.MeshPhysicalMaterial({
     name: 'Upgrade_ExhaustBurntTip',
     color: new THREE.Color(0x64748b),
     metalness: 0.84,
     roughness: 0.24,
-    clearcoat: 0.7,
-    iridescence: 0.0,
-    iridescenceIOR: 1.9,
-    envMapIntensity: 1.45,
   });
-  const exhaustBoreMat = new THREE.MeshBasicMaterial({ color: 0x05070b });
   const nitroPlasmaGlowMat = new THREE.MeshBasicMaterial({
     name: 'Upgrade_NitroInnerPlasma',
     color: new THREE.Color(0x00f2fe),
     transparent: true,
     opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
-    side: THREE.DoubleSide,
   });
   const nitroPlasmaCoreMat = new THREE.MeshBasicMaterial({
     name: 'Upgrade_NitroInnerCore',
     color: new THREE.Color(0xe0faff),
     transparent: true,
     opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
-    side: THREE.DoubleSide,
   });
   ownedMaterials.push(
     exhaustBarrelMat,
     exhaustLipMat,
-    exhaustBoreMat,
     nitroPlasmaGlowMat,
     nitroPlasmaCoreMat
   );
 
   const exhaustTipGroups = [];
   const nitroGlowMeshes = [];
-  const basePipeR = Math.max(0.00032, carWidth * 0.044);
-  const basePipeLen = Math.max(0.0010, carLen * 0.056);
-  const pipeBarrelGeo = new THREE.CylinderGeometry(basePipeR, basePipeR * 1.06, basePipeLen, 20, 1, true);
-  pipeBarrelGeo.rotateX(Math.PI / 2);
-  const pipeLipGeo = new THREE.TorusGeometry(basePipeR * 0.96, basePipeR * 0.16, 10, 24);
-  const pipeBoreGeo = new THREE.CircleGeometry(basePipeR * 0.86, 18);
-  pipeBoreGeo.rotateY(Math.PI);
-  const nitroRingGeo = new THREE.TorusGeometry(basePipeR * 0.68, basePipeR * 0.18, 10, 22);
-  const nitroCoreGeo = new THREE.CircleGeometry(basePipeR * 0.62, 18);
-  nitroCoreGeo.rotateY(Math.PI);
-  ownedGeometries.push(pipeBarrelGeo, pipeLipGeo, pipeBoreGeo, nitroRingGeo, nitroCoreGeo);
-
-  const exhaustOffsetX = carWidth * 0.245;
-  for (const sgn of [-1, 1]) {
-    const tipGrp = new THREE.Group();
-    tipGrp.position.set(sgn * exhaustOffsetX, 0, 0);
-
-    const barrel = new THREE.Mesh(pipeBarrelGeo, exhaustBarrelMat);
-    barrel.position.z = basePipeLen * 0.18;
-    tipGrp.add(barrel);
-
-    const lip = new THREE.Mesh(pipeLipGeo, exhaustLipMat);
-    lip.position.z = -basePipeLen * 0.30;
-    tipGrp.add(lip);
-
-    const bore = new THREE.Mesh(pipeBoreGeo, exhaustBoreMat);
-    bore.position.z = -basePipeLen * 0.24;
-    tipGrp.add(bore);
-
-    const nRing = new THREE.Mesh(nitroRingGeo, nitroPlasmaGlowMat);
-    nRing.position.z = -basePipeLen * 0.29;
-    nRing.visible = false;
-    tipGrp.add(nRing);
-
-    const nCore = new THREE.Mesh(nitroCoreGeo, nitroPlasmaCoreMat);
-    nCore.position.z = -basePipeLen * 0.28;
-    nCore.visible = false;
-    tipGrp.add(nCore);
-
-    exhaustMountGroup.add(tipGrp);
-    exhaustTipGroups.push(tipGrp);
-    nitroGlowMeshes.push(nRing, nCore);
-  }
+  const basePipeLen = Math.max(0.0006, carLen * 0.024);
+  const exhaustOffsetX = carWidth * 0.215;
 
   // Locate front/rear wheels & wrap each in an auto-centered steer + spin rig
   // (works even when Sketchfab models leave wheel node origin at [0,0,0]!)
@@ -1880,27 +1828,28 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
         m.map = null;
         m.color.set(hex);
         if (finishSpec && typeof finishSpec === 'object') {
-          m.clearcoat = finishSpec.clearcoat ?? 1.0;
-          m.clearcoatRoughness = finishSpec.clearcoatRoughness ?? 0.06;
-          m.roughness = finishSpec.roughness ?? 0.18;
-          m.metalness = finishSpec.metalness ?? 0.45;
+          const isMatte = finishSpec.finish === 'matte';
+          m.clearcoat = isMatte ? 0.0 : 1.0;
+          m.clearcoatRoughness = isMatte ? 0.0 : Math.min(0.05, finishSpec.clearcoatRoughness ?? 0.045);
+          m.roughness = isMatte ? (finishSpec.roughness ?? 0.65) : Math.min(0.18, finishSpec.roughness ?? 0.14);
+          m.metalness = isMatte ? (finishSpec.metalness ?? 0.25) : Math.max(0.55, finishSpec.metalness ?? 0.68);
           m.iridescence = finishSpec.iridescence ?? 0.0;
           m.iridescenceIOR = finishSpec.finish === 'pearl' ? 1.75 : 1.5;
           m.envMapIntensity =
-            finishSpec.finish === 'matte'
+            isMatte
               ? 0.42
               : finishSpec.finish === 'metallic'
-                ? 1.28
+                ? 1.52
                 : finishSpec.finish === 'pearl'
-                  ? 1.18
-                  : 1.05;
+                  ? 1.42
+                  : 1.34;
         } else {
           m.clearcoat = 1.0;
-          m.clearcoatRoughness = 0.06;
-          m.metalness = paintMetalness;
-          m.roughness = paintRoughness;
+          m.clearcoatRoughness = 0.045;
+          m.metalness = Math.max(0.66, paintMetalness);
+          m.roughness = Math.min(0.16, paintRoughness);
           m.iridescence = 0.0;
-          m.envMapIntensity = 1.05;
+          m.envMapIntensity = 1.36;
         }
         if (m.userData?.uUseStockLivery) {
           m.userData.uUseStockLivery.value = 0.0;
@@ -2088,12 +2037,13 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   };
 }
 
-export function preloadSupercars() {
-  return Promise.all(
-    Object.keys(SUPERCAR_CATALOG).map((id) =>
-      loadSupercarGlb(id).catch((err) => {
-        console.warn(`[Supercar] Preload ${id} failed:`, err);
-      })
-    )
-  );
+export async function preloadSupercars() {
+  for (const id of Object.keys(SUPERCAR_CATALOG)) {
+    try {
+      await loadSupercarGlb(id);
+    } catch (err) {
+      console.warn(`[Supercar] Preload ${id} failed:`, err);
+    }
+    await new Promise((r) => setTimeout(r, 35));
+  }
 }

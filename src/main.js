@@ -10,8 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 import { buildMicroKart } from './scene/MicroKartBuilder.js';
-import { preloadCoreCosmoCars, preloadAllCosmoCars } from './scene/CosmoCarLoader.js';
-import { preloadSupercars } from './scene/SupercarLoader.js';
+import { preloadCoreCosmoCars } from './scene/CosmoCarLoader.js';
 import { createHdriEnvironmentManager } from './scene/HdriEnvironmentManager.js';
 import { configurePbrAnisotropy } from './scene/PbrAssetManager.js';
 import { loadS64ModularCar } from './scene/S64CarLoader.js';
@@ -565,41 +564,137 @@ async function initApp() {
   scene.add(showroomGroup);
 
   const showroomPlatform = new THREE.Group();
-  showroomPlatform.visible = false; // Car sits directly on the dark wet studio concrete floor
+  showroomPlatform.visible = true; // Sleek dark circular rotating turntable on bright light-silver studio floor
   showroomGroup.add(showroomPlatform);
 
+  // Subtle brushed dark-charcoal radial turntable deck texture (crisp contrast against warm stone terrace)
+  const ttCanvas = document.createElement('canvas');
+  ttCanvas.width = 512;
+  ttCanvas.height = 512;
+  const ttCtx = ttCanvas.getContext('2d');
+  if (ttCtx) {
+    const ttGrad = ttCtx.createRadialGradient(256, 256, 12, 256, 256, 256);
+    ttGrad.addColorStop(0.0, '#222a38');
+    ttGrad.addColorStop(0.66, '#181e29');
+    ttGrad.addColorStop(0.92, '#111620');
+    ttGrad.addColorStop(1.0, '#0a0e15');
+    ttCtx.fillStyle = ttGrad;
+    ttCtx.fillRect(0, 0, 512, 512);
+
+    // Subtle concentric machined bevel rings & perimeter index ticks (zero flat diagonal wedges)
+    ttCtx.strokeStyle = 'rgba(203, 213, 225, 0.16)';
+    ttCtx.lineWidth = 2;
+    ttCtx.beginPath();
+    ttCtx.arc(256, 256, 232, 0, Math.PI * 2);
+    ttCtx.stroke();
+
+    ttCtx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+    ttCtx.lineWidth = 1.5;
+    ttCtx.beginPath();
+    ttCtx.arc(256, 256, 184, 0, Math.PI * 2);
+    ttCtx.stroke();
+
+    ttCtx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    ttCtx.lineWidth = 1.2;
+    ttCtx.beginPath();
+    ttCtx.arc(256, 256, 132, 0, Math.PI * 2);
+    ttCtx.stroke();
+
+    ttCtx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
+    ttCtx.lineWidth = 2.2;
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const rIn = i % 3 === 0 ? 235 : 242;
+      ttCtx.beginPath();
+      ttCtx.moveTo(256 + Math.cos(a) * rIn, 256 + Math.sin(a) * rIn);
+      ttCtx.lineTo(256 + Math.cos(a) * 249, 256 + Math.sin(a) * 249);
+      ttCtx.stroke();
+    }
+  }
+  const ttTex = new THREE.CanvasTexture(ttCanvas);
+  ttTex.colorSpace = THREE.SRGBColorSpace;
+  ttTex.anisotropy = 8;
+
+  // Soft outer floor shadow disc grounding the dark circular turntable onto the warm stone terrace
+  const ttFloorShadowCanvas = document.createElement('canvas');
+  ttFloorShadowCanvas.width = 256;
+  ttFloorShadowCanvas.height = 256;
+  const ttFsCtx = ttFloorShadowCanvas.getContext('2d');
+  if (ttFsCtx) {
+    const gFs = ttFsCtx.createRadialGradient(128, 128, 92, 128, 128, 127);
+    gFs.addColorStop(0.0, 'rgba(24, 21, 18, 0.36)');
+    gFs.addColorStop(0.45, 'rgba(24, 21, 18, 0.16)');
+    gFs.addColorStop(1.0, 'rgba(24, 21, 18, 0.0)');
+    ttFsCtx.fillStyle = gFs;
+    ttFsCtx.fillRect(0, 0, 256, 256);
+  }
+  const ttFloorShadowTex = new THREE.CanvasTexture(ttFloorShadowCanvas);
+  const turntableFloorShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.041, 0.041),
+    new THREE.MeshBasicMaterial({
+      map: ttFloorShadowTex,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+  turntableFloorShadow.rotation.x = -Math.PI / 2;
+  turntableFloorShadow.position.y = 0.00004;
+  turntableFloorShadow.renderOrder = 1;
+  showroomPlatform.add(turntableFloorShadow);
+
   const pedestalMat = new THREE.MeshStandardMaterial({
-    color: 0x0d131f,
-    roughness: 0.26,
-    metalness: 0.76,
-    envMapIntensity: 1.15,
+    color: 0x0f1520,
+    roughness: 0.48,
+    metalness: 0.42,
+    envMapIntensity: 0.32,
   });
   const pedestalBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0162, 0.0180, 0.0020, 72),
+    new THREE.CylinderGeometry(0.0160, 0.0168, 0.0007, 72),
     pedestalMat
   );
-  pedestalBase.position.y = -0.0010;
+  // Sits cleanly above studio floor y=0.0 (bottom 0.00005 -> top 0.00075)
+  pedestalBase.position.y = 0.00040;
+  pedestalBase.receiveShadow = true;
   showroomPlatform.add(pedestalBase);
 
+  const turntableTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.30,
+    metalness: 0.78,
+    envMapIntensity: 0.65,
+  });
+  const turntableTrimRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.0156, 0.00014, 12, 72),
+    turntableTrimMat
+  );
+  turntableTrimRing.rotation.x = Math.PI / 2;
+  turntableTrimRing.position.y = 0.00105;
+  showroomPlatform.add(turntableTrimRing);
+
   const topPlateMat = new THREE.MeshPhysicalMaterial({
-    color: 0x242f40,
-    roughness: 0.22,
-    metalness: 0.38,
-    clearcoat: 0.68,
-    clearcoatRoughness: 0.16,
-    reflectivity: 0.86,
-    envMapIntensity: 1.12,
+    map: ttTex,
+    color: 0xffffff,
+    roughness: 0.68,
+    metalness: 0.18,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.42,
+    reflectivity: 0.28,
+    envMapIntensity: 0.16,
   });
   const topPlate = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0148, 0.0152, 0.0005, 72),
+    new THREE.CylinderGeometry(0.0155, 0.0157, 0.00036, 72),
     topPlateMat
   );
-  topPlate.position.y = 0.0001;
+  // Top face sits cleanly at y = 0.00110 (zero Z-fighting with studio floor at y = 0.0)
+  topPlate.position.y = 0.00092;
   topPlate.receiveShadow = true;
-  pedestalBase.receiveShadow = true;
   showroomPlatform.add(topPlate);
 
-  // Studio Overhead Contact-Shadow Disc flush on the wet concrete studio floor
+  // Soft daylight contact-shadow disc beneath the car on the turntable (topPlate top = 0.00110)
   const srShadowCanvas = document.createElement('canvas');
   srShadowCanvas.width = 256;
   srShadowCanvas.height = 256;
@@ -610,10 +705,10 @@ async function initApp() {
     srCtx.translate(128, 128);
     srCtx.scale(0.68, 1.04);
     const gOuter = srCtx.createRadialGradient(0, 0, 12, 0, 0, 110);
-    gOuter.addColorStop(0.0, 'rgba(0, 0, 0, 0.96)');
-    gOuter.addColorStop(0.45, 'rgba(1, 3, 8, 0.86)');
-    gOuter.addColorStop(0.75, 'rgba(2, 6, 14, 0.42)');
-    gOuter.addColorStop(1.0, 'rgba(2, 6, 14, 0.0)');
+    gOuter.addColorStop(0.0, 'rgba(3, 6, 12, 0.94)');
+    gOuter.addColorStop(0.45, 'rgba(6, 10, 18, 0.78)');
+    gOuter.addColorStop(0.76, 'rgba(10, 16, 28, 0.34)');
+    gOuter.addColorStop(1.0, 'rgba(10, 16, 28, 0.0)');
     srCtx.fillStyle = gOuter;
     srCtx.beginPath();
     srCtx.arc(0, 0, 110, 0, Math.PI * 2);
@@ -622,27 +717,30 @@ async function initApp() {
   }
   const srShadowTex = new THREE.CanvasTexture(srShadowCanvas);
   const showroomCarShadowDisc = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.021, 0.0255),
+    new THREE.PlaneGeometry(0.0205, 0.0252),
     new THREE.MeshBasicMaterial({
       map: srShadowTex,
       transparent: true,
       opacity: 0.92,
       depthWrite: false,
-      polygonOffset: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
   showroomCarShadowDisc.rotation.x = -Math.PI / 2;
-  showroomCarShadowDisc.position.set(0, 0.00003, 0);
+  showroomCarShadowDisc.position.set(0, 0.00114, 0);
+  showroomCarShadowDisc.renderOrder = 2;
   showroomGroup.add(showroomCarShadowDisc);
 
-  // Dedicated Automotive Studio Lighting Rig (Focused Overhead Spotlight + Crimson Left & Cyan Right Rim Lights)
+  // Warm Natural Daylight Directional Sunlight + Bright Coastal Sky/Floor Bounce Lighting Rig
   const showroomLightTarget = new THREE.Object3D();
   showroomLightTarget.position.set(0.0, 0.0026, 0.0);
   showroomGroup.add(showroomLightTarget);
 
-  // 1. Focused Overhead Studio Softbox Spotlight + Crisp Contact Shadow Mapping
-  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf1f5f9, 0.44);
-  showroomOverheadDirLight.position.set(0.002, 0.095, 0.010);
+  // 1. Primary Warm Golden Afternoon Sunlight + Crisp Contact Shadow Mapping
+  const showroomOverheadDirLight = new THREE.DirectionalLight(0xffdfb0, 1.48);
+  showroomOverheadDirLight.position.set(0.026, 0.082, 0.024);
   showroomOverheadDirLight.target = showroomLightTarget;
   showroomOverheadDirLight.castShadow = true;
   showroomOverheadDirLight.shadow.mapSize.set(1024, 1024);
@@ -652,36 +750,38 @@ async function initApp() {
   showroomOverheadDirLight.shadow.camera.right = 0.024;
   showroomOverheadDirLight.shadow.camera.top = 0.024;
   showroomOverheadDirLight.shadow.camera.bottom = -0.024;
-  showroomOverheadDirLight.shadow.bias = -0.0005;
+  showroomOverheadDirLight.shadow.bias = -0.00045;
   showroomOverheadDirLight.shadow.normalBias = 0.0008;
+  showroomOverheadDirLight.shadow.radius = 2.4;
   showroomGroup.add(showroomOverheadDirLight);
 
-  // 2. Front-Left Sculpting Key Light (highlights hood creases & front-left fender cleanly while keeping panels deep black)
-  const showroomKeyLight = new THREE.DirectionalLight(0xe2e8f0, 0.30);
-  showroomKeyLight.position.set(-0.020, 0.032, 0.036);
+  // 2. Front-Left Warm Afternoon Specular Key Light
+  const showroomKeyLight = new THREE.DirectionalLight(0xfff0d6, 0.78);
+  showroomKeyLight.position.set(-0.028, 0.032, 0.032);
   showroomKeyLight.target = showroomLightTarget;
   showroomGroup.add(showroomKeyLight);
 
-  // 3. Left Crimson-Red Neon Rim/Fill Light (vivid crimson rim along left bumper & hood edge)
-  const showroomFillLight = new THREE.DirectionalLight(0xff2034, 0.48);
-  showroomFillLight.position.set(-0.034, 0.018, -0.014);
+  // 3. Left Cool Azure Sky Bounce Fill (rich shadow contrast against warm sunlight)
+  const showroomFillLight = new THREE.DirectionalLight(0x6eb4f7, 0.58);
+  showroomFillLight.position.set(-0.034, 0.022, 0.010);
   showroomFillLight.target = showroomLightTarget;
   showroomGroup.add(showroomFillLight);
 
-  // 4. Right Electric-Cyan Neon Rim/Backlight (crisp cyan rim along rear spoiler & right shoulder)
-  const showroomRimLight = new THREE.DirectionalLight(0x00f2fe, 0.50);
-  showroomRimLight.position.set(0.034, 0.022, -0.022);
+  // 4. Right Golden Afternoon Rim Light (warm amber highlight tracing roofline, creases & wing)
+  const showroomRimLight = new THREE.DirectionalLight(0xffcb80, 0.96);
+  showroomRimLight.position.set(0.030, 0.026, -0.026);
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
 
-  // 5. Subtle Front Bumper Bounce Light
-  const showroomUnderFill = new THREE.PointLight(0xdbeafe, 0.018, 0.058, 1.4);
-  showroomUnderFill.position.set(-0.002, 0.0038, 0.022);
+  // 5. Warm Sandstone Terrace Ground Bounce
+  const showroomUnderFill = new THREE.PointLight(0x7a6f66, 0.018, 0.068, 1.35);
+  showroomUnderFill.position.set(0.0, 0.0038, 0.022);
   showroomGroup.add(showroomUnderFill);
 
-  const HERO_LOBBY_TURNTABLE_ANGLE = -1.28; // Aligns car to clean 3/4 front-left hero stance
+  const HERO_LOBBY_TURNTABLE_ANGLE = -1.60; // Exact 38-deg three-quarter side profile stance
   let currentAppScreen = 'SPLASH';
   let turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
+  let turntableDragVel = 0.0;
   let manualTurntableCooldown = 0.0;
   const telemetryListeners = new Set();
   const overheadTagListeners = new Set();
@@ -697,7 +797,7 @@ async function initApp() {
   sparkScene.add(microKart.sparkPoints);
 
   function syncKartScaleForCamera(mode) {
-    const is1P = mode === 1 || mode === 2;
+    const is1P = mode === 1 || mode === 2 || mode === 4;
     const targetScale = is1P
       ? 0.49
       : settings.panoKart100
@@ -792,7 +892,7 @@ async function initApp() {
   const highPolyRoomFurnitureNodes = [];
 
   function sync1PRoomAndCurtainVisibility(mode) {
-    const is1P = mode === 1 || mode === 2;
+    const is1P = mode === 1 || mode === 2 || mode === 4;
     if (atmosphere.godRayCurtainGroup) {
       atmosphere.godRayCurtainGroup.visible = !is1P;
     }
@@ -1151,10 +1251,13 @@ async function initApp() {
     audioSynth.setCarProfile(initialSavedKitId);
   }
   if (audioSynth.preload) {
-    audioSynth.preload().finally(() => {
-      audioPreloadProgress = 1.0;
-      notifyWarmupProgress();
-    });
+    audioSynth
+      .preload()
+      .catch(() => {})
+      .finally(() => {
+        audioPreloadProgress = 1.0;
+        notifyWarmupProgress();
+      });
   }
 
   // Always-on automatic audio unlock on first user gesture (no manual toggle button needed)
@@ -1204,13 +1307,8 @@ async function initApp() {
     microKart.setS64LazyLoader(ensureS64Loaded);
   }
 
-  // Fast startup preload: load AAA showcase supercar + equipped car + 3 rival cars cleanly before Menu opens!
-  await Promise.all([
-    preloadSupercars(),
-    preloadCoreCosmoCars(initialSavedKitId),
-    initialSavedKitId === 's64' ? ensureS64Loaded() : Promise.resolve(),
-  ]);
-
+  // Fast non-blocking cold startup: load ONLY the equipped showcase car before opening the Lobby,
+  // and stream the remaining 8 garage cars + rival pool models asynchronously in the background!
   currentPlayerCarId = initialSavedKitId || 'scion_gt';
   currentPlayerPaintHex = initialSavedPaintHex || null;
   if (microKart.setBodyKit) {
@@ -1219,64 +1317,44 @@ async function initApp() {
   if (ghostManager && ghostManager.setCarId) {
     ghostManager.setCarId(initialSavedKitId);
   }
-  await microKart.attachCosmoCar(initialSavedKitId, initialSavedPaintHex);
-  // Pre-instantiate & cache ALL 9 Garage car 3D models once on initial load so Garage switching is instant visible=true/false!
-  if (microKart.prewarmAllGarageCars) {
-    await microKart.prewarmAllGarageCars();
-  }
+
+  const initialCarReadyPromise = Promise.all([
+    preloadCoreCosmoCars(initialSavedKitId),
+    initialSavedKitId === 's64' ? ensureS64Loaded() : Promise.resolve(),
+  ])
+    .then(() => microKart.attachCosmoCar(initialSavedKitId, initialSavedPaintHex))
+    .catch((err) => {
+      console.warn('[Boot] Equipped car load warning:', err);
+    });
+
+  // Never block cold APK launch for more than 2.0s even on slow first-run WebView I/O
+  await Promise.race([
+    initialCarReadyPromise,
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ]);
+
   loadedGlbStatus.kart = true;
   settledGlbStatus.kart = true;
   glbDownloadProgress.kart = 1.0;
   syncKartScaleForCamera(activeCameraMode);
   updateGlbBadge();
 
-  if (rivalsController && rivalsController.attachCosmoRivalModels) {
-    await rivalsController.attachCosmoRivalModels({
-      playerCarId: currentPlayerCarId,
-      playerPaintHex: currentPlayerPaintHex,
-    });
-  }
-
-  // Pre-compile Showroom (with all 9 cached Garage cars) + Race shaders (with all 9 pooled Rival cars) ONCE during startup!
-  try {
-    if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = true;
-    if (trackObstacleManager) trackObstacleManager.setVisible(true);
-    if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = true;
-    if (rivalsController && rivalsController.setAllPoolCarsVisibleForCompile) {
-      rivalsController.setAllPoolCarsVisibleForCompile(true);
+  // Stream remaining Garage supercars & Rival pool models sequentially after Lobby settles
+  setTimeout(async () => {
+    try {
+      if (rivalsController && rivalsController.attachCosmoRivalModels) {
+        await rivalsController.attachCosmoRivalModels({
+          playerCarId: currentPlayerCarId,
+          playerPaintHex: currentPlayerPaintHex,
+        });
+      }
+      if (microKart.prewarmAllGarageCars) {
+        await microKart.prewarmAllGarageCars();
+      }
+    } catch (_err) {
+      // Background preload non-fatal
     }
-    if (vfxManager) vfxManager.setVisible(true);
-    showroomGroup.visible = true;
-    pitGarage.rootGroup.visible = true;
-    if (microKart.setAllCachedCarsVisibleForCompile) {
-      microKart.setAllCachedCarsVisibleForCompile(true);
-    }
-    renderer.compile(scene, camera);
-    if (microKart.setAllCachedCarsVisibleForCompile) {
-      microKart.setAllCachedCarsVisibleForCompile(false);
-    }
-    if (rivalsController && rivalsController.setAllPoolCarsVisibleForCompile) {
-      rivalsController.setAllPoolCarsVisibleForCompile(false);
-    }
-    showroomGroup.visible = false;
-    pitGarage.rootGroup.visible = false;
-    if (vfxManager) vfxManager.setVisible(false);
-    if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = false;
-    if (trackObstacleManager) trackObstacleManager.setVisible(false);
-    if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = false;
-  } catch (_err) {
-    if (microKart.setAllCachedCarsVisibleForCompile) {
-      microKart.setAllCachedCarsVisibleForCompile(false);
-    }
-    if (rivalsController && rivalsController.setAllPoolCarsVisibleForCompile) {
-      rivalsController.setAllPoolCarsVisibleForCompile(false);
-    }
-  }
-
-  // Stream any legacy fallback Cosmo car GLBs lazily in background after Menu settles
-  setTimeout(() => {
-    preloadAllCosmoCars().catch(() => {});
-  }, 1800);
+  }, 900);
 
   // Load the PLUS Modular Roads 3D Traffic Light Signal Gantry GLB at the Starting Line
   let cachedTrafficLightGlb = null;
@@ -1437,6 +1515,7 @@ async function initApp() {
   const _camRoadAnchor = new THREE.Vector3();
   let camTurnLagLat = 0.0;
   let camTurnLagVel = 0.0;
+  let camLatOffsetFollow = null;
   let camCornerGForce = 0.0;
   let camLiftSmooth = 0.0044;
   let camBankRollSmooth = 0.0;
@@ -1458,10 +1537,13 @@ async function initApp() {
       hudBrandLogo.classList.toggle('hidden', userHidLogo || mode === 8);
     }
 
-    const targetNear = mode === 3 || mode === 8 ? 0.0004 :
-        mode === 1 || mode === 2                ? 0.0012 :
-                                                  0.025;
-    const targetFov = mode === 1 ? 55.0 : mode === 2 ? 48.0 : 46.0;
+    const targetNear =
+      mode === 3 || mode === 8
+        ? 0.0004
+        : mode === 1 || mode === 2 || mode === 4
+          ? 0.0012
+          : 0.025;
+    const targetFov = mode === 1 ? 58.0 : mode === 4 ? 62.0 : mode === 2 ? 48.0 : 46.0;
     if (
       Math.abs(camera.near - targetNear) > 1e-6 ||
       Math.abs(camera.fov - targetFov) > 1e-3
@@ -1478,7 +1560,8 @@ async function initApp() {
     if (visorOverlay) {
       visorOverlay.classList.add('hidden');
     }
-    const hideRacingHud = mode !== 1 && mode !== 2;
+    const hideRacingHud =
+      currentAppScreen !== 'RACE' || (mode !== 1 && mode !== 2 && mode !== 4);
     if (hudCornerVignette)
       hudCornerVignette.classList.toggle('hidden', hideRacingHud);
     if (hudBottomBar) hudBottomBar.classList.toggle('hidden', hideRacingHud);
@@ -1486,16 +1569,11 @@ async function initApp() {
     if (hudSpeedoGauge) hudSpeedoGauge.classList.toggle('hidden', hideRacingHud);
     if (hudLapWidget) hudLapWidget.classList.toggle('hidden', hideRacingHud);
 
-    if (mode === 4) {
-      // Mode 4: Helicopter Cam (Obstacle-Free Keyboard Heli 2 — Kart-Locked Aerial Heli in 100% obstacle-free front-upper airspace)
-      orbitControls.enabled = false;
-      camCurrentPos.set(0.08, 0.255, 0.305);
-      camCurrentLookAt.copy(physics.state.position);
-      camCurrentUp.set(0, 1, 0);
-      camera.up.set(0, 1, 0);
-      camera.position.copy(camCurrentPos);
-      camera.lookAt(camCurrentLookAt);
-    } else if (mode === 9) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('the-race-camera-mode-change', { detail: mode }));
+    }
+
+    if (mode === 9) {
       // Mode 9: Smooth Keyboard Helicopter Cam — Spins over the Logitech G915 Keyboard in 100% obstacle-free airspace
       orbitControls.enabled = false;
       camCurrentPos.set(-0.12 + 0.175, 0.235, 0.255);
@@ -1649,49 +1727,6 @@ async function initApp() {
       return;
     }
 
-    if (activeCameraMode === 4 || activeCameraMode === 6) {
-      // Mode 4 (and alias 6): Smooth Keyboard Helicopter Cam 2 —
-      // 1) NEVER loses sight of the car (keeps camera Z >= 0.268m strictly in front of the frontmost
-      //    track straightaway Z = 0.255m so the kart never passes behind/under the lens, and locks
-      //    lookAt 78% onto st.position so the kart stays centered inside the frame on every turn).
-      // 2) NEVER collides with objects (flies inside the 100% obstacle-free front-upper airspace
-      //    X in [-0.26m, +0.24m], Y in [0.248m, 0.285m], Z in [+0.268m, +0.360m], high above the
-      //    keyboard/mousepad/cat and well in front of the LG monitor and mic stand).
-      const heliAngle = elapsedTime * 0.34;
-      const desiredX = THREE.MathUtils.clamp(
-        -0.04 + st.position.x * 0.38 + Math.cos(heliAngle) * 0.13,
-        -0.26,
-        0.24
-      );
-      const desiredY =
-        0.252 +
-        Math.sin(heliAngle * 2.0) * 0.011 +
-        Math.max(0.0, st.position.y - 0.065) * 0.35;
-      const desiredZ = THREE.MathUtils.clamp(
-        Math.max(0.268, st.position.z + 0.135) + Math.sin(heliAngle) * 0.038,
-        0.268,
-        0.360
-      );
-      _camDesiredPos.set(desiredX, desiredY, desiredZ);
-
-      // Lock lookAt 78% onto the kart's live 3D position so we never lose sight of the car
-      // at the far left (books/lamp) or far right (cat helix) extremes of the track
-      _camDesiredLook.set(
-        THREE.MathUtils.lerp(-0.015, st.position.x, 0.78),
-        THREE.MathUtils.lerp(0.072, st.position.y + 0.01, 0.78),
-        THREE.MathUtils.lerp(-0.045, st.position.z, 0.78)
-      );
-
-      const smoothPos = isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 6.5);
-      const smoothLook = isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 9.5);
-      camCurrentPos.lerp(_camDesiredPos, smoothPos);
-      camCurrentLookAt.lerp(_camDesiredLook, smoothLook);
-      camera.up.set(0, 1, 0);
-      camera.position.copy(camCurrentPos);
-      camera.lookAt(camCurrentLookAt);
-      return;
-    }
-
     // Compute kart-anchored forward unit vector from C2-smoothed st.tangent + movement vector (velocityHeading).
     // During active drifts, reduce camera yaw stiffness (8.2 vs 16.5) so the camera lags springily behind
     // the car's 25°–35° visualYaw rotation and frames a dynamic 3/4 side profile of the sliding car!
@@ -1764,7 +1799,8 @@ async function initApp() {
     }
 
     const isVictoryCameraActive =
-      cinematicFinishState.active && (activeCameraMode === 1 || activeCameraMode === 2);
+      cinematicFinishState.active &&
+      (activeCameraMode === 1 || activeCameraMode === 2 || activeCameraMode === 4 || activeCameraMode === 6);
 
     if (isVictoryCameraActive) {
       if (microKart.setCockpitRoadOnly) {
@@ -1841,7 +1877,7 @@ async function initApp() {
     // the action with guaranteed clear sightlines to the tumbling car, sparks, flying debris, and dark smoke!
     if (
       knockdownCamState.active &&
-      (activeCameraMode === 1 || activeCameraMode === 2) &&
+      (activeCameraMode === 1 || activeCameraMode === 2 || activeCameraMode === 4 || activeCameraMode === 6) &&
       !isScreenshotMode
     ) {
       if (microKart.setCockpitRoadOnly) {
@@ -1997,50 +2033,57 @@ async function initApp() {
       return;
     }
 
-    if (activeCameraMode === 1) {
-      // Heavy Grounded In-Seat Supercar Chase Camera (Need for Speed: Assemble / Asphalt 9 Framing):
+    if (activeCameraMode === 1 || activeCameraMode === 4 || activeCameraMode === 6) {
+      // Heavy Grounded Supercar Chase Camera (Mode 1: Standard Chase Cam, Mode 4/6: High Far Cam):
       // 1) Car-local direct anchor (ZERO world-space v/k longitudinal rubber-band lag -> ZERO forward/back pumping!).
-      // 2) Full Rear Bumper + Rear Tires + Asphalt Strip Framing: positioned slightly further back (0.0124 landscape / 0.0134 portrait)
-      //    and aimed lower (lookNormalLift 0.00088) so the entire rear diffuser, both rear wheels, contact shadow,
-      //    thick drift tire smoke, and twin Nitro exhaust flames sit cleanly above the bottom screen edge.
-      // 3) Springy Chase Camera Lag & 3/4 Side Swing on Drifts: smoothly swings outward while looking into the inside apex
-      //    and banks camera.up with the sliding car, then smoothly recenters on drift exit.
+      // 2) Full Rear Bumper + Rear Tires + Asphalt Strip Framing (or elevated panoramic framing in High Far Cam).
+      // 3) Elastic Spring-Damped Lateral Camera Lag during quick lane weaves & drifts + dynamic speed-based FOV scaling.
+      const isHighFarCam = activeCameraMode === 4 || activeCameraMode === 6;
       const maxRefSpeed = 0.184 * (st.topSpeedMultiplier || 1.0);
       const speedNorm = THREE.MathUtils.clamp(Math.abs(st.speed) / maxRefSpeed, 0.0, 1.35);
       const isBoostingNow = (st.boostActive || 0.0) > 0.0;
       const isBrakingNow = Boolean(st.isBraking);
       const isShockwaveNow = (st.shockwaveTimer || 0.0) > 0.0;
-      const driftExitKickNorm = THREE.MathUtils.clamp((st.driftExitBoostTimer || 0.0) / 0.75, 0.0, 1.0);
       // Supports punchy ramp airtime AND downward Catch-Ramp / chasm dip framing
       const hopH = Math.min(0.060, Math.max(-0.0085, st.hopHeight || 0.0));
       const airFactor = THREE.MathUtils.smoothstep(Math.max(0.0, hopH), 0.0022, 0.024);
 
       const isPortraitCam = camera.aspect < 0.95;
-      const baseDist = isPortraitCam ? 0.0132 : 0.0122;
+      const baseDist = isHighFarCam
+        ? (isPortraitCam ? 0.0188 : 0.0174)
+        : (isPortraitCam ? 0.0132 : 0.0122);
       const portraitLift = isPortraitCam ? 0.00055 : 0.0;
-      const lookNormalLift = isPortraitCam ? 0.00110 : 0.00088;
+      const lookNormalLift = isHighFarCam
+        ? (isPortraitCam ? 0.00145 : 0.00120)
+        : (isPortraitCam ? 0.00110 : 0.00088);
 
-      // Smooth Cornering & Drift G-Force Signal (-1 = hard left turn, +1 = hard right turn):
-      // Combines player steering, controlled rear drift slip angle, and road curve so camera & car lean as one body.
+      // Smooth Cornering, Lane-Weave & Drift G-Force Signal (-1 = hard left turn, +1 = hard right turn):
+      // Combines player steering, lateral weave velocity, controlled rear drift slip angle, and road curve.
       const curveTurnHint = THREE.MathUtils.clamp(
         -(st.signedCurvature || 0.0) * 0.45,
         -0.48,
         0.48
       );
       const driftSlipContribution = -(st.driftAngle || 0.0) * 1.48;
+      const weaveLatRate = THREE.MathUtils.clamp(
+        ((st.lateralVel || 0.0) / Math.max(0.05, maxRefSpeed)) * 1.35,
+        -0.85,
+        0.85
+      );
       const rawCornerG =
         THREE.MathUtils.clamp(
-          (st.steerSmooth || 0.0) * 0.86 +
+          (st.steerSmooth || 0.0) * 0.92 +
+            weaveLatRate * 0.65 +
             driftSlipContribution +
             curveTurnHint * 0.50,
-          -1.25,
-          1.25
-        ) * THREE.MathUtils.smoothstep(speedNorm, 0.12, 0.68);
+          -1.35,
+          1.35
+        ) * THREE.MathUtils.smoothstep(speedNorm, 0.08, 0.64);
       if (isScreenshotMode) {
         camCornerGForce = rawCornerG;
       } else {
         const cornerGRate =
-          Math.abs(rawCornerG) > Math.abs(camCornerGForce) ? 6.8 : 5.4;
+          Math.abs(rawCornerG) > Math.abs(camCornerGForce) ? 6.4 : 5.0;
         camCornerGForce = THREE.MathUtils.lerp(
           camCornerGForce,
           rawCornerG,
@@ -2051,9 +2094,7 @@ async function initApp() {
       const driftSlideNorm = THREE.MathUtils.clamp(Math.abs(st.driftAngle || 0.0) / 0.68, 0.0, 1.0);
 
       // Low-Slung Speed Stance (Zero Awkward Pullback!):
-      // - During Nitro / 4X Overdrive, camera tucks slightly closer & drops low to the asphalt while FOV expands aggressively!
-      // - During active drifts, swings slightly wider & pulls back gently to showcase the car's sideways powerslide silhouette!
-      const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00022, 0.0, 0.00028);
+      const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00024, 0.0, 0.00032);
       const boostPull = isShockwaveNow ? -0.00062 : isBoostingNow ? -0.00032 : 0.0;
       const driftPull = st.isDrifting ? 0.00125 + driftSlideNorm * 0.00072 : 0.0;
       const airPull = THREE.MathUtils.clamp(hopH * 0.075, 0.0, 0.0022);
@@ -2068,7 +2109,7 @@ async function initApp() {
       );
       const desiredFollowDist = baseDist + clampedOffset;
       const distDampRate =
-        isBoostingNow || isShockwaveNow ? 6.2 : desiredFollowDist < chaseFollowDistSmooth ? 4.8 : 3.8;
+        isBoostingNow || isShockwaveNow ? 6.2 : desiredFollowDist < chaseFollowDistSmooth ? 5.2 : 4.2;
       chaseFollowDistSmooth = THREE.MathUtils.lerp(
         chaseFollowDistSmooth,
         desiredFollowDist,
@@ -2076,12 +2117,14 @@ async function initApp() {
       );
       const followDist = chaseFollowDistSmooth;
 
-      // Grounded Chase Camera Stance: keeps the car firmly planted on the tarmac at high speed & during Nitro
+      // Grounded Chase Camera Stance (Standard Chase Cam vs High Far Cam elevation):
       const boostDrop = isShockwaveNow ? 0.00038 : isBoostingNow ? 0.00022 : 0.0;
       const airDrop = airFactor * 0.00085 + Math.min(0.0018, hopH * 0.05);
+      const baseLiftHeight = isHighFarCam ? 0.0074 : 0.0046;
+      const minLiftHeight = isHighFarCam ? 0.0052 : 0.0028;
       const desiredCamLift = Math.max(
-        0.0028,
-        0.0046 +
+        minLiftHeight,
+        baseLiftHeight +
           portraitLift -
           turnIntensity * 0.00022 -
           driftSlideNorm * 0.00026 -
@@ -2095,14 +2138,33 @@ async function initApp() {
       );
       const camLift = camLiftSmooth;
 
-      // Dynamic 3/4 Side Whip-Out Swing on Drifts + Sweeping Lateral Air Arc during Mega-Air Jumps:
-      const baseMaxSwing = isPortraitCam ? 0.00095 : 0.00134;
-      const driftExtraSwing = (isPortraitCam ? 0.00118 : 0.00168) * driftSlideNorm;
+      // Spring-Damped Lateral Camera Lag during quick lane weaves + Dynamic 3/4 Side Swing on Drifts:
+      // Gives the chase camera subtle, smooth lateral spring inertia (lerp follow) so the player
+      // visibly feels the car's weight shifting across the road during quick lane weaves!
+      const curCarLat = st.lateralOffset || 0.0;
+      if (camLatOffsetFollow === null || isScreenshotMode || st.countdownLocked) {
+        camLatOffsetFollow = curCarLat;
+      } else {
+        camLatOffsetFollow = THREE.MathUtils.lerp(
+          camLatOffsetFollow,
+          curCarLat,
+          1.0 - Math.exp(-dt * 7.4)
+        );
+      }
+      const laneWeaveFollowDelta = THREE.MathUtils.clamp(
+        (camLatOffsetFollow - curCarLat) * (isPortraitCam ? 0.52 : 0.64),
+        isPortraitCam ? -0.0022 : -0.0029,
+        isPortraitCam ? 0.0022 : 0.0029
+      );
+      const baseMaxSwing = (isPortraitCam ? 0.00145 : 0.00195) * (isHighFarCam ? 1.18 : 1.0);
+      const driftExtraSwing = (isPortraitCam ? 0.00125 : 0.00175) * driftSlideNorm;
       const airSweepLat =
         airFactor * (stuntCamState.side || 1) * (isPortraitCam ? 0.00155 : 0.00235);
-      const maxSwing = baseMaxSwing + driftExtraSwing + Math.abs(airSweepLat);
+      const maxSwing = baseMaxSwing + driftExtraSwing + Math.abs(airSweepLat) + 0.0016;
+      const weaveLagShift = -(st.lateralVel || 0.0) * 0.055 + laneWeaveFollowDelta;
       const targetTurnLagLat = THREE.MathUtils.clamp(
         -camCornerGForce * baseMaxSwing +
+          weaveLagShift +
           (st.driftAngle || 0.0) * (isPortraitCam ? 0.0027 : 0.0036) +
           airSweepLat,
         -maxSwing,
@@ -2112,13 +2174,19 @@ async function initApp() {
         camTurnLagLat = targetTurnLagLat;
         camTurnLagVel = 0.0;
       } else {
-        const swingDampRate = airFactor > 0.05 ? 4.8 : st.isDrifting ? 5.4 : 7.8;
-        camTurnLagLat = THREE.MathUtils.lerp(
-          camTurnLagLat,
-          targetTurnLagLat,
-          1.0 - Math.exp(-dt * swingDampRate)
-        );
-        camTurnLagVel = 0.0;
+        const springSubSteps = Math.max(1, Math.ceil(Math.min(dt, 0.05) / 0.008));
+        const subDt = Math.min(dt, 0.05) / springSubSteps;
+        const camSpringK = airFactor > 0.05 ? 72.0 : st.isDrifting ? 85.0 : 108.0;
+        const camSpringD = airFactor > 0.05 ? 16.5 : st.isDrifting ? 18.0 : 20.5;
+        for (let step = 0; step < springSubSteps; step++) {
+          const latAccel = (targetTurnLagLat - camTurnLagLat) * camSpringK - camTurnLagVel * camSpringD;
+          camTurnLagVel += latAccel * subDt;
+          camTurnLagLat = THREE.MathUtils.clamp(
+            camTurnLagLat + camTurnLagVel * subDt,
+            -maxSwing,
+            maxSwing
+          );
+        }
       }
       const camSwingLat = camTurnLagLat;
 
@@ -2162,7 +2230,7 @@ async function initApp() {
           _camDesiredPos.addScaledVector(_camBehindSample.right, clampedLat - latProj);
         }
         const normalProj = _camBehindDelta.dot(_camBehindSample.normal);
-        const minCamHeightAboveBehind = 0.0032 + hopH * 0.42;
+        const minCamHeightAboveBehind = (isHighFarCam ? 0.0046 : 0.0032) + hopH * 0.42;
         if (normalProj < minCamHeightAboveBehind) {
           _camDesiredPos.addScaledVector(
             _camBehindSample.normal,
@@ -2172,20 +2240,20 @@ async function initApp() {
       }
 
       // 100% Car-Centric Apex, Drift & Mega-Air Landing-Zone Look Target:
-      // During Mega-Air, angles gaze downward toward the distant asphalt landing strip so height feels thrilling!
       const apexLookShift =
-        camCornerGForce * (isPortraitCam ? 0.00160 : 0.00220) -
+        camCornerGForce * (isPortraitCam ? 0.00175 : 0.00235) -
         (st.driftAngle || 0.0) * (isPortraitCam ? 0.00125 : 0.00175);
       const airLookDrop = airFactor * 0.0046 + hopH * 0.22;
       _camSplineAhead
         .copy(st.position)
-        .addScaledVector(camForward, 0.0185 + airFactor * 0.012)
+        .addScaledVector(camForward, (isHighFarCam ? 0.0225 : 0.0185) + airFactor * 0.012)
         .addScaledVector(camRight, apexLookShift)
         .addScaledVector(st.normal, lookNormalLift - airLookDrop);
       _camDesiredLook.copy(_camSplineAhead);
 
-      // Grounded Realistic Speed FOV Curve (58° base -> ~62.5° cruise -> ~67°-70° Tier 1-3 Blue Nitro -> ~73° Max 4/4 Nitro):
-      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.15) * 4.5, 0.0, 5.2);
+      // Dynamic Speed-Based FOV Scaling (58° base in Standard Chase / 62° base in High Far -> expands smoothly with speed):
+      const baseModeFov = isHighFarCam ? 62.0 : 58.0;
+      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.12) * 5.8, 0.0, 6.6);
       const nitroTierCam = Math.min(4, Math.max(0, st.activeNitroTier || (isShockwaveNow ? 4 : isBoostingNow ? 1 : 0)));
       const boostFovBonus = isShockwaveNow
         ? 9.8
@@ -2193,20 +2261,20 @@ async function initApp() {
           ? 3.4 + nitroTierCam * 1.4
           : 0.0;
       const airFovBonus = airFactor * 1.8;
-      const turnFocusTrim = -turnIntensity * 0.75;
-      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -1.4 : 0.0;
+      const turnFocusTrim = -turnIntensity * 0.65;
+      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -1.6 : 0.0;
       const targetArcadeFov = THREE.MathUtils.clamp(
-        58.0 +
+        baseModeFov +
           speedFovGain +
           boostFovBonus +
           airFovBonus +
           turnFocusTrim +
           brakeFovTrim,
-        56.5,
-        74.0
+        baseModeFov - 1.5,
+        baseModeFov + 16.0
       );
       if (Math.abs(camera.fov - targetArcadeFov) > 0.03) {
-        const fovRate = targetArcadeFov >= camera.fov ? 7.2 : 3.4;
+        const fovRate = targetArcadeFov >= camera.fov ? 7.2 : 3.8;
         camera.fov = THREE.MathUtils.lerp(
           camera.fov,
           targetArcadeFov,
@@ -2215,9 +2283,7 @@ async function initApp() {
         camera.updateProjectionMatrix();
       }
 
-      // Arcade-Cinematic Cornering & Drift Camera Lean / Bank Tilt (Need for Speed: Assemble feel):
-      // Smoothly banks camera.up into the turn (~5.4° in grip corners, up to ~8.2° during deep 25°–35° drifts)
-      // and smoothly levels out on drift exit.
+      // Arcade-Cinematic Cornering & Drift Camera Lean / Bank Tilt:
       const maxBankRad = st.isDrifting ? 0.185 : 0.095;
       const rawBankTarget =
         camCornerGForce * 0.096 - (st.driftAngle || 0.0) * 0.145;
@@ -2245,16 +2311,13 @@ async function initApp() {
       camCurrentUp.copy(_camBlendedUp);
 
       // Direct Car-Local Lock (ZERO world-space v/k rubber-band lag!):
-      // Because camForward, chaseFollowDistSmooth, camLiftSmooth, camTurnLagLat, and camCornerGForce
-      // are all individually critically-damped, locking directly onto _camDesiredPos eliminates
-      // 100% of the forward/backward elastic pumping when accelerating, boosting, or coasting!
       camCurrentPos.copy(_camDesiredPos);
       camCurrentLookAt.copy(_camDesiredLook);
 
       // Hard Car-Exclusion Sphere: guarantee camera never clips into the car while allowing smooth apex tuck-in
       _camBehindDelta.subVectors(camCurrentPos, st.position);
       const distToCar = _camBehindDelta.length();
-      const minCamCarDist = 0.0082;
+      const minCamCarDist = isHighFarCam ? 0.0115 : 0.0082;
       if (distToCar < minCamCarDist) {
         if (distToCar > 1e-5) {
           _camBehindDelta.divideScalar(distToCar);
@@ -2268,11 +2331,24 @@ async function initApp() {
       camera.position.copy(camCurrentPos);
       camera.lookAt(camCurrentLookAt);
     } else if (activeCameraMode === 2) {
-      // 1:150 N-Scale Pure Road Cockpit POV Cam (41.5° FOV, positioned at +2.2mm forward in front of the helmet visor
-      // and 3.4mm above track surface, looking 32mm ahead and 2.6mm up — kart mesh hidden so only the road is visible!)
+      // Low Hood/Bumper POV Cam (48° base FOV + dynamic speed FOV scaling, positioned at the front hood/bumper):
+      const maxRefSpeed = 0.184 * (st.topSpeedMultiplier || 1.0);
+      const speedNorm = THREE.MathUtils.clamp(Math.abs(st.speed) / maxRefSpeed, 0.0, 1.35);
+      const targetHoodFov = THREE.MathUtils.clamp(48.0 + Math.pow(speedNorm, 1.12) * 5.2, 47.0, 56.0);
+      if (Math.abs(camera.fov - targetHoodFov) > 0.03) {
+        camera.fov = THREE.MathUtils.lerp(camera.fov, targetHoodFov, 1.0 - Math.exp(-dt * 6.5));
+        camera.updateProjectionMatrix();
+      }
+      const hoodWeaveTarget = THREE.MathUtils.clamp(-(st.steerSmooth || 0.0) * 0.00055, -0.0006, 0.0006);
+      camTurnLagLat = THREE.MathUtils.lerp(
+        camTurnLagLat,
+        hoodWeaveTarget,
+        isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 8.5)
+      );
       _camDesiredPos
         .copy(st.position)
         .addScaledVector(camForward, 0.0022)
+        .addScaledVector(st.right, camTurnLagLat)
         .addScaledVector(st.normal, 0.0034 + st.hopHeight * 0.38);
       if (shakeRight !== 0.0 || shakeUp !== 0.0) {
         _camDesiredPos
@@ -4231,6 +4307,11 @@ async function initApp() {
       } else {
         resumeRenderLoop();
       }
+      if (hudCornerVignette) {
+        const hideVignette =
+          screen !== 'RACE' || (activeCameraMode !== 1 && activeCameraMode !== 2 && activeCameraMode !== 4);
+        hudCornerVignette.classList.toggle('hidden', hideVignette);
+      }
       if (screen === 'RACE' && prev !== 'RACE') {
         showroomGroup.visible = false;
         pitGarage.rootGroup.visible = false;
@@ -4259,15 +4340,7 @@ async function initApp() {
         physics.state.boostActive = 0;
         physics.state.isDrifting = false;
         physics.state.curbRumble = 0;
-        if (
-          screen === 'MENU' ||
-          screen === 'SPLASH' ||
-          screen === 'EVENTS' ||
-          screen === 'MISSIONS'
-        ) {
-          if (prev === 'RACE' || prev === 'GAMEOVER') {
-            physics.resetToStart();
-          }
+        if (screen === 'EVENTS') {
           showroomGroup.visible = false;
           pitGarage.rootGroup.visible = false;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = true;
@@ -4285,11 +4358,17 @@ async function initApp() {
             );
           }
           if (hdriManager) hdriManager.setShowroomBoost(false);
-          if (prev !== 'MENU' && prev !== 'EVENTS' && prev !== 'MISSIONS') {
-            snapHomeStartGridCamera();
+        } else {
+          if (screen === 'GARAGE') {
+            garageFocusPart = 'default';
+          } else if (screen === 'MENU' && prev !== 'MENU') {
+            turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
+            turntableDragVel = 0.0;
+            manualTurntableCooldown = 0.0;
           }
-        } else if (screen === 'GARAGE') {
-          garageFocusPart = 'default';
+          if (prev === 'RACE' || prev === 'GAMEOVER') {
+            physics.resetToStart();
+          }
           showroomGroup.visible = true;
           pitGarage.rootGroup.visible = true;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
@@ -4445,7 +4524,8 @@ async function initApp() {
     rotateShowroom(deltaRad) {
       if (typeof deltaRad === 'number' && !Number.isNaN(deltaRad)) {
         turntableAngle += deltaRad;
-        manualTurntableCooldown = 2.5;
+        turntableDragVel = THREE.MathUtils.clamp(deltaRad * 26.0, -7.5, 7.5);
+        manualTurntableCooldown = 1.6;
       }
     },
     setTouchControl(dir, isDown) {
@@ -4486,6 +4566,11 @@ async function initApp() {
     },
     getCameraMode() {
       return activeCameraMode;
+    },
+    cycleCameraMode() {
+      const nextMode = activeCameraMode === 1 ? 2 : activeCameraMode === 2 ? 4 : 1;
+      setCameraMode(nextMode);
+      return nextMode;
     },
     setAutopilot(val) {
       physics.setAutopilot(val);
@@ -4782,15 +4867,18 @@ async function initApp() {
         currentAppScreen === 'MISSIONS');
 
     if (isGarageMode || isHomeOutdoorMode) {
-      // DARK RED/CYAN NEON SHOWROOM (Used for BOTH Home Lobby and Garage!)
+      // BRIGHT DAYLIGHT COASTAL SHOWROOM (Used for BOTH Home Lobby and Garage!)
       if (!isSoftwareGl && Math.abs(currentPixelRatio - qualityMaxDpr) > 0.02) {
         currentPixelRatio = qualityMaxDpr;
         renderer.setPixelRatio(currentPixelRatio);
       }
-      scene.environmentIntensity = 0.16 * qualityEnvScale;
-      bloomPass.threshold = 1.08;
+      if (hdriManager) hdriManager.setShowroomBoost(true);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.95;
+      scene.environmentIntensity = 0.98 * qualityEnvScale;
+      bloomPass.threshold = 1.35;
       bloomPass.strength =
-        currentGraphicsQuality === 'low' ? 0.0 : Math.min(settings.bloomStrength ?? 0.035, 0.04);
+        currentGraphicsQuality === 'low' ? 0.0 : Math.min(settings.bloomStrength ?? 0.014, 0.016);
       showroomGroup.visible = true;
       pitGarage.rootGroup.visible = true;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
@@ -4798,6 +4886,13 @@ async function initApp() {
       if (trackObstacleManager) trackObstacleManager.setVisible(false);
       if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = false;
       if (vfxManager) vfxManager.setVisible(false);
+
+      if (Math.abs(turntableDragVel) > 0.001) {
+        turntableAngle += turntableDragVel * dt;
+        turntableDragVel *= Math.exp(-dt * 4.5);
+      } else {
+        turntableDragVel = 0.0;
+      }
 
       if (isGarageMode) {
         if (manualTurntableCooldown > 0) {
@@ -4811,13 +4906,11 @@ async function initApp() {
           turntableAngle += dt * 0.34;
         }
       } else {
-        // In Home Lobby: hold the exact 3/4 front-left hero angle (or user's touch-dragged angle!)
+        // In Home Lobby: hold crisp 38-deg hero angle with gentle slow turntable glide (or hold swipe momentum)
         if (manualTurntableCooldown > 0) {
           manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
         } else {
-          // Gently settle back toward the iconic 3/4 front-left hero angle after touch-drag cooldown expires
-          const angleDiff = HERO_LOBBY_TURNTABLE_ANGLE - turntableAngle;
-          turntableAngle += angleDiff * Math.min(1.0, dt * 1.8);
+          turntableAngle += dt * 0.055;
         }
       }
       showroomPlatform.rotation.y = turntableAngle;
@@ -4831,20 +4924,20 @@ async function initApp() {
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(true, true);
       microKart.setCockpitRoadOnly(false);
       microKart.kartRoot.scale.setScalar(0.98);
-      // Position car in the center-right open showroom space so left cards never overlap its silhouette
-      const carOffsetX = isHomeOutdoorMode ? 0.0028 : garageFocusPart === 'spoiler' ? 0.0018 : 0.0012;
-      showroomCarShadowDisc.position.set(carOffsetX, 0.00003, 0.0);
-      microKart.kartRoot.position.set(carOffsetX, 0.08802 + bounceOffset, 0.22);
+      // Center the 3D car cleanly on the elevated rotating circular turntable platform (top surface +0.00110)
+      const carOffsetX = 0.0;
+      showroomPlatform.position.x = carOffsetX;
+      showroomCarShadowDisc.position.set(carOffsetX, 0.00114, 0.0);
+      microKart.kartRoot.position.set(carOffsetX, 0.08912 + bounceOffset, 0.22);
       microKart.kartRoot.rotation.set(0, turntableAngle + Math.PI * 0.22, 0);
       microKart.chassisGroup.rotation.set(0, 0, 0);
       microKart.chassisGroup.position.y = 0.0;
-      microKart.updateWheels(dt, 0.0, isHomeOutdoorMode ? 0.16 : Math.sin(elapsedTime * 0.95) * 0.14);
+      microKart.updateWheels(dt, 0.0, isHomeOutdoorMode ? 0.14 : Math.sin(elapsedTime * 0.95) * 0.14);
       if (microKart.sparkPoints) microKart.sparkPoints.visible = false;
       if (microKart.driftSmokeMesh) microKart.driftSmokeMesh.visible = false;
 
       orbitControls.enabled = false;
       const isPortraitScreen = camera.aspect < 0.95;
-      // Low, Aggressive 3/4 Front-Left Hero Camera Framing (near wheel height, framed cleanly in center-right open area)
       const targetShowroomFov = isPortraitScreen ? 38.0 : 34.0;
       if (Math.abs(camera.fov - targetShowroomFov) > 0.2) {
         camera.fov = targetShowroomFov;
@@ -4857,30 +4950,31 @@ async function initApp() {
           const drawerPullZ = garageDrawerOpen ? (isSpoilerFocus ? 0.0135 : 0.009) : 0.0;
           const drawerLookY = garageDrawerOpen ? (isSpoilerFocus ? 0.0868 : 0.0856) : 0.0884;
           const camY = garageDrawerOpen ? (isSpoilerFocus ? 0.0948 : 0.0924) : 0.0916;
-          _showroomCamTarget.set(0.0, camY, 0.256 + portraitPull * 0.015 + drawerPullZ);
-          _showroomLookTarget.set(0.0008, drawerLookY, 0.220);
+          _showroomCamTarget.set(0.0, camY, 0.258 + portraitPull * 0.016 + drawerPullZ);
+          _showroomLookTarget.set(0.0, drawerLookY, 0.220);
         } else {
-          _showroomCamTarget.set(0.0, 0.0914, 0.253 + portraitPull * 0.015);
-          _showroomLookTarget.set(0.0010, 0.0912, 0.220);
+          // Closer portrait hero framing showcasing bold 38-deg side profile, wheels & coastal terrace
+          _showroomCamTarget.set(0.0, 0.0942, 0.2565 + portraitPull * 0.015);
+          _showroomLookTarget.set(0.0, 0.0899, 0.220);
         }
       } else if (isHomeOutdoorMode) {
-        // Low 3/4 hero angle framing both the left Crimson-Red neon tube and right Electric-Cyan neon tube around the car
-        const breatheX = Math.sin(elapsedTime * 0.45) * 0.00014;
-        _showroomCamTarget.set(-0.0014 + breatheX, 0.0909, 0.2532);
-        _showroomLookTarget.set(-0.0004, 0.0910, 0.220);
+        // Closer 38-deg coastal hero camera: bold side body, wheels & stance with parapet + sea horizon behind
+        const breatheX = Math.sin(elapsedTime * 0.45) * 0.00012;
+        _showroomCamTarget.set(-0.0004 + breatheX, 0.0940, 0.2545);
+        _showroomLookTarget.set(0.0, 0.0898, 0.220);
       } else {
-        // Garage landscape framing: smoothly lifts car cleanly above open Upgrades/Customize strip so zero overlap occurs!
+        // Garage landscape framing: lifts car cleanly above open Upgrades/Customize strip
         if (garageDrawerOpen) {
           if (garageFocusPart === 'spoiler') {
-            _showroomCamTarget.set(0.0014, 0.0956, 0.2715);
-            _showroomLookTarget.set(0.0008, 0.0854, 0.220);
+            _showroomCamTarget.set(0.0008, 0.0956, 0.2715);
+            _showroomLookTarget.set(0.0, 0.0854, 0.220);
           } else {
-            _showroomCamTarget.set(0.0008, 0.0926, 0.2665);
-            _showroomLookTarget.set(0.0004, 0.0842, 0.220);
+            _showroomCamTarget.set(0.0004, 0.0926, 0.2665);
+            _showroomLookTarget.set(0.0, 0.0842, 0.220);
           }
         } else {
-          _showroomCamTarget.set(0.0, 0.0918, 0.2545);
-          _showroomLookTarget.set(0.0, 0.0880, 0.220);
+          _showroomCamTarget.set(0.0, 0.0918, 0.2555);
+          _showroomLookTarget.set(0.0, 0.0884, 0.220);
         }
       }
 
@@ -4889,13 +4983,10 @@ async function initApp() {
         const punchProgress = 1.0 - upgradeCamPunch.timer / upgradeCamPunch.duration;
         const punchEnv = Math.sin(punchProgress * Math.PI); // 0 -> 1 -> 0 over 0.6s
         if (upgradeCamPunch.part === 'tires') {
-          // Front wheel focus
           _upgradeFocusWorldPt.set(-0.0042, 0.0020, 0.0052);
         } else if (upgradeCamPunch.part === 'nitro') {
-          // Rear exhaust focus
           _upgradeFocusWorldPt.set(0.0, 0.0018, -0.0088);
         } else {
-          // Engine / Turbo hood focus
           _upgradeFocusWorldPt.set(0.0, 0.0038, 0.0055);
         }
         microKart.kartRoot.localToWorld(_upgradeFocusWorldPt);
@@ -4941,6 +5032,7 @@ async function initApp() {
       bokehPass.enabled = false;
     } else {
       lastStageMode = 'RACE';
+      if (hdriManager) hdriManager.setShowroomBoost(false);
       bloomPass.threshold = 1.05;
       bloomPass.strength = Math.min(settings.bloomStrength ?? 0.045, 0.05);
       if (microKart.setIdleShowroomMode) {

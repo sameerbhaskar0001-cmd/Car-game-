@@ -81,8 +81,45 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   );
 
   const [tiltSteerNormalized, setTiltSteerNormalized] = useState<number>(0);
+  const [activeCamMode, setActiveCamMode] = useState<number>(
+    () => window.__theRaceEngine?.getCameraMode?.() || 1
+  );
   const recenterSensorRef = useRef<(() => void) | null>(null);
   const prevCountdownRef = useRef<number>(telemetry.countdownStep);
+
+  useEffect(() => {
+    const syncCam = (e: Event) => {
+      const next = (e as CustomEvent<number>).detail;
+      if (typeof next === 'number') {
+        setActiveCamMode(next);
+      }
+    };
+    window.addEventListener('the-race-camera-mode-change', syncCam);
+    return () => window.removeEventListener('the-race-camera-mode-change', syncCam);
+  }, []);
+
+  const handleCycleCameraView = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    window.__theRaceEngine?.playUiClick?.('click');
+    if (window.__theRaceEngine?.cycleCameraMode) {
+      const next = window.__theRaceEngine.cycleCameraMode();
+      setActiveCamMode(next);
+    } else {
+      setActiveCamMode((prev) => {
+        const next = prev === 1 ? 2 : prev === 2 ? 4 : 1;
+        window.__theRaceEngine?.setCameraMode?.(next);
+        return next;
+      });
+    }
+  }, []);
+
+  const camLabel = activeCamMode === 2 ? 'HOOD' : activeCamMode === 4 ? 'FAR' : 'CHASE';
+  const camTitle =
+    activeCamMode === 2
+      ? 'Low Hood/Bumper Cam (Tap to switch)'
+      : activeCamMode === 4
+        ? 'High Far Cam (Tap to switch)'
+        : 'Standard Chase Cam (Tap to switch)';
 
   const recenterTilt = useCallback(() => {
     window.__theRaceEngine?.playUiClick?.('click');
@@ -459,7 +496,32 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             className="h-8 sm:h-9 px-2.5 rounded-xl bg-slate-950/80 border border-white/20 hover:border-cyan-400 text-slate-100 flex items-center justify-center gap-1 cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm text-xs font-['Orbitron'] font-bold"
           >
             <span>⚙</span>
-            <span className="hidden sm:inline text-[10px] tracking-wider">SETTINGS</span>
+            <span className="hidden sm:inline text-[10px] tracking-wider">PAUSE</span>
+          </button>
+
+          {/* In-Race Camera Switcher Button (Cycles: Standard Chase -> Low Hood/Bumper -> High Far) */}
+          <button
+            type="button"
+            onClick={handleCycleCameraView}
+            style={{ touchAction: 'manipulation' }}
+            title={camTitle}
+            aria-label={`Switch Camera View (${camLabel})`}
+            className="h-8 sm:h-9 px-2.5 rounded-xl bg-slate-950/80 border border-cyan-400/35 hover:border-cyan-400 text-cyan-200 flex items-center justify-center gap-1.5 cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm font-['Orbitron'] font-bold"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="w-3.5 h-3.5 text-cyan-300 shrink-0"
+              aria-hidden="true"
+            >
+              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+              <circle cx="12" cy="13" r="3.2" />
+            </svg>
+            <span className="text-[9px] sm:text-[10px] tracking-wider">{camLabel}</span>
           </button>
 
           {/* DYNAMIC POSITION RANK BADGE (or SOLO badge in Time Attack) */}

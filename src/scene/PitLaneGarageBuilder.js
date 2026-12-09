@@ -1,187 +1,222 @@
 import * as THREE from 'three';
 
 /**
- * Generates a realistic high-resolution dark textured studio concrete floor texture
- * with subtle trowel grain, damp micro-puddle specular variation, and balanced crimson-left /
- * cyan-right floor reflections matching the moody dark showroom look of the reference image.
+ * Generates a rich matte warm sandstone & slate-stone rooftop terrace texture
+ * (#7A6F66 sandstone centers -> #5C5550 weathered slate stone pavers)
+ * with architectural tile lines and natural mineral grain for zero white washout.
  */
-function createDarkWetConcreteFloorTextures() {
+function createCoastalTerraceTextures() {
   const s = 1024;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = s;
   colorCanvas.height = s;
   const ctx = colorCanvas.getContext('2d');
 
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = s;
-  roughCanvas.height = s;
-  const rCtx = roughCanvas.getContext('2d');
-
-  if (ctx && rCtx) {
-    // 1. Deep dark obsidian-charcoal concrete slab (#080a0f center fading into #030407)
-    const baseGrad = ctx.createRadialGradient(s * 0.50, s * 0.52, 16, s * 0.50, s * 0.52, s * 0.50);
-    baseGrad.addColorStop(0.0, '#0a0d13');
-    baseGrad.addColorStop(0.40, '#06080c');
-    baseGrad.addColorStop(0.75, '#040508');
-    baseGrad.addColorStop(1.0, '#020306');
+  if (ctx) {
+    // 1. Warm sandstone & slate-stone rooftop terrace gradient (#7A6F66 -> #6B625A -> #5C5550)
+    const baseGrad = ctx.createRadialGradient(s * 0.5, s * 0.5, 24, s * 0.5, s * 0.5, s * 0.5);
+    baseGrad.addColorStop(0.0, '#7e7369');
+    baseGrad.addColorStop(0.42, '#7a6f66');
+    baseGrad.addColorStop(0.76, '#696059');
+    baseGrad.addColorStop(1.0, '#5c5550');
     ctx.fillStyle = baseGrad;
     ctx.fillRect(0, 0, s, s);
 
-    // Base roughness map (matte concrete #909090 punctuated by dark wet puddle patches #181818)
-    rCtx.fillStyle = '#8a8a8a';
-    rCtx.fillRect(0, 0, s, s);
-
-    // 2. Organic concrete trowel mottling, weathered asphalt aggregate & damp puddle patches
-    for (let i = 0; i < 720; i++) {
-      const px = Math.random() * s;
-      const py = Math.random() * s;
-      const rx = 10 + Math.random() * 68;
-      const ry = 6 + Math.random() * 38;
-      const isDarkWetPuddle = Math.random() > 0.44;
-
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate((Math.random() - 0.5) * 0.85);
-      ctx.scale(1.0, ry / rx);
-      const pGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, rx);
-      if (isDarkWetPuddle) {
-        pGrad.addColorStop(0, 'rgba(1, 2, 4, 0.56)');
-        pGrad.addColorStop(0.65, 'rgba(2, 3, 6, 0.25)');
-        pGrad.addColorStop(1, 'rgba(2, 3, 6, 0.0)');
-      } else {
-        pGrad.addColorStop(0, 'rgba(34, 42, 54, 0.24)');
-        pGrad.addColorStop(0.6, 'rgba(22, 28, 38, 0.10)');
-        pGrad.addColorStop(1, 'rgba(22, 28, 38, 0.0)');
+    // 2. Subtle alternating warm sandstone / slate-stone tile blocks
+    const tileStep = s / 10;
+    let tileSeed = 901;
+    const tileRand = () => {
+      tileSeed = (tileSeed * 16807) % 2147483647;
+      return (tileSeed - 1) / 2147483646;
+    };
+    for (let gx = 0; gx < 10; gx++) {
+      for (let gy = 0; gy < 10; gy++) {
+        const shade = tileRand();
+        if (shade > 0.55) {
+          ctx.fillStyle = 'rgba(225, 200, 174, 0.05)';
+          ctx.fillRect(gx * tileStep, gy * tileStep, tileStep, tileStep);
+        } else if (shade < 0.30) {
+          ctx.fillStyle = 'rgba(40, 36, 34, 0.07)';
+          ctx.fillRect(gx * tileStep, gy * tileStep, tileStep, tileStep);
+        }
       }
-      ctx.fillStyle = pGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // Corresponding mirror-wet puddle vs rough dry concrete in roughness map
-      rCtx.save();
-      rCtx.translate(px, py);
-      rCtx.rotate((Math.random() - 0.5) * 0.85);
-      rCtx.scale(1.0, ry / rx);
-      const rGrad = rCtx.createRadialGradient(0, 0, 2, 0, 0, rx);
-      const rVal = isDarkWetPuddle ? 16 : 165;
-      rGrad.addColorStop(0, `rgba(${rVal}, ${rVal}, ${rVal}, 0.65)`);
-      rGrad.addColorStop(1, `rgba(${rVal}, ${rVal}, ${rVal}, 0.0)`);
-      rCtx.fillStyle = rGrad;
-      rCtx.beginPath();
-      rCtx.arc(0, 0, rx, 0, Math.PI * 2);
-      rCtx.fill();
-      rCtx.restore();
     }
 
-    // 3. Subtle hairline concrete expansion seams & surface cracks for authentic gritty scale
-    ctx.strokeStyle = 'rgba(2, 3, 5, 0.55)';
+    // 3. Crisp stone slab grout lines & concentric rooftop deck rings
     ctx.lineWidth = 1.4;
-    for (let c = 0; c < 18; c++) {
-      let cx = Math.random() * s;
-      let cy = Math.random() * s;
+    for (let x = tileStep; x < s; x += tileStep) {
+      ctx.strokeStyle = 'rgba(32, 28, 25, 0.30)';
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      for (let seg = 0; seg < 6; seg++) {
-        cx += (Math.random() - 0.5) * 55;
-        cy += (Math.random() - 0.5) * 35;
-        ctx.lineTo(cx, cy);
-      }
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, s);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(235, 212, 185, 0.07)';
+      ctx.beginPath();
+      ctx.moveTo(x + 1.3, 0);
+      ctx.lineTo(x + 1.3, s);
+      ctx.stroke();
+    }
+    for (let y = tileStep; y < s; y += tileStep) {
+      ctx.strokeStyle = 'rgba(32, 28, 25, 0.30)';
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(s, y);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(235, 212, 185, 0.07)';
+      ctx.beginPath();
+      ctx.moveTo(0, y + 1.3);
+      ctx.lineTo(s, y + 1.3);
       ctx.stroke();
     }
 
-    // 4. High-density coarse concrete/asphalt aggregate grain (visible in both color and bump map!)
-    for (let i = 0; i < 24000; i++) {
-      const gx = Math.random() * s;
-      const gy = Math.random() * s;
-      const gw = 1.0 + Math.random() * 2.6;
-      const gh = 0.9 + Math.random() * 1.8;
-      const isBrightGrit = Math.random() > 0.54;
-      const alpha = 0.045 + Math.random() * 0.095;
-      ctx.fillStyle = isBrightGrit
-        ? `rgba(148, 163, 184, ${alpha * 0.85})`
-        : `rgba(1, 2, 4, ${alpha * 1.85})`;
-      ctx.fillRect(gx, gy, gw, gh);
-
-      rCtx.fillStyle = isBrightGrit
-        ? `rgba(195, 195, 195, ${alpha * 1.35})`
-        : `rgba(24, 24, 24, ${alpha * 1.35})`;
-      rCtx.fillRect(gx, gy, gw, gh);
+    ctx.strokeStyle = 'rgba(30, 26, 24, 0.32)';
+    ctx.lineWidth = 1.8;
+    for (const rFrac of [0.22, 0.36, 0.465]) {
+      ctx.beginPath();
+      ctx.arc(s * 0.5, s * 0.5, s * rFrac, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
-    // 5. Realistic Diffused Wet-Puddle Neon Sheen (broken up by concrete grain, NO harsh laser streaks!)
-    ctx.save();
-    ctx.translate(s * 0.36, s * 0.45);
-    ctx.scale(0.75, 1.35);
-    const redPool = ctx.createRadialGradient(0, 0, 6, 0, 0, 145);
-    redPool.addColorStop(0.0, 'rgba(235, 22, 42, 0.24)');
-    redPool.addColorStop(0.45, 'rgba(190, 16, 34, 0.09)');
-    redPool.addColorStop(1.0, 'rgba(190, 16, 34, 0.0)');
-    ctx.fillStyle = redPool;
-    ctx.beginPath();
-    ctx.arc(0, 0, 145, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(s * 0.68, s * 0.46);
-    ctx.scale(0.75, 1.35);
-    const cyanPool = ctx.createRadialGradient(0, 0, 6, 0, 0, 150);
-    cyanPool.addColorStop(0.0, 'rgba(0, 228, 245, 0.24)');
-    cyanPool.addColorStop(0.45, 'rgba(14, 165, 233, 0.09)');
-    cyanPool.addColorStop(1.0, 'rgba(14, 165, 233, 0.0)');
-    ctx.fillStyle = cyanPool;
-    ctx.beginPath();
-    ctx.arc(0, 0, 150, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    // 4. Organic sandstone & slate mineral grain
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 7500; i++) {
+      const px = rand() * s;
+      const py = rand() * s;
+      const sz = 1 + rand() * 2.0;
+      ctx.fillStyle =
+        rand() > 0.5 ? 'rgba(220, 198, 175, 0.08)' : 'rgba(34, 30, 28, 0.11)';
+      ctx.fillRect(px, py, sz, sz);
+    }
   }
 
   const colorTex = new THREE.CanvasTexture(colorCanvas);
   colorTex.colorSpace = THREE.SRGBColorSpace;
   colorTex.anisotropy = 8;
 
-  const roughTex = new THREE.CanvasTexture(roughCanvas);
-  roughTex.anisotropy = 8;
-
-  return { colorTex, roughTex };
+  return { colorTex };
 }
 
 /**
- * Generates a tight vertical linear neon glow texture
- * for the left Crimson Red and right Electric Cyan background light tubes.
+ * Generates warm golden-afternoon painterly cumulus clouds
+ * (warm ivory-gold sunlit billows with soft amber-slate shaded bases, zero stark white blowout).
  */
-function createNeonGlowHaloTexture(coreHex, outerRgb) {
-  const w = 128;
+function createPainterlyCloudsTexture() {
+  const w = 2048;
   const h = 512;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
+
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
-    const hGrad = ctx.createLinearGradient(0, 0, w, 0);
-    hGrad.addColorStop(0.0, `rgba(${outerRgb}, 0.0)`);
-    hGrad.addColorStop(0.26, `rgba(${outerRgb}, 0.18)`);
-    hGrad.addColorStop(0.44, `rgba(${outerRgb}, 0.58)`);
-    hGrad.addColorStop(0.50, coreHex);
-    hGrad.addColorStop(0.56, `rgba(${outerRgb}, 0.58)`);
-    hGrad.addColorStop(0.74, `rgba(${outerRgb}, 0.18)`);
-    hGrad.addColorStop(1.0, `rgba(${outerRgb}, 0.0)`);
-    ctx.fillStyle = hGrad;
-    ctx.fillRect(0, 0, w, h);
 
-    // Fade top and bottom ends softly
-    ctx.globalCompositeOperation = 'destination-in';
-    const vGrad = ctx.createLinearGradient(0, 0, 0, h);
-    vGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.0)');
-    vGrad.addColorStop(0.10, 'rgba(0, 0, 0, 1.0)');
-    vGrad.addColorStop(0.90, 'rgba(0, 0, 0, 1.0)');
-    vGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
-    ctx.fillStyle = vGrad;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalCompositeOperation = 'source-over';
+    const drawSoftPuff = (cx, cy, rx, ry, topAlpha, shadeRatio) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1.0, ry / rx);
+      const grad = ctx.createRadialGradient(0, -rx * 0.16, rx * 0.08, 0, 0, rx);
+      const rMid = Math.round(252 - shadeRatio * 48);
+      const gMid = Math.round(234 - shadeRatio * 46);
+      const bMid = Math.round(205 - shadeRatio * 44);
+      grad.addColorStop(0.0, `rgba(255, 244, 224, ${topAlpha})`);
+      grad.addColorStop(0.45, `rgba(${rMid}, ${gMid}, ${bMid}, ${topAlpha * 0.80})`);
+      grad.addColorStop(0.78, `rgba(218, 198, 182, ${topAlpha * 0.30})`);
+      grad.addColorStop(1.0, 'rgba(218, 198, 182, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const cloudBanks = [
+      { xFrac: 0.14, yFrac: 0.54, span: 185, height: 74, puffs: 16, density: 0.72 },
+      { xFrac: 0.25, yFrac: 0.49, span: 215, height: 86, puffs: 20, density: 0.76 },
+      { xFrac: 0.38, yFrac: 0.58, span: 160, height: 64, puffs: 14, density: 0.64 },
+      { xFrac: 0.50, yFrac: 0.50, span: 225, height: 90, puffs: 20, density: 0.74 },
+      { xFrac: 0.63, yFrac: 0.56, span: 170, height: 70, puffs: 16, density: 0.68 },
+      { xFrac: 0.76, yFrac: 0.48, span: 215, height: 86, puffs: 18, density: 0.76 },
+      { xFrac: 0.89, yFrac: 0.55, span: 180, height: 72, puffs: 15, density: 0.70 },
+      { xFrac: 0.02, yFrac: 0.53, span: 170, height: 68, puffs: 14, density: 0.68 },
+    ];
+
+    let seed = 4242;
+    const rand = () => {
+      seed = (seed * 48271) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (const bank of cloudBanks) {
+      const baseX = bank.xFrac * w;
+      const baseY = bank.yFrac * h;
+
+      for (let i = 0; i < Math.floor(bank.puffs * 0.55); i++) {
+        const t = (i / Math.max(1, bank.puffs * 0.55 - 1)) * 2 - 1;
+        const px = baseX + t * bank.span * 0.52 + (rand() - 0.5) * 26;
+        const py = baseY + 14 + (rand() - 0.3) * 18;
+        const rx = 44 + (1 - Math.abs(t) * 0.5) * 40 + rand() * 16;
+        const ry = rx * (0.42 + rand() * 0.16);
+        for (const wrapOff of [0, -w, w]) {
+          drawSoftPuff(px + wrapOff, py, rx, ry, bank.density * 0.46, 0.88);
+        }
+      }
+
+      for (let i = 0; i < bank.puffs; i++) {
+        const t = (i / (bank.puffs - 1)) * 2 - 1;
+        const arch = Math.cos(t * Math.PI * 0.46);
+        const px = baseX + t * bank.span * 0.54 + (rand() - 0.5) * 22;
+        const py = baseY - arch * bank.height * (0.28 + rand() * 0.42) + (rand() - 0.5) * 16;
+        const rx = (32 + arch * 42 + rand() * 18) * 0.94;
+        const ry = rx * (0.58 + rand() * 0.24);
+        const topAlpha = bank.density * (0.48 + arch * 0.34);
+        for (const wrapOff of [0, -w, w]) {
+          drawSoftPuff(px + wrapOff, py, rx, ry, Math.min(0.80, topAlpha), 0.18 + rand() * 0.25);
+        }
+      }
+    }
+
+    for (let i = 0; i < 14; i++) {
+      const wx = rand() * w;
+      const wy = 95 + rand() * 120;
+      const rx = 68 + rand() * 84;
+      const ry = 10 + rand() * 13;
+      for (const wrapOff of [0, -w, w]) {
+        drawSoftPuff(wx + wrapOff, wy, rx, ry, 0.18 + rand() * 0.12, 0.10);
+      }
+    }
+  }
+
+  const cloudTex = new THREE.CanvasTexture(canvas);
+  cloudTex.colorSpace = THREE.SRGBColorSpace;
+  cloudTex.wrapS = THREE.RepeatWrapping;
+  cloudTex.anisotropy = 4;
+  return cloudTex;
+}
+
+/**
+ * Generates a soft warm-amber radial glow sprite for the 20 slow-drifting golden sun-motes.
+ */
+function createAmberSunMoteTexture() {
+  const s = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(s * 0.5, s * 0.5, 0, s * 0.5, s * 0.5, s * 0.5);
+    grad.addColorStop(0.0, 'rgba(255, 224, 140, 0.95)');
+    grad.addColorStop(0.32, 'rgba(245, 184, 46, 0.68)');
+    grad.addColorStop(0.68, 'rgba(217, 132, 24, 0.20)');
+    grad.addColorStop(1.0, 'rgba(217, 132, 24, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, s, s);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -189,11 +224,86 @@ function createNeonGlowHaloTexture(coreHex, outerRgb) {
 }
 
 /**
- * Builds the Moody Dark Red/Cyan Neon Showroom:
- *  - Deep pitch-black (#030509) studio backdrop & fog
- *  - Dark gritty wet concrete studio floor with realistic rough/wet puddle contrast
- *  - Two slim vertical glowing neon light bars positioned cleanly in the background
- *    so they frame the car on the left (Crimson Red) and right (Electric Cyan) matching the reference
+ * Builds clean 3D geometric coastal palm trunk & frond meshes rendered via InstancedMesh.
+ */
+function build3DCoastalPalmGeometries() {
+  const trunkCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.0005, 0.0046, 0),
+    new THREE.Vector3(0.0014, 0.0090, 0)
+  );
+  const trunkGeo = new THREE.TubeGeometry(trunkCurve, 7, 0.00026, 5, false);
+  const posAttr = trunkGeo.attributes.position;
+  for (let i = 0; i < posAttr.count; i++) {
+    const vy = posAttr.getY(i);
+    const t = Math.min(1, Math.max(0, vy / 0.0090));
+    const scale = 1.25 - t * 0.72;
+    const cx = 0.0014 * t * t + 0.0010 * (1 - t) * t;
+    posAttr.setX(i, cx + (posAttr.getX(i) - cx) * scale);
+    posAttr.setZ(i, posAttr.getZ(i) * scale);
+  }
+  trunkGeo.computeVertexNormals();
+
+  const frondAngles = 7;
+  const segsPerFrond = 4;
+  const positions = [];
+  const indices = [];
+  const crownOrigin = new THREE.Vector3(0.0014, 0.0090, 0);
+
+  for (let f = 0; f < frondAngles; f++) {
+    const yaw = (f / frondAngles) * Math.PI * 2 + (f % 2 === 0 ? 0.12 : -0.08);
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const frondLen = 0.0040 + (f % 3) * 0.00045;
+    const droopDrop = 0.0020 + (f % 2) * 0.00035;
+    const archPeak = 0.0012;
+    const maxHalfW = 0.00066;
+
+    const baseVertexIndex = positions.length / 3;
+    for (let s = 0; s <= segsPerFrond; s++) {
+      const t = s / segsPerFrond;
+      const r = t * frondLen;
+      const yOff = Math.sin(t * Math.PI) * archPeak - t * t * droopDrop;
+      const widthEnv = Math.sin(Math.pow(t, 0.65) * Math.PI);
+      const hw = maxHalfW * widthEnv;
+
+      const lx = crownOrigin.x + cosY * r;
+      const ly = crownOrigin.y + yOff;
+      const lz = crownOrigin.z + sinY * r;
+
+      const px = -sinY;
+      const pz = cosY;
+      positions.push(lx - px * hw, ly - hw * 0.18, lz - pz * hw);
+      positions.push(lx, ly + hw * 0.14, lz);
+      positions.push(lx + px * hw, ly - hw * 0.18, lz + pz * hw);
+    }
+
+    for (let s = 0; s < segsPerFrond; s++) {
+      const r0 = baseVertexIndex + s * 3;
+      const r1 = baseVertexIndex + (s + 1) * 3;
+      indices.push(r0, r1, r0 + 1);
+      indices.push(r0 + 1, r1, r1 + 1);
+      indices.push(r0 + 1, r1 + 1, r0 + 2);
+      indices.push(r0 + 2, r1 + 1, r1 + 2);
+    }
+  }
+
+  const crownGeo = new THREE.BufferGeometry();
+  crownGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  crownGeo.setIndex(indices);
+  crownGeo.computeVertexNormals();
+
+  return { trunkGeo, crownGeo };
+}
+
+/**
+ * Builds the Golden Afternoon Rooftop Marina Showroom:
+ *  - Crisp azure-blue upper sky transitioning into a warm golden-amber afternoon horizon
+ *  - Soft golden-tinted cumulus cloud layers drifting gently across the sky
+ *  - Warm sandstone & slate-stone rooftop terrace (#7A6F66 / #5C5550) with tile lines
+ *  - Sleek dark architectural parapet wall & bronze-graphite railing overlooking a deep turquoise-blue ocean
+ *  - Deep tropical emerald green (#1E4D2B) palm trees with warm brown trunks in stone walkway planters
+ *  - 20 subtle, slow-drifting warm golden sun-motes around the turntable (zero snow glare)
  */
 export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.088, 0.22)) {
   const rootGroup = new THREE.Group();
@@ -201,26 +311,22 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   rootGroup.position.copy(centerPos);
   scene.add(rootGroup);
 
-  const { colorTex, roughTex } = createDarkWetConcreteFloorTextures();
-  const redHaloTex = createNeonGlowHaloTexture('rgba(255, 228, 232, 0.95)', '255, 24, 44');
-  const cyanHaloTex = createNeonGlowHaloTexture('rgba(228, 254, 255, 0.95)', '0, 242, 254');
+  const { colorTex } = createCoastalTerraceTextures();
 
   // ---------------------------------------------------------------------------
-  // 1. DARK GRITTY WET STUDIO CONCRETE FLOOR (Flush at y = 0.0)
+  // 1. TEXTURED WARM SANDSTONE & SLATE-STONE ROOFTOP TERRACE (#7A6F66 / #5C5550)
   // ---------------------------------------------------------------------------
-  const floorGeo = new THREE.PlaneGeometry(0.18, 0.18);
-  const floorMat = new THREE.MeshPhysicalMaterial({
+  const TERRACE_RADIUS = 0.048;
+  const WALKWAY_OUTER_RADIUS = 0.059;
+
+  const floorGeo = new THREE.CircleGeometry(TERRACE_RADIUS, 84);
+  const floorMat = new THREE.MeshStandardMaterial({
     map: colorTex,
-    roughnessMap: roughTex,
-    bumpMap: roughTex,
-    bumpScale: 0.00042,
-    color: 0x586270,
-    roughness: 0.44,
-    metalness: 0.16,
-    clearcoat: 0.34,
-    clearcoatRoughness: 0.28,
-    reflectivity: 0.68,
-    envMapIntensity: 0.14,
+    color: 0xffffff,
+    roughness: 0.90,
+    metalness: 0.02,
+    envMapIntensity: 0.08,
+    fog: false,
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.rotation.x = -Math.PI / 2;
@@ -228,126 +334,456 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   floorMesh.receiveShadow = true;
   rootGroup.add(floorMesh);
 
-  // Outer pitch-black floor skirt so horizon blends seamlessly into #030509 fog
-  const outerSkirtMat = new THREE.MeshBasicMaterial({ color: 0x030509 });
-  const outerSkirt = new THREE.Mesh(new THREE.PlaneGeometry(0.65, 0.65), outerSkirtMat);
-  outerSkirt.rotation.x = -Math.PI / 2;
-  outerSkirt.position.set(0.0, -0.0001, 0.0);
-  rootGroup.add(outerSkirt);
-
-  // ---------------------------------------------------------------------------
-  // 2. PITCH-BLACK (#030509) CURVED STUDIO CYCLORAMA BACKDROP
-  // ---------------------------------------------------------------------------
-  const cycWallMat = new THREE.MeshBasicMaterial({
-    color: 0x030509,
-    side: THREE.DoubleSide,
+  // Outer slate-stone marina walkway ring (#5C5550)
+  const walkwayMat = new THREE.MeshStandardMaterial({
+    color: 0x5c5550,
+    roughness: 0.90,
+    metalness: 0.02,
+    envMapIntensity: 0.08,
+    fog: false,
   });
-  const cycWall = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.095, 0.095, 0.070, 48, 1, true, Math.PI * 0.5, Math.PI),
-    cycWallMat
+  const walkwayMesh = new THREE.Mesh(
+    new THREE.RingGeometry(TERRACE_RADIUS - 0.0005, WALKWAY_OUTER_RADIUS, 84, 1),
+    walkwayMat
   );
-  cycWall.position.set(0.0, 0.028, 0.0);
-  rootGroup.add(cycWall);
+  walkwayMesh.rotation.x = -Math.PI / 2;
+  walkwayMesh.position.set(0.0, 0.00006, 0.0);
+  walkwayMesh.receiveShadow = true;
+  rootGroup.add(walkwayMesh);
+
+  // Clean recessed dark sandstone curb seam between inner deck and outer walkway
+  const deckSeamMat = new THREE.MeshStandardMaterial({
+    color: 0x423c38,
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 0.10,
+    fog: false,
+  });
+  const deckSeamRing = new THREE.Mesh(
+    new THREE.TorusGeometry(TERRACE_RADIUS, 0.00035, 8, 84),
+    deckSeamMat
+  );
+  deckSeamRing.rotation.x = Math.PI / 2;
+  deckSeamRing.position.set(0.0, 0.00008, 0.0);
+  rootGroup.add(deckSeamRing);
 
   // ---------------------------------------------------------------------------
-  // 3. TWO SLIM VERTICAL NEON LIGHT BARS IN THE BACKGROUND FRAMING THE CAR
+  // 2. SLEEK DARK ARCHITECTURAL PARAPET WALL & BRONZE-GRAPHITE MARINA RAILING
   // ---------------------------------------------------------------------------
-  const barHeight = 0.0110;
-  const barCoreGeo = new THREE.CylinderGeometry(0.00017, 0.00017, barHeight, 20);
-  const barShellGeo = new THREE.CylinderGeometry(0.00038, 0.00038, barHeight * 1.02, 20);
-  const barHaloGeo = new THREE.PlaneGeometry(0.0046, barHeight * 1.18);
+  const PARAPET_RADIUS = WALKWAY_OUTER_RADIUS - 0.0006;
+  const PARAPET_WALL_H = 0.00125;
 
-  // Left Vertical Crimson-Red Neon Bar (visible to the left of the car's front nose)
-  const redCoreMat = new THREE.MeshBasicMaterial({
-    color: 0xffe4e8,
-    toneMapped: false,
+  const parapetWallMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3633,
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 0.10,
+    fog: false,
   });
-  const redShellMat = new THREE.MeshBasicMaterial({
-    color: 0xff182c,
-    transparent: true,
-    opacity: 0.88,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
+  const parapetOuterWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(PARAPET_RADIUS + 0.00055, PARAPET_RADIUS + 0.00065, PARAPET_WALL_H, 84, 1, true),
+    parapetWallMat
+  );
+  parapetOuterWall.position.set(0.0, PARAPET_WALL_H * 0.5, 0.0);
+  rootGroup.add(parapetOuterWall);
+
+  const parapetInnerWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(PARAPET_RADIUS - 0.00055, PARAPET_RADIUS - 0.00055, PARAPET_WALL_H, 84, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: 0x4a433f,
+      roughness: 0.86,
+      metalness: 0.03,
+      side: THREE.BackSide,
+      envMapIntensity: 0.09,
+      fog: false,
+    })
+  );
+  parapetInnerWall.position.set(0.0, PARAPET_WALL_H * 0.5, 0.0);
+  rootGroup.add(parapetInnerWall);
+
+  const parapetCapMat = new THREE.MeshStandardMaterial({
+    color: 0x544d48,
+    roughness: 0.72,
+    metalness: 0.08,
+    envMapIntensity: 0.14,
+    fog: false,
   });
-  const redHaloMat = new THREE.MeshBasicMaterial({
-    map: redHaloTex,
-    transparent: true,
-    opacity: 0.72,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
+  const parapetCopingCap = new THREE.Mesh(
+    new THREE.TorusGeometry(PARAPET_RADIUS, 0.00068, 8, 84),
+    parapetCapMat
+  );
+  parapetCopingCap.rotation.x = Math.PI / 2;
+  parapetCopingCap.scale.set(1.0, 1.0, 0.42);
+  parapetCopingCap.position.set(0.0, PARAPET_WALL_H + 0.00008, 0.0);
+  rootGroup.add(parapetCopingCap);
+
+  // Sleek dark brushed-bronze/graphite marina handrail
+  const railMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x827b74,
+    roughness: 0.34,
+    metalness: 0.78,
+    envMapIntensity: 0.45,
+    fog: false,
+  });
+  const topHandrailMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(PARAPET_RADIUS, 0.00018, 8, 96),
+    railMetalMat
+  );
+  topHandrailMesh.rotation.x = Math.PI / 2;
+  topHandrailMesh.position.set(0.0, PARAPET_WALL_H + 0.00072, 0.0);
+  rootGroup.add(topHandrailMesh);
+
+  const midRailMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(PARAPET_RADIUS, 0.00010, 6, 96),
+    railMetalMat
+  );
+  midRailMesh.rotation.x = Math.PI / 2;
+  midRailMesh.position.set(0.0, PARAPET_WALL_H + 0.00040, 0.0);
+  rootGroup.add(midRailMesh);
+
+  const STANCHION_COUNT = 48;
+  const stanchionGeo = new THREE.CylinderGeometry(0.00014, 0.00016, 0.00076, 6);
+  const stanchionInst = new THREE.InstancedMesh(stanchionGeo, railMetalMat, STANCHION_COUNT);
+  const dummyObj = new THREE.Object3D();
+  for (let i = 0; i < STANCHION_COUNT; i++) {
+    const a = (i / STANCHION_COUNT) * Math.PI * 2;
+    dummyObj.position.set(
+      Math.cos(a) * PARAPET_RADIUS,
+      PARAPET_WALL_H + 0.00036,
+      Math.sin(a) * PARAPET_RADIUS
+    );
+    dummyObj.rotation.set(0, -a, 0);
+    dummyObj.scale.setScalar(1.0);
+    dummyObj.updateMatrix();
+    stanchionInst.setMatrixAt(i, dummyObj.matrix);
+  }
+  stanchionInst.instanceMatrix.needsUpdate = true;
+  stanchionInst.frustumCulled = false;
+  rootGroup.add(stanchionInst);
+
+  // Dark slate seawall drop down to deep turquoise ocean
+  const terraceDropWallMat = new THREE.MeshStandardMaterial({
+    color: 0x322e2b,
+    roughness: 0.90,
+    metalness: 0.02,
     side: THREE.DoubleSide,
-    toneMapped: false,
+    envMapIntensity: 0.06,
+    fog: false,
+  });
+  const terraceDropWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(WALKWAY_OUTER_RADIUS, WALKWAY_OUTER_RADIUS + 0.0014, 0.0034, 84, 1, true),
+    terraceDropWallMat
+  );
+  terraceDropWall.position.set(0.0, -0.0016, 0.0);
+  rootGroup.add(terraceDropWall);
+
+  // ---------------------------------------------------------------------------
+  // 3. DEEP TURQUOISE-BLUE OCEAN WITH DISTANT WARM-AMBER HORIZON HAZE
+  // ---------------------------------------------------------------------------
+  const oceanShaderMat = new THREE.ShaderMaterial({
+    side: THREE.FrontSide,
+    fog: false,
+    uniforms: {
+      uTime: { value: 0.0 },
+      uNearSeaColor: { value: new THREE.Color('#0E7F91') },
+      uMidSeaColor: { value: new THREE.Color('#0B5E7D') },
+      uFarSeaColor: { value: new THREE.Color('#0A456B') },
+      uHorizonHazeColor: { value: new THREE.Color('#E8BA7D') },
+      uSunSparkleColor: { value: new THREE.Color('#FFD992') },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldLocal;
+      void main() {
+        vWorldLocal = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uNearSeaColor;
+      uniform vec3 uMidSeaColor;
+      uniform vec3 uFarSeaColor;
+      uniform vec3 uHorizonHazeColor;
+      uniform vec3 uSunSparkleColor;
+      varying vec3 vWorldLocal;
+
+      void main() {
+        float dist = length(vWorldLocal.xy);
+        float tMid = smoothstep(0.059, 0.145, dist);
+        float tFar = smoothstep(0.145, 0.275, dist);
+
+        vec3 seaCol = mix(uNearSeaColor, uMidSeaColor, tMid);
+        seaCol = mix(seaCol, uFarSeaColor, tFar);
+
+        // Subtle warm golden-afternoon sun shimmer across deep turquoise swells
+        float rippleA = sin(vWorldLocal.x * 380.0 + uTime * 1.0 + sin(vWorldLocal.y * 220.0) * 1.4);
+        float rippleB = sin(vWorldLocal.y * 540.0 - uTime * 0.78 + vWorldLocal.x * 160.0);
+        float spec = smoothstep(0.62, 0.98, rippleA * 0.5 + rippleB * 0.5);
+        float sunCorridor = smoothstep(-0.04, 0.14, vWorldLocal.x) * smoothstep(0.24, 0.04, vWorldLocal.x);
+        seaCol = mix(seaCol, uSunSparkleColor, spec * (0.06 + 0.18 * sunCorridor) * (1.0 - tFar * 0.55));
+
+        // Crisp distant warm-amber horizon haze blending cleanly into the golden-hour sky
+        float horizonKiss = smoothstep(0.240, 0.305, dist);
+        seaCol = mix(seaCol, uHorizonHazeColor, horizonKiss * 0.56);
+
+        gl_FragColor = vec4(seaCol, 1.0);
+      }
+    `,
   });
 
-  const leftBarPos = new THREE.Vector3(-0.0096, barHeight * 0.5 + 0.0010, -0.0215);
-  const leftBarCore = new THREE.Mesh(barCoreGeo, redCoreMat);
-  leftBarCore.position.copy(leftBarPos);
-  rootGroup.add(leftBarCore);
+  const oceanMesh = new THREE.Mesh(
+    new THREE.RingGeometry(WALKWAY_OUTER_RADIUS - 0.001, 0.31, 96, 1),
+    oceanShaderMat
+  );
+  oceanMesh.rotation.x = -Math.PI / 2;
+  oceanMesh.position.set(0.0, -0.0028, 0.0);
+  rootGroup.add(oceanMesh);
 
-  const leftBarShell = new THREE.Mesh(barShellGeo, redShellMat);
-  leftBarShell.position.copy(leftBarPos);
-  rootGroup.add(leftBarShell);
-
-  const leftBarHalo = new THREE.Mesh(barHaloGeo, redHaloMat);
-  leftBarHalo.position.set(leftBarPos.x, leftBarPos.y, leftBarPos.z - 0.0003);
-  rootGroup.add(leftBarHalo);
-
-  // Right Vertical Electric-Cyan Neon Bar (framed behind the rear-right spoiler/fender of the car)
-  const cyanCoreMat = new THREE.MeshBasicMaterial({
-    color: 0xeaffff,
-    toneMapped: false,
-  });
-  const cyanShellMat = new THREE.MeshBasicMaterial({
-    color: 0x00f2fe,
-    transparent: true,
-    opacity: 0.88,
-    blending: THREE.AdditiveBlending,
+  // ---------------------------------------------------------------------------
+  // 4. CRISP AZURE-BLUE UPPER SKY -> WARM GOLDEN-AMBER AFTERNOON HORIZON
+  // ---------------------------------------------------------------------------
+  const skyDomeMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
     depthWrite: false,
-    toneMapped: false,
+    fog: false,
+    uniforms: {
+      uZenithColor: { value: new THREE.Color('#1D68CF') },
+      uMidSkyColor: { value: new THREE.Color('#579FE6') },
+      uWarmBandColor: { value: new THREE.Color('#E8BD85') },
+      uHorizonColor: { value: new THREE.Color('#F2BA72') },
+      uSunColor: { value: new THREE.Color('#FFE2A8') },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.24, -0.86).normalize() },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vLocalDir;
+      void main() {
+        vLocalDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uZenithColor;
+      uniform vec3 uMidSkyColor;
+      uniform vec3 uWarmBandColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uSunColor;
+      uniform vec3 uSunDir;
+      varying vec3 vLocalDir;
+
+      void main() {
+        float h = clamp(vLocalDir.y, 0.0, 1.0);
+        // Warm golden-amber horizon -> soft sunset-gold transition -> clear azure afternoon sky
+        vec3 col = mix(uHorizonColor, uWarmBandColor, smoothstep(0.0, 0.035, h));
+        col = mix(col, uMidSkyColor, smoothstep(0.025, 0.095, h));
+        col = mix(col, uZenithColor, smoothstep(0.085, 0.25, h));
+
+        // Soft warm afternoon sun glow (capped well below 1.0 to avoid white glare blowout)
+        float sunDot = max(0.0, dot(normalize(vLocalDir), uSunDir));
+        float sunGlow = pow(sunDot, 9.0) * 0.22 + pow(sunDot, 36.0) * 0.14;
+        col = mix(col, uSunColor, clamp(sunGlow, 0.0, 0.34));
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
   });
-  const cyanHaloMat = new THREE.MeshBasicMaterial({
-    map: cyanHaloTex,
+
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(0.32, 36, 20), skyDomeMat);
+  skyDome.position.set(0.0, 0.0, 0.0);
+  rootGroup.add(skyDome);
+
+  // ---------------------------------------------------------------------------
+  // 5. SOFT WARM GOLDEN-AFTERNOON CUMULUS CLOUDS (Zero white glare)
+  // ---------------------------------------------------------------------------
+  const cloudTex = createPainterlyCloudsTexture();
+  const cloudsGroup = new THREE.Group();
+  rootGroup.add(cloudsGroup);
+
+  const cloudLayer1Mat = new THREE.MeshBasicMaterial({
+    map: cloudTex,
     transparent: true,
-    opacity: 0.72,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.78,
+    side: THREE.BackSide,
     depthWrite: false,
+    fog: false,
+  });
+  const cloudLayer1 = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.245, 0.245, 0.046, 64, 1, true),
+    cloudLayer1Mat
+  );
+  cloudLayer1.position.set(0.0, 0.031, 0.0);
+  cloudLayer1.renderOrder = -1;
+  cloudsGroup.add(cloudLayer1);
+
+  const cloudLayer2Mat = new THREE.MeshBasicMaterial({
+    map: cloudTex,
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const cloudLayer2 = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.228, 0.228, 0.042, 64, 1, true),
+    cloudLayer2Mat
+  );
+  cloudLayer2.position.set(0.0, 0.0335, 0.0);
+  cloudLayer2.rotation.y = 1.95;
+  cloudLayer2.renderOrder = -1;
+  cloudsGroup.add(cloudLayer2);
+
+  // ---------------------------------------------------------------------------
+  // 6. DEEP TROPICAL EMERALD GREEN PALM TREES (#1E4D2B) WITH WARM BROWN TRUNKS
+  // ---------------------------------------------------------------------------
+  const { trunkGeo, crownGeo } = build3DCoastalPalmGeometries();
+  const palmPlacements = [
+    // Left coastal promenade walkway planters
+    { angle: -Math.PI * 0.685, dist: 0.0535, scale: 0.78, rotY: 0.5, lean: 0.07 },
+    { angle: -Math.PI * 0.640, dist: 0.0545, scale: 0.64, rotY: 2.1, lean: -0.05 },
+    { angle: -Math.PI * 0.745, dist: 0.0540, scale: 0.72, rotY: 3.4, lean: 0.06 },
+    { angle: -Math.PI * 0.805, dist: 0.0530, scale: 0.84, rotY: 1.2, lean: -0.06 },
+    // Right coastal promenade walkway planters
+    { angle: -Math.PI * 0.345, dist: 0.0535, scale: 0.76, rotY: 1.3, lean: -0.07 },
+    { angle: -Math.PI * 0.300, dist: 0.0545, scale: 0.65, rotY: 2.8, lean: 0.05 },
+    { angle: -Math.PI * 0.245, dist: 0.0540, scale: 0.74, rotY: 4.1, lean: -0.05 },
+    { angle: -Math.PI * 0.195, dist: 0.0530, scale: 0.82, rotY: 0.7, lean: 0.06 },
+    // 360-degree walkway palms visible during Garage or turntable sweep
+    { angle: Math.PI * 0.14, dist: 0.0540, scale: 0.72, rotY: 1.8, lean: 0.05 },
+    { angle: Math.PI * 0.20, dist: 0.0535, scale: 0.80, rotY: 3.6, lean: -0.06 },
+    { angle: Math.PI * 0.78, dist: 0.0540, scale: 0.74, rotY: 0.9, lean: 0.06 },
+    { angle: Math.PI * 0.84, dist: 0.0535, scale: 0.68, rotY: 2.3, lean: -0.05 },
+  ];
+
+  // Dark sandstone planter curbs & warm mulch soil beneath each walkway palm
+  const planterCurbGeo = new THREE.CylinderGeometry(0.0018, 0.0020, 0.0006, 16);
+  const planterSoilGeo = new THREE.CylinderGeometry(0.00145, 0.00145, 0.00068, 14);
+  const planterCurbMat = new THREE.MeshStandardMaterial({
+    color: 0x4b443e,
+    roughness: 0.86,
+    metalness: 0.02,
+    envMapIntensity: 0.08,
+    fog: false,
+  });
+  const planterSoilMat = new THREE.MeshStandardMaterial({
+    color: 0x2a2018,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.04,
+    fog: false,
+  });
+  const planterCurbInst = new THREE.InstancedMesh(planterCurbGeo, planterCurbMat, palmPlacements.length);
+  const planterSoilInst = new THREE.InstancedMesh(planterSoilGeo, planterSoilMat, palmPlacements.length);
+
+  // Warm brown bark trunks + rich deep tropical emerald green (#1E4D2B) fronds (zero sky-glare washout)
+  const palmTrunkMat = new THREE.MeshStandardMaterial({
+    color: 0x6b4426,
+    roughness: 0.90,
+    metalness: 0.02,
+    envMapIntensity: 0.10,
+    fog: false,
+  });
+  const palmCrownMat = new THREE.MeshStandardMaterial({
+    color: 0x1e4d2b,
+    roughness: 0.78,
+    metalness: 0.02,
+    envMapIntensity: 0.12,
     side: THREE.DoubleSide,
-    toneMapped: false,
+    fog: false,
   });
 
-  const rightBarPos = new THREE.Vector3(0.0158, barHeight * 0.5 + 0.0010, -0.0210);
-  const rightBarCore = new THREE.Mesh(barCoreGeo, cyanCoreMat);
-  rightBarCore.position.copy(rightBarPos);
-  rootGroup.add(rightBarCore);
+  const palmTrunkInst = new THREE.InstancedMesh(trunkGeo, palmTrunkMat, palmPlacements.length);
+  const palmCrownInst = new THREE.InstancedMesh(crownGeo, palmCrownMat, palmPlacements.length);
 
-  const rightBarShell = new THREE.Mesh(barShellGeo, cyanShellMat);
-  rightBarShell.position.copy(rightBarPos);
-  rootGroup.add(rightBarShell);
+  palmPlacements.forEach((p, idx) => {
+    const px = Math.cos(p.angle) * p.dist;
+    const pz = Math.sin(p.angle) * p.dist;
 
-  const rightBarHalo = new THREE.Mesh(barHaloGeo, cyanHaloMat);
-  rightBarHalo.position.set(rightBarPos.x, rightBarPos.y, rightBarPos.z - 0.0003);
-  rootGroup.add(rightBarHalo);
+    dummyObj.position.set(px, 0.00032, pz);
+    dummyObj.rotation.set(0, 0, 0);
+    dummyObj.scale.setScalar(1.0);
+    dummyObj.updateMatrix();
+    planterCurbInst.setMatrixAt(idx, dummyObj.matrix);
+    planterSoilInst.setMatrixAt(idx, dummyObj.matrix);
+
+    dummyObj.position.set(px, 0.00048, pz);
+    dummyObj.rotation.set(p.lean, p.rotY, p.lean * 0.6);
+    dummyObj.scale.setScalar(p.scale);
+    dummyObj.updateMatrix();
+    palmTrunkInst.setMatrixAt(idx, dummyObj.matrix);
+    palmCrownInst.setMatrixAt(idx, dummyObj.matrix);
+  });
+  planterCurbInst.instanceMatrix.needsUpdate = true;
+  planterSoilInst.instanceMatrix.needsUpdate = true;
+  palmTrunkInst.instanceMatrix.needsUpdate = true;
+  palmCrownInst.instanceMatrix.needsUpdate = true;
+  planterCurbInst.frustumCulled = false;
+  planterSoilInst.frustumCulled = false;
+  palmTrunkInst.frustumCulled = false;
+  palmCrownInst.frustumCulled = false;
+  rootGroup.add(planterCurbInst);
+  rootGroup.add(planterSoilInst);
+  rootGroup.add(palmTrunkInst);
+  rootGroup.add(palmCrownInst);
 
   // ---------------------------------------------------------------------------
-  // 4. RIM POINT LIGHTS & FOCUSED OVERHEAD SOFTBOX
-  //    Real point lights reflect naturally off the wet/rough concrete roughnessMap
-  //    instead of artificial flat floor planes!
+  // 7. 20 SUBTLE, SLOW-DRIFTING WARM GOLDEN SUN-MOTES AROUND TURNTABLE (ZERO SNOW)
   // ---------------------------------------------------------------------------
-  const leftRedNeonLight = new THREE.PointLight(0xff1a2b, 0.42, 0.064, 1.55);
-  leftRedNeonLight.position.set(-0.0102, 0.0055, -0.0150);
-  rootGroup.add(leftRedNeonLight);
+  const sunMoteTex = createAmberSunMoteTexture();
+  const SUN_MOTE_COUNT = 20;
+  const motePosArr = new Float32Array(SUN_MOTE_COUNT * 3);
+  const moteColArr = new Float32Array(SUN_MOTE_COUNT * 3);
+  const moteMeta = [];
 
-  const rightCyanNeonLight = new THREE.PointLight(0x00f2fe, 0.44, 0.066, 1.55);
-  rightCyanNeonLight.position.set(0.0160, 0.0055, -0.0145);
-  rootGroup.add(rightCyanNeonLight);
+  for (let i = 0; i < SUN_MOTE_COUNT; i++) {
+    const angle = (i / SUN_MOTE_COUNT) * Math.PI * 2 + Math.random() * 0.4;
+    const radius = 0.012 + Math.random() * 0.020;
+    const y = 0.0016 + Math.random() * 0.0115;
+    motePosArr[i * 3 + 0] = Math.cos(angle) * radius;
+    motePosArr[i * 3 + 1] = y;
+    motePosArr[i * 3 + 2] = Math.sin(angle) * radius;
 
-  const overheadSoftboxLight = new THREE.PointLight(0xf1f5f9, 0.16, 0.14, 1.5);
-  overheadSoftboxLight.position.set(0.001, 0.026, 0.008);
+    // Warm golden-amber tint (#FCD34D -> #F59E0B) — never pure white
+    const tint = Math.random();
+    moteColArr[i * 3 + 0] = 0.98;
+    moteColArr[i * 3 + 1] = 0.68 + tint * 0.14;
+    moteColArr[i * 3 + 2] = 0.18 + tint * 0.12;
+
+    moteMeta.push({
+      baseAngle: angle,
+      radius,
+      y,
+      riseSpeed: 0.00026 + Math.random() * 0.00024,
+      swayFreq: 0.40 + Math.random() * 0.45,
+      swayPhase: Math.random() * Math.PI * 2,
+    });
+  }
+
+  const sunMoteGeo = new THREE.BufferGeometry();
+  sunMoteGeo.setAttribute('position', new THREE.BufferAttribute(motePosArr, 3));
+  sunMoteGeo.setAttribute('color', new THREE.BufferAttribute(moteColArr, 3));
+  const sunMoteMat = new THREE.PointsMaterial({
+    size: 0.00084,
+    map: sunMoteTex,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.36,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+    fog: false,
+    toneMapped: true,
+  });
+  const sunMotePoints = new THREE.Points(sunMoteGeo, sunMoteMat);
+  sunMotePoints.frustumCulled = false;
+  sunMotePoints.renderOrder = 3;
+  rootGroup.add(sunMotePoints);
+
+  // Subtle warm golden afternoon fill light anchored cleanly over the turntable
+  const overheadSoftboxLight = new THREE.PointLight(0xffe0ad, 0.26, 0.16, 1.45);
+  overheadSoftboxLight.position.set(0.008, 0.032, 0.012);
   rootGroup.add(overheadSoftboxLight);
 
   // ---------------------------------------------------------------------------
-  // 5. CYAN / GOLD UPGRADE PURCHASE LIGHT SWEEP (Sweeps across car & floor in 0.85s)
+  // 8. BRIGHT AMBER / SKY-CYAN UPGRADE PURCHASE SWEEP (Garage feedback)
   // ---------------------------------------------------------------------------
   const sweepCanvas = document.createElement('canvas');
   sweepCanvas.width = 256;
@@ -355,11 +791,11 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const sCtx = sweepCanvas.getContext('2d');
   if (sCtx) {
     const sGrad = sCtx.createLinearGradient(0, 0, 0, 64);
-    sGrad.addColorStop(0.0, 'rgba(0, 242, 254, 0.0)');
-    sGrad.addColorStop(0.28, 'rgba(0, 242, 254, 0.72)');
-    sGrad.addColorStop(0.50, 'rgba(255, 214, 72, 0.96)');
-    sGrad.addColorStop(0.72, 'rgba(0, 242, 254, 0.72)');
-    sGrad.addColorStop(1.0, 'rgba(0, 242, 254, 0.0)');
+    sGrad.addColorStop(0.0, 'rgba(56, 189, 248, 0.0)');
+    sGrad.addColorStop(0.28, 'rgba(56, 189, 248, 0.72)');
+    sGrad.addColorStop(0.50, 'rgba(245, 184, 46, 0.98)');
+    sGrad.addColorStop(0.72, 'rgba(56, 189, 248, 0.72)');
+    sGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0.0)');
     sCtx.fillStyle = sGrad;
     sCtx.fillRect(0, 0, 256, 64);
   }
@@ -377,15 +813,14 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const sweepFloorMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.046, 0.011), sweepFloorMat);
   sweepFloorMesh.rotation.x = -Math.PI / 2;
   sweepFloorMesh.rotation.z = -0.34;
-  sweepFloorMesh.position.set(0.0, 0.00018, 0.022);
+  sweepFloorMesh.position.set(0.0, 0.00122, 0.022);
   sweepFloorMesh.visible = false;
   rootGroup.add(sweepFloorMesh);
 
-  const upgradeSweepLight = new THREE.PointLight(0x00f2fe, 0.0, 0.055, 1.45);
+  const upgradeSweepLight = new THREE.PointLight(0xf5b82e, 0.0, 0.055, 1.45);
   upgradeSweepLight.position.set(0.0, 0.0095, 0.022);
   rootGroup.add(upgradeSweepLight);
 
-  // 3D Vertical/Angled Holographic Cyan-to-Gold Laser Scan Curtain sweeping across the car body
   const holoCanvas = document.createElement('canvas');
   holoCanvas.width = 256;
   holoCanvas.height = 128;
@@ -393,21 +828,19 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   if (hCtx) {
     hCtx.clearRect(0, 0, 256, 128);
     const vGrad = hCtx.createLinearGradient(0, 0, 0, 128);
-    vGrad.addColorStop(0.0, 'rgba(0, 242, 254, 0.0)');
-    vGrad.addColorStop(0.18, 'rgba(0, 242, 254, 0.35)');
-    vGrad.addColorStop(0.50, 'rgba(255, 224, 96, 0.88)');
-    vGrad.addColorStop(0.82, 'rgba(0, 242, 254, 0.35)');
-    vGrad.addColorStop(1.0, 'rgba(0, 242, 254, 0.0)');
+    vGrad.addColorStop(0.0, 'rgba(56, 189, 248, 0.0)');
+    vGrad.addColorStop(0.18, 'rgba(56, 189, 248, 0.35)');
+    vGrad.addColorStop(0.50, 'rgba(245, 184, 46, 0.88)');
+    vGrad.addColorStop(0.82, 'rgba(56, 189, 248, 0.35)');
+    vGrad.addColorStop(1.0, 'rgba(56, 189, 248, 0.0)');
     hCtx.fillStyle = vGrad;
     hCtx.fillRect(0, 0, 256, 128);
 
-    // Subtle horizontal scanlines
     hCtx.fillStyle = 'rgba(255, 255, 255, 0.35)';
     for (let y = 12; y < 118; y += 8) {
       hCtx.fillRect(0, y, 256, 2);
     }
 
-    // Soft horizontal edge fade
     hCtx.globalCompositeOperation = 'destination-in';
     const xGrad = hCtx.createLinearGradient(0, 0, 256, 0);
     xGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.0)');
@@ -421,7 +854,7 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const holoTex = new THREE.CanvasTexture(holoCanvas);
   const holoScanMat = new THREE.MeshBasicMaterial({
     map: holoTex,
-    color: 0x00f2fe,
+    color: 0xf5b82e,
     transparent: true,
     opacity: 0.0,
     blending: THREE.AdditiveBlending,
@@ -436,7 +869,7 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   rootGroup.add(holoScanMesh);
 
   // ---------------------------------------------------------------------------
-  // 6. SHOWROOM METALLIC SPARK BURST POOL (Erupts directly at upgraded car part!)
+  // 9. SHOWROOM METALLIC SPARK BURST POOL (Erupts directly at upgraded car part!)
   // ---------------------------------------------------------------------------
   const sparkDotCanvas = document.createElement('canvas');
   sparkDotCanvas.width = 64;
@@ -446,8 +879,8 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     const rGrad = sdCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
     rGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
     rGrad.addColorStop(0.24, 'rgba(255, 232, 148, 0.95)');
-    rGrad.addColorStop(0.55, 'rgba(255, 160, 42, 0.45)');
-    rGrad.addColorStop(1.0, 'rgba(255, 120, 10, 0.0)');
+    rGrad.addColorStop(0.55, 'rgba(245, 158, 11, 0.45)');
+    rGrad.addColorStop(1.0, 'rgba(245, 158, 11, 0.0)');
     sdCtx.fillStyle = rGrad;
     sdCtx.fillRect(0, 0, 64, 64);
   }
@@ -507,16 +940,15 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
       sparkMaxLife[i] = 0.42 + Math.random() * 0.44;
       sparkLife[i] = sparkMaxLife[i];
 
-      // Crisp metallic gold/amber sparks with cyan plasma streaks
       const isCyanSpark = !isMaxUpgraded && i % 4 === 0;
       if (isCyanSpark) {
         sparkColArr[i * 3 + 0] = 0.25;
-        sparkColArr[i * 3 + 1] = 0.95;
+        sparkColArr[i * 3 + 1] = 0.85;
         sparkColArr[i * 3 + 2] = 1.0;
       } else {
         sparkColArr[i * 3 + 0] = 1.0;
-        sparkColArr[i * 3 + 1] = isMaxUpgraded ? 0.85 : 0.62 + Math.random() * 0.30;
-        sparkColArr[i * 3 + 2] = isMaxUpgraded ? 0.28 : 0.12 + Math.random() * 0.22;
+        sparkColArr[i * 3 + 1] = isMaxUpgraded ? 0.82 : 0.62 + Math.random() * 0.30;
+        sparkColArr[i * 3 + 2] = isMaxUpgraded ? 0.22 : 0.10 + Math.random() * 0.20;
       }
     }
     showroomSparkGeo.attributes.position.needsUpdate = true;
@@ -525,7 +957,6 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     hasActiveShowroomSparks = true;
   }
 
-  // Dedicated high-output overhead spotlight flash for the Car Unlock Ceremony
   const unlockSpotlightFlash = new THREE.PointLight(0xfff4d6, 0.0, 0.14, 1.35);
   unlockSpotlightFlash.position.set(0.0, 0.022, 0.006);
   rootGroup.add(unlockSpotlightFlash);
@@ -559,68 +990,64 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     const dt = Math.min(0.05, Math.max(0.001, elapsedTime - prevElapsedTime));
     prevElapsedTime = elapsedTime;
 
-    const redPulse = 0.96 + 0.04 * Math.sin(elapsedTime * 1.6);
-    const cyanPulse = 0.96 + 0.04 * Math.cos(elapsedTime * 1.5);
-    let redHaloOpacity = 0.70 * redPulse;
-    let cyanHaloOpacity = 0.70 * cyanPulse;
-    let redLightIntensity = 0.42;
-    let cyanLightIntensity = 0.44;
-    let overheadIntensity = 0.16;
-    let haloScaleX = 1.0;
+    oceanShaderMat.uniforms.uTime.value = elapsedTime;
+    cloudLayer1.rotation.y = elapsedTime * 0.0036;
+    cloudLayer2.rotation.y = 1.95 + elapsedTime * 0.0056;
+
+    // Update 20 slow-drifting warm golden sun-motes
+    for (let i = 0; i < SUN_MOTE_COUNT; i++) {
+      const m = moteMeta[i];
+      m.y += m.riseSpeed * dt;
+      if (m.y > 0.0135) {
+        m.y = 0.0016;
+      }
+      const driftAngle =
+        m.baseAngle + elapsedTime * 0.032 + Math.sin(elapsedTime * m.swayFreq + m.swayPhase) * 0.12;
+      const r = m.radius + Math.cos(elapsedTime * m.swayFreq * 0.75 + m.swayPhase) * 0.0010;
+      motePosArr[i * 3 + 0] = Math.cos(driftAngle) * r;
+      motePosArr[i * 3 + 1] = m.y;
+      motePosArr[i * 3 + 2] = Math.sin(driftAngle) * r;
+    }
+    sunMoteGeo.attributes.position.needsUpdate = true;
+
+    let overheadIntensity = 0.26;
 
     if (unlockCeremonyTimer > 0) {
       unlockCeremonyTimer = Math.max(0.0, unlockCeremonyTimer - dt);
-      const t = 1.0 - unlockCeremonyTimer / UNLOCK_CEREMONY_DURATION; // 0 -> 1
-
-      // Crisp dramatic spotlight flash peaking rapidly then smoothly decaying
+      const t = 1.0 - unlockCeremonyTimer / UNLOCK_CEREMONY_DURATION;
       const spotFlashEnv =
         t < 0.14
           ? t / 0.14
           : Math.pow(Math.max(0, 1.0 - (t - 0.14) / 0.86), 1.65);
-      unlockSpotlightFlash.intensity = spotFlashEnv * 2.6;
-      overheadIntensity = 0.16 + spotFlashEnv * 0.95;
-
-      // Rhythmic 3-beat neon bar pulse across both Crimson Red and Electric Cyan tubes
-      const neonWave = Math.abs(Math.sin(t * Math.PI * 3.0)) * (1.0 - t * 0.45);
-      redHaloOpacity = Math.min(1.0, 0.72 + neonWave * 0.48);
-      cyanHaloOpacity = Math.min(1.0, 0.72 + neonWave * 0.48);
-      redLightIntensity = 0.42 + neonWave * 1.15;
-      cyanLightIntensity = 0.44 + neonWave * 1.2;
-      haloScaleX = 1.0 + neonWave * 0.65;
+      unlockSpotlightFlash.intensity = spotFlashEnv * 2.2;
+      overheadIntensity = 0.26 + spotFlashEnv * 0.85;
 
       if (unlockCeremonyTimer <= 0.0) {
         unlockSpotlightFlash.intensity = 0.0;
       }
     }
 
-    redHaloMat.opacity = redHaloOpacity;
-    cyanHaloMat.opacity = cyanHaloOpacity;
-    leftBarHalo.scale.x = haloScaleX;
-    rightBarHalo.scale.x = haloScaleX;
-    leftRedNeonLight.intensity = redLightIntensity;
-    rightCyanNeonLight.intensity = cyanLightIntensity;
     overheadSoftboxLight.intensity = overheadIntensity;
 
     if (sweepActiveTimer > 0) {
       sweepActiveTimer = Math.max(0.0, sweepActiveTimer - dt);
-      const progress = 1.0 - sweepActiveTimer / SWEEP_DURATION; // 0 -> 1
+      const progress = 1.0 - sweepActiveTimer / SWEEP_DURATION;
       const env = Math.sin(progress * Math.PI);
       const sweepZ = THREE.MathUtils.lerp(0.022, -0.022, progress);
       const sweepX = THREE.MathUtils.lerp(-0.014, 0.014, progress);
-      const sweepColorHex = sweepGoldFocus || progress > 0.45 ? 0xffd54a : 0x00f2fe;
+      const sweepColorHex = sweepGoldFocus || progress > 0.45 ? 0xf5b82e : 0x38bdf8;
 
-      sweepFloorMesh.position.set(sweepX * 0.45, 0.00018, sweepZ);
-      sweepFloorMat.opacity = env * (sweepGoldFocus ? 0.95 : 0.82);
+      sweepFloorMesh.position.set(sweepX * 0.45, 0.00122, sweepZ);
+      sweepFloorMat.opacity = env * (sweepGoldFocus ? 0.92 : 0.78);
       sweepFloorMat.color.setHex(sweepColorHex);
 
-      // Holographic scan plane sweeps right through the 3D car body
-      holoScanMesh.position.set(0.0, 0.0044, sweepZ * 0.72);
-      holoScanMat.opacity = env * (sweepGoldFocus ? 0.88 : 0.76);
+      holoScanMesh.position.set(0.0, 0.0052, sweepZ * 0.72);
+      holoScanMat.opacity = env * (sweepGoldFocus ? 0.85 : 0.72);
       holoScanMat.color.setHex(sweepColorHex);
 
       upgradeSweepLight.position.set(sweepX, 0.0088, sweepZ);
       upgradeSweepLight.color.setHex(sweepColorHex);
-      upgradeSweepLight.intensity = env * (sweepGoldFocus ? 1.55 : 1.25);
+      upgradeSweepLight.intensity = env * (sweepGoldFocus ? 1.35 : 1.05);
 
       if (sweepActiveTimer <= 0.0) {
         sweepFloorMesh.visible = false;
@@ -639,21 +1066,20 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
           sparkLife[i] = Math.max(0, sparkLife[i] - dt);
           const ratio = sparkLife[i] / sparkMaxLife[i];
 
-          sparkVel[i].y -= 0.068 * dt; // subtle gravity
+          sparkVel[i].y -= 0.068 * dt;
           sparkVel[i].multiplyScalar(Math.max(0.85, 1.0 - 2.1 * dt));
 
-          let nx = sparkPosArr[i * 3 + 0] + sparkVel[i].x * dt;
+          const nx = sparkPosArr[i * 3 + 0] + sparkVel[i].x * dt;
           let ny = sparkPosArr[i * 3 + 1] + sparkVel[i].y * dt;
-          let nz = sparkPosArr[i * 3 + 2] + sparkVel[i].z * dt;
-          if (ny < 0.00025) {
-            ny = 0.00025;
+          const nz = sparkPosArr[i * 3 + 2] + sparkVel[i].z * dt;
+          if (ny < 0.00118) {
+            ny = 0.00118;
             sparkVel[i].y = Math.abs(sparkVel[i].y) * 0.42;
           }
           sparkPosArr[i * 3 + 0] = nx;
           sparkPosArr[i * 3 + 1] = ny;
           sparkPosArr[i * 3 + 2] = nz;
 
-          // Fade brightness smoothly as spark cools
           const fade = Math.min(1.0, ratio * 1.45);
           sparkColArr[i * 3 + 0] *= 0.96 + 0.04 * fade;
           sparkColArr[i * 3 + 1] *= 0.94 + 0.06 * fade;

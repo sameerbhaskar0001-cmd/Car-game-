@@ -30,23 +30,31 @@ export function loadCosmoGlb(carId) {
   const spec = BODY_KITS.find((k) => k.id === normId) || BODY_KITS[0];
   const url = spec.modelFile || `/models/cosmo/${normId}.glb`;
 
-  const p = new Promise((resolve, reject) => {
-    gltfLoader.load(
-      url,
-      (gltf) => {
+  const p = (async () => {
+    try {
+      const gltf = await new Promise((resolve, reject) => {
+        gltfLoader.load(url, resolve, undefined, reject);
+      });
+      rawGlbCache.set(normId, gltf);
+      return gltf;
+    } catch (_firstErr) {
+      try {
+        await new Promise((r) => setTimeout(r, 200));
+        const gltf = await new Promise((resolve, reject) => {
+          gltfLoader.load(url, resolve, undefined, reject);
+        });
         rawGlbCache.set(normId, gltf);
-        resolve(gltf);
-      },
-      undefined,
-      (err) => {
+        return gltf;
+      } catch (err) {
         console.warn(`Failed to load ${url}, falling back to v12_goblin:`, err);
         if (normId !== 'v12_goblin') {
-          loadCosmoGlb('v12_goblin').then(resolve).catch(reject);
-        } else {
-          reject(err);
+          return loadCosmoGlb('v12_goblin');
         }
+        throw err;
       }
-    );
+    }
+  })().finally(() => {
+    loadPromises.delete(normId);
   });
 
   loadPromises.set(normId, p);
@@ -77,12 +85,12 @@ function upgradeCosmoMaterial(srcMat, normId = 'coupe') {
       roughnessMap: srcMat.roughnessMap || null,
       metalnessMap: srcMat.metalnessMap || null,
       side: srcMat.side ?? THREE.FrontSide,
-      metalness: 0.65,
-      roughness: 0.25,
+      metalness: 0.72,
+      roughness: 0.16,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.12,
-      reflectivity: 0.92,
-      envMapIntensity: 1.15,
+      clearcoatRoughness: 0.045,
+      reflectivity: 0.98,
+      envMapIntensity: 1.38,
     });
     mat.userData.origMap = srcMat.map || null;
     mat.userData.isStarterCoupe = isStarterCoupe;
@@ -98,9 +106,9 @@ function upgradeCosmoMaterial(srcMat, normId = 'coupe') {
       metalness: 0.38,
       roughness: 0.04,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      reflectivity: 0.96,
-      envMapIntensity: 1.35,
+      clearcoatRoughness: 0.03,
+      reflectivity: 0.98,
+      envMapIntensity: 1.48,
     });
   }
 
@@ -128,9 +136,9 @@ function upgradeCosmoMaterial(srcMat, normId = 'coupe') {
     roughnessMap: srcMat.roughnessMap || null,
     metalnessMap: srcMat.metalnessMap || null,
     side: srcMat.side ?? THREE.FrontSide,
-    metalness: 0.45,
-    roughness: 0.34,
-    envMapIntensity: 1.05,
+    metalness: 0.56,
+    roughness: 0.24,
+    envMapIntensity: 1.28,
   });
 }
 
@@ -594,17 +602,17 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
  * Fast startup preload: loads ONLY the player's equipped car and the 3 rival cars
  * so initial boot is snappy with zero multi-megabyte parse stalls.
  */
-export function preloadCoreCosmoCars(equippedCarId = 'v12_goblin') {
+export async function preloadCoreCosmoCars(equippedCarId = 'v12_goblin') {
   const coreIds = Array.from(
     new Set([normalizeCarId(equippedCarId), 'v12_goblin', 'apex_g82', 'razor_f82'])
   );
-  return Promise.all(
-    coreIds.map((id) =>
-      loadCosmoGlb(id).catch((err) => {
-        console.warn(`Preload ${id} error:`, err);
-      })
-    )
-  );
+  for (const id of coreIds) {
+    try {
+      await loadCosmoGlb(id);
+    } catch (err) {
+      console.warn(`Preload ${id} error:`, err);
+    }
+  }
 }
 
 /**

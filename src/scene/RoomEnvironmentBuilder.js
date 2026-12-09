@@ -8,35 +8,8 @@ let roomExternalUpgraded = false;
  * Asynchronously upgrades a Three.js CanvasTexture in-place if any candidate URL exists
  * on the server (ignoring Vite SPA HTML fallbacks).
  */
-function upgradeRoomTextureIfPresent(targetTex, urls, isSRGB = true) {
-  const urlList = Array.isArray(urls) ? urls : [urls];
-  (async () => {
-    for (const url of urlList) {
-      try {
-        const head = await fetch(url, { method: 'HEAD' });
-        if (!head.ok) continue;
-        const ct = head.headers.get('content-type') || '';
-        if (ct.includes('text/html')) continue;
-
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        await new Promise((resolve, reject) => {
-          img.onload = resolve;
-          img.onerror = reject;
-          img.src = url;
-        });
-        targetTex.dispose();
-        targetTex.image = img;
-        if (isSRGB) {
-          targetTex.colorSpace = THREE.SRGBColorSpace;
-        }
-        targetTex.needsUpdate = true;
-        return;
-      } catch {
-        // Keep procedural high-DPI CanvasTexture fallback
-      }
-    }
-  })();
+function upgradeRoomTextureIfPresent(_targetTex, _urls, _isSRGB = true) {
+  // Procedural high-DPI CanvasTexture is already bound cleanly with zero network requests.
 }
 
 function triggerRoomTextureUpgrades(texSet) {

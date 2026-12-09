@@ -17,6 +17,13 @@ export function getSharedDracoLoader() {
     sharedDracoLoader = new DRACOLoader();
     sharedDracoLoader.setDecoderPath('/draco/gltf/');
     sharedDracoLoader.preload();
+    if (sharedDracoLoader.decoderPending && typeof sharedDracoLoader.decoderPending.catch === 'function') {
+      sharedDracoLoader.decoderPending.catch(() => {
+        if (sharedDracoLoader) {
+          sharedDracoLoader.decoderPending = null;
+        }
+      });
+    }
   }
   return sharedDracoLoader;
 }
@@ -27,6 +34,46 @@ export function getSharedGltfLoader() {
     sharedGltfLoader.setDRACOLoader(getSharedDracoLoader());
   }
   return sharedGltfLoader;
+}
+
+let activeGltfLoads = 0;
+const MAX_CONCURRENT_ENV_GLTF_LOADS = 2;
+const pendingGltfQueue = [];
+
+function pumpGltfQueue() {
+  while (activeGltfLoads < MAX_CONCURRENT_ENV_GLTF_LOADS && pendingGltfQueue.length > 0) {
+    const job = pendingGltfQueue.shift();
+    activeGltfLoads++;
+    job().finally(() => {
+      activeGltfLoads--;
+      pumpGltfQueue();
+    });
+  }
+}
+
+function loadGltfWithRetry(url, maxAttempts = 2) {
+  return new Promise((resolve, reject) => {
+    pendingGltfQueue.push(async () => {
+      const loader = getSharedGltfLoader();
+      let lastErr = null;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          const gltf = await new Promise((res, rej) => {
+            loader.load(url, res, undefined, rej);
+          });
+          resolve(gltf);
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxAttempts - 1) {
+            await new Promise((r) => setTimeout(r, 220 * (attempt + 1)));
+          }
+        }
+      }
+      reject(lastErr);
+    });
+    pumpGltfQueue();
+  });
 }
 
 const textureLoader = new THREE.TextureLoader();
@@ -246,62 +293,56 @@ export function loadPhotogrammetryPropTemplate(propId) {
     return Promise.resolve(null);
   }
 
-  const loader = getSharedGltfLoader();
-  const promise = new Promise((resolve) => {
-    loader.load(
-      url,
-      (gltf) => {
-        let primaryMesh = null;
-        gltf.scene.updateMatrixWorld(true);
-        gltf.scene.traverse((obj) => {
-          if (!primaryMesh && obj.isMesh && obj.geometry) {
-            primaryMesh = obj;
-          }
-        });
-        if (!primaryMesh) {
-          resolve(null);
-          return;
+  const promise = loadGltfWithRetry(url)
+    .then((gltf) => {
+      let primaryMesh = null;
+      gltf.scene.updateMatrixWorld(true);
+      gltf.scene.traverse((obj) => {
+        if (!primaryMesh && obj.isMesh && obj.geometry) {
+          primaryMesh = obj;
         }
-
-        const geo = primaryMesh.geometry.clone();
-        geo.applyMatrix4(primaryMesh.matrixWorld);
-        geo.computeBoundingBox();
-        const box = geo.boundingBox;
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        // Ground pivot at bottom-center (x=0, y=0, z=0) and normalize longest horizontal span to 1.0
-        const maxHoriz = Math.max(0.001, size.x, size.z);
-        geo.translate(-center.x, -box.min.y, -center.z);
-        geo.scale(1 / maxHoriz, 1 / maxHoriz, 1 / maxHoriz);
-        geo.computeBoundingBox();
-        geo.computeBoundingSphere();
-
-        const rawMat = Array.isArray(primaryMesh.material)
-          ? primaryMesh.material[0]
-          : primaryMesh.material;
-        const mat = upgradeEnvMaterial(rawMat);
-
-        const template = {
-          propId,
-          geometry: geo,
-          material: mat,
-          aspectY: size.y / maxHoriz,
-        };
-        envModelCache.set(propId, template);
-        resolve(template);
-      },
-      undefined,
-      (err) => {
-        console.warn(`[PBR] Failed loading photogrammetry prop ${propId}:`, err);
-        resolve(null);
+      });
+      if (!primaryMesh) {
+        return null;
       }
-    );
-  }).finally(() => {
-    envModelPromises.delete(propId);
-  });
+
+      const geo = primaryMesh.geometry.clone();
+      geo.applyMatrix4(primaryMesh.matrixWorld);
+      geo.computeBoundingBox();
+      const box = geo.boundingBox;
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      // Ground pivot at bottom-center (x=0, y=0, z=0) and normalize longest horizontal span to 1.0
+      const maxHoriz = Math.max(0.001, size.x, size.z);
+      geo.translate(-center.x, -box.min.y, -center.z);
+      geo.scale(1 / maxHoriz, 1 / maxHoriz, 1 / maxHoriz);
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+
+      const rawMat = Array.isArray(primaryMesh.material)
+        ? primaryMesh.material[0]
+        : primaryMesh.material;
+      const mat = upgradeEnvMaterial(rawMat);
+
+      const template = {
+        propId,
+        geometry: geo,
+        material: mat,
+        aspectY: size.y / maxHoriz,
+      };
+      envModelCache.set(propId, template);
+      return template;
+    })
+    .catch((err) => {
+      console.warn(`[PBR] Failed loading photogrammetry prop ${propId}:`, err);
+      return null;
+    })
+    .finally(() => {
+      envModelPromises.delete(propId);
+    });
 
   envModelPromises.set(propId, promise);
   return promise;
@@ -325,62 +366,56 @@ export function loadMultiPartPropTemplate(propId) {
     return Promise.resolve(null);
   }
 
-  const loader = getSharedGltfLoader();
-  const promise = new Promise((resolve) => {
-    loader.load(
-      url,
-      (gltf) => {
-        gltf.scene.updateMatrixWorld(true);
-        const rawParts = [];
-        const totalBox = new THREE.Box3();
+  const promise = loadGltfWithRetry(url)
+    .then((gltf) => {
+      gltf.scene.updateMatrixWorld(true);
+      const rawParts = [];
+      const totalBox = new THREE.Box3();
 
-        gltf.scene.traverse((obj) => {
-          if (obj.isMesh && obj.geometry) {
-            const geo = obj.geometry.clone();
-            geo.applyMatrix4(obj.matrixWorld);
-            geo.computeBoundingBox();
-            totalBox.union(geo.boundingBox);
-            const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-            rawParts.push({ geometry: geo, material: upgradeEnvMaterial(rawMat) });
-          }
-        });
-
-        if (rawParts.length === 0 || totalBox.isEmpty()) {
-          resolve(null);
-          return;
+      gltf.scene.traverse((obj) => {
+        if (obj.isMesh && obj.geometry) {
+          const geo = obj.geometry.clone();
+          geo.applyMatrix4(obj.matrixWorld);
+          geo.computeBoundingBox();
+          totalBox.union(geo.boundingBox);
+          const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+          rawParts.push({ geometry: geo, material: upgradeEnvMaterial(rawMat) });
         }
+      });
 
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        totalBox.getSize(size);
-        totalBox.getCenter(center);
-        const normSpan = Math.max(0.001, size.y, size.x, size.z);
-
-        for (const part of rawParts) {
-          part.geometry.translate(-center.x, -totalBox.min.y, -center.z);
-          part.geometry.scale(1 / normSpan, 1 / normSpan, 1 / normSpan);
-          part.geometry.computeBoundingBox();
-          part.geometry.computeBoundingSphere();
-        }
-
-        const tpl = {
-          propId,
-          parts: rawParts,
-          size,
-          normSpan,
-        };
-        multiPartPropCache.set(propId, tpl);
-        resolve(tpl);
-      },
-      undefined,
-      (err) => {
-        console.warn(`[PBR] Failed loading multi-part prop ${propId}:`, err);
-        resolve(null);
+      if (rawParts.length === 0 || totalBox.isEmpty()) {
+        return null;
       }
-    );
-  }).finally(() => {
-    multiPartPropPromises.delete(propId);
-  });
+
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      totalBox.getSize(size);
+      totalBox.getCenter(center);
+      const normSpan = Math.max(0.001, size.y, size.x, size.z);
+
+      for (const part of rawParts) {
+        part.geometry.translate(-center.x, -totalBox.min.y, -center.z);
+        part.geometry.scale(1 / normSpan, 1 / normSpan, 1 / normSpan);
+        part.geometry.computeBoundingBox();
+        part.geometry.computeBoundingSphere();
+      }
+
+      const tpl = {
+        propId,
+        parts: rawParts,
+        size,
+        normSpan,
+      };
+      multiPartPropCache.set(propId, tpl);
+      return tpl;
+    })
+    .catch((err) => {
+      console.warn(`[PBR] Failed loading multi-part prop ${propId}:`, err);
+      return null;
+    })
+    .finally(() => {
+      multiPartPropPromises.delete(propId);
+    });
 
   multiPartPropPromises.set(propId, promise);
   return promise;
@@ -403,34 +438,29 @@ export function loadEnvironmentSceneGlb(sceneId) {
     return Promise.resolve(null);
   }
 
-  const loader = getSharedGltfLoader();
-  const promise = new Promise((resolve) => {
-    loader.load(
-      url,
-      (gltf) => {
-        gltf.scene.updateMatrixWorld(true);
-        gltf.scene.traverse((obj) => {
-          if (obj.isMesh) {
-            const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-            obj.material = upgradeEnvMaterial(rawMat);
-            const nLow = (obj.name || '').toLowerCase();
-            const isGround = nLow.includes('ground') || nLow.includes('terrain') || nLow.includes('road') || nLow.includes('mountain');
-            obj.castShadow = !isGround;
-            obj.receiveShadow = true;
-          }
-        });
-        sceneGlbCache.set(sceneId, gltf.scene);
-        resolve(gltf.scene);
-      },
-      undefined,
-      (err) => {
-        console.warn(`[PBR] Failed loading environment scene ${sceneId}:`, err);
-        resolve(null);
-      }
-    );
-  }).finally(() => {
-    sceneGlbPromises.delete(sceneId);
-  });
+  const promise = loadGltfWithRetry(url)
+    .then((gltf) => {
+      gltf.scene.updateMatrixWorld(true);
+      gltf.scene.traverse((obj) => {
+        if (obj.isMesh) {
+          const rawMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+          obj.material = upgradeEnvMaterial(rawMat);
+          const nLow = (obj.name || '').toLowerCase();
+          const isGround = nLow.includes('ground') || nLow.includes('terrain') || nLow.includes('road') || nLow.includes('mountain');
+          obj.castShadow = !isGround;
+          obj.receiveShadow = true;
+        }
+      });
+      sceneGlbCache.set(sceneId, gltf.scene);
+      return gltf.scene;
+    })
+    .catch((err) => {
+      console.warn(`[PBR] Failed loading environment scene ${sceneId}:`, err);
+      return null;
+    })
+    .finally(() => {
+      sceneGlbPromises.delete(sceneId);
+    });
 
   sceneGlbPromises.set(sceneId, promise);
   return promise;

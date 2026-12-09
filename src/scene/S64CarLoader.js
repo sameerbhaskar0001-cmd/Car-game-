@@ -592,10 +592,47 @@ function upgradeSpoilerMaterials(fbxObj, spoilerId, kitId, customPaintHex = null
  */
 export async function loadS64ModularCar() {
   const loader = new FBXLoader();
-  const loadFbx = (url) =>
-    new Promise((resolve, reject) => {
-      loader.load(url, resolve, undefined, reject);
-    });
+  const loadFbx = async (url) => {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await new Promise((resolve, reject) => {
+          loader.load(url, resolve, undefined, reject);
+        });
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
+      }
+    }
+    throw lastErr;
+  };
+
+  const fbxUrls = [
+    BODY_FILES.kit1,
+    BODY_FILES.kit2,
+    BODY_FILES.kit3,
+    RIM_FILES.rim0.L,
+    RIM_FILES.rim0.R,
+    RIM_FILES.rim1.L,
+    RIM_FILES.rim1.R,
+    RIM_FILES.rim2.L,
+    RIM_FILES.rim2.R,
+    RIM_FILES.rim3.L,
+    RIM_FILES.rim3.R,
+    SPOILER_FILES.spoiler1,
+    SPOILER_FILES.spoiler2,
+  ];
+  const results = new Array(fbxUrls.length);
+  let nextIdx = 0;
+  const workers = Array.from({ length: 3 }, async () => {
+    while (nextIdx < fbxUrls.length) {
+      const idx = nextIdx++;
+      results[idx] = await loadFbx(fbxUrls[idx]);
+    }
+  });
+  await Promise.all(workers);
 
   const [
     body1,
@@ -611,21 +648,7 @@ export async function loadS64ModularCar() {
     rim3R,
     spoiler1,
     spoiler2,
-  ] = await Promise.all([
-    loadFbx(BODY_FILES.kit1),
-    loadFbx(BODY_FILES.kit2),
-    loadFbx(BODY_FILES.kit3),
-    loadFbx(RIM_FILES.rim0.L),
-    loadFbx(RIM_FILES.rim0.R),
-    loadFbx(RIM_FILES.rim1.L),
-    loadFbx(RIM_FILES.rim1.R),
-    loadFbx(RIM_FILES.rim2.L),
-    loadFbx(RIM_FILES.rim2.R),
-    loadFbx(RIM_FILES.rim3.L),
-    loadFbx(RIM_FILES.rim3.R),
-    loadFbx(SPOILER_FILES.spoiler1),
-    loadFbx(SPOILER_FILES.spoiler2),
-  ]);
+  ] = results;
 
   // Root group in kart chassis coordinates (+Z forward, +Y up, -X right)
   const carAssemblyRoot = new THREE.Group();

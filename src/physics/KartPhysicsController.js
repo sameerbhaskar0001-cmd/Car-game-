@@ -1475,57 +1475,81 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
       const highSpeedFactor = THREE.MathUtils.smoothstep(speedRatio, 0.40, 1.05);
       const sensResponseScale = THREE.MathUtils.lerp(0.75, 1.35, (steeringSensitivity - 0.5));
-      // Crisp, planted steering rack — stays sharp and responsive at high speed and during Nitro!
+      // Progressive Touch Left/Right Buttons: gentle micro-adjustments on quick taps, full authority as hold progresses
+      let progressiveSteerTarget = turnRight;
+      if (analogSteer === null && Math.abs(turnRight) > 0.02) {
+        const prevDir = state.touchSteerRampDir || 0;
+        const currDir = Math.sign(turnRight);
+        if (currDir === prevDir) {
+          state.touchSteerRampTime = Math.min(0.36, (state.touchSteerRampTime || 0.0) + clampedDt);
+        } else {
+          state.touchSteerRampDir = currDir;
+          state.touchSteerRampTime = clampedDt;
+        }
+        const holdRamp = THREE.MathUtils.smoothstep(state.touchSteerRampTime, 0.0, 0.24);
+        progressiveSteerTarget = turnRight * THREE.MathUtils.lerp(0.38, 1.0, holdRamp);
+      } else {
+        state.touchSteerRampTime = 0.0;
+        state.touchSteerRampDir = 0;
+      }
+
+      // Crisp, planted steering rack — stays sharp and responsive at high speed!
       const steerInputRate =
         analogSteer !== null
           ? 24.0
           : Math.abs(turnRight) > 0.02
-            ? THREE.MathUtils.lerp(11.5, isOnStraightaway ? 8.8 : 10.2, highSpeedFactor) * sensResponseScale
-            : 14.5;
+            ? THREE.MathUtils.lerp(13.2, isOnStraightaway ? 9.8 : 11.2, highSpeedFactor) * sensResponseScale
+            : 16.5;
 
       state.steerSmooth = THREE.MathUtils.lerp(
         state.steerSmooth,
-        turnRight,
+        progressiveSteerTarget,
         1.0 - Math.exp(-steerInputRate * clampedDt)
       );
-      if (Math.abs(turnRight) < 0.01 && Math.abs(state.steerSmooth) < 0.006) {
+      if (Math.abs(turnRight) < 0.01 && Math.abs(state.steerSmooth) < 0.005) {
         state.steerSmooth = 0.0;
       }
 
       const steerSpeedFactor = THREE.MathUtils.clamp(Math.abs(state.speed) / 0.042, 0.30, 1.0);
-      // Tilt Steering already scales its quadratic curve by steeringSensitivity in motionSensor.ts
+      // Tilt Steering already scales its progressive curve by steeringSensitivity in motionSensor.ts
       const sensitivityFactor = analogSteer !== null ? 1.0 : steeringSensitivity;
       const handlingBoost = (state.handlingMultiplier || 1.0) * sensitivityFactor;
 
       const dsForward = state.speed * Math.cos(prevYaw) * clampedDt;
       const roadTurnRad = (frame.geomCurvature || 0.0) * dsForward;
 
-      const maxYawLimit = state.isDrifting ? 0.64 : 0.54;
+      const maxYawLimit = state.isDrifting ? 0.64 : isOnStraightaway ? 0.32 : 0.48;
       // High-bite corner turn-in & drift carving authority even under high speed or Nitro!
       const nitroGripAssist = state.boostActive > 0 ? 1.12 : 1.0;
       const baseSteerTurnRate =
-        (state.isDrifting ? 3.45 : 2.68) * steerSpeedFactor * handlingBoost * nitroGripAssist;
+        (state.isDrifting ? 3.45 : 2.52) * steerSpeedFactor * handlingBoost * nitroGripAssist;
       const isAirborneOrOnRamp = Boolean(state.isAirborne || state.onRampSurface);
       const steerTurnRad = isAirborneOrOnRamp
         ? 0.0
         : -state.steerSmooth * baseSteerTurnRate * clampedDt;
 
-      // Subtle front-wheel caster self-alignment ONLY on straightaways when angle is small (< 7.5°)
-      // Never auto-steers around curves or away from intentional wall-bound angles!
+      // Grounded highway lane-change caster self-alignment:
+      // When the player finishes a lane weave and releases steering (or centers phone tilt),
+      // smoothly align headingYaw parallel to the road lane so the car tracks straight down the lane!
       let casterCorrection = 0.0;
       if (
         !isAirborneOrOnRamp &&
-        Math.abs(turnRight) < 0.02 &&
+        Math.abs(turnRight) < 0.03 &&
         !state.isDrifting &&
-        Math.abs(frame.geomCurvature || 0.0) < 0.45 &&
-        Math.abs(prevYaw) < 0.13 &&
-        state.speed > 0.03
+        Math.abs(prevYaw) < 0.44 &&
+        state.speed > 0.025
       ) {
-        casterCorrection = -prevYaw * (1.0 - Math.exp(-2.2 * clampedDt));
+        const curveAtten = THREE.MathUtils.clamp(
+          1.0 - Math.abs(frame.geomCurvature || 0.0) * 0.85,
+          0.32,
+          1.0
+        );
+        const casterRate = (7.2 + speedRatio * 3.6) * curveAtten;
+        casterCorrection = -prevYaw * (1.0 - Math.exp(-casterRate * clampedDt));
       }
 
       // Track 8 (22° High-Speed Banked Bowl Curve): inward centripetal banking grip compensation
-      // so the player can carry 100% full Blue Nitro speed around the 22° banked bowl without washing out!
+      // so the player can carry 100% full speed around the 22° banked bowl without washing out!
       let bankCentripetalAssist = 0.0;
       if (!isAirborneOrOnRamp && Math.abs(frame.bankDeg || 0.0) >= 10.0) {
         const bankRad = THREE.MathUtils.degToRad(frame.bankDeg || 0.0);
@@ -2770,28 +2794,40 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
     const speedNorm = THREE.MathUtils.clamp(Math.abs(state.speed) / Math.max(0.08, manualMaxSpeed), 0.0, 1.35);
     const boostSquatBonus =
-      (state.shockwaveTimer || 0) > 0 ? -0.026 : (state.boostActive || 0) > 0 ? -0.019 : 0.0;
-    const brakeDiveBonus = state.isBraking && state.speed > 0.015 ? 0.032 : 0.0;
+      (state.shockwaveTimer || 0) > 0 ? -0.026 : (state.boostActive || 0) > 0 ? -0.020 : 0.0;
+    const brakeDiveBonus =
+      state.isBraking && state.speed > 0.015
+        ? 0.036
+        : state.isDrifting && state.speed > 0.025
+          ? 0.019
+          : 0.0;
+    const exitSurgeSquat = (state.cornerExitSurgeTimer || 0) > 0 ? -0.014 : 0.0;
     const throttleSquatTarget =
       !state.countdownLocked && throttle > 0 && state.speed > 0.004
-        ? -0.012 * Math.min(1.25, 0.42 + Math.max(0.0, state.longitudinalAccel) * 1.9)
+        ? -0.020 * THREE.MathUtils.clamp(Math.max(0.0, state.longitudinalAccel) * 5.2 + 0.12, 0.0, 1.45)
         : 0.0;
     const slopeBumpPitch = THREE.MathUtils.clamp(-deltaSlopeRate * 0.008, -0.015, 0.015);
 
-    // Weighty GT sports-suspension longitudinal pitch (rear squat on SHOCK/accel, front dive on braking)
+    // Weighty GT sports-suspension longitudinal pitch (rear squat on hard acceleration, front nose-dive on braking/drifting)
     const targetSuspPitch = THREE.MathUtils.clamp(
-      throttleSquatTarget + boostSquatBonus + brakeDiveBonus + slopeBumpPitch,
-      -0.044,
-      0.046
+      throttleSquatTarget + exitSurgeSquat + boostSquatBonus + brakeDiveBonus + slopeBumpPitch,
+      -0.046,
+      0.048
     );
 
-    // Expressive GT lateral body roll (~3.6°–3.9° / 0.064–0.068 rad max — weighty & synchronized with camera bank!)
+    // Grounded lateral body roll (~4.5° / 0.0785 rad max — heavy, tactile, and grounded with damped spring recovery!)
+    const laneWeaveLatNorm = THREE.MathUtils.clamp(
+      (state.lateralVel || 0.0) / Math.max(0.04, manualMaxSpeed * 0.055),
+      -1.15,
+      1.15
+    );
     const corneringLatG =
-      (state.steerSmooth || 0.0) * (0.35 + 0.65 * speedNorm) * 0.048 +
-      (state.driftAngle || 0.0) * 0.052 -
-      THREE.MathUtils.clamp(frame.signedCurvature * speedNorm * 0.018, -0.020, 0.020);
+      (state.steerSmooth || 0.0) * (0.42 + 0.58 * speedNorm) * 0.068 +
+      laneWeaveLatNorm * 0.022 +
+      (state.driftAngle || 0.0) * 0.058 -
+      THREE.MathUtils.clamp(frame.signedCurvature * speedNorm * 0.022, -0.026, 0.026);
     state.lateralG = corneringLatG;
-    const targetSuspRoll = THREE.MathUtils.clamp(corneringLatG, -0.068, 0.068);
+    const targetSuspRoll = THREE.MathUtils.clamp(corneringLatG, -0.0785, 0.0785);
 
     // Vertical suspension heave (responds strictly to real elevation crests/dips and curb shoulder rumble)
     const gradeCompressionY = THREE.MathUtils.clamp(-deltaSlopeRate * 0.00012, -0.00024, 0.00024);
@@ -2800,10 +2836,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     // Frame-rate independent sub-stepped spring-damper integration (identical feel at 60–120 FPS)
     const springSubSteps = Math.max(1, Math.ceil(clampedDt / 0.008));
     const subDt = clampedDt / springSubSteps;
-    const pitchK = 195.0;
-    const pitchD = 27.5;
-    const rollK = 185.0;
-    const rollD = 26.5;
+    const pitchK = 185.0;
+    const pitchD = 25.0;
+    const rollK = 158.0;
+    const rollD = 21.5;
     const heaveK = 260.0;
     const heaveD = 32.0;
 
@@ -2817,11 +2853,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     for (let step = 0; step < springSubSteps; step++) {
       const pitchForce = (targetSuspPitch - sPitch) * pitchK - sPitchVel * pitchD;
       sPitchVel += pitchForce * subDt;
-      sPitch = THREE.MathUtils.clamp(sPitch + sPitchVel * subDt, -0.048, 0.050);
+      sPitch = THREE.MathUtils.clamp(sPitch + sPitchVel * subDt, -0.050, 0.052);
 
       const rollForce = (targetSuspRoll - sRoll) * rollK - sRollVel * rollD;
       sRollVel += rollForce * subDt;
-      sRoll = THREE.MathUtils.clamp(sRoll + sRollVel * subDt, -0.072, 0.072);
+      sRoll = THREE.MathUtils.clamp(sRoll + sRollVel * subDt, -0.0785, 0.0785);
 
       const heaveForce = (targetSuspHeave - sHeave) * heaveK - sHeaveVel * heaveD;
       sHeaveVel += heaveForce * subDt;

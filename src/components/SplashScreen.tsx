@@ -41,6 +41,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   const [fadingOut, setFadingOut] = useState(false);
   const completedRef = useRef(false);
   const audioFiredRef = useRef(false);
+  const progressRef = useRef(0);
+  const engineReadyRef = useRef<boolean>(engineReady);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   const triggerBassImpact = () => {
     if (audioFiredRef.current) return;
@@ -75,22 +79,24 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     }
   };
 
-  const finishSplash = () => {
+  const finishSplash = (force = false) => {
     if (completedRef.current) return;
     const is3DReady =
-      engineReady ||
+      force ||
+      engineReadyRef.current ||
       Boolean(
         (window as unknown as { __theRaceFirstFrameRendered?: boolean })
           .__theRaceFirstFrameRendered
       );
-    if (!is3DReady && progress < 85) return;
+    if (!is3DReady && progressRef.current < 50) return;
     completedRef.current = true;
     triggerBassImpact();
+    progressRef.current = 100;
     setProgress(100);
     setFadingOut(true);
     window.setTimeout(() => {
-      onComplete();
-    }, 260);
+      onCompleteRef.current();
+    }, 240);
   };
 
   useEffect(() => {
@@ -99,36 +105,43 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     }, 180);
 
     const onFirstFrame = () => {
+      engineReadyRef.current = true;
       setEngineReady(true);
     };
     window.addEventListener('the-race-first-frame-ready', onFirstFrame);
 
     const start = performance.now();
-    const fillDuration = 2200;
-    const autoEnterDelayAfter100 = 1100;
-    const hardTimeout = 9000;
+    const fillDuration = 2100;
+    const autoEnterDelayAfter100 = 550;
+    const hardTimeout = 2800;
 
     const interval = setInterval(() => {
       const elapsed = performance.now() - start;
       const is3DReady =
+        engineReadyRef.current ||
         Boolean(
           (window as unknown as { __theRaceFirstFrameRendered?: boolean })
             .__theRaceFirstFrameRendered
-        ) || elapsed >= hardTimeout;
+        ) ||
+        elapsed >= hardTimeout;
 
-      if (is3DReady) {
+      if (is3DReady && !engineReadyRef.current) {
+        engineReadyRef.current = true;
         setEngineReady(true);
       }
 
-      if (is3DReady && elapsed >= fillDuration) {
+      if (elapsed >= fillDuration && is3DReady) {
+        progressRef.current = 100;
         setProgress(100);
-        if (elapsed >= fillDuration + autoEnterDelayAfter100) {
+        if (elapsed >= fillDuration + autoEnterDelayAfter100 || elapsed >= hardTimeout + 350) {
           clearInterval(interval);
-          finishSplash();
+          finishSplash(true);
         }
       } else {
         const rawPct = Math.min(100, Math.round((elapsed / fillDuration) * 100));
-        setProgress(is3DReady ? rawPct : Math.min(94, rawPct));
+        const nextPct = is3DReady ? rawPct : Math.min(96, rawPct);
+        progressRef.current = nextPct;
+        setProgress(nextPct);
       }
     }, 32);
 
@@ -144,12 +157,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
 
   return (
     <div
-      onClick={finishSplash}
-      onTouchStart={finishSplash}
+      onClick={() => finishSplash(progressRef.current >= 50)}
+      onTouchStart={() => finishSplash(progressRef.current >= 50)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') finishSplash();
+        if (e.key === 'Enter' || e.key === ' ') finishSplash(true);
       }}
       aria-label="Chase Master Splash Screen - Tap to Ignite"
       className={`fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden select-none cursor-pointer font-['Plus_Jakarta_Sans'] transition-opacity duration-250 bg-[#04070f] ${
