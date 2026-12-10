@@ -103,105 +103,7 @@ function createCoastalTerraceTextures() {
 }
 
 /**
- * Generates warm golden-afternoon painterly cumulus clouds
- * (warm ivory-gold sunlit billows with soft amber-slate shaded bases, zero stark white blowout).
- */
-function createPainterlyCloudsTexture() {
-  const w = 2048;
-  const h = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-
-  if (ctx) {
-    ctx.clearRect(0, 0, w, h);
-
-    const drawSoftPuff = (cx, cy, rx, ry, topAlpha, shadeRatio) => {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(1.0, ry / rx);
-      const grad = ctx.createRadialGradient(0, -rx * 0.16, rx * 0.08, 0, 0, rx);
-      const rMid = Math.round(252 - shadeRatio * 48);
-      const gMid = Math.round(234 - shadeRatio * 46);
-      const bMid = Math.round(205 - shadeRatio * 44);
-      grad.addColorStop(0.0, `rgba(255, 244, 224, ${topAlpha})`);
-      grad.addColorStop(0.45, `rgba(${rMid}, ${gMid}, ${bMid}, ${topAlpha * 0.80})`);
-      grad.addColorStop(0.78, `rgba(218, 198, 182, ${topAlpha * 0.30})`);
-      grad.addColorStop(1.0, 'rgba(218, 198, 182, 0.0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-
-    const cloudBanks = [
-      { xFrac: 0.14, yFrac: 0.54, span: 185, height: 74, puffs: 16, density: 0.72 },
-      { xFrac: 0.25, yFrac: 0.49, span: 215, height: 86, puffs: 20, density: 0.76 },
-      { xFrac: 0.38, yFrac: 0.58, span: 160, height: 64, puffs: 14, density: 0.64 },
-      { xFrac: 0.50, yFrac: 0.50, span: 225, height: 90, puffs: 20, density: 0.74 },
-      { xFrac: 0.63, yFrac: 0.56, span: 170, height: 70, puffs: 16, density: 0.68 },
-      { xFrac: 0.76, yFrac: 0.48, span: 215, height: 86, puffs: 18, density: 0.76 },
-      { xFrac: 0.89, yFrac: 0.55, span: 180, height: 72, puffs: 15, density: 0.70 },
-      { xFrac: 0.02, yFrac: 0.53, span: 170, height: 68, puffs: 14, density: 0.68 },
-    ];
-
-    let seed = 4242;
-    const rand = () => {
-      seed = (seed * 48271) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-
-    for (const bank of cloudBanks) {
-      const baseX = bank.xFrac * w;
-      const baseY = bank.yFrac * h;
-
-      for (let i = 0; i < Math.floor(bank.puffs * 0.55); i++) {
-        const t = (i / Math.max(1, bank.puffs * 0.55 - 1)) * 2 - 1;
-        const px = baseX + t * bank.span * 0.52 + (rand() - 0.5) * 26;
-        const py = baseY + 14 + (rand() - 0.3) * 18;
-        const rx = 44 + (1 - Math.abs(t) * 0.5) * 40 + rand() * 16;
-        const ry = rx * (0.42 + rand() * 0.16);
-        for (const wrapOff of [0, -w, w]) {
-          drawSoftPuff(px + wrapOff, py, rx, ry, bank.density * 0.46, 0.88);
-        }
-      }
-
-      for (let i = 0; i < bank.puffs; i++) {
-        const t = (i / (bank.puffs - 1)) * 2 - 1;
-        const arch = Math.cos(t * Math.PI * 0.46);
-        const px = baseX + t * bank.span * 0.54 + (rand() - 0.5) * 22;
-        const py = baseY - arch * bank.height * (0.28 + rand() * 0.42) + (rand() - 0.5) * 16;
-        const rx = (32 + arch * 42 + rand() * 18) * 0.94;
-        const ry = rx * (0.58 + rand() * 0.24);
-        const topAlpha = bank.density * (0.48 + arch * 0.34);
-        for (const wrapOff of [0, -w, w]) {
-          drawSoftPuff(px + wrapOff, py, rx, ry, Math.min(0.80, topAlpha), 0.18 + rand() * 0.25);
-        }
-      }
-    }
-
-    for (let i = 0; i < 14; i++) {
-      const wx = rand() * w;
-      const wy = 95 + rand() * 120;
-      const rx = 68 + rand() * 84;
-      const ry = 10 + rand() * 13;
-      for (const wrapOff of [0, -w, w]) {
-        drawSoftPuff(wx + wrapOff, wy, rx, ry, 0.18 + rand() * 0.12, 0.10);
-      }
-    }
-  }
-
-  const cloudTex = new THREE.CanvasTexture(canvas);
-  cloudTex.colorSpace = THREE.SRGBColorSpace;
-  cloudTex.wrapS = THREE.RepeatWrapping;
-  cloudTex.anisotropy = 4;
-  return cloudTex;
-}
-
-/**
- * Generates a soft warm-amber radial glow sprite for the 20 slow-drifting golden sun-motes.
+ * Generates a soft warm-amber radial glow sprite for the 20 slow-drifting sun-motes.
  */
 function createAmberSunMoteTexture() {
   const s = 64;
@@ -478,18 +380,18 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   rootGroup.add(terraceDropWall);
 
   // ---------------------------------------------------------------------------
-  // 3. DEEP TURQUOISE-BLUE OCEAN WITH DISTANT WARM-AMBER HORIZON HAZE
+  // 3. VIBRANT TURQUOISE-BLUE OCEAN UNDER BRIGHT POSITIVE DAYTIME SUNLIGHT
   // ---------------------------------------------------------------------------
   const oceanShaderMat = new THREE.ShaderMaterial({
     side: THREE.FrontSide,
     fog: false,
     uniforms: {
       uTime: { value: 0.0 },
-      uNearSeaColor: { value: new THREE.Color('#0E7F91') },
-      uMidSeaColor: { value: new THREE.Color('#0B5E7D') },
-      uFarSeaColor: { value: new THREE.Color('#0A456B') },
-      uHorizonHazeColor: { value: new THREE.Color('#E8BA7D') },
-      uSunSparkleColor: { value: new THREE.Color('#FFD992') },
+      uNearSeaColor: { value: new THREE.Color('#0A8EA6') },
+      uMidSeaColor: { value: new THREE.Color('#0A6F94') },
+      uFarSeaColor: { value: new THREE.Color('#0C5482') },
+      uHorizonHazeColor: { value: new THREE.Color('#CFE8FA') },
+      uSunSparkleColor: { value: new THREE.Color('#FFF8E2') },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldLocal;
@@ -515,16 +417,16 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
         vec3 seaCol = mix(uNearSeaColor, uMidSeaColor, tMid);
         seaCol = mix(seaCol, uFarSeaColor, tFar);
 
-        // Subtle warm golden-afternoon sun shimmer across deep turquoise swells
-        float rippleA = sin(vWorldLocal.x * 380.0 + uTime * 1.0 + sin(vWorldLocal.y * 220.0) * 1.4);
-        float rippleB = sin(vWorldLocal.y * 540.0 - uTime * 0.78 + vWorldLocal.x * 160.0);
-        float spec = smoothstep(0.62, 0.98, rippleA * 0.5 + rippleB * 0.5);
+        // Crisp bright daytime sun sparkles across deep turquoise swells
+        float rippleA = sin(vWorldLocal.x * 380.0 + uTime * 1.05 + sin(vWorldLocal.y * 220.0) * 1.4);
+        float rippleB = sin(vWorldLocal.y * 540.0 - uTime * 0.82 + vWorldLocal.x * 160.0);
+        float spec = smoothstep(0.64, 0.98, rippleA * 0.5 + rippleB * 0.5);
         float sunCorridor = smoothstep(-0.04, 0.14, vWorldLocal.x) * smoothstep(0.24, 0.04, vWorldLocal.x);
-        seaCol = mix(seaCol, uSunSparkleColor, spec * (0.06 + 0.18 * sunCorridor) * (1.0 - tFar * 0.55));
+        seaCol = mix(seaCol, uSunSparkleColor, spec * (0.05 + 0.16 * sunCorridor) * (1.0 - tFar * 0.55));
 
-        // Crisp distant warm-amber horizon haze blending cleanly into the golden-hour sky
+        // Clean airy coastal daylight horizon haze
         float horizonKiss = smoothstep(0.240, 0.305, dist);
-        seaCol = mix(seaCol, uHorizonHazeColor, horizonKiss * 0.56);
+        seaCol = mix(seaCol, uHorizonHazeColor, horizonKiss * 0.58);
 
         gl_FragColor = vec4(seaCol, 1.0);
       }
@@ -540,19 +442,23 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   rootGroup.add(oceanMesh);
 
   // ---------------------------------------------------------------------------
-  // 4. CRISP AZURE-BLUE UPPER SKY -> WARM GOLDEN-AMBER AFTERNOON HORIZON
+  // 4. BRIGHT POSITIVE DAYTIME AZURE SKY + REALISTIC 3D PERSPECTIVE FBM CLOUDS
   // ---------------------------------------------------------------------------
   const skyDomeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      uZenithColor: { value: new THREE.Color('#1D68CF') },
-      uMidSkyColor: { value: new THREE.Color('#579FE6') },
-      uWarmBandColor: { value: new THREE.Color('#E8BD85') },
-      uHorizonColor: { value: new THREE.Color('#F2BA72') },
-      uSunColor: { value: new THREE.Color('#FFE2A8') },
-      uSunDir: { value: new THREE.Vector3(0.45, 0.24, -0.86).normalize() },
+      uTime: { value: 0.0 },
+      uZenithColor: { value: new THREE.Color('#1B73E8') },
+      uMidSkyColor: { value: new THREE.Color('#5CB2FA') },
+      uLowerSkyColor: { value: new THREE.Color('#A6D8FD') },
+      uHorizonColor: { value: new THREE.Color('#D7EEFD') },
+      uSunColor: { value: new THREE.Color('#FFFBE8') },
+      uSunDir: { value: new THREE.Vector3(0.42, 0.54, -0.73).normalize() },
+      uCloudLitColor: { value: new THREE.Color('#FFFFFF') },
+      uCloudSilverColor: { value: new THREE.Color('#FFF9EC') },
+      uCloudShadowColor: { value: new THREE.Color('#AFC5DE') },
     },
     vertexShader: /* glsl */ `
       varying vec3 vLocalDir;
@@ -562,74 +468,107 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform float uTime;
       uniform vec3 uZenithColor;
       uniform vec3 uMidSkyColor;
-      uniform vec3 uWarmBandColor;
+      uniform vec3 uLowerSkyColor;
       uniform vec3 uHorizonColor;
       uniform vec3 uSunColor;
       uniform vec3 uSunDir;
+      uniform vec3 uCloudLitColor;
+      uniform vec3 uCloudSilverColor;
+      uniform vec3 uCloudShadowColor;
       varying vec3 vLocalDir;
 
-      void main() {
-        float h = clamp(vLocalDir.y, 0.0, 1.0);
-        // Warm golden-amber horizon -> soft sunset-gold transition -> clear azure afternoon sky
-        vec3 col = mix(uHorizonColor, uWarmBandColor, smoothstep(0.0, 0.035, h));
-        col = mix(col, uMidSkyColor, smoothstep(0.025, 0.095, h));
-        col = mix(col, uZenithColor, smoothstep(0.085, 0.25, h));
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
 
-        // Soft warm afternoon sun glow (capped well below 1.0 to avoid white glare blowout)
-        float sunDot = max(0.0, dot(normalize(vLocalDir), uSunDir));
-        float sunGlow = pow(sunDot, 9.0) * 0.22 + pow(sunDot, 36.0) * 0.14;
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbmCloud(vec2 p) {
+        float v = 0.0;
+        float a = 0.52;
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 5; i++) {
+          v += a * noise2(p);
+          p = rot * p * 2.07 + vec2(13.7, 7.3);
+          a *= 0.50;
+        }
+        return v;
+      }
+
+      void main() {
+        vec3 dir = normalize(vLocalDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+
+        // Fresh, uplifting clear daytime azure gradient (zero dark sunset wash)
+        vec3 col = mix(uHorizonColor, uLowerSkyColor, smoothstep(0.0, 0.055, h));
+        col = mix(col, uMidSkyColor, smoothstep(0.045, 0.16, h));
+        col = mix(col, uZenithColor, smoothstep(0.14, 0.48, h));
+
+        // Soft cheerful midday solar halo
+        float sunDot = max(0.0, dot(dir, uSunDir));
+        float sunGlow = pow(sunDot, 12.0) * 0.16 + pow(sunDot, 64.0) * 0.22;
         col = mix(col, uSunColor, clamp(sunGlow, 0.0, 0.34));
+
+        // Realistic 3D-perspective cumulus + wispy cirrus cloud layer
+        if (dir.y > 0.008) {
+          // Project sky ray onto curved atmospheric cloud ceiling so clouds recede realistically in depth
+          float denom = dir.y + 0.14;
+          vec2 cloudUv = (dir.xz / denom) * 1.15;
+          vec2 windDrift = vec2(uTime * 0.011, uTime * 0.0045);
+
+          // Main cumulus billowing shapes + fine wispy edges
+          float baseShape = fbmCloud(cloudUv * 1.05 + windDrift);
+          float detailWarp = fbmCloud(cloudUv * 2.35 - windDrift * 0.65);
+          float rawDensity = baseShape * 0.74 + detailWarp * 0.26;
+          float cumulusMask = smoothstep(0.49, 0.76, rawDensity);
+
+          // Self-shadow sample shifted toward sun direction for sculpted 3D cloud tops & shaded bases
+          vec2 sunStep = normalize(uSunDir.xz + vec2(0.001)) * 0.085;
+          float shadowSample = fbmCloud((cloudUv + sunStep) * 1.05 + windDrift) * 0.74
+                             + fbmCloud((cloudUv + sunStep) * 2.35 - windDrift * 0.65) * 0.26;
+          float litFactor = clamp(0.54 + (rawDensity - shadowSample) * 3.1 + smoothstep(0.03, 0.18, h) * 0.24, 0.0, 1.0);
+
+          vec3 cloudCol = mix(uCloudShadowColor, uCloudLitColor, litFactor);
+          // Warm-white silver lining on cloud rims near sun
+          float silverRim = (1.0 - smoothstep(0.62, 0.88, rawDensity)) * pow(sunDot, 5.0);
+          cloudCol = mix(cloudCol, uCloudSilverColor, clamp(silverRim * 0.85, 0.0, 0.75));
+
+          // Soft atmospheric distance fade near horizon so clouds dissolve cleanly without hard edges
+          float horizonFade = smoothstep(0.012, 0.085, dir.y);
+          float zenithThin = 1.0 - smoothstep(0.45, 0.85, dir.y) * 0.22;
+
+          // Subtle high-altitude wispy cirrus streaks
+          vec2 cirrusUv = (dir.xz / (dir.y + 0.25)) * vec2(0.85, 2.6) + windDrift * 1.4;
+          float cirrus = smoothstep(0.58, 0.82, fbmCloud(cirrusUv)) * smoothstep(0.08, 0.26, dir.y) * 0.26;
+
+          float finalCloudAlpha = clamp(max(cumulusMask * zenithThin, cirrus) * horizonFade * 0.92, 0.0, 0.92);
+          // Distant clouds pick up faint horizon mist for atmospheric depth
+          vec3 mistedCloudCol = mix(uHorizonColor, cloudCol, smoothstep(0.01, 0.11, dir.y) * 0.82 + 0.18);
+          col = mix(col, mistedCloudCol, finalCloudAlpha);
+        }
 
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
 
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(0.32, 36, 20), skyDomeMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(0.32, 48, 28), skyDomeMat);
   skyDome.position.set(0.0, 0.0, 0.0);
   rootGroup.add(skyDome);
-
-  // ---------------------------------------------------------------------------
-  // 5. SOFT WARM GOLDEN-AFTERNOON CUMULUS CLOUDS (Zero white glare)
-  // ---------------------------------------------------------------------------
-  const cloudTex = createPainterlyCloudsTexture();
-  const cloudsGroup = new THREE.Group();
-  rootGroup.add(cloudsGroup);
-
-  const cloudLayer1Mat = new THREE.MeshBasicMaterial({
-    map: cloudTex,
-    transparent: true,
-    opacity: 0.78,
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-  });
-  const cloudLayer1 = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.245, 0.245, 0.046, 64, 1, true),
-    cloudLayer1Mat
-  );
-  cloudLayer1.position.set(0.0, 0.031, 0.0);
-  cloudLayer1.renderOrder = -1;
-  cloudsGroup.add(cloudLayer1);
-
-  const cloudLayer2Mat = new THREE.MeshBasicMaterial({
-    map: cloudTex,
-    transparent: true,
-    opacity: 0.34,
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-  });
-  const cloudLayer2 = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.228, 0.228, 0.042, 64, 1, true),
-    cloudLayer2Mat
-  );
-  cloudLayer2.position.set(0.0, 0.0335, 0.0);
-  cloudLayer2.rotation.y = 1.95;
-  cloudLayer2.renderOrder = -1;
-  cloudsGroup.add(cloudLayer2);
 
   // ---------------------------------------------------------------------------
   // 6. DEEP TROPICAL EMERALD GREEN PALM TREES (#1E4D2B) WITH WARM BROWN TRUNKS
@@ -741,11 +680,11 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     motePosArr[i * 3 + 1] = y;
     motePosArr[i * 3 + 2] = Math.sin(angle) * radius;
 
-    // Warm golden-amber tint (#FCD34D -> #F59E0B) — never pure white
+    // Crisp cheerful sunlight-gold shimmer (#FFF3C4 -> #FDE68A) — positive daytime glow
     const tint = Math.random();
-    moteColArr[i * 3 + 0] = 0.98;
-    moteColArr[i * 3 + 1] = 0.68 + tint * 0.14;
-    moteColArr[i * 3 + 2] = 0.18 + tint * 0.12;
+    moteColArr[i * 3 + 0] = 0.99;
+    moteColArr[i * 3 + 1] = 0.92 + tint * 0.06;
+    moteColArr[i * 3 + 2] = 0.68 + tint * 0.16;
 
     moteMeta.push({
       baseAngle: angle,
@@ -761,11 +700,11 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   sunMoteGeo.setAttribute('position', new THREE.BufferAttribute(motePosArr, 3));
   sunMoteGeo.setAttribute('color', new THREE.BufferAttribute(moteColArr, 3));
   const sunMoteMat = new THREE.PointsMaterial({
-    size: 0.00084,
+    size: 0.00068,
     map: sunMoteTex,
     vertexColors: true,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.26,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     sizeAttenuation: true,
@@ -777,8 +716,8 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   sunMotePoints.renderOrder = 3;
   rootGroup.add(sunMotePoints);
 
-  // Subtle warm golden afternoon fill light anchored cleanly over the turntable
-  const overheadSoftboxLight = new THREE.PointLight(0xffe0ad, 0.26, 0.16, 1.45);
+  // Clean sunlit coastal daylight fill light anchored cleanly over the turntable
+  const overheadSoftboxLight = new THREE.PointLight(0xfff7e6, 0.28, 0.16, 1.45);
   overheadSoftboxLight.position.set(0.008, 0.032, 0.012);
   rootGroup.add(overheadSoftboxLight);
 
@@ -991,8 +930,7 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     prevElapsedTime = elapsedTime;
 
     oceanShaderMat.uniforms.uTime.value = elapsedTime;
-    cloudLayer1.rotation.y = elapsedTime * 0.0036;
-    cloudLayer2.rotation.y = 1.95 + elapsedTime * 0.0056;
+    skyDomeMat.uniforms.uTime.value = elapsedTime;
 
     // Update 20 slow-drifting warm golden sun-motes
     for (let i = 0; i < SUN_MOTE_COUNT; i++) {

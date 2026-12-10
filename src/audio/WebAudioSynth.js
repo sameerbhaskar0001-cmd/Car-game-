@@ -825,9 +825,10 @@ export function createDeskRacerHybridAudio(options = {}) {
 
     src.connect(gain);
     const dest = bus === 'voice' ? voiceBus : bus === 'ui' ? (uiBus || sfxBus) : sfxBus;
-    if (pan !== 0.0 && typeof ctx.createStereoPanner === 'function') {
+    const safePan = Number.isFinite(pan) ? Math.max(-0.85, Math.min(0.85, pan)) : 0.0;
+    if (safePan !== 0.0 && typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
-      panner.pan.setValueAtTime(Math.max(-0.85, Math.min(0.85, pan)), now);
+      panner.pan.setValueAtTime(safePan, now);
       gain.connect(panner);
       panner.connect(dest);
     } else {
@@ -1406,10 +1407,11 @@ export function createDeskRacerHybridAudio(options = {}) {
    * Plays high-speed Near-Miss overtake flyby whoosh past an AI rival (stereo-panned!).
    */
   function playNearMissWhoosh(panSide = 0.0) {
+    const safeSide = typeof panSide === 'number' && Number.isFinite(panSide) ? panSide : 0.0;
     return playFlybyWhoosh({
       volume: 0.82,
       playbackRate: 1.04 + Math.random() * 0.12,
-      pan: Math.max(-0.65, Math.min(0.65, panSide * 0.55)),
+      pan: Math.max(-0.65, Math.min(0.65, safeSide * 0.55)),
       cooldownMs: 580,
       maxDuration: 1.3,
     });

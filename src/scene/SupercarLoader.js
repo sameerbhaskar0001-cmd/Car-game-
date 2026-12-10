@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getSharedGltfLoader, getMaxPbrAnisotropy } from './PbrAssetManager.js';
 import { createRearLicensePlateMesh } from './CarCosmetics3D.js';
+import {
+  loadExtractedTrafficVehicle,
+  createTrafficVehicleClone,
+} from './TrafficVehiclePackLoader.js';
 
 /**
  * Universal AAA High-Poly Supercar Loader (Draco GLB + Royal Asphalt Material Pipeline).
@@ -231,6 +235,51 @@ export const SUPERCAR_CATALOG = {
     darkUnderbodyMatchers: ['undercarriage', 'bottom'],
     debadgeMaterialMatchers: [],
   },
+  street_hatchback: {
+    id: 'street_hatchback',
+    packVehicleId: 'street_hatchback',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    defaultPaintHex: null,
+    targetLength: 0.0196,
+    garageScaleMultiplier: 1.0,
+    deferPreload: true,
+  },
+  street_sedan: {
+    id: 'street_sedan',
+    packVehicleId: 'street_sedan',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    defaultPaintHex: null,
+    targetLength: 0.0212,
+    garageScaleMultiplier: 1.0,
+    deferPreload: true,
+  },
+  street_suv: {
+    id: 'street_suv',
+    packVehicleId: 'street_suv',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    defaultPaintHex: null,
+    targetLength: 0.0226,
+    garageScaleMultiplier: 1.0,
+    deferPreload: true,
+  },
+  street_wagon: {
+    id: 'street_wagon',
+    packVehicleId: 'street_wagon',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    defaultPaintHex: null,
+    targetLength: 0.0214,
+    garageScaleMultiplier: 1.0,
+    deferPreload: true,
+  },
+  street_box_truck: {
+    id: 'street_box_truck',
+    packVehicleId: 'street_box_truck',
+    modelFile: '/models/traffic/box_truck.glb',
+    defaultPaintHex: null,
+    targetLength: 0.0278,
+    garageScaleMultiplier: 0.90, // Fits cleanly on Garage turntable while remaining imposing
+    deferPreload: true,
+  },
 };
 
 export function isSupercarId(carId) {
@@ -400,6 +449,9 @@ export function loadSupercarGlb(carId) {
   if (!cfg) {
     return Promise.reject(new Error(`Unknown supercar id: ${carId}`));
   }
+  if (cfg.packVehicleId) {
+    return loadExtractedTrafficVehicle(cfg.packVehicleId);
+  }
   if (rawSupercarCache.has(key)) {
     return Promise.resolve(rawSupercarCache.get(key));
   }
@@ -449,6 +501,31 @@ function matchesAny(str, matchers) {
 export async function createSupercarInstance(carId, customPaintHex = null) {
   const key = String(carId || 'v12_goblin').trim().toLowerCase();
   const cfg = SUPERCAR_CATALOG[key] || SUPERCAR_CATALOG.v12_goblin;
+  if (cfg.packVehicleId) {
+    const inst = await createTrafficVehicleClone(cfg.packVehicleId, {
+      paintHex: customPaintHex || cfg.defaultPaintHex,
+      scaleMultiplier: cfg.garageScaleMultiplier ?? 1.0,
+      castShadow: true,
+      receiveShadow: true,
+    });
+    // Attach crisp rear Chase Master license plate matching supercars
+    try {
+      const plateW = Math.max(0.0024, (inst.width || 0.009) * 0.255);
+      const plateH = plateW * 0.3125;
+      const plate = createRearLicensePlateMesh(plateW, plateH);
+      if (plate) {
+        plate.position.set(
+          0,
+          Math.max(0.0014, (inst.height || 0.007) * (cfg.packVehicleId === 'street_box_truck' ? 0.19 : 0.30)),
+          -(inst.length || 0.020) * 0.503
+        );
+        inst.assemblyRoot.add(plate);
+      }
+    } catch {
+      // Optional cosmetic plate
+    }
+    return inst;
+  }
   const gltf = await loadSupercarGlb(key);
 
   const assemblyRoot = new THREE.Group();
@@ -1991,8 +2068,10 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     }
   }
 
-  function setBraking(isBraking) {
-    const targetEmissive = isBraking ? 4.8 : 2.35;
+  function setBraking(isBraking, nightFactor = 0.0) {
+    const nf = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
+    const cruiseEmissive = 2.35 + nf * 1.35;
+    const targetEmissive = isBraking ? 4.8 + nf * 1.6 : cruiseEmissive;
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       rearBrakeMaterials[i].emissiveIntensity = targetEmissive;
     }
@@ -2039,6 +2118,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
 
 export async function preloadSupercars() {
   for (const id of Object.keys(SUPERCAR_CATALOG)) {
+    if (SUPERCAR_CATALOG[id]?.deferPreload) continue;
     try {
       await loadSupercarGlb(id);
     } catch (err) {

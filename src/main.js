@@ -37,6 +37,7 @@ import { createKartPhysicsController } from './physics/KartPhysicsController.js'
 import { createWebAudioSynth } from './audio/WebAudioSynth.js';
 import { createPowerupManager } from './combat/PowerupManager.js';
 import { createTrackObstacleManager } from './combat/TrackObstacleManager.js';
+import { createCivilianTrafficManager } from './combat/CivilianTrafficManager.js';
 import { createRivalRacersController } from './combat/RivalRacersController.js';
 import { createVFXManager } from './scene/VFXManager.js';
 import { createGhostCarManager } from './scene/GhostCarManager.js';
@@ -466,8 +467,12 @@ async function initApp() {
   // -------------------------------------------------------------------------
   const powerupManager = createPowerupManager(splineData, scene);
   const trackObstacleManager = createTrackObstacleManager(splineData, scene);
+  const civilianTrafficManager = createCivilianTrafficManager(splineData, scene);
   if (trackObstacleManager && powerupManager?.getJumpRamps) {
-    trackObstacleManager.rebuildForSpline(splineData, powerupManager.getJumpRamps());
+    trackObstacleManager.rebuildForSpline(splineData, powerupManager.getJumpRamps(), false);
+  }
+  if (civilianTrafficManager && powerupManager?.getJumpRamps) {
+    civilianTrafficManager.rebuildForSpline(splineData, powerupManager.getJumpRamps());
   }
   const rivalsController = createRivalRacersController(splineData, scene);
   let vfxManager = createVFXManager(scene);
@@ -738,8 +743,8 @@ async function initApp() {
   showroomLightTarget.position.set(0.0, 0.0026, 0.0);
   showroomGroup.add(showroomLightTarget);
 
-  // 1. Primary Warm Golden Afternoon Sunlight + Crisp Contact Shadow Mapping
-  const showroomOverheadDirLight = new THREE.DirectionalLight(0xffdfb0, 1.48);
+  // 1. Primary Bright Daytime Coastal Sunlight + Crisp Contact Shadow Mapping
+  const showroomOverheadDirLight = new THREE.DirectionalLight(0xfff7e8, 1.56);
   showroomOverheadDirLight.position.set(0.026, 0.082, 0.024);
   showroomOverheadDirLight.target = showroomLightTarget;
   showroomOverheadDirLight.castShadow = true;
@@ -755,20 +760,20 @@ async function initApp() {
   showroomOverheadDirLight.shadow.radius = 2.4;
   showroomGroup.add(showroomOverheadDirLight);
 
-  // 2. Front-Left Warm Afternoon Specular Key Light
-  const showroomKeyLight = new THREE.DirectionalLight(0xfff0d6, 0.78);
+  // 2. Front-Left Crisp Daylight Specular Key Light
+  const showroomKeyLight = new THREE.DirectionalLight(0xfffaf0, 0.82);
   showroomKeyLight.position.set(-0.028, 0.032, 0.032);
   showroomKeyLight.target = showroomLightTarget;
   showroomGroup.add(showroomKeyLight);
 
-  // 3. Left Cool Azure Sky Bounce Fill (rich shadow contrast against warm sunlight)
-  const showroomFillLight = new THREE.DirectionalLight(0x6eb4f7, 0.58);
+  // 3. Left Crisp Azure Sky Bounce Fill (clean shadow contrast against warm daylight)
+  const showroomFillLight = new THREE.DirectionalLight(0x7cc4ff, 0.62);
   showroomFillLight.position.set(-0.034, 0.022, 0.010);
   showroomFillLight.target = showroomLightTarget;
   showroomGroup.add(showroomFillLight);
 
-  // 4. Right Golden Afternoon Rim Light (warm amber highlight tracing roofline, creases & wing)
-  const showroomRimLight = new THREE.DirectionalLight(0xffcb80, 0.96);
+  // 4. Right Bright Daylight Rim Light (crisp sky-white highlight tracing roofline, creases & wing)
+  const showroomRimLight = new THREE.DirectionalLight(0xeef6ff, 0.86);
   showroomRimLight.position.set(0.030, 0.026, -0.026);
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
@@ -1519,6 +1524,7 @@ async function initApp() {
   let camCornerGForce = 0.0;
   let camLiftSmooth = 0.0044;
   let camBankRollSmooth = 0.0;
+  let camAirborneFollowH = 0.0;
 
   // Initialize 1P room & curtain visibility for default Mode 1
   sync1PRoomAndCurtainVisibility(activeCameraMode);
@@ -2051,14 +2057,13 @@ async function initApp() {
       const isPortraitCam = camera.aspect < 0.95;
       const baseDist = isHighFarCam
         ? (isPortraitCam ? 0.0188 : 0.0174)
-        : (isPortraitCam ? 0.0132 : 0.0122);
-      const portraitLift = isPortraitCam ? 0.00055 : 0.0;
+        : (isPortraitCam ? 0.0124 : 0.0116);
+      const portraitLift = isPortraitCam ? 0.00050 : 0.0;
       const lookNormalLift = isHighFarCam
         ? (isPortraitCam ? 0.00145 : 0.00120)
-        : (isPortraitCam ? 0.00110 : 0.00088);
+        : (isPortraitCam ? 0.00105 : 0.00086);
 
       // Smooth Cornering, Lane-Weave & Drift G-Force Signal (-1 = hard left turn, +1 = hard right turn):
-      // Combines player steering, lateral weave velocity, controlled rear drift slip angle, and road curve.
       const curveTurnHint = THREE.MathUtils.clamp(
         -(st.signedCurvature || 0.0) * 0.45,
         -0.48,
@@ -2083,7 +2088,7 @@ async function initApp() {
         camCornerGForce = rawCornerG;
       } else {
         const cornerGRate =
-          Math.abs(rawCornerG) > Math.abs(camCornerGForce) ? 6.4 : 5.0;
+          Math.abs(rawCornerG) > Math.abs(camCornerGForce) ? 6.8 : 5.4;
         camCornerGForce = THREE.MathUtils.lerp(
           camCornerGForce,
           rawCornerG,
@@ -2094,22 +2099,22 @@ async function initApp() {
       const driftSlideNorm = THREE.MathUtils.clamp(Math.abs(st.driftAngle || 0.0) / 0.68, 0.0, 1.0);
 
       // Low-Slung Speed Stance (Zero Awkward Pullback!):
-      const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00024, 0.0, 0.00032);
-      const boostPull = isShockwaveNow ? -0.00062 : isBoostingNow ? -0.00032 : 0.0;
-      const driftPull = st.isDrifting ? 0.00125 + driftSlideNorm * 0.00072 : 0.0;
-      const airPull = THREE.MathUtils.clamp(hopH * 0.075, 0.0, 0.0022);
+      const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00006, 0.0, 0.00009);
+      const boostPull = isShockwaveNow ? -0.00022 : isBoostingNow ? -0.00010 : 0.0;
+      const driftPull = st.isDrifting ? 0.00018 + driftSlideNorm * 0.00012 : 0.0;
+      const airPull = THREE.MathUtils.clamp(hopH * 0.045, 0.0, 0.0012);
       const turnTuckIn = st.isDrifting
-        ? -turnIntensity * 0.00024
-        : -turnIntensity * (isPortraitCam ? 0.00092 : 0.00084);
-      const brakePush = isBrakingNow && !isBoostingNow && !st.isDrifting ? -0.00042 : 0.0;
+        ? -turnIntensity * 0.00006
+        : -turnIntensity * (isPortraitCam ? 0.00014 : 0.00012);
+      const brakePush = isBrakingNow && !isBoostingNow && !st.isDrifting ? -0.00012 : 0.0;
       const clampedOffset = THREE.MathUtils.clamp(
         speedPull + boostPull + driftPull + airPull + turnTuckIn + brakePush,
-        -0.00145,
-        0.00295
+        -0.00045,
+        0.00125
       );
       const desiredFollowDist = baseDist + clampedOffset;
       const distDampRate =
-        isBoostingNow || isShockwaveNow ? 6.2 : desiredFollowDist < chaseFollowDistSmooth ? 5.2 : 4.2;
+        isBoostingNow || isShockwaveNow ? 6.8 : desiredFollowDist < chaseFollowDistSmooth ? 5.8 : 4.8;
       chaseFollowDistSmooth = THREE.MathUtils.lerp(
         chaseFollowDistSmooth,
         desiredFollowDist,
@@ -2117,30 +2122,41 @@ async function initApp() {
       );
       const followDist = chaseFollowDistSmooth;
 
-      // Grounded Chase Camera Stance (Standard Chase Cam vs High Far Cam elevation):
-      const boostDrop = isShockwaveNow ? 0.00038 : isBoostingNow ? 0.00022 : 0.0;
-      const airDrop = airFactor * 0.00085 + Math.min(0.0018, hopH * 0.05);
-      const baseLiftHeight = isHighFarCam ? 0.0074 : 0.0046;
-      const minLiftHeight = isHighFarCam ? 0.0052 : 0.0028;
+      // Safe Ramp Jump Vertical Altitude Tracking:
+      // Smoothly tracks ~82% of the car's vertical `hopH` altitude at a responsive rate so that during
+      // both tilted barrel-roll and straight jump ramp launches, the car rises above the road while
+      // ALWAYS staying 100% cleanly framed inside the viewport and NEVER clipping off the top of the screen!
+      const posHopH = Math.max(0.0, hopH);
+      const targetAirborneFollowH = posHopH * 0.82;
+      const airFollowRate = posHopH > 0.0004 ? 11.5 : 14.0;
+      camAirborneFollowH = isScreenshotMode
+        ? targetAirborneFollowH
+        : THREE.MathUtils.lerp(
+            camAirborneFollowH,
+            targetAirborneFollowH,
+            1.0 - Math.exp(-dt * airFollowRate)
+          );
+      const verticalJumpSeparationDrop = posHopH - camAirborneFollowH;
+
+      const boostDrop = isShockwaveNow ? 0.00012 : isBoostingNow ? 0.00008 : 0.0;
+      const baseLiftHeight = isHighFarCam ? 0.0072 : 0.0044;
+      const minLiftHeight = isHighFarCam ? 0.0052 : 0.0032;
       const desiredCamLift = Math.max(
         minLiftHeight,
         baseLiftHeight +
           portraitLift -
-          turnIntensity * 0.00022 -
-          driftSlideNorm * 0.00026 -
-          boostDrop -
-          airDrop
+          turnIntensity * 0.00005 -
+          driftSlideNorm * 0.00006 -
+          boostDrop
       );
       camLiftSmooth = THREE.MathUtils.lerp(
         camLiftSmooth,
         desiredCamLift,
-        isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 7.5)
+        isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 9.5)
       );
       const camLift = camLiftSmooth;
 
-      // Spring-Damped Lateral Camera Lag during quick lane weaves + Dynamic 3/4 Side Swing on Drifts:
-      // Gives the chase camera subtle, smooth lateral spring inertia (lerp follow) so the player
-      // visibly feels the car's weight shifting across the road during quick lane weaves!
+      // Dead-Center Planted Lateral Camera Lock (~95% locked to the car's center, zero excessive lateral swing):
       const curCarLat = st.lateralOffset || 0.0;
       if (camLatOffsetFollow === null || isScreenshotMode || st.countdownLocked) {
         camLatOffsetFollow = curCarLat;
@@ -2148,24 +2164,24 @@ async function initApp() {
         camLatOffsetFollow = THREE.MathUtils.lerp(
           camLatOffsetFollow,
           curCarLat,
-          1.0 - Math.exp(-dt * 7.4)
+          1.0 - Math.exp(-dt * 18.0)
         );
       }
       const laneWeaveFollowDelta = THREE.MathUtils.clamp(
-        (camLatOffsetFollow - curCarLat) * (isPortraitCam ? 0.52 : 0.64),
-        isPortraitCam ? -0.0022 : -0.0029,
-        isPortraitCam ? 0.0022 : 0.0029
+        (camLatOffsetFollow - curCarLat) * (isPortraitCam ? 0.04 : 0.05),
+        isPortraitCam ? -0.00014 : -0.00018,
+        isPortraitCam ? 0.00014 : 0.00018
       );
-      const baseMaxSwing = (isPortraitCam ? 0.00145 : 0.00195) * (isHighFarCam ? 1.18 : 1.0);
-      const driftExtraSwing = (isPortraitCam ? 0.00125 : 0.00175) * driftSlideNorm;
+      const baseMaxSwing = (isPortraitCam ? 0.00010 : 0.00013) * (isHighFarCam ? 1.10 : 1.0);
+      const driftExtraSwing = (isPortraitCam ? 0.00008 : 0.00012) * driftSlideNorm;
       const airSweepLat =
-        airFactor * (stuntCamState.side || 1) * (isPortraitCam ? 0.00155 : 0.00235);
-      const maxSwing = baseMaxSwing + driftExtraSwing + Math.abs(airSweepLat) + 0.0016;
-      const weaveLagShift = -(st.lateralVel || 0.0) * 0.055 + laneWeaveFollowDelta;
+        airFactor * (stuntCamState.side || 1) * (isPortraitCam ? 0.00012 : 0.00016);
+      const maxSwing = baseMaxSwing + driftExtraSwing + Math.abs(airSweepLat) + 0.00012;
+      const weaveLagShift = -(st.lateralVel || 0.0) * 0.004 + laneWeaveFollowDelta;
       const targetTurnLagLat = THREE.MathUtils.clamp(
         -camCornerGForce * baseMaxSwing +
           weaveLagShift +
-          (st.driftAngle || 0.0) * (isPortraitCam ? 0.0027 : 0.0036) +
+          (st.driftAngle || 0.0) * (isPortraitCam ? 0.00022 : 0.00028) +
           airSweepLat,
         -maxSwing,
         maxSwing
@@ -2176,8 +2192,8 @@ async function initApp() {
       } else {
         const springSubSteps = Math.max(1, Math.ceil(Math.min(dt, 0.05) / 0.008));
         const subDt = Math.min(dt, 0.05) / springSubSteps;
-        const camSpringK = airFactor > 0.05 ? 72.0 : st.isDrifting ? 85.0 : 108.0;
-        const camSpringD = airFactor > 0.05 ? 16.5 : st.isDrifting ? 18.0 : 20.5;
+        const camSpringK = airFactor > 0.05 ? 135.0 : st.isDrifting ? 155.0 : 175.0;
+        const camSpringD = airFactor > 0.05 ? 23.0 : st.isDrifting ? 25.0 : 27.0;
         for (let step = 0; step < springSubSteps; step++) {
           const latAccel = (targetTurnLagLat - camTurnLagLat) * camSpringK - camTurnLagVel * camSpringD;
           camTurnLagVel += latAccel * subDt;
@@ -2202,20 +2218,19 @@ async function initApp() {
       // Build camera right vector orthogonal to camForward & world-blended normal so lateral offsets stay crisp
       const camRight = _camRoadAnchor.crossVectors(camForward, st.normal).normalize();
 
+      // Keep camera tracking the car's altitude safely during ramp jumps while leaving a clean 18% vertical separation cushion
       _camDesiredPos
         .copy(st.position)
         .addScaledVector(camForward, -followDist)
         .addScaledVector(camRight, camSwingLat)
-        .addScaledVector(st.normal, camLift + curbVibUp);
+        .addScaledVector(st.normal, camLift - verticalJumpSeparationDrop + curbVibUp);
       if (shakeRight !== 0.0 || shakeUp !== 0.0) {
         _camDesiredPos
           .addScaledVector(camRight, shakeRight)
           .addScaledVector(st.normal, shakeUp);
       }
 
-      // Corridor safety clamp: prevent the chase camera from ever swinging outside the curved
-      // track guardrails (`Walls`) when the car hugs a wall on tight corners, while allowing
-      // full wide-apron movement on asymmetric drift zones (`leftWidth` / `rightWidth`).
+      // Corridor safety clamp: prevent the chase camera from ever swinging outside the curved track guardrails
       if (physics.sampleTrackAtArcLength) {
         physics.sampleTrackAtArcLength(st.s - followDist, _camBehindSample);
         const behindHalfW = _camBehindSample.halfWidth || 0.022;
@@ -2230,7 +2245,7 @@ async function initApp() {
           _camDesiredPos.addScaledVector(_camBehindSample.right, clampedLat - latProj);
         }
         const normalProj = _camBehindDelta.dot(_camBehindSample.normal);
-        const minCamHeightAboveBehind = (isHighFarCam ? 0.0046 : 0.0032) + hopH * 0.42;
+        const minCamHeightAboveBehind = (isHighFarCam ? 0.0046 : 0.0030) + camAirborneFollowH * 0.72;
         if (normalProj < minCamHeightAboveBehind) {
           _camDesiredPos.addScaledVector(
             _camBehindSample.normal,
@@ -2239,30 +2254,30 @@ async function initApp() {
         }
       }
 
-      // 100% Car-Centric Apex, Drift & Mega-Air Landing-Zone Look Target:
+      // Dead-Center Car-Centric Look Target (keeps the airborne car safely framed inside the viewport):
       const apexLookShift =
-        camCornerGForce * (isPortraitCam ? 0.00175 : 0.00235) -
-        (st.driftAngle || 0.0) * (isPortraitCam ? 0.00125 : 0.00175);
-      const airLookDrop = airFactor * 0.0046 + hopH * 0.22;
+        camCornerGForce * (isPortraitCam ? 0.00018 : 0.00024) -
+        (st.driftAngle || 0.0) * (isPortraitCam ? 0.00014 : 0.00018);
+      const airLookOffset = -verticalJumpSeparationDrop * 0.14;
       _camSplineAhead
         .copy(st.position)
-        .addScaledVector(camForward, (isHighFarCam ? 0.0225 : 0.0185) + airFactor * 0.012)
+        .addScaledVector(camForward, (isHighFarCam ? 0.0225 : 0.0185) + airFactor * 0.003)
         .addScaledVector(camRight, apexLookShift)
-        .addScaledVector(st.normal, lookNormalLift - airLookDrop);
+        .addScaledVector(st.normal, lookNormalLift + airLookOffset);
       _camDesiredLook.copy(_camSplineAhead);
 
-      // Dynamic Speed-Based FOV Scaling (58° base in Standard Chase / 62° base in High Far -> expands smoothly with speed):
-      const baseModeFov = isHighFarCam ? 62.0 : 58.0;
-      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.12) * 5.8, 0.0, 6.6);
+      // Locked Perspective FOV (minimal FOV stretch so the car never warps or shrinks):
+      const baseModeFov = isHighFarCam ? 60.5 : 56.5;
+      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.12) * 0.95, 0.0, 1.1);
       const nitroTierCam = Math.min(4, Math.max(0, st.activeNitroTier || (isShockwaveNow ? 4 : isBoostingNow ? 1 : 0)));
       const boostFovBonus = isShockwaveNow
-        ? 9.8
+        ? 1.8
         : isBoostingNow
-          ? 3.4 + nitroTierCam * 1.4
+          ? 0.6 + nitroTierCam * 0.25
           : 0.0;
-      const airFovBonus = airFactor * 1.8;
-      const turnFocusTrim = -turnIntensity * 0.65;
-      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -1.6 : 0.0;
+      const airFovBonus = airFactor * 0.45;
+      const turnFocusTrim = -turnIntensity * 0.12;
+      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -0.35 : 0.0;
       const targetArcadeFov = THREE.MathUtils.clamp(
         baseModeFov +
           speedFovGain +
@@ -2270,11 +2285,11 @@ async function initApp() {
           airFovBonus +
           turnFocusTrim +
           brakeFovTrim,
-        baseModeFov - 1.5,
-        baseModeFov + 16.0
+        baseModeFov - 0.5,
+        baseModeFov + 2.8
       );
       if (Math.abs(camera.fov - targetArcadeFov) > 0.03) {
-        const fovRate = targetArcadeFov >= camera.fov ? 7.2 : 3.8;
+        const fovRate = targetArcadeFov >= camera.fov ? 7.2 : 4.2;
         camera.fov = THREE.MathUtils.lerp(
           camera.fov,
           targetArcadeFov,
@@ -2283,10 +2298,10 @@ async function initApp() {
         camera.updateProjectionMatrix();
       }
 
-      // Arcade-Cinematic Cornering & Drift Camera Lean / Bank Tilt:
-      const maxBankRad = st.isDrifting ? 0.185 : 0.095;
+      // Ultra-Stable Horizon (minimal bank tilt so camera feels locked and planted):
+      const maxBankRad = st.isDrifting ? 0.022 : 0.014;
       const rawBankTarget =
-        camCornerGForce * 0.096 - (st.driftAngle || 0.0) * 0.145;
+        camCornerGForce * 0.014 - (st.driftAngle || 0.0) * 0.020;
       const targetCamBankRoll = THREE.MathUtils.clamp(
         rawBankTarget,
         -maxBankRad,
@@ -2296,7 +2311,7 @@ async function initApp() {
         camBankRollSmooth = targetCamBankRoll;
       } else {
         const bankRate =
-          Math.abs(targetCamBankRoll) > Math.abs(camBankRollSmooth) ? 6.2 : 5.2;
+          Math.abs(targetCamBankRoll) > Math.abs(camBankRollSmooth) ? 6.8 : 5.8;
         camBankRollSmooth = THREE.MathUtils.lerp(
           camBankRollSmooth,
           targetCamBankRoll,
@@ -3009,8 +3024,18 @@ async function initApp() {
     }
   }
 
-  // Active Event Mode state (Circuit, Elimination, Drift Challenge, Time Attack)
+  // Active Event Mode state & explicit Mode Hub isolation flags
   let currentRaceMode = 'circuit';
+  let currentModeConfig = {
+    modeId: 'circuit',
+    hubCategory: 'rival_showdown',
+    subMode: 'circuit',
+    hasRivals: true,
+    trafficMode: 'none',
+    obstaclesEnabled: false,
+    isEndless: false,
+    timeOfDayOverride: null,
+  };
   const eliminationState = {
     timer: 20.0,
     remainingRacers: 6,
@@ -3018,18 +3043,102 @@ async function initApp() {
   };
 
   function normalizeRaceMode(modeId) {
-    if (modeId === 'elimination' || modeId === 'drift' || modeId === 'time_attack' || modeId === 'circuit') {
+    if (
+      modeId === 'elimination' ||
+      modeId === 'drift' ||
+      modeId === 'time_attack' ||
+      modeId === 'highway_rush' ||
+      modeId === 'chaos_gauntlet' ||
+      modeId === 'circuit'
+    ) {
       return modeId;
     }
     return 'circuit';
   }
 
-  function setActiveRaceMode(modeId) {
+  function buildModeConfigForEngine(modeId, overrides = null) {
+    const norm = normalizeRaceMode(modeId);
+    const isSoloMode =
+      norm === 'time_attack' || norm === 'highway_rush' || norm === 'chaos_gauntlet';
+    const defaultHub =
+      norm === 'highway_rush' || norm === 'time_attack'
+        ? 'highway_rush'
+        : norm === 'chaos_gauntlet'
+        ? 'chaos_gauntlet'
+        : 'rival_showdown';
+    const trafficMode =
+      overrides?.trafficMode || (norm === 'highway_rush' ? 'one_way' : 'none');
+    const isEndless = Boolean(overrides?.isEndless);
+    const obstaclesEnabled =
+      overrides?.obstaclesEnabled !== undefined
+        ? Boolean(overrides.obstaclesEnabled)
+        : norm === 'chaos_gauntlet';
+    const hasRivals =
+      overrides?.hasRivals !== undefined ? Boolean(overrides.hasRivals) : !isSoloMode;
+    const subMode =
+      overrides?.subMode ||
+      (norm === 'highway_rush'
+        ? `${trafficMode}_${isEndless ? 'endless' : 'time_attack'}`
+        : norm === 'chaos_gauntlet'
+        ? 'reflex_sprint'
+        : norm);
+    return {
+      modeId: norm,
+      hubCategory: overrides?.hubCategory || defaultHub,
+      subMode,
+      hasRivals,
+      trafficMode,
+      obstaclesEnabled,
+      isEndless,
+      timeOfDayOverride: overrides?.timeOfDayOverride || null,
+    };
+  }
+
+  function setActiveRaceMode(modeId, modeConfigOverrides = null) {
     currentRaceMode = normalizeRaceMode(modeId);
+    currentModeConfig = buildModeConfigForEngine(currentRaceMode, modeConfigOverrides);
     if (rivalsController && rivalsController.setEnabled) {
-      rivalsController.setEnabled(currentRaceMode !== 'time_attack');
+      rivalsController.setEnabled(Boolean(currentModeConfig.hasRivals));
+    }
+    if (civilianTrafficManager && civilianTrafficManager.configureMode) {
+      civilianTrafficManager.configureMode(currentModeConfig);
+    }
+    if (trackObstacleManager && trackObstacleManager.setEnabled) {
+      trackObstacleManager.setEnabled(Boolean(currentModeConfig.obstaclesEnabled));
     }
     return currentRaceMode;
+  }
+
+  function triggerFatalTrafficCrash(crashInfo = null) {
+    if (physics.state.raceFinished) return;
+    const st = physics.state;
+    const totalTime = Math.max(0.1, st.totalRaceTime || st.currentLapTime || 0.1);
+    camShakeTimer = Math.max(camShakeTimer, 0.48);
+    camShakeIntensity = Math.max(camShakeIntensity, 1.0);
+    triggerHaptic([55, 25, 65]);
+    const payload = {
+      totalTime,
+      bestLap: st.bestLapTime ?? totalTime,
+      lapTimes: st.lapTimes ? st.lapTimes.slice() : [],
+      finishRank: 4,
+      driftScore: Math.round(st.driftScore || 0),
+      eliminated: true,
+      crashedOut: true,
+      crashReason: crashInfo?.reason || 'TRAFFIC COLLISION',
+      nearMissCount: st.nearMissCount || 0,
+      nearMissBonusCoins: st.nearMissBonusCoins || 0,
+      modeId: currentRaceMode,
+      modeConfig: { ...currentModeConfig },
+      rivalStandings: [],
+      raceNitroCount: st.raceNitroCount || 0,
+      raceShockwaveCount: st.raceShockwaveCount || 0,
+      raceDriftMeters: Math.round(st.raceDriftMeters || 0),
+      raceLongestDriftSec: Number((st.raceLongestDriftSec || 0).toFixed(2)),
+      raceTopSpeedKmh: st.raceTopSpeedKmh || 0,
+      raceHeavyWallImpacts: st.raceHeavyWallImpacts || 0,
+      ...buildPhase4BTelemetryFields(st, 4, []),
+    };
+    triggerImmediateModeFinish(payload, false);
   }
 
   function triggerImmediateModeFinish(payload, playFanfare) {
@@ -3133,17 +3242,17 @@ async function initApp() {
     if (ghostManager && ghostManager.onLapComplete) {
       ghostManager.onLapComplete(lapTime);
     }
-    if (isFinish) {
+    if (isFinish && !currentModeConfig.isEndless) {
       const finalTotal =
         totalTime ?? physics.state.finishTotalTime ?? physics.state.totalRaceTime ?? lapTime;
       const rank =
-        currentRaceMode === 'time_attack'
+        !currentModeConfig.hasRivals
           ? 1
           : rivalsController.getPlayerRank
             ? rivalsController.getPlayerRank(physics.state)
             : 1;
       const standingsSnapshot =
-        currentRaceMode === 'time_attack' || !rivalsController
+        !currentModeConfig.hasRivals || !rivalsController
           ? []
           : rivalsController.getRivalsData();
       const payload = {
@@ -3153,7 +3262,10 @@ async function initApp() {
         finishRank: rank,
         driftScore: Math.round(physics.state.driftScore || 0),
         eliminated: false,
+        nearMissCount: physics.state.nearMissCount || 0,
+        nearMissBonusCoins: physics.state.nearMissBonusCoins || 0,
         modeId: currentRaceMode,
+        modeConfig: { ...currentModeConfig },
         rivalStandings: standingsSnapshot,
         raceNitroCount: physics.state.raceNitroCount || 0,
         raceShockwaveCount: physics.state.raceShockwaveCount || 0,
@@ -3596,13 +3708,22 @@ async function initApp() {
     activeDuelRivalId = requestedDuelId;
     holdingForPreRaceIntel = Boolean(options && options.holdForPreRaceIntel);
 
-    if (modeIdOverride) {
-      setActiveRaceMode(modeIdOverride);
+    const incomingModeConfig = options && options.modeConfig ? options.modeConfig : null;
+    if (modeIdOverride || incomingModeConfig) {
+      setActiveRaceMode(modeIdOverride || currentRaceMode, incomingModeConfig);
     } else if (rivalsController && rivalsController.setEnabled) {
-      rivalsController.setEnabled(currentRaceMode !== 'time_attack');
+      rivalsController.setEnabled(Boolean(currentModeConfig.hasRivals));
     }
-    if (activeDuelRivalId && rivalsController && rivalsController.setEnabled) {
-      rivalsController.setEnabled(true);
+    if (activeDuelRivalId) {
+      currentModeConfig.hasRivals = true;
+      currentModeConfig.hubCategory = 'rival_showdown';
+      currentModeConfig.isEndless = false;
+      if (rivalsController && rivalsController.setEnabled) {
+        rivalsController.setEnabled(true);
+      }
+    }
+    if (currentModeConfig.timeOfDayOverride) {
+      setActiveTimeOfDay(currentModeConfig.timeOfDayOverride);
     }
     if (audioSynth.setEnabled && !audioSynth.isEnabled?.()) {
       const on = audioSynth.setEnabled(true, { userInitiated: false });
@@ -3627,16 +3748,29 @@ async function initApp() {
     eliminationState.timer = 20.0;
     eliminationState.remainingRacers = activeDuelRivalId
       ? 2
-      : currentRaceMode === 'time_attack'
+      : !currentModeConfig.hasRivals
         ? 1
         : 6;
     eliminationState.triggeredFinish = false;
     if (physics.setTotalLaps) {
-      physics.setTotalLaps(activeDuelRivalId ? 2 : 3);
+      physics.setTotalLaps(
+        currentModeConfig.isEndless ? 999 : activeDuelRivalId ? 2 : 3
+      );
     }
     if (vfxManager) vfxManager.reset();
     if (powerupManager) powerupManager.reset();
-    if (trackObstacleManager) trackObstacleManager.reset();
+    if (trackObstacleManager) {
+      trackObstacleManager.setEnabled?.(Boolean(currentModeConfig.obstaclesEnabled));
+      trackObstacleManager.reset();
+    }
+    if (civilianTrafficManager) {
+      civilianTrafficManager.configureMode(currentModeConfig);
+      civilianTrafficManager.setTimeOfDay(currentTimeOfDay);
+      civilianTrafficManager.reset();
+    }
+    physics.state.nearMissStreak = 0;
+    physics.state.nearMissBonusCoins = 0;
+    physics.state.nearMissLastBonus = 0;
     if (rivalsController) {
       rivalsController.reset({
         playerCarId: currentPlayerCarId,
@@ -4020,7 +4154,15 @@ async function initApp() {
     const nextMapId = normalizeMapId(nextRawMapId);
     const nextTrackId = resolveCircuitTrackId(nextMapId, nextRawTrackId);
     cancelCinematicFinish();
-    if (nextMapId === currentMapId && nextTrackId === currentTrackId && activeWorldMap) {
+    const wantsStraightHighway = String(nextTrackId || '').startsWith('hw-');
+    const hasMatchingWorldType =
+      Boolean(activeWorldMap && activeWorldMap.isStraightHighway) === wantsStraightHighway;
+    if (
+      nextMapId === currentMapId &&
+      nextTrackId === currentTrackId &&
+      activeWorldMap &&
+      hasMatchingWorldType
+    ) {
       // Even if same map & track, ensure clean physics/camera hard-snap when requested
       physics.clearTouchKeys();
       physics.resetToStart();
@@ -4099,11 +4241,16 @@ async function initApp() {
     if (powerupManager && powerupManager.rebuildForSpline) {
       powerupManager.rebuildForSpline(splineData);
     }
+    const rebuiltRamps = powerupManager?.getJumpRamps ? powerupManager.getJumpRamps() : [];
     if (trackObstacleManager && trackObstacleManager.rebuildForSpline) {
       trackObstacleManager.rebuildForSpline(
         splineData,
-        powerupManager?.getJumpRamps ? powerupManager.getJumpRamps() : []
+        rebuiltRamps,
+        Boolean(currentModeConfig.obstaclesEnabled)
       );
+    }
+    if (civilianTrafficManager && civilianTrafficManager.rebuildForSpline) {
+      civilianTrafficManager.rebuildForSpline(splineData, rebuiltRamps);
     }
     if (ghostManager && ghostManager.setMap) {
       ghostManager.setMap(currentMapId, splineData);
@@ -4200,6 +4347,9 @@ async function initApp() {
     }
     if (microKart.setHeadlightIntensity && currentAppScreen !== 'GARAGE') {
       microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), true);
+    }
+    if (civilianTrafficManager && civilianTrafficManager.setTimeOfDay) {
+      civilianTrafficManager.setTimeOfDay(currentTimeOfDay);
     }
     if (atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
@@ -4415,6 +4565,9 @@ async function initApp() {
     getTrackId() {
       return currentTrackId;
     },
+    isStraightHighway() {
+      return Boolean(activeWorldMap && activeWorldMap.isStraightHighway);
+    },
     setWeather(mode) {
       return setActiveWeather(mode);
     },
@@ -4439,15 +4592,18 @@ async function initApp() {
     isFirstFrameReady() {
       return Boolean(window.__theRaceFirstFrameRendered);
     },
-    setRaceMode(modeId) {
-      return setActiveRaceMode(modeId);
+    setRaceMode(modeId, modeConfig) {
+      return setActiveRaceMode(modeId, modeConfig || null);
     },
     getRaceMode() {
       return currentRaceMode;
     },
+    getModeConfig() {
+      return { ...currentModeConfig };
+    },
     startRace(modeId, options) {
-      if (modeId) {
-        setActiveRaceMode(modeId);
+      if (modeId || (options && options.modeConfig)) {
+        setActiveRaceMode(modeId || currentRaceMode, options?.modeConfig || null);
       }
       currentAppScreen = 'RACE';
       resumeRenderLoop();
@@ -4458,8 +4614,10 @@ async function initApp() {
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = true;
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(false);
-      setCameraMode(1);
-      syncKartScaleForCamera(1);
+      const raceCam =
+        activeCameraMode === 2 || activeCameraMode === 4 ? activeCameraMode : 1;
+      setCameraMode(raceCam);
+      syncKartScaleForCamera(raceCam);
       dismissWelcomeAndStartRace(modeId, options || {});
     },
     beginRaceCountdown() {
@@ -4793,8 +4951,9 @@ async function initApp() {
           driftScore: Math.round(physics.state.driftScore || 5400),
           eliminated: false,
           modeId: currentRaceMode,
+          modeConfig: { ...currentModeConfig },
           rivalStandings:
-            currentRaceMode === 'time_attack' || !rivalsController
+            !currentModeConfig.hasRivals || !rivalsController
               ? []
               : rivalsController.getRivalsData(),
         });
@@ -4884,6 +5043,7 @@ async function initApp() {
       if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
       if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = false;
       if (trackObstacleManager) trackObstacleManager.setVisible(false);
+      if (civilianTrafficManager) civilianTrafficManager.setVisible(false);
       if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = false;
       if (vfxManager) vfxManager.setVisible(false);
 
@@ -5046,8 +5206,9 @@ async function initApp() {
       }
       if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = true;
       if (trackObstacleManager) trackObstacleManager.setVisible(true);
+      if (civilianTrafficManager) civilianTrafficManager.setVisible(true);
       if (rivalsController && rivalsController.rootGroup) {
-        rivalsController.rootGroup.visible = currentRaceMode !== 'time_attack';
+        rivalsController.rootGroup.visible = Boolean(currentModeConfig.hasRivals);
       }
       if (vfxManager) vfxManager.setVisible(currentAppScreen === 'RACE');
       if (microKart.sparkPoints) {
@@ -5218,10 +5379,10 @@ async function initApp() {
 
       // 1B. Step AI rivals (with 55m forward obstacle avoidance), Track Ramps, and Dynamic Road Obstacles
       const currentRank =
-        currentRaceMode === 'time_attack'
+        !currentModeConfig.hasRivals
           ? 1
           : rivalsController.update(simDt, st, powerupManager, audioSynth, trackObstacleManager);
-      const activeRivalsList = currentRaceMode === 'time_attack' ? [] : rivalsController.rivals;
+      const activeRivalsList = !currentModeConfig.hasRivals ? [] : rivalsController.rivals;
       powerupManager.update(
         simDt,
         st,
@@ -5239,6 +5400,16 @@ async function initApp() {
           rivalsController,
           audioSynth,
           vfxManager
+        );
+      }
+      if (civilianTrafficManager) {
+        civilianTrafficManager.update(
+          simDt,
+          st,
+          physics,
+          audioSynth,
+          vfxManager,
+          triggerFatalTrafficCrash
         );
       }
 
@@ -5703,7 +5874,7 @@ async function initApp() {
           vfxManager.emitRainSpray(
             vfxDt,
             st,
-            currentRaceMode === 'time_attack' ? [] : rivalsController.rivals,
+            !currentModeConfig.hasRivals ? [] : rivalsController.rivals,
             microKart.kartRoot.scale.x || 0.49,
             rainWeight
           );
@@ -5711,7 +5882,7 @@ async function initApp() {
         if (vfxManager.emitRivalDirtDust && currentAppScreen === 'RACE') {
           vfxManager.emitRivalDirtDust(
             vfxDt,
-            currentRaceMode === 'time_attack' ? [] : rivalsController.rivals,
+            !currentModeConfig.hasRivals ? [] : rivalsController.rivals,
             st
           );
         }
@@ -5809,7 +5980,7 @@ async function initApp() {
         // Project AI rivals' exact roof-center 3D world anchors — display ONLY the closest 3 rivals ahead within 40m!
         const rivalFrames = [];
         const aheadCandidates = [];
-        const activeRivals = currentRaceMode === 'time_attack' ? [] : rivalsController.rivals;
+        const activeRivals = !currentModeConfig.hasRivals ? [] : rivalsController.rivals;
         for (let i = 0; i < activeRivals.length; i++) {
           const r = activeRivals[i];
           const rawGapMeters =
@@ -5934,7 +6105,7 @@ async function initApp() {
           const speedKmh = isGridLocked ? 0 : Math.round(absSpeed * 240.0 * 3.6);
 
           // Project active rivals to screen-space floating tag coordinates + minimap dots
-          const rawRivals = currentRaceMode === 'time_attack' ? [] : rivalsController.getRivalsData();
+          const rawRivals = !currentModeConfig.hasRivals ? [] : rivalsController.getRivalsData();
           const projectedRivals = rawRivals.map((r) => {
             const [mapX, mapY] = projectWorldToHudMap(r.position[0], r.position[2]);
             let screenX = -50;
@@ -5992,10 +6163,17 @@ async function initApp() {
               ? projectWorldToHudMap(ghostResult.position.x, ghostResult.position.z)
               : null;
 
+          const trackLoopLen = Math.max(0.1, physics.world?.totalLength || 2.52);
+          const curLapFrac = THREE.MathUtils.clamp((st.lapDistanceTraveled || 0) / trackLoopLen, 0.0, 0.999);
+          const raceProgress = st.raceFinished
+            ? 1.0
+            : THREE.MathUtils.clamp(((lapNow - 1) + curLapFrac) / maxLapsTelemetry, 0.0, 1.0);
+
           const payload = {
             speedKmh,
             lapCount: lapNow,
             totalLaps: maxLapsTelemetry,
+            raceProgress,
             currentLapTime: isGridLocked ? 0 : (st.currentLapTime || 0),
             totalRaceTime: isGridLocked ? 0 : (st.totalRaceTime || 0),
             bestLapTime: st.bestLapTime,
@@ -6006,6 +6184,9 @@ async function initApp() {
             nearMissActive: (st.nearMissFlashTimer || 0.0) > 0.0,
             nearMissIntensity: THREE.MathUtils.clamp((st.nearMissFlashTimer || 0.0) / 0.9, 0.0, 1.0),
             nearMissCount: st.nearMissCount || 0,
+            nearMissStreak: st.nearMissStreak || 0,
+            nearMissBonusCoins: st.nearMissBonusCoins || 0,
+            nearMissLastBonus: st.nearMissLastBonus || 0,
             closeDodgeActive: (st.closeDodgeFlashTimer || 0.0) > 0.0,
             closeDodgeIntensity: THREE.MathUtils.clamp((st.closeDodgeFlashTimer || 0.0) / 0.95, 0.0, 1.0),
             closeDodgeCount: st.raceCloseDodgeCount || 0,
@@ -6013,6 +6194,7 @@ async function initApp() {
             driftCharge: st.driftChargeTimer || 0.0,
             driftBoostTier: st.driftBoostTier || 0,
             modeId: currentRaceMode,
+            modeConfig: { ...currentModeConfig },
             eliminationTimer:
               currentRaceMode === 'elimination'
                 ? Number(eliminationState.timer.toFixed(1))
@@ -6021,7 +6203,7 @@ async function initApp() {
               ? 2
               : currentRaceMode === 'elimination'
                 ? eliminationState.remainingRacers
-                : currentRaceMode === 'time_attack'
+                : !currentModeConfig.hasRivals
                   ? 1
                   : 6,
             duelRivalId: activeDuelRivalId || null,
@@ -6037,7 +6219,7 @@ async function initApp() {
             season: currentSeason,
             timeOfDay: currentTimeOfDay,
             audioEnabled: audioSynth.isEnabled ? audioSynth.isEnabled() : false,
-            positionRank: currentRaceMode === 'time_attack' ? 1 : currentRank,
+            positionRank: !currentModeConfig.hasRivals ? 1 : currentRank,
             rivals: projectedRivals,
             playerRoofTag,
             minimapPath: hudMinimapPath,

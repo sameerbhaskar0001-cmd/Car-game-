@@ -21,6 +21,7 @@ import {
  */
 
 export const WORLD_TRACK_SCALE = 0.0022;
+export const WORLD_UNITS_PER_METER = 0.003388;
 export const BASE_GROUND_Y = 0.035;
 
 const ASPHALT_GLB_BUNDLED_URL = new URL('../../track_asphalt.glb', import.meta.url).href;
@@ -36,6 +37,15 @@ export const REMOVED_TRACK_IDS = new Set([
   'sr-autumn-sunset',
 ]);
 
+export const STRAIGHT_HIGHWAY_TRACK_IDS = new Set([
+  'hw-city',
+  'hw-canyon',
+  'hw-pine',
+  'hw-snow',
+  'hw-desert',
+  'hw-coastal',
+]);
+
 export const TRACK_ID_TO_MAP_ID = {
   'drift-glb': 'drift',
   'sr-spring-sunset': 'coast',
@@ -49,6 +59,13 @@ export const TRACK_ID_TO_MAP_ID = {
   'sr-winter-day': 'forest',
   'sr-winter-sunset': 'desert',
   'sr-winter-night': 'city',
+  // Stage 2A: 6 Dedicated Straight 4-Lane Looping Highway Environments
+  'hw-city': 'city',
+  'hw-canyon': 'desert',
+  'hw-pine': 'forest',
+  'hw-snow': 'canyon',
+  'hw-desert': 'desert',
+  'hw-coastal': 'coast',
 };
 
 export const DEFAULT_TRACK_ID_BY_MAP = {
@@ -57,6 +74,7 @@ export const DEFAULT_TRACK_ID_BY_MAP = {
   city: 'sr-summer-night',
   forest: 'sr-autumn-day',
   desert: 'sr-winter-sunset',
+  canyon: 'hw-snow',
 };
 
 export function resolveTrackThemeKey(rawId = 'coast') {
@@ -72,6 +90,12 @@ export function resolveTrackThemeKey(rawId = 'coast') {
 
 export function resolveCircuitTrackId(rawMapId = 'coast', rawTrackId = null) {
   const cleanTrack = String(rawTrackId || '').trim().toLowerCase();
+  if (cleanTrack && STRAIGHT_HIGHWAY_TRACK_IDS.has(cleanTrack)) {
+    return cleanTrack;
+  }
+  if (cleanTrack === 'glb-drift-circuit') {
+    return 'drift-glb';
+  }
   if (cleanTrack && TRACK_ID_TO_MAP_ID[cleanTrack] && !REMOVED_TRACK_IDS.has(cleanTrack)) {
     return cleanTrack;
   }
@@ -892,9 +916,18 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       pt.z * coordScale
     );
 
-    rawWidths[i] = GROUNDED_WIDTH_WU;
-    rawLeftWidths[i] = GROUNDED_HALF_WIDTH_WU;
-    rawRightWidths[i] = GROUNDED_HALF_WIDTH_WU;
+    if (isDriftGlb) {
+      const driftRawW = typeof pt.width === 'number' ? pt.width : 14.0;
+      const driftW = driftRawW * coordScale;
+      const driftHalfW = driftW * 0.5;
+      rawWidths[i] = driftW;
+      rawLeftWidths[i] = driftHalfW;
+      rawRightWidths[i] = driftHalfW;
+    } else {
+      rawWidths[i] = GROUNDED_WIDTH_WU;
+      rawLeftWidths[i] = GROUNDED_HALF_WIDTH_WU;
+      rawRightWidths[i] = GROUNDED_HALF_WIDTH_WU;
+    }
     rawRailL[i] = 1;
     rawRailR[i] = 1;
     rawBanks[i] = typeof pt.bank === 'number' ? pt.bank : 0.0;
@@ -1092,7 +1125,7 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       has_rail_left: true,
       has_rail_right: true,
       isOpenSkyEdge: false,
-      noDirtShoulder: false,
+      noDirtShoulder: isDriftGlb,
       is_drift_glb: isDriftGlb,
       racing_line_offset_m: Number(sampleRacingOffsets[i].toFixed(5)),
       racing_line_speed_mps: Number(sampleRacingSpeeds[i].toFixed(2)),
@@ -1129,8 +1162,8 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
       position: [cpWorld.x, cpWorld.y, cpWorld.z],
       rawPosition: [cp.x, cp.y, cp.z],
       direction: [cp.dirX ?? smoothTangents[bestIdx].x, 0, cp.dirZ ?? smoothTangents[bestIdx].z],
-      width_m: GROUNDED_WIDTH_WU,
-      rawWidth: GROUNDED_ROAD_WIDTH_M,
+      width_m: rawWidths[bestIdx] || GROUNDED_WIDTH_WU,
+      rawWidth: isDriftGlb ? (centerLine[bestIdx]?.width || 14.0) : GROUNDED_ROAD_WIDTH_M,
     };
   });
 
@@ -1161,10 +1194,11 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
     const delta = new THREE.Vector3().subVectors(gWorld, sPt);
     const alongTang = delta.dot(sTang);
     const rawLatOffset = delta.dot(sRight);
+    const slotHalfW = (rawWidths[bestIdx] || GROUNDED_WIDTH_WU) * 0.5;
     const latOffset = THREE.MathUtils.clamp(
       rawLatOffset,
-      -GROUNDED_HALF_WIDTH_WU * 0.65,
-      GROUNDED_HALF_WIDTH_WU * 0.65
+      -slotHalfW * (isDriftGlb ? 0.56 : 0.65),
+      slotHalfW * (isDriftGlb ? 0.56 : 0.65)
     );
     const exactS = ((samples[bestIdx].arc_length_m + alongTang) % totalLength + totalLength) % totalLength;
 
@@ -1239,10 +1273,154 @@ function buildSplineFromGameShipKitJson(rawId, rawJson, rawTrackId = null) {
   };
 }
 
+/**
+ * STAGE 2A: Builds a dedicated Straight 4-Lane Looping Highway spline (~18.0m road width,
+ * halfWidth = 9.0m = 0.03049 WU) heading along -Z with zero curvature, zero banking, and
+ * seamless modulo loop wrapping for pooled Civilian Traffic, Near-Miss combos, and AI Rivals.
+ */
+function buildStraightHighwaySpline(trackId = 'hw-city') {
+  const safeTrackId = STRAIGHT_HIGHWAY_TRACK_IDS.has(trackId) ? trackId : 'hw-city';
+  const mapId = TRACK_ID_TO_MAP_ID[safeTrackId] || 'city';
+
+  const HIGHWAY_LENGTH_M = 2400.0;
+  const SAMPLE_COUNT = 600; // 4.0m per sample
+  const ROAD_WIDTH_M = 18.0;
+  const widthWu = Number((ROAD_WIDTH_M * WORLD_UNITS_PER_METER).toFixed(5)); // 0.06098 WU
+  const halfWidthWu = Number((widthWu * 0.5).toFixed(5)); // 0.03049 WU
+  const stepWu = (HIGHWAY_LENGTH_M / SAMPLE_COUNT) * WORLD_UNITS_PER_METER;
+  const totalLengthWu = Number((HIGHWAY_LENGTH_M * WORLD_UNITS_PER_METER).toFixed(4)); // 8.1312 WU
+
+  const samples = new Array(SAMPLE_COUNT);
+  for (let i = 0; i < SAMPLE_COUNT; i++) {
+    const arcWu = i * stepWu;
+    const u = i / SAMPLE_COUNT;
+    const sector = Math.min(6, Math.floor(u * 6) + 1);
+    const zPos = -arcWu;
+
+    samples[i] = {
+      index: i,
+      arc_length_m: Number(arcWu.toFixed(5)),
+      sector,
+      zone: `sector_${sector}`,
+      position: [0, BASE_GROUND_Y, Number(zPos.toFixed(6))],
+      tangent: [0, 0, -1],
+      normal: [0, 1, 0],
+      right: [1, 0, 0],
+      bank_deg: 0,
+      width_m: widthWu,
+      half_width_m: halfWidthWu,
+      halfWidth: halfWidthWu,
+      left_width_m: halfWidthWu,
+      right_width_m: halfWidthWu,
+      has_rail_left: true,
+      has_rail_right: true,
+      isOpenSkyEdge: false,
+      noDirtShoulder: false,
+      is_drift_glb: false,
+      is_straight_highway: true,
+      racing_line_offset_m: 0.0,
+      racing_line_speed_mps: 56.0,
+      racing_line_speed_factor: 1.18,
+      viaductFactor: 0,
+      isBridge: false,
+      isTunnel: false,
+    };
+  }
+
+  const startFinishIdx = 8;
+  const startFinishArc = samples[startFinishIdx].arc_length_m;
+
+  // 8 sequential checkpoints along the 2400m straight highway
+  const checkpoints = [];
+  for (let c = 0; c < 8; c++) {
+    const cpIdx = Math.floor(((c * SAMPLE_COUNT) / 8 + startFinishIdx) % SAMPLE_COUNT);
+    const sArc = samples[cpIdx].arc_length_m;
+    const distFromStart =
+      ((sArc - startFinishArc) % totalLengthWu + totalLengthWu) % totalLengthWu;
+    checkpoints.push({
+      index: c,
+      sampleIndex: cpIdx,
+      s: sArc,
+      distFromStart,
+      position: [...samples[cpIdx].position],
+      rawPosition: [0, 0, -(cpIdx * 4.0)],
+      direction: [0, 0, -1],
+      width_m: widthWu,
+      rawWidth: ROAD_WIDTH_M,
+    });
+  }
+  checkpoints.sort((a, b) => a.distFromStart - b.distFromStart);
+
+  // 8 staggered starting grid slots across the 4 lanes behind startFinishArc
+  const laneOffsetsM = [-6.2, -2.1, 2.1, 6.2];
+  const gridSlots = [];
+  for (let g = 0; g < 8; g++) {
+    const row = Math.floor(g / 2);
+    const laneIdx = g % 4;
+    const latWu = Number((laneOffsetsM[laneIdx] * WORLD_UNITS_PER_METER).toFixed(5));
+    const behindWu = (row * 11.0 + 4.0) * WORLD_UNITS_PER_METER;
+    const exactS =
+      ((startFinishArc - behindWu) % totalLengthWu + totalLengthWu) % totalLengthWu;
+    const signedOffsetFromStart = -behindWu;
+
+    gridSlots.push({
+      slot: g + 1,
+      s: exactS,
+      signedOffsetFromStart,
+      lateralOffset: latWu,
+      headingYaw: 0,
+      position: [latWu, BASE_GROUND_Y, -exactS],
+      rawPosition: [laneOffsetsM[laneIdx], 0, -(row * 11.0)],
+      direction: [0, 0, -1],
+    });
+  }
+
+  return {
+    mapId,
+    trackId: safeTrackId,
+    trackKey: `straight_highway_${safeTrackId}`,
+    isStraightHighway: true,
+    surface: 'asphalt',
+    glbCandidateUrls: [],
+    jsonCandidateUrls: [],
+    worldScale: WORLD_TRACK_SCALE,
+    baseGroundY: BASE_GROUND_Y,
+    rawLengthM: HIGHWAY_LENGTH_M,
+    rawWidthM: ROAD_WIDTH_M,
+    laps: 3,
+    lapTimeRacingLine: 18.5,
+    total_length_m: totalLengthWu,
+    track_width_m: widthWu,
+    curb_width_m: 0.0028,
+    rail_height_m: 0.0032,
+    startFinishIdx,
+    startFinishArc,
+    startLineWorldPos: [0, BASE_GROUND_Y, -startFinishArc],
+    startLineDir: [0, 0, -1],
+    checkpoints,
+    gridSlots,
+    avgRacingSpeed: 54.0,
+    minRacingSpeed: 46.0,
+    maxRacingSpeed: 58.0,
+    sectors: SECTOR_NAMES_BY_MAP[mapId] || SECTOR_NAMES_BY_MAP.coast,
+    boostPadConfigs: BOOST_PAD_CONFIGS_BY_MAP[mapId] || BOOST_PAD_CONFIGS_BY_MAP.coast,
+    jumpRampConfigs: JUMP_RAMP_CONFIGS_BY_MAP[mapId] || JUMP_RAMP_CONFIGS_BY_MAP.coast,
+    viaductSpan: null,
+    samples,
+  };
+}
+
 const cachedSplines = new Map();
 
 export function getTrackSplineForMap(mapId = 'coast', trackId = null) {
   const resolvedTrackId = resolveCircuitTrackId(mapId, trackId);
+  if (STRAIGHT_HIGHWAY_TRACK_IDS.has(resolvedTrackId)) {
+    const hwCacheKey = `highway::${resolvedTrackId}`;
+    if (!cachedSplines.has(hwCacheKey)) {
+      cachedSplines.set(hwCacheKey, buildStraightHighwaySpline(resolvedTrackId));
+    }
+    return cachedSplines.get(hwCacheKey);
+  }
   const safeMapId = resolveTrackThemeKey(resolvedTrackId || mapId);
   const cacheKey = `${safeMapId}::${resolvedTrackId}`;
   if (!cachedSplines.has(cacheKey)) {

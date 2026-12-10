@@ -183,6 +183,9 @@ export function createTrackObstacleManager(initialSplineData, scene) {
   let startFinishArc = initialSplineData?.startFinishArc || 0.0;
   let elapsedTime = 0.0;
   let obstacles = [];
+  let obstaclesEnabled = false;
+  let lastSplineData = initialSplineData || null;
+  let lastJumpRamps = [];
 
   // -------------------------------------------------------------------------
   // Shared Procedural Textures & Materials (zero per-frame allocations)
@@ -338,12 +341,14 @@ export function createTrackObstacleManager(initialSplineData, scene) {
   // -------------------------------------------------------------------------
   const M = WORLD_UNITS_PER_METER;
 
-  function buildSlidingBarrierMesh(barrierWidthM) {
+  function buildSlidingBarrierMesh(barrierWidthM, roadHalfM = 6.75) {
     const group = new THREE.Group();
+    const spanWidthM = Math.max(8.8, roadHalfM * 2.0 - 0.35);
+    const stopOffsetM = Math.max(4.4, roadHalfM - 0.18);
 
-    // Flush recessed floor guide rail across 13.5m sky-elevated road width
+    // Flush recessed floor guide rail scaled dynamically to track road width
     const trackMesh = new THREE.Mesh(unitBoxGeo, darkSteelMat);
-    trackMesh.scale.set(13.1 * M, 0.14 * M, 0.72 * M);
+    trackMesh.scale.set(spanWidthM * M, 0.14 * M, 0.72 * M);
     trackMesh.position.set(0, 0.07 * M, 0);
     group.add(trackMesh);
 
@@ -351,7 +356,7 @@ export function createTrackObstacleManager(initialSplineData, scene) {
     for (const side of [-1, 1]) {
       const stop = new THREE.Mesh(unitBoxGeo, concreteMat);
       stop.scale.set(0.65 * M, 0.85 * M, 1.25 * M);
-      stop.position.set(side * 6.55 * M, 0.42 * M, 0);
+      stop.position.set(side * stopOffsetM * M, 0.42 * M, 0);
       group.add(stop);
     }
 
@@ -384,10 +389,10 @@ export function createTrackObstacleManager(initialSplineData, scene) {
     return { group, slider };
   }
 
-  function buildWreckingBallMesh() {
+  function buildWreckingBallMesh(roadHalfM = 6.75) {
     const group = new THREE.Group();
     const gantryH = 9.4;
-    const pillarX = 7.15; // Anchored cleanly outside 13.5m (±6.75m) asphalt edge
+    const pillarX = Math.max(5.4, roadHalfM + 0.42); // Anchored cleanly outside dynamic asphalt edge
 
     // Twin heavy industrial steel gantry towers
     for (const side of [-1, 1]) {
@@ -407,9 +412,9 @@ export function createTrackObstacleManager(initialSplineData, scene) {
       group.add(beacon);
     }
 
-    // Overhead hazard-striped steel crossbeam
+    // Overhead hazard-striped steel crossbeam spanning full dynamic road width
     const crossBeam = new THREE.Mesh(unitBoxGeo, hazardBeamMat);
-    crossBeam.scale.set(15.6 * M, 1.08 * M, 1.32 * M);
+    crossBeam.scale.set((pillarX * 2.0 + 1.3) * M, 1.08 * M, 1.32 * M);
     crossBeam.position.set(0, gantryH * M, 0);
     group.add(crossBeam);
 
@@ -624,25 +629,43 @@ export function createTrackObstacleManager(initialSplineData, scene) {
     obstacles = [];
   }
 
-  function rebuildForSpline(_splineData, _jumpRamps = []) {
+  function rebuildForSpline(splineData, jumpRamps = [], enabledOverride = undefined) {
     clearObstacles();
     elapsedTime = 0.0;
-    return;
+
+    if (splineData) {
+      lastSplineData = splineData;
+      samples = splineData.samples || [];
+      N = samples.length;
+      totalLength = splineData.total_length_m || 3.8371;
+      startFinishArc = splineData.startFinishArc || 0.0;
+    }
+    if (Array.isArray(jumpRamps)) {
+      lastJumpRamps = jumpRamps;
+    }
+    if (typeof enabledOverride === 'boolean') {
+      obstaclesEnabled = enabledOverride;
+    }
+
+    // Only populate dynamic obstacle course when Chaos Gauntlet (or explicit obstacle mode) is active
+    if (!obstaclesEnabled || !lastSplineData || N < 2) {
+      return;
+    }
 
     const totalMeters = totalLength * METERS_PER_WORLD_UNIT;
-    const minStartM = 160.0;
-    const endBufferM = 120.0;
-    if (totalMeters < minStartM + endBufferM + 120.0) {
+    const minStartM = 155.0;
+    const endBufferM = 115.0;
+    if (totalMeters < minStartM + endBufferM + 110.0) {
       return;
     }
 
     const trackSeed =
-      splineData.trackId || splineData.mapId || `${Math.round(totalMeters)}_${N}`;
+      lastSplineData.trackId || lastSplineData.mapId || `${Math.round(totalMeters)}_${N}`;
     const rng = createSeededRng(trackSeed);
 
+    // Pure high-reflex Chaos Gauntlet hazard deck (Sliding Barriers, Wrecking Balls, Sweepers, Explosive Barrels)
     const typeDeck = [
       'sliding_barrier',
-      'traffic_vehicle',
       'wrecking_ball',
       'fuel_barrels',
       'sweeper_arm',
@@ -655,11 +678,11 @@ export function createTrackObstacleManager(initialSplineData, scene) {
     while (cursorM <= totalMeters - endBufferM) {
       const s = ((startFinishArc + cursorM * M) % totalLength + totalLength) % totalLength;
 
-      // Stay >= 48m clear of any stunt ramp launch/landing footprint
+      // Stay >= 52m clear of any stunt ramp launch/landing footprint
       let nearRamp = false;
-      if (Array.isArray(jumpRamps)) {
-        for (let r = 0; r < jumpRamps.length; r++) {
-          const ramp = jumpRamps[r];
+      if (Array.isArray(lastJumpRamps)) {
+        for (let r = 0; r < lastJumpRamps.length; r++) {
+          const ramp = lastJumpRamps[r];
           if (!ramp || typeof ramp.s !== 'number') continue;
           const dRampM = Math.abs(wrapSignedArc(s - ramp.s, totalLength)) * METERS_PER_WORLD_UNIT;
           if (dRampM < 52.0) {
@@ -674,13 +697,14 @@ export function createTrackObstacleManager(initialSplineData, scene) {
         deckCursor++;
 
         const frame = samplePoint(s);
-        const roadHalfM = Math.max(6.2, frame.halfWidth * METERS_PER_WORLD_UNIT);
+        // Dynamic road half-width read directly from the track spline frame (never hardcoded 6.75m!)
+        const roadHalfM = Math.max(4.6, frame.halfWidth * METERS_PER_WORLD_UNIT);
         const baseQuat = new THREE.Quaternion();
         computeRightHandedQuaternion(frame.tangent, frame.normal, baseQuat);
 
         if (obsType === 'sliding_barrier') {
-          const barrierWidthM = 4.6; // Fits 13.5m sky-elevated road with >= 8.9m total open passing width!
-          const { group, slider } = buildSlidingBarrierMesh(barrierWidthM);
+          const barrierWidthM = THREE.MathUtils.clamp(roadHalfM * 0.62, 3.2, 4.8);
+          const { group, slider } = buildSlidingBarrierMesh(barrierWidthM, roadHalfM);
           group.position.copy(frame.pos);
           group.quaternion.copy(baseQuat);
           rootGroup.add(group);
@@ -697,17 +721,24 @@ export function createTrackObstacleManager(initialSplineData, scene) {
             halfW: barrierWidthM * 0.5,
             halfL: 0.72,
             latM: 0.0,
-            maxTravelM: Math.max(1.85, roadHalfM - barrierWidthM * 0.5 - 0.35),
+            maxTravelM: Math.max(1.45, roadHalfM - barrierWidthM * 0.5 - 0.45),
             omega: 1.05 + rng() * 0.35,
             phase: rng() * Math.PI * 2.0,
             playerHitCooldown: 0.0,
             closeDodgeCooldown: 0.0,
           });
         } else if (obsType === 'wrecking_ball') {
-          const built = buildWreckingBallMesh();
+          const built = buildWreckingBallMesh(roadHalfM);
           built.group.position.copy(frame.pos);
           built.group.quaternion.copy(baseQuat);
           rootGroup.add(built.group);
+
+          const maxSweepM = Math.max(2.4, roadHalfM * 0.64);
+          const safeMaxAngle = THREE.MathUtils.clamp(
+            Math.asin(Math.min(0.92, maxSweepM / Math.max(1.0, built.armLengthM))),
+            0.38,
+            0.72
+          );
 
           obstacles.push({
             id: `obs_ball_${obsIndex}`,
@@ -725,15 +756,15 @@ export function createTrackObstacleManager(initialSplineData, scene) {
             halfL: built.ballRadiusM,
             latM: 0.0,
             ballBottomY: 1.0,
-            maxAngle: 0.68, // Sweeps smoothly across ±4.3m lateral arc on 13.5m road
+            maxAngle: safeMaxAngle,
             omega: 1.15 + rng() * 0.32,
             phase: rng() * Math.PI * 2.0,
             playerHitCooldown: 0.0,
             closeDodgeCooldown: 0.0,
           });
         } else if (obsType === 'sweeper_arm') {
-          const armRadiusM = 3.8; // Fits cleanly on 13.5m road leaving outer passing lanes
-          const centerLatM = (rng() - 0.5) * 1.2;
+          const armRadiusM = THREE.MathUtils.clamp(roadHalfM * 0.54, 2.7, 4.0);
+          const centerLatM = (rng() - 0.5) * Math.min(1.4, roadHalfM * 0.20);
           const { group, spinner } = buildSweeperArmMesh(armRadiusM);
           group.position.copy(frame.pos).addScaledVector(frame.right, centerLatM * M);
           group.quaternion.copy(baseQuat);
@@ -757,60 +788,9 @@ export function createTrackObstacleManager(initialSplineData, scene) {
             playerHitCooldown: 0.0,
             closeDodgeCooldown: 0.0,
           });
-        } else if (obsType === 'traffic_vehicle') {
-          // Spawn 2 staggered slower traffic vehicles occupying 2 distinct lanes inside 13.5m (±6.75m) road
-          const laneChoices = [-4.2, -1.45, 1.45, 4.2];
-          const firstLaneIdx = Math.floor(rng() * laneChoices.length);
-          const secondLaneIdx = (firstLaneIdx + 1 + Math.floor(rng() * 2)) % laneChoices.length;
-          const pairSpecs = [
-            {
-              laneM: laneChoices[firstLaneIdx],
-              sOffsetM: 0.0,
-              variant: rng() > 0.45 ? 'truck' : 'sedan',
-              speedKmh: 66.0 + rng() * 16.0,
-            },
-            {
-              laneM: laneChoices[secondLaneIdx],
-              sOffsetM: 22.0 + rng() * 14.0,
-              variant: 'sedan',
-              speedKmh: 72.0 + rng() * 13.0,
-            },
-          ];
-
-          for (let p = 0; p < pairSpecs.length; p++) {
-            const spec = pairSpecs[p];
-            const vehS = ((s + spec.sOffsetM * M) % totalLength + totalLength) % totalLength;
-            const vehFrame = samplePoint(vehS);
-            const vehQuat = new THREE.Quaternion();
-            computeRightHandedQuaternion(vehFrame.tangent, vehFrame.normal, vehQuat);
-            const built = buildTrafficVehicleMesh(spec.variant, obsIndex + p);
-            built.group.position
-              .copy(vehFrame.pos)
-              .addScaledVector(vehFrame.right, spec.laneM * M);
-            built.group.quaternion.copy(vehQuat);
-            rootGroup.add(built.group);
-
-            obstacles.push({
-              id: `obs_traffic_${obsIndex}_${p}`,
-              type: 'traffic_vehicle',
-              label: built.label,
-              s: vehS,
-              baseS: vehS,
-              group: built.group,
-              roadHalfM,
-              latM: spec.laneM,
-              halfW: built.halfW,
-              halfL: built.halfL,
-              speedKmh: spec.speedKmh,
-              speedWu: spec.speedKmh * SPEED_KMH_TO_WU_PER_SEC,
-              playerHitCooldown: 0.0,
-              closeDodgeCooldown: 0.0,
-            });
-          }
         } else if (obsType === 'fuel_barrels') {
-          // Place cluster on inner or outer choke line inside 13.5m (±6.75m) road
           const sideSign = rng() > 0.5 ? 1 : -1;
-          const chokeLatM = sideSign * (3.1 + rng() * 1.6);
+          const chokeLatM = sideSign * THREE.MathUtils.clamp(roadHalfM * (0.46 + rng() * 0.24), 2.1, roadHalfM - 1.55);
           const { group } = buildBarrelClusterMesh();
           group.position.copy(frame.pos).addScaledVector(frame.right, chokeLatM * M);
           group.quaternion.copy(baseQuat);
@@ -1227,18 +1207,30 @@ export function createTrackObstacleManager(initialSplineData, scene) {
     }
   }
 
-  function setVisible(visible) {
-    rootGroup.visible = Boolean(visible);
+  function setEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (next === obstaclesEnabled) {
+      rootGroup.visible = next && obstacles.length > 0;
+      return;
+    }
+    obstaclesEnabled = next;
+    rebuildForSpline(lastSplineData, lastJumpRamps, next);
+    rootGroup.visible = next;
   }
 
-  // Initial mount
+  function setVisible(visible) {
+    rootGroup.visible = Boolean(visible && obstaclesEnabled);
+  }
+
+  // Initial mount (starts disabled until Chaos Gauntlet / obstacle mode activates)
   if (initialSplineData) {
-    rebuildForSpline(initialSplineData, []);
+    rebuildForSpline(initialSplineData, [], false);
   }
 
   return {
     rootGroup,
     rebuildForSpline,
+    setEnabled,
     update,
     reset,
     setVisible,

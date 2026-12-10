@@ -24,6 +24,7 @@ interface RaceHUDProps {
   raceMode?: RaceModeId;
   appSettings?: AppSettings;
   driverProfile?: DriverProfileState;
+  resumeCountdownLabel?: string | null;
   onOpenMenu: () => void;
   onOpenSettings: () => void;
   onTriggerFinishDemo: () => void;
@@ -35,10 +36,18 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   raceMode,
   appSettings = DEFAULT_APP_SETTINGS,
   driverProfile = DEFAULT_DRIVER_PROFILE,
-  onOpenMenu,
+  resumeCountdownLabel = null,
   onOpenSettings,
+  onTriggerFinishDemo,
 }) => {
   const activeModeId: RaceModeId = telemetry.modeId || raceMode || 'circuit';
+  const hasRivals: boolean = telemetry.modeConfig
+    ? Boolean(telemetry.modeConfig.hasRivals)
+    : activeModeId !== 'time_attack' &&
+      activeModeId !== 'highway_rush' &&
+      activeModeId !== 'chaos_gauntlet';
+  const isSoloMode = !hasRivals;
+  const isEndlessRun = Boolean(telemetry.modeConfig?.isEndless);
   const equippedTitleSpec =
     DRIVER_TITLES.find((t) => t.id === driverProfile.equippedTitleId) || DRIVER_TITLES[0];
   const equippedBossBadgeId =
@@ -81,45 +90,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   );
 
   const [tiltSteerNormalized, setTiltSteerNormalized] = useState<number>(0);
-  const [activeCamMode, setActiveCamMode] = useState<number>(
-    () => window.__theRaceEngine?.getCameraMode?.() || 1
-  );
   const recenterSensorRef = useRef<(() => void) | null>(null);
   const prevCountdownRef = useRef<number>(telemetry.countdownStep);
-
-  useEffect(() => {
-    const syncCam = (e: Event) => {
-      const next = (e as CustomEvent<number>).detail;
-      if (typeof next === 'number') {
-        setActiveCamMode(next);
-      }
-    };
-    window.addEventListener('the-race-camera-mode-change', syncCam);
-    return () => window.removeEventListener('the-race-camera-mode-change', syncCam);
-  }, []);
-
-  const handleCycleCameraView = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    window.__theRaceEngine?.playUiClick?.('click');
-    if (window.__theRaceEngine?.cycleCameraMode) {
-      const next = window.__theRaceEngine.cycleCameraMode();
-      setActiveCamMode(next);
-    } else {
-      setActiveCamMode((prev) => {
-        const next = prev === 1 ? 2 : prev === 2 ? 4 : 1;
-        window.__theRaceEngine?.setCameraMode?.(next);
-        return next;
-      });
-    }
-  }, []);
-
-  const camLabel = activeCamMode === 2 ? 'HOOD' : activeCamMode === 4 ? 'FAR' : 'CHASE';
-  const camTitle =
-    activeCamMode === 2
-      ? 'Low Hood/Bumper Cam (Tap to switch)'
-      : activeCamMode === 4
-        ? 'High Far Cam (Tap to switch)'
-        : 'Standard Chase Cam (Tap to switch)';
 
   const recenterTilt = useCallback(() => {
     window.__theRaceEngine?.playUiClick?.('click');
@@ -174,8 +146,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const rivalTagRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const rivalArrowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Subscribe to per-frame 60/120FPS 3D-to-2D roof anchor projection (ZERO lag, ZERO CSS transition!)
+  // Subscribe to per-frame 60/120FPS 3D-to-2D roof anchor projection ONLY when Overhead Markers are enabled in Settings
   useEffect(() => {
+    if (!appSettings.showOverheadTags) return;
     const engine = window.__theRaceEngine;
     if (!engine?.onOverheadTagsFrame) return;
 
@@ -225,10 +198,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     return () => {
       unsubscribe();
     };
-  }, []);
+  }, [appSettings.showOverheadTags]);
 
   const isNearMiss = Boolean(telemetry.nearMissActive);
-  const autoGasEnabled = appSettings.autoAccelerate ?? telemetry.autoGas ?? true;
   const driftCharge = telemetry.driftCharge ?? 0;
   const driftBoostTier =
     telemetry.driftBoostTier ??
@@ -243,8 +215,6 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   const totalDriftScore = telemetry.driftScore ?? 0;
   const currentDriftPts = telemetry.currentDriftPoints ?? 0;
   const driftCombo = telemetry.driftCombo ?? 1;
-  const driftGoldTarget = telemetry.driftTargetGold ?? 5000;
-  const driftGoalPct = Math.min(100, Math.round((totalDriftScore / driftGoldTarget) * 100));
   const goldTargetSec = currentMap?.goldTargetSec ?? 58;
   const silverTargetSec = goldTargetSec + 8;
   const bronzeTargetSec = goldTargetSec + 16;
@@ -371,7 +341,8 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ULTRA-MINIMAL BORDERLESS ROOF-LOCKED OVERHEAD TAGS (Closest 3 AI Rivals Ahead Within 40m Only) */}
+      {/* OPTIONAL ROOF-LOCKED OVERHEAD MARKERS (Off by default for uncluttered screen; toggleable in Settings) */}
+      {appSettings.showOverheadTags && (
       <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
         {/* 1. Ultra-Transparent Subtle Equipped Profile Tag (+ Equipped Rival Boss Badge) */}
         {telemetry.cameraMode !== 3 && !isFinishCelebration && (
@@ -422,7 +393,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         )}
 
         {/* 2. Minimal Arrow-Only AI Rival Location Markers (No rival names — clean location chevron only) */}
-        {activeModeId !== 'time_attack' &&
+        {hasRivals &&
           (Array.isArray(telemetry.rivals) && telemetry.rivals.length > 0
             ? telemetry.rivals
             : [
@@ -461,27 +432,12 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             );
           })}
       </div>
+      )}
 
       {/* TOP BAR: Single-Line Sleek Asphalt HUD (Fits cleanly on 360px portrait mobile without clipping!) */}
       <header className="flex items-center justify-between gap-1 sm:gap-2 w-full min-w-0">
-        {/* Top-Left: Clean 3-Item Layout -> [ ← Back ] [ ⚙ Quick Controls Popover ] [ 1ST Rank ] */}
+        {/* Top-Left: Ultra-Clean 2-Item Layout -> [ ⏸ Pause/Settings ] [ 1ST Rank ] (Camera & Lobby Exit moved into Pause/Settings) */}
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.__theRaceEngine?.clearTouchControls();
-              onOpenMenu();
-            }}
-            style={{ touchAction: 'manipulation' }}
-            aria-label="Back to Lobby"
-            title="Back to Lobby"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-950/80 border border-white/20 active:border-cyan-400 font-['Orbitron'] font-bold text-xs sm:text-sm text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95 backdrop-blur-sm"
-          >
-            ←
-          </button>
-
-          {/* Direct Full-Screen Pause / Settings Button */}
           <button
             type="button"
             onClick={(e) => {
@@ -491,43 +447,33 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               onOpenSettings();
             }}
             style={{ touchAction: 'manipulation' }}
-            title="Pause & Full-Screen Settings"
+            title="Pause & Settings"
             aria-label="Pause and Open Settings"
-            className="h-8 sm:h-9 px-2.5 rounded-xl bg-slate-950/80 border border-white/20 hover:border-cyan-400 text-slate-100 flex items-center justify-center gap-1 cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm text-xs font-['Orbitron'] font-bold"
-          >
-            <span>⚙</span>
-            <span className="hidden sm:inline text-[10px] tracking-wider">PAUSE</span>
-          </button>
-
-          {/* In-Race Camera Switcher Button (Cycles: Standard Chase -> Low Hood/Bumper -> High Far) */}
-          <button
-            type="button"
-            onClick={handleCycleCameraView}
-            style={{ touchAction: 'manipulation' }}
-            title={camTitle}
-            aria-label={`Switch Camera View (${camLabel})`}
-            className="h-8 sm:h-9 px-2.5 rounded-xl bg-slate-950/80 border border-cyan-400/35 hover:border-cyan-400 text-cyan-200 flex items-center justify-center gap-1.5 cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm font-['Orbitron'] font-bold"
+            className="w-9 h-9 rounded-xl bg-slate-950/75 border border-white/20 hover:border-cyan-400 text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm"
           >
             <svg
               viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-3.5 h-3.5 text-cyan-300 shrink-0"
+              fill="currentColor"
+              className="w-4 h-4"
               aria-hidden="true"
             >
-              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-              <circle cx="12" cy="13" r="3.2" />
+              <rect x="6" y="5" width="4" height="14" rx="1.2" />
+              <rect x="14" y="5" width="4" height="14" rx="1.2" />
             </svg>
-            <span className="text-[9px] sm:text-[10px] tracking-wider">{camLabel}</span>
           </button>
 
-          {/* DYNAMIC POSITION RANK BADGE (or SOLO badge in Time Attack) */}
-          {activeModeId === 'time_attack' ? (
-            <div className="flex items-center h-8 sm:h-9 px-2.5 rounded-xl bg-sky-950/85 border border-sky-400/70 font-['Orbitron'] italic font-black text-[10px] sm:text-xs text-sky-200 tracking-wider shadow-lg">
-              SOLO
+          {/* DYNAMIC POSITION RANK BADGE (or SOLO / HIGHWAY / GAUNTLET badge when hasRivals is false) */}
+          {isSoloMode ? (
+            <div className="flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-sky-950/85 border border-sky-400/70 font-['Orbitron'] italic font-black text-[10px] sm:text-xs text-sky-200 tracking-wider shadow-lg">
+              <span>
+                {activeModeId === 'highway_rush'
+                  ? telemetry.modeConfig?.trafficMode === 'two_way'
+                    ? '2-WAY RUSH'
+                    : '1-WAY RUSH'
+                  : activeModeId === 'chaos_gauntlet'
+                    ? 'GAUNTLET'
+                    : 'SOLO'}
+              </span>
             </div>
           ) : (
             <div
@@ -544,114 +490,228 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               )}
             </div>
           )}
+          {isEndlessRun && telemetry.countdownStep === 0 && !isFinishCelebration && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                window.__theRaceEngine?.playUiClick('click');
+                onTriggerFinishDemo();
+              }}
+              style={{ touchAction: 'manipulation' }}
+              className="h-9 px-2.5 rounded-xl bg-emerald-950/85 hover:bg-emerald-900 border border-emerald-400/70 font-['Orbitron'] font-black text-[9px] sm:text-[10px] text-emerald-200 tracking-wider uppercase shadow-lg active:scale-95 transition cursor-pointer"
+            >
+              FINISH RUN
+            </button>
+          )}
         </div>
 
-        {/* TOP-CENTER: EVENT MODE OBJECTIVE WIDGET */}
-        {activeModeId === 'elimination' && (
-          <div
-            className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 rounded-xl border shadow-lg backdrop-blur-sm transition-colors ${
-              elimDanger
-                ? 'bg-rose-950/90 border-rose-400 text-rose-100 animate-pulse shadow-[0_0_16px_rgba(244,63,94,0.65)]'
-                : 'bg-slate-950/80 border-orange-400/60 text-orange-200'
-            }`}
-          >
-            <div className="flex flex-col leading-none">
-              <span className="font-['Orbitron'] italic font-black text-[7px] sm:text-[8px] tracking-widest uppercase text-orange-300">
-                ELIM
-              </span>
-              <span className="font-mono font-bold text-[9px] sm:text-[10px] text-slate-300 mt-0.5">
-                {remainingRacers}/6
-              </span>
+        {/* TOP-CENTER: SLIM LINEAR GREEN RACE PROGRESS BAR + CHECKERED FLAG & EVENT MODE WIDGET */}
+        <div className="flex flex-col items-center justify-center gap-1 min-w-0">
+          {/* Reference-Style Top-Center Linear Green Race Progress Bar with Checkered Flag Icon */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 border border-white/15 shadow-lg backdrop-blur-sm">
+            <div className="relative w-24 sm:w-44 h-2 rounded-full bg-slate-800/95 border border-white/15 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-lime-400 to-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.85)] transition-all duration-100"
+                style={{
+                  width: `${Math.min(100, Math.max(3, Math.round((telemetry.raceProgress ?? ((telemetry.lapCount - 1) / (telemetry.totalLaps || 3))) * 100)))}%`,
+                }}
+              />
             </div>
-            <div className="font-['Orbitron'] italic font-black text-sm sm:text-lg tabular-nums leading-none text-white border-l border-white/15 pl-1.5 sm:pl-2">
-              {telemetry.countdownStep > 0 ? 'GO' : `${elimTimer.toFixed(1)}s`}
-            </div>
+            {/* Checkered Finish Flag Icon */}
+            <svg
+              viewBox="0 0 20 20"
+              className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+              aria-label="Finish Line"
+            >
+              <path
+                d="M3 2v16"
+                stroke="#f8fafc"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+              <rect x="4" y="3" width="3.5" height="3" fill="#f8fafc" />
+              <rect x="7.5" y="3" width="3.5" height="3" fill="#0f172a" />
+              <rect x="11" y="3" width="3.5" height="3" fill="#f8fafc" />
+              <rect x="14.5" y="3" width="3.5" height="3" fill="#0f172a" />
+              <rect x="4" y="6" width="3.5" height="3" fill="#0f172a" />
+              <rect x="7.5" y="6" width="3.5" height="3" fill="#f8fafc" />
+              <rect x="11" y="6" width="3.5" height="3" fill="#0f172a" />
+              <rect x="14.5" y="6" width="3.5" height="3" fill="#f8fafc" />
+              <rect x="4" y="9" width="3.5" height="3" fill="#f8fafc" />
+              <rect x="7.5" y="9" width="3.5" height="3" fill="#0f172a" />
+              <rect x="11" y="9" width="3.5" height="3" fill="#f8fafc" />
+              <rect x="14.5" y="9" width="3.5" height="3" fill="#0f172a" />
+            </svg>
           </div>
-        )}
 
-        {activeModeId === 'drift' && (
-          <div className="flex flex-col items-center justify-center px-2 sm:px-3 py-1 rounded-xl bg-slate-950/85 border border-amber-400/60 shadow-lg backdrop-blur-sm min-w-[96px] sm:min-w-[168px]">
-            <div className="w-full flex items-baseline justify-between gap-1.5 sm:gap-2 leading-none">
-              <span className="font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] text-amber-300 tracking-wider">
-                DRIFT
-              </span>
-              <div className="flex items-baseline gap-1 sm:gap-1.5">
-                {currentDriftPts > 0 && (
-                  <span className="font-mono font-bold text-[9px] sm:text-[10px] text-cyan-300 tabular-nums">
-                    +{currentDriftPts}
-                    {driftCombo > 1 ? ` ×${driftCombo}` : ''}
-                  </span>
-                )}
-                <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-sm text-white tabular-nums">
-                  {totalDriftScore.toLocaleString()}
+          {activeModeId === 'elimination' && (
+            <div
+              className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-0.5 rounded-xl border shadow-lg backdrop-blur-sm transition-colors ${
+                elimDanger
+                  ? 'bg-rose-950/90 border-rose-400 text-rose-100 animate-pulse shadow-[0_0_16px_rgba(244,63,94,0.65)]'
+                  : 'bg-slate-950/80 border-orange-400/60 text-orange-200'
+              }`}
+            >
+              <div className="flex flex-col leading-none">
+                <span className="font-['Orbitron'] italic font-black text-[7px] sm:text-[8px] tracking-widest uppercase text-orange-300">
+                  ELIM
                 </span>
-                <span className="font-mono text-[9px] text-slate-400 hidden sm:inline">
-                  /{driftGoldTarget.toLocaleString()}
+                <span className="font-mono font-bold text-[9px] sm:text-[10px] text-slate-300 mt-0.5">
+                  {remainingRacers}/6
+                </span>
+              </div>
+              <div className="font-['Orbitron'] italic font-black text-xs sm:text-base tabular-nums leading-none text-white border-l border-white/15 pl-1.5 sm:pl-2">
+                {telemetry.countdownStep > 0 ? 'GO' : `${elimTimer.toFixed(1)}s`}
+              </div>
+            </div>
+          )}
+
+          {activeModeId === 'drift' && (
+            <div className="flex flex-col items-center justify-center px-2 sm:px-3 py-0.5 rounded-xl bg-slate-950/85 border border-amber-400/60 shadow-lg backdrop-blur-sm min-w-[96px] sm:min-w-[168px]">
+              <div className="w-full flex items-baseline justify-between gap-1.5 sm:gap-2 leading-none">
+                <span className="font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] text-amber-300 tracking-wider">
+                  DRIFT
+                </span>
+                <div className="flex items-baseline gap-1 sm:gap-1.5">
+                  {currentDriftPts > 0 && (
+                    <span className="font-mono font-bold text-[9px] sm:text-[10px] text-cyan-300 tabular-nums">
+                      +{currentDriftPts}
+                      {driftCombo > 1 ? ` ×${driftCombo}` : ''}
+                    </span>
+                  )}
+                  <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-sm text-white tabular-nums">
+                    {totalDriftScore.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isSoloMode && !isEndlessRun && (
+            <div
+              className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-0.5 rounded-xl bg-slate-950/85 border shadow-lg backdrop-blur-sm ${timeAttackTarget.colorClass}`}
+            >
+              <div className="flex flex-col leading-none">
+                <span className="font-['Orbitron'] italic font-black text-[7px] sm:text-[8px] tracking-widest uppercase">
+                  {timeAttackTarget.label}
+                </span>
+                <span className="font-mono font-bold text-[9px] sm:text-xs text-white tabular-nums mt-0.5">
+                  {formatRaceTime(timeAttackTarget.target)}
                 </span>
               </div>
             </div>
-            <div className="relative w-full h-1.5 rounded-full bg-slate-800/90 overflow-hidden mt-1 border border-white/10">
-              <div
-                className="h-full bg-gradient-to-r from-orange-500 via-amber-400 to-yellow-200 transition-all duration-100"
-                style={{ width: `${driftGoalPct}%` }}
-              />
-              {/* Bronze 30% & Silver 60% target markers */}
-              <div className="absolute inset-y-0 left-[30%] w-[1.5px] bg-white/45" />
-              <div className="absolute inset-y-0 left-[60%] w-[1.5px] bg-white/60" />
-            </div>
-          </div>
-        )}
+          )}
+        </div>
 
-        {activeModeId === 'time_attack' && (
-          <div
-            className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 rounded-xl bg-slate-950/85 border shadow-lg backdrop-blur-sm ${timeAttackTarget.colorClass}`}
-          >
-            <div className="flex flex-col leading-none">
-              <span className="font-['Orbitron'] italic font-black text-[7px] sm:text-[8px] tracking-widest uppercase">
-                {timeAttackTarget.label}
+        {/* Top-Right: Minimal Lap Readout + Sleek Circular Analog Speedometer Dial */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-col items-end px-2.5 py-1 rounded-lg bg-slate-950/75 border border-white/15">
+            <div className="flex items-baseline gap-1 font-['Orbitron'] font-black text-[9px] sm:text-[11px] tracking-wider text-white leading-none whitespace-nowrap tabular-nums">
+              <span className="text-[7px] sm:text-[8px] font-bold text-slate-400 tracking-widest">
+                {isEndlessRun ? 'SECTOR' : 'LAP'}
               </span>
-              <span className="font-mono font-bold text-[9px] sm:text-xs text-white tabular-nums mt-0.5">
-                {formatRaceTime(timeAttackTarget.target)}
+              <span>
+                <span className="text-cyan-400">{telemetry.lapCount}</span>
+                {isEndlessRun ? (
+                  <span className="text-emerald-300 ml-1 text-[8px] tracking-widest">∞</span>
+                ) : (
+                  <>
+                    <span className="text-slate-400 mx-[1px]">/</span>
+                    {telemetry.totalLaps || (telemetry.duelRivalId ? 2 : 3)}
+                  </>
+                )}
               </span>
             </div>
-            <div className="hidden sm:flex flex-col items-end border-l border-white/15 pl-2 leading-none font-mono text-[9px] text-slate-300 tabular-nums">
-              <span>GOLD {formatRaceTime(goldTargetSec)}</span>
-              <span className="text-slate-400 mt-0.5">SLV {formatRaceTime(silverTargetSec)}</span>
-            </div>
-          </div>
-        )}
-
-        {/* Top-Right: Streamlined Speedometer & Lap Counter */}
-        <div className="flex items-center gap-1.5 sm:gap-3 bg-slate-950/75 border border-white/15 rounded-lg sm:rounded-xl px-1.5 sm:px-2.5 py-1 shadow-lg shrink-0">
-          <div className="flex items-baseline gap-0.5">
-            <span
-              className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white tabular-nums leading-none"
-              style={{
-                textShadow: '0 2px 6px rgba(0, 0, 0, 0.95)',
-              }}
-            >
-              {telemetry.speedKmh}
-            </span>
-            <span className="font-['Orbitron'] italic font-extrabold text-[7px] sm:text-[8px] text-cyan-300 tracking-tight sm:tracking-wider">
-              KM/H
-            </span>
+            {isSoloMode && (
+              <div className="font-mono font-bold text-[8px] sm:text-[10px] text-amber-300 tabular-nums tracking-tight mt-0.5 leading-none whitespace-nowrap">
+                {formatRaceTime(telemetry.totalRaceTime || telemetry.currentLapTime)}
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-col items-end border-l border-white/15 pl-1.5 sm:pl-2">
-            <div className="font-['Orbitron'] italic font-black text-[9px] sm:text-xs tracking-tight sm:tracking-wider text-white leading-none whitespace-nowrap">
-              LAP <span className="text-cyan-400">{telemetry.lapCount}</span>/
-              {telemetry.totalLaps || (telemetry.duelRivalId ? 2 : 3)}
-            </div>
-            <div className="font-mono font-bold text-[8px] sm:text-[11px] text-amber-300 tabular-nums tracking-tight mt-0.5 leading-none whitespace-nowrap">
-              {formatRaceTime(telemetry.totalRaceTime || telemetry.currentLapTime)}
-            </div>
-          </div>
+          {/* Circular Analog RPM/Needle Speedometer Dial with Crisp Digital KM/H Inside */}
+          {(() => {
+            const speedNormDial = Math.min(1, Math.max(0, (telemetry.speedKmh || 0) / 210));
+            const needleDeg = -125 + speedNormDial * 250;
+            return (
+              <div className="relative w-14 h-14 sm:w-18 sm:h-18 rounded-full bg-slate-950/85 border-2 border-white/25 shadow-[0_6px_18px_rgba(0,0,0,0.75)] flex items-center justify-center shrink-0">
+                <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full">
+                  {/* Outer gauge track arc */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="42"
+                    fill="none"
+                    stroke="rgba(148, 163, 184, 0.24)"
+                    strokeWidth="5"
+                    strokeDasharray="185 264"
+                    transform="rotate(145 50 50)"
+                    strokeLinecap="round"
+                  />
+                  {/* Active RPM/speed arc */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="42"
+                    fill="none"
+                    stroke={speedNormDial > 0.78 ? '#f43f5e' : '#38bdf8'}
+                    strokeWidth="5.5"
+                    strokeDasharray={`${Math.round(speedNormDial * 185)} 264`}
+                    transform="rotate(145 50 50)"
+                    strokeLinecap="round"
+                  />
+                  {/* Redline zone ticks */}
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="36"
+                    fill="none"
+                    stroke="rgba(255, 255, 255, 0.35)"
+                    strokeWidth="2.5"
+                    strokeDasharray="2 12.2"
+                    transform="rotate(145 50 50)"
+                  />
+                  {/* Animated Analog Needle */}
+                  <g transform={`rotate(${needleDeg} 50 50)`}>
+                    <line
+                      x1="50"
+                      y1="50"
+                      x2="50"
+                      y2="13"
+                      stroke="#fb7185"
+                      strokeWidth="2.8"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="50" cy="50" r="4" fill="#e2e8f0" />
+                  </g>
+                </svg>
+
+                {/* Crisp Digital KM/H Readout Inside Dial */}
+                <div className="relative z-10 flex flex-col items-center justify-center mt-2 leading-none">
+                  <span
+                    className="font-['Orbitron'] italic font-black text-xs sm:text-base text-white tabular-nums leading-none"
+                    style={{
+                      textShadow: '0 2px 6px rgba(0, 0, 0, 0.98)',
+                    }}
+                  >
+                    {telemetry.speedKmh}
+                  </span>
+                  <span className="font-['Orbitron'] font-extrabold text-[6px] sm:text-[7px] text-cyan-300 tracking-wider mt-0.5">
+                    KM/H
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </header>
 
-      {/* SLEEK TRANSLUCENT CORNER CIRCUIT MINI-MAP HUD (Top-Right below Speedometer) */}
-      {Array.isArray(telemetry.minimapPath) && telemetry.minimapPath.length > 4 && (
-        <div className="fixed right-3 sm:right-4 top-14 sm:top-16 z-20 pointer-events-none flex flex-col items-end gap-1">
+      {/* OPTIONAL CORNER CIRCUIT MINI-MAP HUD (Hidden by default for clean screen; toggleable in Settings) */}
+      {appSettings.showMinimap &&
+        Array.isArray(telemetry.minimapPath) &&
+        telemetry.minimapPath.length > 4 && (
+        <div className="fixed right-3 sm:right-4 top-18 sm:top-23 z-20 pointer-events-none flex flex-col items-end gap-1">
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-950/65 border border-white/15 p-1.5 shadow-lg">
             <svg viewBox="0 0 100 100" className="w-full h-full overflow-visible">
               <polygon
@@ -669,7 +729,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
                 strokeLinejoin="round"
               />
               {/* Active AI Rival Dots */}
-              {activeModeId !== 'time_attack' &&
+              {hasRivals &&
                 telemetry.rivals.map((rival) => {
                   if (
                     rival.eliminated ||
@@ -818,17 +878,22 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               </div>
             )}
 
-            {/* 3. Clean NEAR MISS Badge (auto-fades cleanly in 0.9s, stacks cleanly below) */}
+            {/* 3. Clean NEAR MISS Combo Badge (shows x2/x3... streak + bonus coins, auto-fades cleanly) */}
             {isNearMiss && !telemetry.closeDodgeActive && (
               <div
                 style={{
                   opacity: Math.max(0, Math.min(1, (telemetry.nearMissIntensity ?? 1) * 1.45)),
                 }}
-                className="flex items-center px-3 py-0.5 rounded-lg bg-slate-950/85 border border-sky-400/75 shadow-[0_0_16px_rgba(14,165,233,0.55)] transition-opacity duration-100 ease-out"
+                className="flex items-center gap-2 px-3.5 py-0.5 rounded-lg bg-slate-950/90 border border-sky-400/80 shadow-[0_0_18px_rgba(14,165,233,0.58)] transition-opacity duration-100 ease-out"
               >
                 <span className="font-['Orbitron'] italic font-black text-[9px] sm:text-[11px] tracking-[0.16em] text-sky-300 uppercase">
-                  NEAR MISS
+                  NEAR MISS{(telemetry.nearMissStreak || 0) > 1 ? ` ×${telemetry.nearMissStreak}` : ''}
                 </span>
+                {(telemetry.nearMissLastBonus || 0) > 0 && (
+                  <span className="font-['Orbitron'] font-extrabold text-[9px] sm:text-[10px] tracking-wider text-amber-300">
+                    +{telemetry.nearMissLastBonus}
+                  </span>
+                )}
               </div>
             )}
 
@@ -895,6 +960,26 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
               {equippedTitleSpec.label}
             </span>
           </div>
+        </div>
+      )}
+
+      {/* PAUSE-RESUME COUNTDOWN OVERLAY (Ready -> 3 -> 2 -> 1) */}
+      {resumeCountdownLabel && (
+        <div className="fixed inset-0 pointer-events-none flex flex-col items-center justify-center gap-2 z-50 bg-slate-950/35 backdrop-blur-[2px]">
+          <div
+            className="font-['Orbitron'] italic font-black text-6xl sm:text-7xl tracking-wider uppercase text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)] animate-pulse"
+            style={{
+              textShadow:
+                resumeCountdownLabel === 'Ready'
+                  ? '0 0 28px rgba(56, 189, 248, 0.9), 0 6px 20px rgba(0, 0, 0, 0.95)'
+                  : '0 0 32px rgba(16, 185, 129, 0.95), 0 6px 20px rgba(0, 0, 0, 0.95)',
+            }}
+          >
+            {resumeCountdownLabel}
+          </div>
+          <span className="px-3 py-1 rounded-full bg-slate-950/85 border border-emerald-400/50 font-['Orbitron'] font-black text-[10px] tracking-[0.18em] uppercase text-emerald-300 shadow-lg">
+            RESUMING RACE
+          </span>
         </div>
       )}
 
@@ -1072,9 +1157,9 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
-        {/* BOTTOM-CENTER: SLIM DRIFT CHARGE BAR ONLY WHEN DRIFTING (Zero Nitro Bar) */}
+        {/* BOTTOM-CENTER: SLIM DRIFT CHARGE BAR ONLY IN DRIFT CHALLENGE MODE */}
         <div className="pointer-events-none flex flex-col items-center gap-1.5 mb-1 sm:mb-1.5">
-          {telemetry.isDrifting && (
+          {activeModeId === 'drift' && telemetry.isDrifting && (
             <div className="w-28 sm:w-36 h-1.5 rounded-full bg-slate-950/80 border border-white/20 overflow-hidden shadow-md">
               <div
                 className={`h-full transition-all duration-75 ${
@@ -1092,111 +1177,138 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
           )}
         </div>
 
-        {/* BOTTOM-RIGHT: PURE REFLEX BRAKE / DRIFT BUTTON (+ OPTIONAL MANUAL GAS PEDAL, ZERO NITRO BUTTON) */}
+        {/* BOTTOM-RIGHT: REALISTIC METALLIC BRAKE & ACCELERATOR (GAS) PEDALS (ZERO NITRO BUTTON) */}
         <div
-          className="pointer-events-auto flex items-end gap-2.5 sm:gap-3.5"
+          className="pointer-events-auto flex items-end gap-3 sm:gap-4 pb-0.5 pr-0.5"
           role="group"
-          aria-label="Driving Controls"
+          aria-label="Driving Pedals"
         >
+          {/* WIDE METALLIC BRAKE PEDAL (LEFT) */}
           <button
             type="button"
             onTouchStart={(e) => {
               e.preventDefault();
               e.stopPropagation();
               setDirectionState('drift', true);
+              setDirectionState('backward', true);
             }}
             onTouchEnd={(e) => {
               e.preventDefault();
               e.stopPropagation();
               setDirectionState('drift', false);
+              setDirectionState('backward', false);
             }}
             onTouchCancel={(e) => {
               e.preventDefault();
               e.stopPropagation();
               setDirectionState('drift', false);
+              setDirectionState('backward', false);
             }}
             onMouseDown={(e) => {
               e.preventDefault();
               setDirectionState('drift', true);
+              setDirectionState('backward', true);
             }}
-            onMouseUp={() => setDirectionState('drift', false)}
-            onMouseLeave={() => setDirectionState('drift', false)}
-            aria-label="Brake or Drift"
-            className={`w-16 h-16 sm:w-20 sm:h-20 rounded-full flex flex-col items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
-              activeControls.drift
-                ? 'bg-rose-500/60 border-rose-200 text-white scale-95 shadow-[0_0_22px_rgba(244,63,94,0.88)]'
-                : 'bg-slate-950/60 border-white/25 text-slate-200 shadow-lg'
+            onMouseUp={() => {
+              setDirectionState('drift', false);
+              setDirectionState('backward', false);
+            }}
+            onMouseLeave={() => {
+              setDirectionState('drift', false);
+              setDirectionState('backward', false);
+            }}
+            aria-label="Brake Pedal"
+            className={`relative w-[68px] h-[54px] sm:w-[82px] sm:h-[64px] rounded-xl flex flex-col items-center justify-between py-2 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer backdrop-blur-sm ${
+              activeControls.drift || activeControls.backward
+                ? 'bg-gradient-to-b from-rose-500/80 via-rose-700/85 to-slate-900/95 border-rose-300 text-white scale-95 translate-y-0.5 shadow-[0_0_22px_rgba(244,63,94,0.85),inset_0_2px_6px_rgba(255,255,255,0.35)]'
+                : 'bg-gradient-to-b from-slate-300/85 via-slate-400/80 to-slate-700/90 border-slate-200/90 text-slate-900 shadow-[0_6px_16px_rgba(0,0,0,0.65),inset_0_2px_4px_rgba(255,255,255,0.65)]'
             }`}
           >
-            <span className="font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-wider uppercase leading-none">
+            {/* Horizontal Metallic Grip Slots */}
+            <div className="w-full flex flex-col gap-1.5 my-auto">
+              <div
+                className={`w-full h-1.5 rounded-full ${
+                  activeControls.drift || activeControls.backward
+                    ? 'bg-rose-950/80 shadow-[0_1px_0_rgba(255,255,255,0.25)]'
+                    : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.55)]'
+                }`}
+              />
+              <div
+                className={`w-full h-1.5 rounded-full ${
+                  activeControls.drift || activeControls.backward
+                    ? 'bg-rose-950/80 shadow-[0_1px_0_rgba(255,255,255,0.25)]'
+                    : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.55)]'
+                }`}
+              />
+              <div
+                className={`w-full h-1.5 rounded-full ${
+                  activeControls.drift || activeControls.backward
+                    ? 'bg-rose-950/80 shadow-[0_1px_0_rgba(255,255,255,0.25)]'
+                    : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.55)]'
+                }`}
+              />
+            </div>
+            <span
+              className={`font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] tracking-wider uppercase leading-none mt-0.5 ${
+                activeControls.drift || activeControls.backward ? 'text-rose-100' : 'text-slate-900'
+              }`}
+            >
               BRAKE
             </span>
           </button>
 
-          <div className="flex flex-col items-center gap-2">
-            {/* OPTIONAL MANUAL GAS PEDAL (WHEN AUTO GAS IS OFF) */}
-            {!autoGasEnabled && (
-              <button
-                type="button"
-                onTouchStart={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDirectionState('forward', true);
-                }}
-                onTouchEnd={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDirectionState('forward', false);
-                }}
-                onTouchCancel={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDirectionState('forward', false);
-                }}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  setDirectionState('forward', true);
-                }}
-                onMouseUp={() => setDirectionState('forward', false)}
-                onMouseLeave={() => setDirectionState('forward', false)}
-                aria-label="Accelerate"
-                className={`w-14 h-20 sm:w-18 sm:h-24 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
-                  activeControls.forward
-                    ? 'bg-emerald-400/55 border-emerald-200 text-white scale-95 shadow-[0_0_24px_rgba(16,185,129,0.9)]'
-                    : 'bg-slate-950/50 border-emerald-400/75 text-emerald-300 shadow-lg'
-                }`}
-              >
-                <svg
-                  className="w-8 h-12 sm:w-10 sm:h-16"
-                  viewBox="0 0 40 60"
-                  fill="none"
-                >
-                  <path
-                    d="M9 10C9 6.68629 11.6863 4 15 4H27C30.3137 4 33 6.68629 33 10L31 50C31 53.3137 28.3137 56 25 56H13C9.68629 56 7 53.3137 7 50L9 10Z"
-                    stroke="currentColor"
-                    strokeWidth="2.6"
-                    fill="currentColor"
-                    fillOpacity="0.16"
-                  />
-                  <path
-                    d="M14.5 22L20 15.5L25.5 22"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d="M14.5 31L20 24.5L25.5 31"
-                    stroke="currentColor"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    opacity="0.85"
-                  />
-                </svg>
-              </button>
-            )}
-          </div>
+          {/* TALL METALLIC ACCELERATOR / GAS PEDAL (RIGHT) */}
+          <button
+            type="button"
+            onTouchStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDirectionState('forward', true);
+            }}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDirectionState('forward', false);
+            }}
+            onTouchCancel={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDirectionState('forward', false);
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setDirectionState('forward', true);
+            }}
+            onMouseUp={() => setDirectionState('forward', false)}
+            onMouseLeave={() => setDirectionState('forward', false)}
+            aria-label="Accelerator Gas Pedal"
+            className={`relative w-[56px] h-[94px] sm:w-[68px] sm:h-[112px] rounded-xl flex flex-col items-center justify-between py-2.5 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer backdrop-blur-sm ${
+              activeControls.forward
+                ? 'bg-gradient-to-b from-sky-400/85 via-blue-600/85 to-slate-900/95 border-cyan-200 text-white scale-95 translate-y-0.5 shadow-[0_0_24px_rgba(56,189,248,0.88),inset_0_2px_6px_rgba(255,255,255,0.45)]'
+                : 'bg-gradient-to-b from-slate-200/90 via-slate-400/85 to-slate-700/95 border-white/90 text-slate-900 shadow-[0_8px_20px_rgba(0,0,0,0.7),inset_0_2px_5px_rgba(255,255,255,0.75)]'
+            }`}
+          >
+            {/* Tall Metallic Accelerator Grip Slots */}
+            <div className="w-full flex flex-col gap-2 my-auto">
+              {[0, 1, 2, 3, 4].map((slotIdx) => (
+                <div
+                  key={slotIdx}
+                  className={`w-full h-1.5 rounded-full ${
+                    activeControls.forward
+                      ? 'bg-slate-950/75 shadow-[0_1px_0_rgba(186,230,253,0.4)]'
+                      : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.6)]'
+                  }`}
+                />
+              ))}
+            </div>
+            <span
+              className={`font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] tracking-widest uppercase leading-none mt-1 ${
+                activeControls.forward ? 'text-cyan-100' : 'text-slate-900'
+              }`}
+            >
+              GAS
+            </span>
+          </button>
         </div>
       </div>
     </div>

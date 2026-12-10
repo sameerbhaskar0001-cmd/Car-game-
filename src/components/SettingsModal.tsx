@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   AppSettings,
+  CameraViewMode,
   ControlMode,
   DEFAULT_APP_SETTINGS,
   FrameRateLimit,
@@ -133,12 +134,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onUpdateSettings({ controlMode: mode });
   };
 
-  const handleToggleAutoAccelerate = (val: boolean) => {
-    window.__theRaceEngine?.playUiClick('click');
-    triggerSettingHaptic(18);
-    onUpdateSettings({ autoAccelerate: val });
-  };
-
   const handleSensitivityChange = (val: number) => {
     const clamped = Math.min(150, Math.max(50, Math.round(val)));
     onUpdateSettings({ steeringSensitivity: clamped });
@@ -154,6 +149,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     window.__theRaceEngine?.playUiClick('click');
     triggerSettingHaptic(18);
     onUpdateSettings({ graphicsQuality: tier });
+  };
+
+  const handleCameraModeChange = (mode: CameraViewMode) => {
+    window.__theRaceEngine?.playUiClick('click');
+    triggerSettingHaptic(18);
+    onUpdateSettings({ cameraMode: mode });
+  };
+
+  const handleToggleMinimap = (val: boolean) => {
+    window.__theRaceEngine?.playUiClick('click');
+    triggerSettingHaptic(18);
+    onUpdateSettings({ showMinimap: val });
+  };
+
+  const handleToggleOverheadTags = (val: boolean) => {
+    window.__theRaceEngine?.playUiClick('click');
+    triggerSettingHaptic(18);
+    onUpdateSettings({ showOverheadTags: val });
   };
 
   const handleToggleSpeedLinesShake = (val: boolean) => {
@@ -192,8 +205,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const isDefaultState =
     settings.controlMode === DEFAULT_APP_SETTINGS.controlMode &&
-    settings.autoAccelerate === DEFAULT_APP_SETTINGS.autoAccelerate &&
     settings.steeringSensitivity === DEFAULT_APP_SETTINGS.steeringSensitivity &&
+    settings.cameraMode === DEFAULT_APP_SETTINGS.cameraMode &&
+    settings.showMinimap === DEFAULT_APP_SETTINGS.showMinimap &&
+    settings.showOverheadTags === DEFAULT_APP_SETTINGS.showOverheadTags &&
     settings.frameRateLimit === DEFAULT_APP_SETTINGS.frameRateLimit &&
     settings.graphicsQuality === DEFAULT_APP_SETTINGS.graphicsQuality &&
     settings.speedLinesAndShake === DEFAULT_APP_SETTINGS.speedLinesAndShake &&
@@ -216,37 +231,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Clean Light Header */}
         <header className="px-4 sm:px-6 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                window.__theRaceEngine?.playUiClick('click');
-                onClose();
-              }}
-              style={{ touchAction: 'manipulation' }}
-              className="h-9 px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-700 hover:text-slate-900 flex items-center gap-1.5 cursor-pointer active:scale-95 transition whitespace-nowrap"
-            >
-              <span className="text-sky-600 font-black text-sm">←</span>
-              <span>{openedFrom === 'race' ? 'Back to Race' : 'Lobby'}</span>
-            </button>
-
-            {openedFrom === 'race' && (
+            {openedFrom === 'race' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.__theRaceEngine?.playUiClick('click');
+                    onClose();
+                  }}
+                  style={{ touchAction: 'manipulation' }}
+                  className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-700 text-xs font-['Orbitron'] font-black text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition whitespace-nowrap shadow-xs"
+                >
+                  <span>▶ CONTINUE</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.__theRaceEngine?.playUiClick('click');
+                    onBackToMenu();
+                  }}
+                  style={{ touchAction: 'manipulation' }}
+                  className="h-9 px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-['Orbitron'] font-bold text-slate-700 flex items-center gap-1 cursor-pointer active:scale-95 transition whitespace-nowrap"
+                >
+                  <span>HOME</span>
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
                 onClick={() => {
                   window.__theRaceEngine?.playUiClick('click');
-                  onBackToMenu();
+                  onClose();
                 }}
                 style={{ touchAction: 'manipulation' }}
-                className="h-9 px-3 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-xs font-bold text-rose-600 flex items-center gap-1 cursor-pointer active:scale-95 transition whitespace-nowrap"
+                className="h-9 px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-700 hover:text-slate-900 flex items-center gap-1.5 cursor-pointer active:scale-95 transition whitespace-nowrap"
               >
-                <span>Quit to Lobby</span>
+                <span className="text-sky-600 font-black text-sm">←</span>
+                <span>Lobby</span>
               </button>
             )}
           </div>
 
           <div className="flex flex-col items-center justify-center min-w-0">
             <h1 className="font-['Orbitron'] font-black text-sm sm:text-base tracking-wider text-slate-900 uppercase leading-none whitespace-nowrap">
-              {openedFrom === 'race' ? 'PAUSED · SETTINGS' : 'SETTINGS'}
+              {openedFrom === 'race' ? 'PAUSED' : 'SETTINGS'}
             </h1>
           </div>
 
@@ -265,37 +293,67 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </header>
 
-        {/* IN-RACE PAUSE QUICK STEERING MODE BAR */}
+        {/* IN-RACE PAUSE QUICK SWITCHER BAR (Steering Mode + Camera View) */}
         {openedFrom === 'race' && (
-          <div className="px-4 sm:px-6 py-2 bg-[#F8FAFC] border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
-            <span className="font-['Orbitron'] font-bold text-[10px] sm:text-xs text-sky-700 tracking-wider uppercase whitespace-nowrap">
-              Quick Steering
-            </span>
+          <div className="px-4 sm:px-6 py-2.5 bg-[#F8FAFC] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-1.5">
+              <span className="font-['Orbitron'] font-bold text-[10px] text-slate-500 tracking-wider uppercase whitespace-nowrap mr-1">
+                Steer
+              </span>
               <button
                 type="button"
                 onClick={() => handleSelectControlMode('touch')}
                 style={{ touchAction: 'manipulation' }}
-                className={`h-8 px-3 rounded-lg font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer active:scale-95 ${
+                className={`h-8 px-2.5 sm:px-3 rounded-lg font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer active:scale-95 flex items-center gap-1.5 ${
                   settings.controlMode === 'touch'
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+                    ? 'bg-sky-600 text-white shadow-xs ring-2 ring-sky-300'
+                    : 'bg-white text-slate-700 border border-slate-300 hover:border-slate-400'
                 }`}
               >
-                Touch Buttons
+                <span className="px-1 py-0.5 rounded bg-black/15 font-black text-[10px] leading-none">
+                  &lt;&gt;
+                </span>
+                <span>Touch</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectControlMode('tilt')}
                 style={{ touchAction: 'manipulation' }}
-                className={`h-8 px-3 rounded-lg font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer active:scale-95 ${
+                className={`h-8 px-2.5 sm:px-3 rounded-lg font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer active:scale-95 flex items-center gap-1.5 ${
                   settings.controlMode === 'tilt'
-                    ? 'bg-sky-600 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
+                    ? 'bg-sky-600 text-white shadow-xs ring-2 ring-sky-300'
+                    : 'bg-white text-slate-700 border border-slate-300 hover:border-slate-400'
                 }`}
               >
-                Tilt Steering
+                <span>Tilt</span>
               </button>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="font-['Orbitron'] font-bold text-[10px] text-slate-500 tracking-wider uppercase whitespace-nowrap mr-1">
+                Camera
+              </span>
+              {(
+                [
+                  { id: 1, label: 'Chase' },
+                  { id: 2, label: 'Hood' },
+                  { id: 4, label: 'Far' },
+                ] as { id: CameraViewMode; label: string }[]
+              ).map((cam) => (
+                <button
+                  key={cam.id}
+                  type="button"
+                  onClick={() => handleCameraModeChange(cam.id)}
+                  style={{ touchAction: 'manipulation' }}
+                  className={`h-8 px-2.5 sm:px-3 rounded-lg font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer active:scale-95 ${
+                    settings.cameraMode === cam.id
+                      ? 'bg-sky-600 text-white shadow-xs ring-2 ring-sky-300'
+                      : 'bg-white text-slate-700 border border-slate-300 hover:border-slate-400'
+                  }`}
+                >
+                  {cam.label}
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -424,110 +482,117 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </section>
 
-              {/* Card 2 & 3 Grid: Auto-Accelerate Toggle + Steering Sensitivity Slider */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 shrink-0">
-                {/* Auto-Accelerate Toggle */}
-                <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h2 className="font-['Orbitron'] font-extrabold text-xs sm:text-sm text-slate-900 uppercase tracking-wider">
-                        Auto-Accelerate
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {settings.autoAccelerate
-                          ? 'ON — Car accelerates automatically during races'
-                          : 'OFF — Shows a manual Gas pedal button on the screen'}
-                      </p>
-                    </div>
+              {/* Card 2: Steering Sensitivity Slider */}
+              <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-3 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-['Orbitron'] font-extrabold text-xs sm:text-sm text-slate-900 uppercase tracking-wider">
+                      Steering Sensitivity
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Adjust how fast your car responds when turning
+                    </p>
+                  </div>
+                  <span className="font-['Orbitron'] font-extrabold text-sm sm:text-base text-sky-700 tabular-nums shrink-0">
+                    {settings.steeringSensitivity}%
+                  </span>
+                </div>
 
+                <div className="flex flex-col gap-2 pt-1">
+                  <input
+                    type="range"
+                    min={50}
+                    max={150}
+                    step={5}
+                    value={settings.steeringSensitivity}
+                    onChange={(e) => handleSensitivityChange(Number(e.target.value))}
+                    aria-label="Steering Sensitivity"
+                    className="w-full h-2 rounded-lg appearance-none bg-slate-200 accent-sky-600 cursor-pointer"
+                  />
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                    <span>50% (Smooth)</span>
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={settings.autoAccelerate}
-                      onClick={() => handleToggleAutoAccelerate(!settings.autoAccelerate)}
-                      style={{ touchAction: 'manipulation' }}
-                      className={`w-13 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 flex items-center ${
-                        settings.autoAccelerate
-                          ? 'bg-sky-600 justify-end'
-                          : 'bg-slate-200 border border-slate-300 justify-start'
-                      }`}
+                      onClick={() => {
+                        window.__theRaceEngine?.playUiClick('click');
+                        handleSensitivityChange(100);
+                      }}
+                      className="text-sky-600 font-bold hover:underline cursor-pointer"
                     >
-                      <span className="w-5 h-5 rounded-full bg-white shadow-xs transition-transform" />
+                      100% Default
                     </button>
+                    <span>150% (Fast)</span>
                   </div>
+                </div>
+              </section>
 
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAutoAccelerate(true)}
-                      style={{ touchAction: 'manipulation' }}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap ${
-                        settings.autoAccelerate
-                          ? 'bg-sky-600 border-sky-600 text-white shadow-xs'
-                          : 'bg-[#F8FAFC] border-slate-200 text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Auto-Gas (ON)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAutoAccelerate(false)}
-                      style={{ touchAction: 'manipulation' }}
-                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap ${
-                        !settings.autoAccelerate
-                          ? 'bg-[#F5B82E] border-amber-500 text-slate-950 shadow-xs'
-                          : 'bg-[#F8FAFC] border-slate-200 text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      Manual Pedal (OFF)
-                    </button>
+              {/* Card 3: Camera View (Shifted from Race HUD to keep driving screen uncluttered) */}
+              <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-xs shrink-0">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div>
+                    <h2 className="font-['Orbitron'] font-extrabold text-xs sm:text-sm text-slate-900 uppercase tracking-wider">
+                      Camera View
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Pick your default driving camera angle
+                    </p>
                   </div>
-                </section>
+                  <span className="px-2.5 py-1 rounded-md bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-700 uppercase shrink-0">
+                    {settings.cameraMode === 2 ? 'Hood' : settings.cameraMode === 4 ? 'Far' : 'Chase'}
+                  </span>
+                </div>
 
-                {/* Steering Sensitivity Slider */}
-                <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h2 className="font-['Orbitron'] font-extrabold text-xs sm:text-sm text-slate-900 uppercase tracking-wider">
-                        Steering Sensitivity
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Adjust how fast your car responds when turning
-                      </p>
-                    </div>
-                    <span className="font-['Orbitron'] font-extrabold text-sm sm:text-base text-sky-700 tabular-nums shrink-0">
-                      {settings.steeringSensitivity}%
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col gap-2 pt-1">
-                    <input
-                      type="range"
-                      min={50}
-                      max={150}
-                      step={5}
-                      value={settings.steeringSensitivity}
-                      onChange={(e) => handleSensitivityChange(Number(e.target.value))}
-                      aria-label="Steering Sensitivity"
-                      className="w-full h-2 rounded-lg appearance-none bg-slate-200 accent-sky-600 cursor-pointer"
-                    />
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                      <span>50% (Smooth)</span>
+                <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
+                  {(
+                    [
+                      {
+                        id: 1,
+                        title: 'Chase',
+                        subtitle: 'Balanced behind-the-car racing view',
+                      },
+                      {
+                        id: 2,
+                        title: 'Hood',
+                        subtitle: 'Low bumper angle for maximum speed feel',
+                      },
+                      {
+                        id: 4,
+                        title: 'Far',
+                        subtitle: 'Wider high view for seeing corners ahead',
+                      },
+                    ] as { id: CameraViewMode; title: string; subtitle: string }[]
+                  ).map((cam) => {
+                    const active = settings.cameraMode === cam.id;
+                    return (
                       <button
+                        key={cam.id}
                         type="button"
-                        onClick={() => {
-                          window.__theRaceEngine?.playUiClick('click');
-                          handleSensitivityChange(100);
-                        }}
-                        className="text-sky-600 font-bold hover:underline cursor-pointer"
+                        onClick={() => handleCameraModeChange(cam.id)}
+                        style={{ touchAction: 'manipulation' }}
+                        className={`p-3 sm:p-4 rounded-xl border text-left transition cursor-pointer active:scale-[0.99] flex flex-col justify-between gap-2 ${
+                          active
+                            ? 'bg-sky-50/85 border-sky-500 ring-1 ring-sky-200'
+                            : 'bg-[#F8FAFC] border-slate-200 hover:border-slate-300'
+                        }`}
                       >
-                        100% Default
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-['Orbitron'] font-extrabold text-xs sm:text-sm text-slate-900 uppercase">
+                            {cam.title}
+                          </span>
+                          <span
+                            className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              active ? 'border-sky-600 bg-sky-50' : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {active && <span className="w-2 h-2 rounded-full bg-sky-600" />}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 leading-snug">{cam.subtitle}</p>
                       </button>
-                      <span>150% (Fast)</span>
-                    </div>
-                  </div>
-                </section>
-              </div>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
           )}
 
@@ -677,6 +742,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Status:{' '}
                     <span className={settings.speedLinesAndShake ? 'text-sky-700 font-bold' : 'text-slate-500'}>
                       {settings.speedLinesAndShake ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                </section>
+              </div>
+
+              {/* Card 4: Race HUD Display Toggles (Track Mini-Map & Overhead Markers) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 shrink-0">
+                <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-['Orbitron'] font-extrabold text-xs sm:text-sm text-slate-900 uppercase tracking-wider">
+                        Track Mini-Map
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Show corner circuit radar during races
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.showMinimap}
+                      onClick={() => handleToggleMinimap(!settings.showMinimap)}
+                      style={{ touchAction: 'manipulation' }}
+                      className={`w-13 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 flex items-center ${
+                        settings.showMinimap
+                          ? 'bg-sky-600 justify-end'
+                          : 'bg-slate-200 border border-slate-300 justify-start'
+                      }`}
+                    >
+                      <span className="w-5 h-5 rounded-full bg-white shadow-xs transition-transform" />
+                    </button>
+                  </div>
+
+                  <div className="text-xs font-semibold text-slate-500 pt-1">
+                    Mini-Map:{' '}
+                    <span className={settings.showMinimap ? 'text-sky-700 font-bold' : 'text-slate-500'}>
+                      {settings.showMinimap ? 'SHOWN' : 'HIDDEN (CLEAN HUD)'}
+                    </span>
+                  </div>
+                </section>
+
+                <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-['Orbitron'] font-extrabold text-xs sm:text-sm text-slate-900 uppercase tracking-wider">
+                        Overhead Markers
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Show floating title tag and rival chevron markers over cars
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.showOverheadTags}
+                      onClick={() => handleToggleOverheadTags(!settings.showOverheadTags)}
+                      style={{ touchAction: 'manipulation' }}
+                      className={`w-13 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 flex items-center ${
+                        settings.showOverheadTags
+                          ? 'bg-sky-600 justify-end'
+                          : 'bg-slate-200 border border-slate-300 justify-start'
+                      }`}
+                    >
+                      <span className="w-5 h-5 rounded-full bg-white shadow-xs transition-transform" />
+                    </button>
+                  </div>
+
+                  <div className="text-xs font-semibold text-slate-500 pt-1">
+                    Markers:{' '}
+                    <span className={settings.showOverheadTags ? 'text-sky-700 font-bold' : 'text-slate-500'}>
+                      {settings.showOverheadTags ? 'SHOWN' : 'HIDDEN (CLEAN HUD)'}
                     </span>
                   </div>
                 </section>

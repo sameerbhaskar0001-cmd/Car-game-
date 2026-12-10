@@ -1025,7 +1025,9 @@ export function createRivalRacersController(splineData, scene) {
         const effHalfW = Math.min(currFrame.halfWidth || 0.03727, lookAheadFrame.halfWidth || 0.03727);
         const safeHalfW = currFrame.hasDirtShoulder
           ? Math.max(0.0110, effHalfW - 0.0014)
-          : Math.max(0.0110, effHalfW - 0.0036);
+          : effHalfW < 0.025
+            ? Math.max(0.0072, effHalfW - 0.0048)
+            : Math.max(0.0110, effHalfW - 0.0036);
 
         // Compute signed corner turn rate ahead for authentic AI corner drifting
         const cornerTurnDot =
@@ -1291,7 +1293,7 @@ export function createRivalRacersController(splineData, scene) {
           );
         } else {
           const accelRate =
-            raceElapsed < 2.5 ? 3.2 : rival.speed < playerBaseTopSpeed * 0.80 ? 2.1 : 2.9;
+            raceElapsed < 5.0 ? 0.52 : rival.speed < playerBaseTopSpeed * 0.80 ? 0.72 : 1.05;
           rival.speed = THREE.MathUtils.lerp(
             rival.speed,
             targetSpeed,
@@ -1585,7 +1587,11 @@ export function createRivalRacersController(splineData, scene) {
           const rA = rivals[i];
           if (rA.eliminated) continue;
           const frameA = samplePoint(rA.s, _sampleFrame);
-          const safeHalfW = Math.max(0.0115, (frameA.halfWidth || 0.03049) - 0.0042);
+          const rHalfA = frameA.halfWidth || 0.03049;
+          const safeHalfW =
+            rHalfA < 0.025
+              ? Math.max(0.0072, rHalfA - 0.0048)
+              : Math.max(0.0115, rHalfA - 0.0042);
 
           for (let j = i + 1; j < rivals.length; j++) {
             const rB = rivals[j];

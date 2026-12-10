@@ -36,6 +36,7 @@ import {
   RIM_OPTIONS,
   RIVAL_PROFILES,
   RaceFinishResult,
+  RaceModeConfig,
   RaceModeId,
   RaceTelemetry,
   RaceTelemetrySummary,
@@ -51,15 +52,18 @@ import {
   UpgradePartKey,
   WeatherMode,
   findPaintSpec,
+  getCompositeRecordKey,
   getDriverLevelInfo,
   getEffectiveCarPerformance,
   getNextRotatedMapId,
   getNextUnlockableProgress,
+  getRaceModeConfig,
   getUpgradeCost,
   normalizeCarId,
   normalizeMapId,
   normalizeWeatherMode,
   pickAutoWeatherForMap,
+  pickNextStraightHighwayTrack,
   sanitizeDriverNameInput,
   sanitizePlateTextInput,
 } from './types/game';
@@ -93,7 +97,7 @@ const STORAGE_WEATHER_KEY = 'the_race_3d_weather_v1';
 const STORAGE_UPGRADES_KEY = 'the_race_3d_car_upgrades_v1';
 const STORAGE_CAREER_KEY = 'the_race_3d_career_v1';
 const STORAGE_DAILY_STREAK_KEY = 'the_race_3d_daily_streak_v1';
-const STORAGE_APP_SETTINGS_KEY = 'chase_master_settings_v1';
+const STORAGE_APP_SETTINGS_KEY = 'chase_master_settings_v2';
 const STORAGE_DRIVER_PROFILE_KEY = 'chase_master_driver_profile_v1';
 const STORAGE_RIVAL_INBOX_KEY = 'chase_master_rival_inbox_v1';
 
@@ -380,14 +384,21 @@ export default function App() {
               parsed.controlMode === 'tilt' || parsed.controlMode === 'gyro'
                 ? 'tilt'
                 : 'touch',
-            autoAccelerate:
-              typeof parsed.autoAccelerate === 'boolean'
-                ? parsed.autoAccelerate
-                : DEFAULT_APP_SETTINGS.autoAccelerate,
+            autoAccelerate: false,
             steeringSensitivity:
               typeof parsed.steeringSensitivity === 'number'
                 ? Math.min(150, Math.max(50, Math.round(parsed.steeringSensitivity)))
                 : DEFAULT_APP_SETTINGS.steeringSensitivity,
+            cameraMode:
+              parsed.cameraMode === 2 || parsed.cameraMode === 4 ? parsed.cameraMode : 1,
+            showMinimap:
+              typeof parsed.showMinimap === 'boolean'
+                ? parsed.showMinimap
+                : DEFAULT_APP_SETTINGS.showMinimap,
+            showOverheadTags:
+              typeof parsed.showOverheadTags === 'boolean'
+                ? parsed.showOverheadTags
+                : DEFAULT_APP_SETTINGS.showOverheadTags,
             frameRateLimit: parsed.frameRateLimit === 120 ? 120 : 60,
             graphicsQuality:
               parsed.graphicsQuality === 'low' ||
@@ -716,13 +727,19 @@ export default function App() {
     pickAutoWeatherForMap(selectedMapId, weatherSeedRef.current)
   );
 
+  const [selectedModeConfig, setSelectedModeConfig] = useState<RaceModeConfig>(() =>
+    getRaceModeConfig(selectedModeId)
+  );
+
   const selectedMapIdRef = useRef<MapId>(selectedMapId);
   const selectedTrackIdRef = useRef<string>(selectedTrackId);
   const selectedModeIdRef = useRef<RaceModeId>(selectedModeId);
+  const selectedModeConfigRef = useRef<RaceModeConfig>(selectedModeConfig);
   const autoRotateMapsRef = useRef<boolean>(autoRotateMaps);
   selectedMapIdRef.current = selectedMapId;
   selectedTrackIdRef.current = selectedTrackId;
   selectedModeIdRef.current = selectedModeId;
+  selectedModeConfigRef.current = selectedModeConfig;
   autoRotateMapsRef.current = autoRotateMaps;
 
   const activeMapSpec: MapSpec =
@@ -989,9 +1006,62 @@ export default function App() {
     }
   }, [gameState, getEngine]);
 
-  // Pause background 3D render loop while Settings, Driver Profile, or Rival Inbox is open for crisp 60-120 FPS UI
+  // Pause-Resume Countdown State ('Ready' -> '3' -> '2' -> '1' -> null) when returning to an active race
+  const [resumeCountdownLabel, setResumeCountdownLabel] = useState<string | null>(null);
+  const [resumeCountdownNonce, setResumeCountdownNonce] = useState<number>(0);
+
   useEffect(() => {
-    const shouldPause = settingsOpen || profileOpen || inboxOpen;
+    if (gameState !== 'RACE') {
+      setResumeCountdownLabel(null);
+      setResumeCountdownNonce(0);
+      return;
+    }
+    if (settingsOpen || resumeCountdownNonce === 0) {
+      setResumeCountdownLabel(null);
+      return;
+    }
+
+    setResumeCountdownLabel('Ready');
+    getEngine()?.playUiClick('click');
+    const steps: { label: string | null; delay: number; sound: 'click' | 'equip' }[] = [
+      { label: '3', delay: 420, sound: 'click' },
+      { label: '2', delay: 840, sound: 'click' },
+      { label: '1', delay: 1260, sound: 'click' },
+      { label: null, delay: 1680, sound: 'equip' },
+    ];
+    const tids = steps.map((st) =>
+      window.setTimeout(() => {
+        setResumeCountdownLabel(st.label);
+        getEngine()?.playUiClick(st.sound);
+      }, st.delay)
+    );
+    return () => {
+      for (const id of tids) {
+        window.clearTimeout(id);
+      }
+    };
+  }, [resumeCountdownNonce, gameState, settingsOpen, getEngine]);
+
+  const handleCloseSettingsModal = useCallback(() => {
+    setSettingsOpen(false);
+    if (
+      gameState === 'RACE' &&
+      telemetry.countdownStep === 0 &&
+      !telemetry.finishCelebrationActive
+    ) {
+      setResumeCountdownNonce((n) => n + 1);
+    } else {
+      setResumeCountdownLabel(null);
+    }
+  }, [gameState, telemetry.countdownStep, telemetry.finishCelebrationActive]);
+
+  // Pause background 3D render loop while Settings, Driver Profile, Rival Inbox, or Pause-Resume Countdown is active
+  useEffect(() => {
+    const shouldPause =
+      settingsOpen ||
+      profileOpen ||
+      inboxOpen ||
+      (gameState === 'RACE' && resumeCountdownLabel !== null);
     const syncPause = () => {
       const engine = getEngine();
       if (!engine || !engine.setPaused) return false;
@@ -1007,7 +1077,19 @@ export default function App() {
       }, 80);
       return () => window.clearInterval(interval);
     }
-  }, [settingsOpen, profileOpen, inboxOpen, getEngine]);
+  }, [settingsOpen, profileOpen, inboxOpen, gameState, resumeCountdownLabel, getEngine]);
+
+  // Keep cameraMode in AppSettings synced if switched via keyboard shortcut (1 / 2 / 4)
+  useEffect(() => {
+    const onExternalCam = (e: Event) => {
+      const next = (e as CustomEvent<number>).detail;
+      if (next === 1 || next === 2 || next === 4) {
+        setAppSettings((prev) => (prev.cameraMode === next ? prev : { ...prev, cameraMode: next }));
+      }
+    };
+    window.addEventListener('the-race-camera-mode-change', onExternalCam);
+    return () => window.removeEventListener('the-race-camera-mode-change', onExternalCam);
+  }, []);
 
   // Persist AppSettings in localStorage and sync live with 3D Engine
   useEffect(() => {
@@ -1021,10 +1103,13 @@ export default function App() {
     const syncSettingsToEngine = () => {
       const engine = getEngine();
       if (!engine) return false;
-      engine.setAutoGas?.(appSettings.autoAccelerate);
+      engine.setAutoGas?.(false);
       engine.setSteeringSensitivity?.(appSettings.steeringSensitivity / 100);
       if (appSettings.controlMode !== 'tilt') {
         engine.setAnalogSteer?.(null);
+      }
+      if (engine.getCameraMode?.() !== appSettings.cameraMode) {
+        engine.setCameraMode?.(appSettings.cameraMode);
       }
       engine.setFrameRateLimit?.(appSettings.frameRateLimit);
       engine.setGraphicsQuality?.(appSettings.graphicsQuality);
@@ -1248,6 +1333,11 @@ export default function App() {
         const activeModeId = finishData.modeId || selectedModeIdRef.current;
         const activeMode =
           RACE_MODES.find((m) => m.id === activeModeId) || RACE_MODES[0];
+        const activeModeConfig: RaceModeConfig =
+          finishData.modeConfig ||
+          selectedModeConfigRef.current ||
+          getRaceModeConfig(activeMode.id);
+        const hasRivals = Boolean(activeModeConfig.hasRivals);
         const completedMapId = normalizeMapId(
           engine.getMap?.() || selectedMapIdRef.current
         );
@@ -1260,7 +1350,35 @@ export default function App() {
         let starsEarned = 1;
         let isWin = false;
 
-        if (activeMode.id === 'elimination') {
+        const isCrashedOut = Boolean(finishData.crashedOut);
+        const nearMissBonusCoins = Math.max(0, Math.round(finishData.nearMissBonusCoins || 0));
+
+        if (!hasRivals) {
+          // Solo Modes (Highway Rush, Chaos Gauntlet, Time Attack):
+          // NEVER count as a competitive rival win (isWin stays strictly false to protect totalWins, Boss Badges & Rival Inbox!)
+          if (isCrashedOut || isEliminated) {
+            starsEarned = nearMissBonusCoins >= 1200 ? 2 : nearMissBonusCoins >= 450 ? 1 : 0;
+            effectiveRank = starsEarned >= 2 ? 2 : starsEarned === 1 ? 3 : 4;
+          } else {
+            const goldTarget = mapSpec.goldTargetSec;
+            const silverTarget = goldTarget + 8;
+            const bronzeTarget = goldTarget + 16;
+            if (finishData.totalTime <= goldTarget) {
+              starsEarned = 3;
+              effectiveRank = 1;
+            } else if (finishData.totalTime <= silverTarget) {
+              starsEarned = 2;
+              effectiveRank = 2;
+            } else if (finishData.totalTime <= bronzeTarget) {
+              starsEarned = 1;
+              effectiveRank = 3;
+            } else {
+              starsEarned = 1;
+              effectiveRank = 4;
+            }
+          }
+          isWin = false;
+        } else if (activeMode.id === 'elimination') {
           if (isEliminated) {
             effectiveRank = Math.min(6, Math.max(2, finishData.finishRank || 6));
             starsEarned = effectiveRank === 2 ? 1 : 0;
@@ -1288,27 +1406,6 @@ export default function App() {
             effectiveRank = 4;
             isWin = false;
           }
-        } else if (activeMode.id === 'time_attack') {
-          const goldTarget = mapSpec.goldTargetSec;
-          const silverTarget = goldTarget + 8;
-          const bronzeTarget = goldTarget + 16;
-          if (finishData.totalTime <= goldTarget) {
-            starsEarned = 3;
-            effectiveRank = 1;
-            isWin = true;
-          } else if (finishData.totalTime <= silverTarget) {
-            starsEarned = 2;
-            effectiveRank = 2;
-            isWin = false;
-          } else if (finishData.totalTime <= bronzeTarget) {
-            starsEarned = 1;
-            effectiveRank = 3;
-            isWin = false;
-          } else {
-            starsEarned = 0;
-            effectiveRank = 4;
-            isWin = false;
-          }
         } else {
           // Circuit Race (6 cars: 1st..6th)
           starsEarned =
@@ -1322,14 +1419,22 @@ export default function App() {
           isWin = effectiveRank === 1;
         }
 
-        if (isWin) {
+        if (isWin || (!hasRivals && !isCrashedOut && starsEarned >= 2)) {
           engine.playVictoryVoice?.();
-        } else if (isEliminated || starsEarned === 0 || effectiveRank >= 4) {
+        } else if (isCrashedOut || isEliminated || starsEarned === 0 || (hasRivals && effectiveRank >= 4)) {
           engine.playGameOverVoice?.();
         }
 
-        const rankReward =
-          effectiveRank === 1
+        const closeDodges = Math.max(0, finishData.raceCloseDodgeCount || 0);
+        const rankReward = !hasRivals
+          ? isCrashedOut
+            ? Math.min(4500, Math.round(finishData.totalTime * 55))
+            : starsEarned === 3
+              ? 9500
+              : starsEarned === 2
+                ? 6800
+                : 4500
+          : effectiveRank === 1
             ? 12000
             : effectiveRank === 2
               ? 8000
@@ -1343,16 +1448,25 @@ export default function App() {
         const speedBonus =
           activeMode.id === 'drift'
             ? Math.min(4500, Math.floor(driftScore * 0.75))
-            : finishData.totalTime < 55
-              ? 3500
-              : finishData.totalTime < 70
-                ? 2000
-                : 1000;
+            : !hasRivals
+              ? Math.min(4500, closeDodges * 450) +
+                nearMissBonusCoins +
+                (!isCrashedOut ? (finishData.totalTime < 58 ? 2500 : 1200) : 0)
+              : finishData.totalTime < 55
+                ? 3500
+                : finishData.totalTime < 70
+                  ? 2000
+                  : 1000;
         const totalReward = Math.round(
           (rankReward + speedBonus) * activeMode.rewardMultiplier
         );
-        const xpEarned =
-          effectiveRank === 1
+        const xpEarned = !hasRivals
+          ? starsEarned === 3
+            ? 120
+            : starsEarned === 2
+              ? 90
+              : 65
+          : effectiveRank === 1
             ? 140
             : effectiveRank === 2
               ? 105
@@ -1368,10 +1482,11 @@ export default function App() {
         const duelProfile = currentDuel
           ? RIVAL_PROFILES.find((r) => r.id === currentDuel.rivalId) || null
           : null;
-        const isDuelRace = Boolean(currentDuel && duelProfile);
+        // Solo modes NEVER settle or consume an active 1v1 duel context
+        const isDuelRace = Boolean(hasRivals && currentDuel && duelProfile);
         const duelWon = isDuelRace ? effectiveRank === 1 && !isEliminated : false;
         const duelPayoutCoins =
-          currentDuel && duelWon
+          isDuelRace && currentDuel && duelWon
             ? currentDuel.wager * 2 + (currentDuel.stakeEquippedBadge ? 500 : 0)
             : 0;
         const finalCoinsEarned = isDuelRace ? duelPayoutCoins : totalReward;
@@ -1397,7 +1512,7 @@ export default function App() {
         let bossBadgeToClaimRivalId: RivalId | null = null;
         let bossBadgeToRevokeRivalId: RivalId | null = null;
 
-        if (currentDuel && duelProfile) {
+        if (isDuelRace && currentDuel && duelProfile) {
           const prevProfile = driverProfileRef.current;
           const prevBossStatus: BossBadgeStatus =
             prevProfile.rivalBossBadges?.[duelProfile.id] ||
@@ -1463,8 +1578,8 @@ export default function App() {
 
           activeDuelRef.current = null;
           setActiveDuel(null);
-        } else {
-          // Standard race: pace progression to AT MOST ONE new rival message per race
+        } else if (hasRivals) {
+          // Standard Rival Showdown race: pace progression to AT MOST ONE new rival message per race
           const knockedIds = Array.isArray(finishData.raceKnockedDownRivalIds)
             ? finishData.raceKnockedDownRivalIds
             : [];
@@ -1522,22 +1637,69 @@ export default function App() {
           }
         }
 
+        const compositeRecordKey = getCompositeRecordKey(
+          activeModeConfig.hubCategory,
+          activeModeConfig.subMode,
+          completedMapId
+        );
+
         setCareer((prev) => {
-          const prevRec =
-            prev.trackRecords[completedMapId] ||
-            DEFAULT_CAREER_STATE.trackRecords[completedMapId];
-          const nextBestLap =
+          const defaultRec = DEFAULT_CAREER_STATE.trackRecords[completedMapId] || {
+            bestLap: null,
+            bestTotalTime: null,
+            bestStars: 0,
+            racesCompleted: 0,
+            wins: 0,
+          };
+          const prevCompositeRec = prev.trackRecords[compositeRecordKey] || defaultRec;
+          const nextCompositeBestLap =
             !isEliminated && currentRaceBestLap > 0
-              ? prevRec.bestLap === null
+              ? prevCompositeRec.bestLap === null
                 ? currentRaceBestLap
-                : Math.min(prevRec.bestLap, currentRaceBestLap)
-              : prevRec.bestLap;
-          const nextBestTotal =
+                : Math.min(prevCompositeRec.bestLap, currentRaceBestLap)
+              : prevCompositeRec.bestLap;
+          const nextCompositeBestTotal =
             !isEliminated && finishData.totalTime > 0
-              ? prevRec.bestTotalTime === null
+              ? prevCompositeRec.bestTotalTime === null
                 ? finishData.totalTime
-                : Math.min(prevRec.bestTotalTime, finishData.totalTime)
-              : prevRec.bestTotalTime;
+                : Math.min(prevCompositeRec.bestTotalTime, finishData.totalTime)
+              : prevCompositeRec.bestTotalTime;
+
+          const nextTrackRecords: Record<string, typeof defaultRec> = {
+            ...prev.trackRecords,
+            [compositeRecordKey]: {
+              bestLap: nextCompositeBestLap,
+              bestTotalTime: nextCompositeBestTotal,
+              bestStars: Math.max(prevCompositeRec.bestStars, starsEarned),
+              racesCompleted: prevCompositeRec.racesCompleted + 1,
+              wins: prevCompositeRec.wins + (isWin ? 1 : 0),
+            },
+          };
+
+          // Only update the base mapId record for Rival Showdown races so solo runs stay isolated
+          if (hasRivals) {
+            const prevBaseRec = prev.trackRecords[completedMapId] || defaultRec;
+            const nextBaseBestLap =
+              !isEliminated && currentRaceBestLap > 0
+                ? prevBaseRec.bestLap === null
+                  ? currentRaceBestLap
+                  : Math.min(prevBaseRec.bestLap, currentRaceBestLap)
+                : prevBaseRec.bestLap;
+            const nextBaseBestTotal =
+              !isEliminated && finishData.totalTime > 0
+                ? prevBaseRec.bestTotalTime === null
+                  ? finishData.totalTime
+                  : Math.min(prevBaseRec.bestTotalTime, finishData.totalTime)
+                : prevBaseRec.bestTotalTime;
+            nextTrackRecords[completedMapId] = {
+              bestLap: nextBaseBestLap,
+              bestTotalTime: nextBaseBestTotal,
+              bestStars: Math.max(prevBaseRec.bestStars, starsEarned),
+              racesCompleted: prevBaseRec.racesCompleted + 1,
+              wins: prevBaseRec.wins + (isWin ? 1 : 0),
+            };
+          }
+
           const nextMapsRaced = prev.mapsRaced.includes(completedMapId)
             ? prev.mapsRaced
             : [...prev.mapsRaced, completedMapId];
@@ -1554,16 +1716,7 @@ export default function App() {
                   ? finishData.totalTime
                   : Math.min(prev.bestSingleRaceTime, finishData.totalTime)
                 : prev.bestSingleRaceTime,
-            trackRecords: {
-              ...prev.trackRecords,
-              [completedMapId]: {
-                bestLap: nextBestLap,
-                bestTotalTime: nextBestTotal,
-                bestStars: Math.max(prevRec.bestStars, starsEarned),
-                racesCompleted: prevRec.racesCompleted + 1,
-                wins: prevRec.wins + (isWin ? 1 : 0),
-              },
-            },
+            trackRecords: nextTrackRecords,
           };
         });
 
@@ -1666,6 +1819,7 @@ export default function App() {
           mapId: completedMapId,
           trackId: selectedTrackIdRef.current,
           modeId: activeMode.id,
+          modeConfig: activeModeConfig,
           driftScore,
           eliminated: isEliminated,
           rivalStandings: finishData.rivalStandings,
@@ -1728,7 +1882,7 @@ export default function App() {
         return;
       }
       if (settingsOpen) {
-        setSettingsOpen(false);
+        handleCloseSettingsModal();
         return;
       }
       if (
@@ -1789,6 +1943,7 @@ export default function App() {
     inboxOpen,
     profileOpen,
     settingsOpen,
+    handleCloseSettingsModal,
     gameState,
     equippedKit,
     equippedRimId,
@@ -1884,12 +2039,16 @@ export default function App() {
   );
 
   const handleSelectMode = useCallback(
-    (modeId: RaceModeId) => {
+    (modeId: RaceModeId, customConfig?: RaceModeConfig) => {
+      const resolvedConfig = customConfig || getRaceModeConfig(modeId);
       setSelectedModeId(modeId);
+      setSelectedModeConfig(resolvedConfig);
+      selectedModeIdRef.current = modeId;
+      selectedModeConfigRef.current = resolvedConfig;
       const engine = getEngine();
       if (engine) {
         engine.playUiClick('click');
-        engine.setRaceMode?.(modeId);
+        engine.setRaceMode?.(modeId, resolvedConfig);
       }
     },
     [getEngine]
@@ -1913,32 +2072,87 @@ export default function App() {
   }, []);
 
   const handleStartRace = useCallback(
-    (overrideMapId?: MapId, overrideTrackEntry?: TrackTestEntry) => {
+    (
+      overrideMapId?: MapId,
+      overrideTrackEntry?: TrackTestEntry,
+      overrideModeId?: RaceModeId,
+      overrideModeConfig?: RaceModeConfig
+    ) => {
       requestLandscapeMode();
-      activeDuelRef.current = null;
-      setActiveDuel(null);
+      // Guard Inbox Escrow: if an uncompleted 1v1 duel wager was in escrow, refund it before launching a non-duel race
+      if (activeDuelRef.current) {
+        const refundWager = activeDuelRef.current.wager;
+        activeDuelRef.current = null;
+        setActiveDuel(null);
+        if (refundWager > 0) {
+          setCoins((prev) => prev + refundWager);
+        }
+      }
       const engine = getEngine();
-      const targetEntry =
+      const targetModeId: RaceModeId = overrideModeId || selectedModeIdRef.current;
+      const resolvedModeConfig: RaceModeConfig =
+        overrideModeConfig ||
+        (overrideModeId
+          ? getRaceModeConfig(overrideModeId)
+          : selectedModeConfigRef.current || getRaceModeConfig(targetModeId));
+
+      if (targetModeId !== selectedModeIdRef.current) {
+        setSelectedModeId(targetModeId);
+        selectedModeIdRef.current = targetModeId;
+      }
+      setSelectedModeConfig(resolvedModeConfig);
+      selectedModeConfigRef.current = resolvedModeConfig;
+
+      const rawTargetEntry =
         overrideTrackEntry ||
         (overrideMapId
           ? EIGHTEEN_TRACKS.find((t) => t.mapId === normalizeMapId(overrideMapId)) || activeTrackEntry
           : activeTrackEntry);
-      const targetMapId = normalizeMapId(overrideMapId ?? targetEntry.mapId ?? selectedMapId);
+
+      // Guarantee Highway Rush and Chaos Gauntlet ALWAYS route into one of the 6 Straight 4-Lane
+      // Looping Highways (hw-*) rather than falling back to a curved SlowRoads circuit track.
+      const isHighwayOnlyMode =
+        targetModeId === 'highway_rush' || targetModeId === 'chaos_gauntlet';
+      let targetEntry = rawTargetEntry;
+      if (isHighwayOnlyMode && !String(targetEntry?.id || '').startsWith('hw-')) {
+        const nextHwId =
+          resolvedModeConfig.highwayEnvSelection &&
+          resolvedModeConfig.highwayEnvSelection !== 'random'
+            ? resolvedModeConfig.highwayEnvSelection
+            : pickNextStraightHighwayTrack(selectedTrackIdRef.current);
+        targetEntry =
+          EIGHTEEN_TRACKS.find((t) => t.id === nextHwId) ||
+          EIGHTEEN_TRACKS.find((t) => t.id === 'hw-city') ||
+          rawTargetEntry;
+      }
+
+      const targetMapId = normalizeMapId(
+        isHighwayOnlyMode
+          ? targetEntry.mapId
+          : (overrideMapId ?? targetEntry.mapId ?? selectedMapId)
+      );
       if (targetMapId !== selectedMapId) {
         setSelectedMapId(targetMapId);
       }
       if (targetEntry && targetEntry.id !== selectedTrackId) {
         setSelectedTrackId(targetEntry.id);
       }
+      const effectiveTod =
+        resolvedModeConfig.timeOfDayOverride || targetEntry?.timeOfDay || 'day';
       if (engine) {
         const targetTrackId = targetEntry?.id || selectedTrackId;
-        if (engine.getMap?.() !== targetMapId || engine.getTrackId?.() !== targetTrackId) {
+        const needsStraightHighway = String(targetTrackId).startsWith('hw-');
+        const engineMismatch =
+          engine.getMap?.() !== targetMapId ||
+          engine.getTrackId?.() !== targetTrackId ||
+          (needsStraightHighway && !engine.isStraightHighway?.());
+        if (engineMismatch) {
           engine.setMap?.(targetMapId, targetTrackId);
         }
         if (targetEntry) {
           engine.setSeason?.(targetEntry.season);
-          engine.setTimeOfDay?.(targetEntry.timeOfDay);
         }
+        engine.setTimeOfDay?.(effectiveTod);
       }
       weatherSeedRef.current += 1;
       const activeSeason = targetEntry?.season || engine?.getSeason?.();
@@ -1952,7 +2166,7 @@ export default function App() {
         ...prev,
         speedKmh: 0,
         lapCount: 1,
-        totalLaps: 3,
+        totalLaps: resolvedModeConfig.isEndless ? 999 : 3,
         currentLapTime: 0,
         totalRaceTime: 0,
         boostActive: 0,
@@ -1965,7 +2179,8 @@ export default function App() {
         currentDriftPoints: 0,
         driftCombo: 1,
         countdownStep: 0,
-        modeId: selectedModeId,
+        modeId: targetModeId,
+        modeConfig: resolvedModeConfig,
         duelRivalId: null,
         actionBanner: null,
         finishCelebrationActive: false,
@@ -1973,15 +2188,16 @@ export default function App() {
       }));
       if (engine) {
         engine.setWeather?.(autoWeather);
-        engine.setRaceMode?.(selectedModeId);
-        engine.startRace(selectedModeId, {
+        engine.setRaceMode?.(targetModeId, resolvedModeConfig);
+        engine.startRace(targetModeId, {
           duelRivalId: null,
           holdForPreRaceIntel: false,
+          modeConfig: resolvedModeConfig,
         });
       }
       setGameState('RACE');
     },
-    [getEngine, selectedMapId, selectedTrackId, activeTrackEntry, selectedModeId, requestLandscapeMode]
+    [getEngine, selectedMapId, selectedTrackId, activeTrackEntry, requestLandscapeMode]
   );
 
   const handleMarkThreadRead = useCallback((rivalId: RivalId) => {
@@ -2459,23 +2675,28 @@ export default function App() {
         />
       )}
 
-      {/* STATE 3: RACE EVENTS & CIRCUIT SELECTOR */}
+      {/* STATE 3: 3-CARD MODE HUB & TRACK SELECTOR */}
       {gameState === 'EVENTS' && (
         <EventsScreen
-          coins={coins}
-          selectedMapId={selectedMapId}
+          selectedMap={selectedMapId}
           selectedTrackId={selectedTrackId}
-          selectedModeId={selectedModeId}
-          weatherMode={weatherMode}
-          autoRotateMaps={autoRotateMaps}
+          selectedMode={selectedModeId}
           trackRecords={career.trackRecords}
-          onSelectMap={handleSelectMap}
-          onSelectTrackEntry={handleSelectTrackEntry}
+          onSelectTrack={handleSelectTrackEntry}
           onSelectMode={handleSelectMode}
-          onToggleAutoRotate={handleToggleAutoRotate}
-          onOpenGarage={handleOpenGarage}
-          onBackToMenu={() => setGameState('MENU')}
-          onStartRace={(mapId, trackEntry) => handleStartRace(mapId, trackEntry)}
+          onBack={() => setGameState('MENU')}
+          onOpenInbox={() => handleOpenInbox(null)}
+          onStartRace={(trackId, mapId, modeId, modeConfig) => {
+            const matchedTrack =
+              EIGHTEEN_TRACKS.find((t) => t.id === trackId) ||
+              EIGHTEEN_TRACKS.find((t) => t.mapId === mapId) ||
+              activeTrackEntry;
+            const effectiveTrack =
+              modeConfig?.timeOfDayOverride && matchedTrack
+                ? { ...matchedTrack, timeOfDay: modeConfig.timeOfDayOverride }
+                : matchedTrack;
+            handleStartRace(mapId, effectiveTrack, modeId, modeConfig);
+          }}
         />
       )}
 
@@ -2541,6 +2762,7 @@ export default function App() {
             raceMode={selectedModeId}
             appSettings={appSettings}
             driverProfile={driverProfile}
+            resumeCountdownLabel={resumeCountdownLabel}
             onOpenMenu={handleExitRaceToMenu}
             onOpenSettings={() => setSettingsOpen(true)}
             onTriggerFinishDemo={handleTriggerFinishDemo}
@@ -2559,7 +2781,25 @@ export default function App() {
           nextMap={nextMapSpec}
           autoRotateMaps={autoRotateMaps}
           unreadInboxCount={unreadInboxCount}
-          onRetryRace={() => handleStartRace(nextMapSpec.id)}
+          onRetryRace={() => {
+            const activeCfg = selectedModeConfigRef.current;
+            if (activeCfg?.highwayEnvSelection === 'random') {
+              const nextHwId = pickNextStraightHighwayTrack(selectedTrackId);
+              const nextHwEntry =
+                EIGHTEEN_TRACKS.find((t) => t.id === nextHwId) || activeTrackEntry;
+              const effectiveEntry = activeCfg.timeOfDayOverride
+                ? { ...nextHwEntry, timeOfDay: activeCfg.timeOfDayOverride }
+                : nextHwEntry;
+              handleStartRace(
+                effectiveEntry.mapId,
+                effectiveEntry,
+                selectedModeIdRef.current,
+                activeCfg
+              );
+              return;
+            }
+            handleStartRace(nextMapSpec.id, activeTrackEntry, selectedModeIdRef.current, activeCfg);
+          }}
           onOpenInbox={() => handleOpenInbox(raceResult.duelOutcome?.rivalId || null)}
           onRematchDuel={
             raceResult.duelOutcome && !raceResult.duelOutcome.won
@@ -2611,7 +2851,7 @@ export default function App() {
             }
             setGameState('MENU');
           }}
-          onClose={() => setSettingsOpen(false)}
+          onClose={handleCloseSettingsModal}
         />
       )}
 

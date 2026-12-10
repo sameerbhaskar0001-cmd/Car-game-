@@ -60,51 +60,55 @@ function loadCachedDriftGltf() {
 
 const DRIFT_SKY_PRESETS = {
   day: {
-    zenith: new THREE.Color(0x2b6cb0),
-    mid: new THREE.Color(0x6eaee6),
+    zenith: new THREE.Color(0x1e62a8),
+    mid: new THREE.Color(0x5ba0d8),
     horizon: new THREE.Color(0xd4e6f5),
-    sunGlow: new THREE.Color(0xfff5e0),
+    sunGlow: new THREE.Color(0xfff8eb),
     cloudColor: new THREE.Color(0xffffff),
     sunDir: new THREE.Vector3(-0.62, 0.46, 0.63).normalize(),
     sunDiskStrength: 0.92,
     starStrength: 0.0,
-    cloudStrength: 0.38,
+    cloudStrength: 0.42,
+    mistBandStrength: 0.0,
     skirtColor: new THREE.Color(0x3a4f2c),
   },
   dawn: {
-    zenith: new THREE.Color(0x284776),
-    mid: new THREE.Color(0x7c93b6),
-    horizon: new THREE.Color(0xf4c89b),
-    sunGlow: new THREE.Color(0xffd7a4),
-    cloudColor: new THREE.Color(0xffebd4),
+    zenith: new THREE.Color(0x2c4a6f),
+    mid: new THREE.Color(0x7c98b3),
+    horizon: new THREE.Color(0xd8cec7), // synced 1:1 with GoldenHourAtmosphere 0xd8cec7 (#c8d6e3 / #e8c6ad blend)
+    sunGlow: new THREE.Color(0xffd7b0),
+    cloudColor: new THREE.Color(0xe8c6ad),
     sunDir: new THREE.Vector3(-0.78, 0.24, -0.58).normalize(),
-    sunDiskStrength: 0.95,
-    starStrength: 0.0,
-    cloudStrength: 0.44,
+    sunDiskStrength: 0.78,
+    starStrength: 0.10,
+    cloudStrength: 0.46,
+    mistBandStrength: 0.44,
     skirtColor: new THREE.Color(0x374429),
   },
   sunset: {
-    zenith: new THREE.Color(0x213a6e),
-    mid: new THREE.Color(0x8e6b88),
-    horizon: new THREE.Color(0xf4a66a),
-    sunGlow: new THREE.Color(0xffb86b),
-    cloudColor: new THREE.Color(0xffd5b0),
-    sunDir: new THREE.Vector3(-0.82, 0.22, 0.53).normalize(),
-    sunDiskStrength: 1.12,
-    starStrength: 0.0,
-    cloudStrength: 0.48,
+    zenith: new THREE.Color(0x241942),
+    mid: new THREE.Color(0x9c4856),
+    horizon: new THREE.Color(0xe58d52), // synced 1:1 with GoldenHourAtmosphere 0xe58d52
+    sunGlow: new THREE.Color(0xff8c42),
+    cloudColor: new THREE.Color(0xf5a86c),
+    sunDir: new THREE.Vector3(-0.85, 0.17, 0.50).normalize(),
+    sunDiskStrength: 1.06,
+    starStrength: 0.06,
+    cloudStrength: 0.50,
+    mistBandStrength: 0.0,
     skirtColor: new THREE.Color(0x3d3b26),
   },
   night: {
-    zenith: new THREE.Color(0x050a18),
-    mid: new THREE.Color(0x0c1936),
-    horizon: new THREE.Color(0x13223d),
-    sunGlow: new THREE.Color(0x9ec0f2),
-    cloudColor: new THREE.Color(0x203252),
+    zenith: new THREE.Color(0x030712),
+    mid: new THREE.Color(0x08142c),
+    horizon: new THREE.Color(0x0d1d38), // synced 1:1 with GoldenHourAtmosphere 0x0d1d38
+    sunGlow: new THREE.Color(0x8bb4f2),
+    cloudColor: new THREE.Color(0x162947),
     sunDir: new THREE.Vector3(0.35, 0.52, -0.78).normalize(),
-    sunDiskStrength: 0.35,
-    starStrength: 0.92,
-    cloudStrength: 0.24,
+    sunDiskStrength: 0.36,
+    starStrength: 1.0,
+    cloudStrength: 0.18,
+    mistBandStrength: 0.0,
     skirtColor: new THREE.Color(0x141d15),
   },
 };
@@ -491,31 +495,44 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
 
           if (matName.includes('asphalt') || isRoadMesh) {
             // Preserve authentic Asphalt PBR maps (Image 3 albedo, Image 4 roughnessMap, Image 5 normalMap)
-            // with high-contrast weathered dark-asphalt micro-grain and tire-wear definition!
-            cloned.metalness = 0.0;
+            // upgraded to a sunlit glossy specular highway asphalt sheen (~0.35 roughness)!
+            cloned.metalness = 0.10;
             cloned.metalnessMap = null;
-            cloned.roughness = 0.50;
-            cloned.envMapIntensity = 0.58;
+            cloned.roughness = 0.35;
+            cloned.envMapIntensity = 1.08;
             if (cloned.normalMap && cloned.normalScale) {
               cloned.normalScale.set(0.88, 0.88);
             }
             cloned.polygonOffset = true;
             cloned.polygonOffsetFactor = -1;
             cloned.polygonOffsetUnits = -1;
-            cloned.customProgramCacheKey = () => 'drift_asphalt_v4';
+            cloned.customProgramCacheKey = () => 'drift_asphalt_glossy_v6';
             cloned.onBeforeCompile = (shader) => {
-              shader.fragmentShader = shader.fragmentShader.replace(
-                '#include <map_fragment>',
-                `#include <map_fragment>
-                 // High-contrast weathered dark-asphalt calibration so tire-wear streaks & lane markings pop cleanly
-                 diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.001)), vec3(1.14)) * 0.90;`
-              );
+              shader.vertexShader = shader.vertexShader
+                .replace('#include <common>', '#include <common>\nvarying vec3 vDriftRoadWPos;')
+                .replace(
+                  '#include <begin_vertex>',
+                  '#include <begin_vertex>\nvDriftRoadWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+                );
+              shader.fragmentShader = shader.fragmentShader
+                .replace('#include <common>', '#include <common>\nvarying vec3 vDriftRoadWPos;')
+                .replace(
+                  '#include <map_fragment>',
+                  `#include <map_fragment>
+                   // Glossy sunlit highway asphalt calibration with directional sky/sun grazing sheen & subtle overhead truss shadow bands
+                   vec3 dRoadViewDir = normalize(cameraPosition - vDriftRoadWPos);
+                   float dGrazingSheen = pow(1.0 - clamp(abs(dRoadViewDir.y), 0.0, 1.0), 2.15);
+                   float dTrussBand = smoothstep(0.44, 0.48, fract((vDriftRoadWPos.x + vDriftRoadWPos.z) * 4.2)) *
+                                      (1.0 - smoothstep(0.52, 0.56, fract((vDriftRoadWPos.x + vDriftRoadWPos.z) * 4.2)));
+                   float dTrussShadow = dTrussBand * (0.12 + 0.08 * cos((vDriftRoadWPos.x - vDriftRoadWPos.z) * 140.0));
+                   diffuseColor.rgb = (pow(max(diffuseColor.rgb, vec3(0.001)), vec3(1.04)) * 0.96 + vec3(0.20, 0.24, 0.30) * dGrazingSheen) * (1.0 - dTrussShadow);`
+                );
             };
             cloned.needsUpdate = true;
             asphaltMats.push({
               mat: cloned,
-              baseRoughness: 0.50,
-              baseEnvInt: 0.58,
+              baseRoughness: 0.35,
+              baseEnvInt: 1.08,
               baseColor: cloned.color ? cloned.color.clone() : new THREE.Color(0xffffff),
             });
           } else if (matName.includes('ground') || isTerrainMesh) {
@@ -790,6 +807,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
     uSunDiskStrength: { value: initSky.sunDiskStrength },
     uStarStrength: { value: initSky.starStrength },
     uCloudStrength: { value: initSky.cloudStrength },
+    uMistBandStrength: { value: initSky.mistBandStrength ?? 0.0 },
     uTime: { value: 0.0 },
   };
 
@@ -818,6 +836,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
         uniform float uSunDiskStrength;
         uniform float uStarStrength;
         uniform float uCloudStrength;
+        uniform float uMistBandStrength;
         uniform float uTime;
         varying vec3 vWorldDir;
 
@@ -842,9 +861,19 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
           vec3 dir = normalize(vWorldDir);
           float elev = clamp(dir.y, 0.0, 1.0);
 
-          float bandT = smoothstep(0.015, 0.24, elev);
+          float bandT = smoothstep(0.020, 0.24, elev);
           vec3 skyCol = mix(uHorizonColor, uMidColor, bandT);
           skyCol = mix(skyCol, uZenithColor, smoothstep(0.18, 0.78, elev));
+
+          // Zero-draw-call Dawn ground-mist smoothstep band (cool-slate #c8d6e3 + warm-peach #e8c6ad)
+          if (uMistBandStrength > 0.01) {
+            float mistEnvelope = smoothstep(0.020, 0.090, elev) * (1.0 - smoothstep(0.090, 0.24, elev));
+            vec3 coolSlateMist = vec3(0.784, 0.839, 0.890);
+            vec3 warmPeachMist = vec3(0.910, 0.776, 0.678);
+            float sunSide = 0.5 + 0.5 * clamp(dot(normalize(vec3(dir.x, 0.0, dir.z)), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), -1.0, 1.0);
+            vec3 mistVeilCol = mix(coolSlateMist, warmPeachMist, smoothstep(0.25, 0.85, sunSide));
+            skyCol = mix(skyCol, mistVeilCol, mistEnvelope * uMistBandStrength);
+          }
 
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
           float aboveHoriz = smoothstep(-0.02, 0.06, dir.y);
@@ -895,6 +924,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
   let targetSunDisk = initSky.sunDiskStrength;
   let targetStars = initSky.starStrength;
   let targetClouds = initSky.cloudStrength;
+  let targetMistBand = initSky.mistBandStrength ?? 0.0;
 
   function syncSkyTargets() {
     const p = DRIFT_SKY_PRESETS[currentTimeOfDay] || DRIFT_SKY_PRESETS.day;
@@ -907,6 +937,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
     targetSkirtCol.copy(p.skirtColor);
     targetSunDisk = p.sunDiskStrength;
     targetStars = p.starStrength;
+    targetMistBand = p.mistBandStrength ?? 0.0;
     targetClouds = THREE.MathUtils.clamp(p.cloudStrength + currentWetness * 0.25, 0.0, 0.92);
   }
 
@@ -928,6 +959,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       skyUniforms.uSunDiskStrength.value = targetSunDisk;
       skyUniforms.uStarStrength.value = targetStars;
       skyUniforms.uCloudStrength.value = targetClouds;
+      skyUniforms.uMistBandStrength.value = targetMistBand;
       skirtMat.color.copy(targetSkirtCol);
     }
     if (cornerChevrons && cornerChevrons.setTimeOfDay) {
@@ -1163,6 +1195,11 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
     skyUniforms.uCloudStrength.value = THREE.MathUtils.lerp(
       skyUniforms.uCloudStrength.value,
       targetClouds,
+      lerpT
+    );
+    skyUniforms.uMistBandStrength.value = THREE.MathUtils.lerp(
+      skyUniforms.uMistBandStrength.value,
+      targetMistBand,
       lerpT
     );
     skirtMat.color.lerp(targetSkirtCol, lerpT);

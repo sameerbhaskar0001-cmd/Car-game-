@@ -16,7 +16,128 @@ export type MapId = 'coast' | 'city' | 'canyon' | 'drift' | 'desert' | 'forest';
 export type SeasonMode = 'spring' | 'summer' | 'autumn' | 'winter';
 export type TimeOfDayMode = 'dawn' | 'day' | 'sunset' | 'night';
 
-export type RaceModeId = 'circuit' | 'elimination' | 'drift' | 'time_attack';
+export type RaceModeId =
+  | 'circuit'
+  | 'elimination'
+  | 'drift'
+  | 'time_attack'
+  | 'highway_rush'
+  | 'chaos_gauntlet';
+
+export type HubModeCategory = 'highway_rush' | 'rival_showdown' | 'chaos_gauntlet';
+export type HighwayTrafficMode = 'one_way' | 'two_way';
+export type HighwayRunFormat = 'endless' | 'time_attack';
+
+export type StraightHighwayTrackId =
+  | 'hw-city'
+  | 'hw-canyon'
+  | 'hw-pine'
+  | 'hw-snow'
+  | 'hw-desert'
+  | 'hw-coastal';
+
+export type HighwayEnvSelection = 'random' | StraightHighwayTrackId;
+
+export const STRAIGHT_HIGHWAY_TRACK_IDS_LIST: StraightHighwayTrackId[] = [
+  'hw-city',
+  'hw-canyon',
+  'hw-pine',
+  'hw-snow',
+  'hw-desert',
+  'hw-coastal',
+];
+
+export function pickNextStraightHighwayTrack(
+  lastTrackId?: string | null
+): StraightHighwayTrackId {
+  const idx = lastTrackId
+    ? STRAIGHT_HIGHWAY_TRACK_IDS_LIST.indexOf(lastTrackId as StraightHighwayTrackId)
+    : -1;
+  if (idx >= 0) {
+    return STRAIGHT_HIGHWAY_TRACK_IDS_LIST[(idx + 1) % STRAIGHT_HIGHWAY_TRACK_IDS_LIST.length];
+  }
+  const randIdx = Math.floor(Math.random() * STRAIGHT_HIGHWAY_TRACK_IDS_LIST.length);
+  return STRAIGHT_HIGHWAY_TRACK_IDS_LIST[randIdx];
+}
+
+export interface RaceModeConfig {
+  modeId: RaceModeId;
+  hubCategory: HubModeCategory;
+  subMode: string;
+  hasRivals: boolean;
+  trafficMode: 'none' | 'one_way' | 'two_way';
+  obstaclesEnabled: boolean;
+  isEndless: boolean;
+  timeOfDayOverride?: TimeOfDayMode | null;
+  highwayEnvSelection?: HighwayEnvSelection;
+}
+
+export function getRaceModeConfig(
+  modeId: RaceModeId,
+  overrides?: Partial<RaceModeConfig>
+): RaceModeConfig {
+  if (modeId === 'highway_rush') {
+    const trafficMode = overrides?.trafficMode || 'one_way';
+    const isEndless = overrides?.isEndless ?? false;
+    const subMode = overrides?.subMode || `${trafficMode}_${isEndless ? 'endless' : 'time_attack'}`;
+    return {
+      modeId: 'highway_rush',
+      hubCategory: 'highway_rush',
+      subMode,
+      hasRivals: false,
+      trafficMode,
+      obstaclesEnabled: false,
+      isEndless,
+      timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
+      highwayEnvSelection: overrides?.highwayEnvSelection ?? 'random',
+    };
+  }
+  if (modeId === 'chaos_gauntlet') {
+    return {
+      modeId: 'chaos_gauntlet',
+      hubCategory: 'chaos_gauntlet',
+      subMode: overrides?.subMode || 'reflex_sprint',
+      hasRivals: false,
+      trafficMode: overrides?.trafficMode || 'none',
+      obstaclesEnabled: true,
+      isEndless: Boolean(overrides?.isEndless),
+      timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
+      highwayEnvSelection: overrides?.highwayEnvSelection ?? 'random',
+    };
+  }
+  if (modeId === 'time_attack') {
+    return {
+      modeId: 'time_attack',
+      hubCategory: overrides?.hubCategory || 'highway_rush',
+      subMode: overrides?.subMode || 'time_attack',
+      hasRivals: false,
+      trafficMode: overrides?.trafficMode || 'none',
+      obstaclesEnabled: Boolean(overrides?.obstaclesEnabled),
+      isEndless: Boolean(overrides?.isEndless),
+      timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
+      highwayEnvSelection: overrides?.highwayEnvSelection,
+    };
+  }
+  return {
+    modeId,
+    hubCategory: 'rival_showdown',
+    subMode: overrides?.subMode || modeId,
+    hasRivals: overrides?.hasRivals ?? true,
+    trafficMode: 'none',
+    obstaclesEnabled: Boolean(overrides?.obstaclesEnabled),
+    isEndless: false,
+    timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
+    highwayEnvSelection: overrides?.highwayEnvSelection,
+  };
+}
+
+export function getCompositeRecordKey(
+  mode: string,
+  subMode: string,
+  mapId: MapId | string
+): string {
+  return `${mode}:${subMode}:${mapId}`;
+}
 
 export interface RaceModeSpec {
   id: RaceModeId;
@@ -64,6 +185,24 @@ export const RACE_MODES: RaceModeSpec[] = [
     description: 'Pure pace run chasing gold lap splits and personal best records.',
     rewardMultiplier: 1.15,
     accentHex: '#38bdf8',
+  },
+  {
+    id: 'highway_rush',
+    name: 'Highway Rush',
+    shortName: 'Highway Rush',
+    ruleSummary: 'Solo Drive · One-Way / Two-Way',
+    description: 'Pure solo highway run with zero rivals, custom traffic direction, and custom time-of-day atmosphere.',
+    rewardMultiplier: 1.15,
+    accentHex: '#0284c7',
+  },
+  {
+    id: 'chaos_gauntlet',
+    name: 'Chaos Gauntlet',
+    shortName: 'Chaos Gauntlet',
+    ruleSummary: 'Reflex Sprint · Hazard Course',
+    description: 'High-reflex obstacle sprint testing precision lane control and clean high-speed dodges.',
+    rewardMultiplier: 1.25,
+    accentHex: '#e11d48',
   },
 ];
 
@@ -238,6 +377,11 @@ export type BodyKitId =
   | 'silver_arrow'
   | 'lemans_proto'
   | 'scion_gt'
+  | 'street_hatchback'
+  | 'street_sedan'
+  | 'street_suv'
+  | 'street_wagon'
+  | 'street_box_truck'
   | 's64'
   | 'coupe'
   | 'kamaro'
@@ -545,6 +689,146 @@ export const BODY_KITS: BodyKitSpec[] = [
       handlingMultiplier: 0.98,
     },
     unlockCost: 0,
+  },
+  {
+    id: 'street_hatchback',
+    name: 'HATCH',
+    subtitle: 'Agile Street Hatchback',
+    fullLabel: 'HATCH',
+    tag: 'STREET HATCH',
+    category: 'COUPE',
+    tier: 'D',
+    description: 'Compact highway-tuned street hatchback finished in dual-clearcoat metallic with dark tinted glass and crisp lane-change agility.',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    primaryColor: '#2563eb',
+    accentColor: '#0f172a',
+    badgeColor: '#3b82f6',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 29,
+      acceleration: 33,
+      handling: 38,
+      drift: 34,
+    },
+    physics: {
+      topSpeedMultiplier: 0.91,
+      accelMultiplier: 0.95,
+      handlingMultiplier: 1.01,
+    },
+    unlockCost: 4500,
+  },
+  {
+    id: 'street_sedan',
+    name: 'SEDAN',
+    subtitle: 'Executive Highway Cruiser',
+    fullLabel: 'SEDAN',
+    tag: 'STREET SEDAN',
+    category: 'COUPE',
+    tier: 'D',
+    description: 'Balanced four-door highway cruiser with glossy clearcoat bodywork, planted high-speed stability, and responsive traffic-weaving chassis.',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    primaryColor: '#cbd5e1',
+    accentColor: '#1e293b',
+    badgeColor: '#64748b',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 33,
+      acceleration: 32,
+      handling: 36,
+      drift: 33,
+    },
+    physics: {
+      topSpeedMultiplier: 0.93,
+      accelMultiplier: 0.94,
+      handlingMultiplier: 0.99,
+    },
+    unlockCost: 6500,
+  },
+  {
+    id: 'street_suv',
+    name: 'SUV',
+    subtitle: 'Heavyweight Highway SUV',
+    fullLabel: 'SUV',
+    tag: 'HIGHWAY SUV',
+    category: 'OFFROAD',
+    tier: 'D',
+    description: 'Commanding highway utility cruiser with deep clearcoat paint, tall ride height, and heavy momentum through close-quarters traffic.',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    primaryColor: '#1e293b',
+    accentColor: '#475569',
+    badgeColor: '#0ea5e9',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 34,
+      acceleration: 31,
+      handling: 34,
+      drift: 30,
+    },
+    physics: {
+      topSpeedMultiplier: 0.94,
+      accelMultiplier: 0.93,
+      handlingMultiplier: 0.96,
+    },
+    unlockCost: 8500,
+  },
+  {
+    id: 'street_wagon',
+    name: 'WAGON',
+    subtitle: 'Touring Highway Estate',
+    fullLabel: 'WAGON',
+    tag: 'TOURING WAGON',
+    category: 'COUPE',
+    tier: 'D',
+    description: 'Long-roof touring estate blending crisp glossy bodywork, stable long-wheelbase grip, and effortless highway cruising composure.',
+    modelFile: '/models/traffic/passenger_pack.glb',
+    primaryColor: '#475569',
+    accentColor: '#0f172a',
+    badgeColor: '#38bdf8',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 33,
+      acceleration: 33,
+      handling: 35,
+      drift: 32,
+    },
+    physics: {
+      topSpeedMultiplier: 0.93,
+      accelMultiplier: 0.94,
+      handlingMultiplier: 0.98,
+    },
+    unlockCost: 9500,
+  },
+  {
+    id: 'street_box_truck',
+    name: 'CARGO TRUCK',
+    subtitle: 'Commercial Highway Truck',
+    fullLabel: 'CARGO TRUCK',
+    tag: 'HEAVY RIG',
+    category: 'SPECIAL',
+    tier: 'D',
+    description: 'Full-scale commercial cargo box truck converted for highway runs—unstoppable mass, commanding cab visibility, and gleaming fleet clearcoat.',
+    modelFile: '/models/traffic/box_truck.glb',
+    primaryColor: '#e2e8f0',
+    accentColor: '#334155',
+    badgeColor: '#f59e0b',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 28,
+      acceleration: 26,
+      handling: 28,
+      drift: 22,
+    },
+    physics: {
+      topSpeedMultiplier: 0.88,
+      accelMultiplier: 0.88,
+      handlingMultiplier: 0.91,
+    },
+    unlockCost: 11000,
   },
   {
     id: 'lemans_proto',
@@ -951,6 +1235,7 @@ export interface RaceTelemetry {
   speedKmh: number;
   lapCount: number;
   totalLaps?: number;
+  raceProgress?: number;
   currentLapTime: number;
   totalRaceTime: number;
   bestLapTime: number | null;
@@ -961,6 +1246,9 @@ export interface RaceTelemetry {
   nearMissActive?: boolean;
   nearMissIntensity?: number;
   nearMissCount?: number;
+  nearMissStreak?: number;
+  nearMissBonusCoins?: number;
+  nearMissLastBonus?: number;
   closeDodgeActive?: boolean;
   closeDodgeIntensity?: number;
   closeDodgeCount?: number;
@@ -993,6 +1281,7 @@ export interface RaceTelemetry {
   driftCharge?: number;
   driftBoostTier?: number;
   modeId?: RaceModeId;
+  modeConfig?: RaceModeConfig;
   duelRivalId?: string | null;
   eliminationTimer?: number;
   remainingRacers?: number;
@@ -1299,7 +1588,7 @@ export interface PlayerCareerState {
   mapsRaced: MapId[];
   bestSingleRaceTime: number | null;
   claimedMissionIds: string[];
-  trackRecords: Record<MapId, TrackRecord>;
+  trackRecords: Record<string, TrackRecord>;
 }
 
 export const DEFAULT_CAREER_STATE: PlayerCareerState = {
@@ -1571,8 +1860,13 @@ export interface RaceFinishResult {
   mapId?: MapId;
   trackId?: string;
   modeId?: RaceModeId;
+  modeConfig?: RaceModeConfig;
   driftScore?: number;
   eliminated?: boolean;
+  crashedOut?: boolean;
+  crashReason?: string | null;
+  nearMissCount?: number;
+  nearMissBonusCoins?: number;
   rivalStandings?: RivalStandingSnapshot[];
   telemetrySummary?: RaceTelemetrySummary;
   duelOutcome?: DuelFinishOutcome | null;
@@ -1582,11 +1876,15 @@ export interface RaceFinishResult {
 export type ControlMode = 'touch' | 'tilt';
 export type FrameRateLimit = 60 | 120;
 export type GraphicsQualityTier = 'low' | 'medium' | 'high';
+export type CameraViewMode = 1 | 2 | 4;
 
 export interface AppSettings {
   controlMode: ControlMode;
   autoAccelerate: boolean;
   steeringSensitivity: number; // 50..150 (default 100)
+  cameraMode: CameraViewMode; // 1 = Chase, 2 = Hood, 4 = Far
+  showMinimap: boolean;
+  showOverheadTags: boolean;
   frameRateLimit: FrameRateLimit; // 60 | 120
   graphicsQuality: GraphicsQualityTier; // 'low' | 'medium' | 'high'
   speedLinesAndShake: boolean;
@@ -1598,8 +1896,11 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   controlMode: 'touch',
-  autoAccelerate: true,
+  autoAccelerate: false,
   steeringSensitivity: 100,
+  cameraMode: 1,
+  showMinimap: false,
+  showOverheadTags: false,
   frameRateLimit: 60,
   graphicsQuality: 'high',
   speedLinesAndShake: true,
@@ -1615,14 +1916,20 @@ export interface TheRaceEngineBridge {
   setPaused?: (paused: boolean) => void;
   startRace: (
     modeId?: RaceModeId,
-    options?: { duelRivalId?: string | null; holdForPreRaceIntel?: boolean }
+    options?: {
+      duelRivalId?: string | null;
+      holdForPreRaceIntel?: boolean;
+      modeConfig?: Partial<RaceModeConfig>;
+    }
   ) => void;
   beginRaceCountdown?: () => void;
-  setRaceMode?: (modeId: RaceModeId) => void;
+  setRaceMode?: (modeId: RaceModeId, modeConfig?: Partial<RaceModeConfig>) => void;
   getRaceMode?: () => RaceModeId;
+  getModeConfig?: () => RaceModeConfig;
   setMap?: (mapId: MapId, trackId?: string) => void;
   getMap?: () => MapId;
   getTrackId?: () => string;
+  isStraightHighway?: () => boolean;
   setWeather?: (mode: WeatherMode) => WeatherMode;
   getWeather?: () => WeatherMode;
   cycleWeather?: () => WeatherMode;
@@ -1722,7 +2029,12 @@ export interface TheRaceEngineBridge {
       finishRank: number;
       driftScore?: number;
       eliminated?: boolean;
+      crashedOut?: boolean;
+      crashReason?: string | null;
+      nearMissCount?: number;
+      nearMissBonusCoins?: number;
       modeId?: RaceModeId;
+      modeConfig?: RaceModeConfig;
       rivalStandings?: RivalStandingSnapshot[];
       raceNitroCount?: number;
       raceShockwaveCount?: number;
@@ -2196,7 +2508,7 @@ export const MASTER_ACHIEVEMENT_CARDS: MasterAchievementCardSpec[] = [
         rewardCosmetic: { type: 'title', id: 'legendary_tourist', label: 'LEGENDARY TOURIST' },
         goalText: 'Win 1st on all 6 maps',
         getValue: (_p, career) =>
-          Object.values(career.trackRecords).filter((rec) => rec && rec.wins > 0).length,
+          Object.entries(career.trackRecords).filter(([k, rec]) => !k.includes(':') && rec && rec.wins > 0).length,
       },
     ],
     getValue: (_p, career) => career.mapsRaced.length,

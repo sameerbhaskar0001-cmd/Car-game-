@@ -53,6 +53,13 @@ export const TRACK_ENVIRONMENT_BY_ID = {
   'sr-winter-day': { season: 'winter', timeOfDay: 'day' },
   'sr-winter-sunset': { season: 'autumn', timeOfDay: 'sunset' },
   'sr-winter-night': { season: 'summer', timeOfDay: 'night' },
+  // Stage 2A: 6 Straight 4-Lane Highway Environments
+  'hw-city': { season: 'summer', timeOfDay: 'night' },
+  'hw-canyon': { season: 'autumn', timeOfDay: 'sunset' },
+  'hw-pine': { season: 'spring', timeOfDay: 'dawn' },
+  'hw-snow': { season: 'winter', timeOfDay: 'day' },
+  'hw-desert': { season: 'summer', timeOfDay: 'day' },
+  'hw-coastal': { season: 'summer', timeOfDay: 'day' },
 };
 
 export function normalizeSeasonMode(mode) {
@@ -223,55 +230,58 @@ const BIOME_OVERRIDES = {
 // Sky dome + sun direction presets synchronized bit-for-bit with GoldenHourAtmosphere.js
 export const SLOWROADS_SKY_PRESETS = {
   dawn: {
-    zenith: new THREE.Color(0x243e63),
-    mid: new THREE.Color(0x6485a3),
-    horizon: new THREE.Color(0xcfa78e),
+    zenith: new THREE.Color(0x2c4a6f),
+    mid: new THREE.Color(0x7c98b3),
+    horizon: new THREE.Color(0xd8cec7), // cool-slate (#c8d6e3) & warm-peach (#e8c6ad) horizon mist blend
     sunGlow: new THREE.Color(0xffd7b0),
-    sunDir: new THREE.Vector3(-0.78, 0.22, -0.59).normalize(),
-    sunDiskStrength: 0.88,
-    starStrength: 0.14,
-    cloudStrength: 0.44,
-    cloudColor: new THREE.Color(0xe6cfc0),
+    sunDir: new THREE.Vector3(-0.78, 0.24, -0.58).normalize(),
+    sunDiskStrength: 0.76,
+    starStrength: 0.10,
+    cloudStrength: 0.46,
+    cloudColor: new THREE.Color(0xe8c6ad),
+    mistBandStrength: 0.44,
   },
   day: {
-    zenith: new THREE.Color(0x2f6aa8),
-    mid: new THREE.Color(0x67a2cf),
-    horizon: new THREE.Color(0x9bc2de),
-    sunGlow: new THREE.Color(0xfff6e0),
+    zenith: new THREE.Color(0x1e62a8),
+    mid: new THREE.Color(0x5ba0d8),
+    horizon: new THREE.Color(0xb8d7ee), // smooth blue-white distance haze
+    sunGlow: new THREE.Color(0xfff8eb), // crisp warm-white sun
     sunDir: new THREE.Vector3(0.42, 0.76, -0.48).normalize(),
-    sunDiskStrength: 0.58,
+    sunDiskStrength: 0.64,
     starStrength: 0.0,
-    cloudStrength: 0.46,
-    cloudColor: new THREE.Color(0xeaf3fa),
+    cloudStrength: 0.48,
+    cloudColor: new THREE.Color(0xf2f8fd),
+    mistBandStrength: 0.0,
   },
   sunset: {
-    zenith: new THREE.Color(0x262147),
-    mid: new THREE.Color(0x87485e),
-    horizon: new THREE.Color(0xd98752),
-    sunGlow: new THREE.Color(0xffc27d),
-    sunDir: new THREE.Vector3(-0.84, 0.18, 0.52).normalize(),
-    sunDiskStrength: 0.96,
-    starStrength: 0.05,
-    cloudStrength: 0.48,
-    cloudColor: new THREE.Color(0xf0b182),
+    zenith: new THREE.Color(0x241942), // deep violet dusk zenith
+    mid: new THREE.Color(0x9c4856), // rich burnt-orange & rose dusk band
+    horizon: new THREE.Color(0xe58d52), // warm golden-amber dusk horizon
+    sunGlow: new THREE.Color(0xff8c42), // low-angle amber directional sunlight
+    sunDir: new THREE.Vector3(-0.85, 0.17, 0.50).normalize(),
+    sunDiskStrength: 1.02,
+    starStrength: 0.06,
+    cloudStrength: 0.50,
+    cloudColor: new THREE.Color(0xf5a86c),
+    mistBandStrength: 0.0,
   },
   night: {
-    zenith: new THREE.Color(0x040915),
-    mid: new THREE.Color(0x08142b),
-    horizon: new THREE.Color(0x0e1f3d),
-    sunGlow: new THREE.Color(0x6e95cc),
+    zenith: new THREE.Color(0x030712), // deep starry midnight-indigo zenith
+    mid: new THREE.Color(0x08142c),
+    horizon: new THREE.Color(0x0d1d38),
+    sunGlow: new THREE.Color(0x8bb4f2), // cool moonlit rim bounce
     sunDir: new THREE.Vector3(0.35, 0.52, -0.78).normalize(),
-    sunDiskStrength: 0.32,
+    sunDiskStrength: 0.36,
     starStrength: 1.0,
     cloudStrength: 0.12,
     cloudColor: new THREE.Color(0x162947),
+    mistBandStrength: 0.0,
   },
 };
 
 /**
  * Computes the exact horizon color shared between SlowRoadsSkyDome and Three.js FogExp2.
- * Guarantees biome-accurate horizon haze (lush atmospheric blue-green for Spring/Summer,
- * warm golden-terracotta for Sunset/Dusk, dark midnight-blue for Night, and crisp mist ONLY on actual Snow tracks).
+ * Guarantees 1:1 horizon color lock across Dawn, Day, Sunset, and Night with zero seam.
  */
 export function computeSlowRoadsHorizonColor(timeOfDay = 'day', season = 'summer', outColor = new THREE.Color()) {
   const safeTod = normalizeTimeOfDayMode(timeOfDay);
@@ -285,9 +295,13 @@ export function computeSlowRoadsHorizonColor(timeOfDay = 'day', season = 'summer
   if (safeTod === 'night') {
     outColor.setHex(0x0d1d38);
   } else if (safeTod === 'sunset') {
-    outColor.setHex(0xd98650);
+    outColor.setHex(0xe58d52);
+  } else if (safeTod === 'dawn') {
+    // Cool-slate (#c8d6e3) + warm-peach (#e8c6ad) morning mist horizon blend
+    outColor.setHex(0xd8cec7);
+    outColor.lerp(seaP.skyFogTint, seaP.skyTintStrength * 0.35);
   } else {
-    outColor.lerp(seaP.skyFogTint, seaP.skyTintStrength);
+    outColor.lerp(seaP.skyFogTint, seaP.skyTintStrength * 0.65);
   }
   return outColor;
 }
@@ -344,65 +358,65 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  // 1. Deep, high-contrast dark weathered charcoal-asphalt base
-  ctx.fillStyle = isNeonHighway ? '#12161f' : '#181c24';
+  // 1. Sunlit highway slate-charcoal asphalt base (rich contrast without looking flat/dead black)
+  ctx.fillStyle = isNeonHighway ? '#151b26' : '#232833';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. High-contrast procedural weathered dark-asphalt micro-grain (mineral aggregate flecks & bitumen pores)
+  // 2. High-definition sunlit asphalt mineral aggregate micro-grain & polished bitumen sheen
   const img = ctx.getImageData(0, 0, w, h);
   const data = img.data;
-  const baseR = isNeonHighway ? 18 : 24;
-  const baseG = isNeonHighway ? 22 : 28;
-  const baseB = isNeonHighway ? 31 : 36;
+  const baseR = isNeonHighway ? 22 : 36;
+  const baseG = isNeonHighway ? 27 : 41;
+  const baseB = isNeonHighway ? 38 : 52;
   let rng = 24681357;
   for (let i = 0; i < data.length; i += 4) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
     const raw = (rng >>> 24) / 255;
-    let n = (raw - 0.5) * 28.0;
-    // Crisp basalt/quartz mineral aggregate highlights & dark weathered bitumen pores
-    if (raw > 0.915) n += 19.0;
-    else if (raw > 0.82) n += 8.5;
-    else if (raw < 0.085) n -= 14.0;
-    data[i + 0] = Math.max(7, Math.min(255, baseR + n));
-    data[i + 1] = Math.max(9, Math.min(255, baseG + n));
-    data[i + 2] = Math.max(12, Math.min(255, baseB + n * 1.05));
+    let n = (raw - 0.5) * 26.0;
+    // Sun-catching quartz/basalt aggregate sparkle & dark bitumen pores
+    if (raw > 0.90) n += 24.0;
+    else if (raw > 0.80) n += 11.0;
+    else if (raw < 0.085) n -= 13.0;
+    data[i + 0] = Math.max(10, Math.min(255, baseR + n));
+    data[i + 1] = Math.max(12, Math.min(255, baseG + n * 1.02));
+    data[i + 2] = Math.max(16, Math.min(255, baseB + n * 1.08));
     data[i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
 
-  // 2B. Weathered asphalt tonal variation & longitudinal aggregate streaks for high-speed motion depth
+  // 2B. Sunlit asphalt tonal variation & longitudinal specular aggregate streaks
   for (let p = 0; p < 220; p++) {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
     const px = ((rng >>> 16) / 65535) * w;
     const py = ((rng & 0xffff) / 65535) * h;
     const pr = 10 + (p % 7) * 9;
-    ctx.fillStyle = p % 2 === 0 ? 'rgba(6, 8, 13, 0.13)' : 'rgba(125, 138, 156, 0.07)';
+    ctx.fillStyle = p % 2 === 0 ? 'rgba(10, 13, 20, 0.11)' : 'rgba(180, 198, 222, 0.09)';
     ctx.beginPath();
     ctx.ellipse(px, py, pr * 0.48, pr * 2.4, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // 3. Longitudinal tire-wear streaks & polished wheel ruts across the highway lanes
+  // 3. Polished specular wheel-rut bands & sunlit tire-wear tracks across the highway lanes
   for (const laneCenter of [0.185, 0.39, 0.61, 0.815]) {
     const gx = laneCenter * w;
     const grad = ctx.createLinearGradient(gx - 92, 0, gx + 92, 0);
-    grad.addColorStop(0.0, 'rgba(5, 7, 11, 0.0)');
-    grad.addColorStop(0.26, 'rgba(5, 7, 11, 0.34)');
-    grad.addColorStop(0.5, 'rgba(38, 44, 54, 0.10)');
-    grad.addColorStop(0.74, 'rgba(5, 7, 11, 0.34)');
-    grad.addColorStop(1.0, 'rgba(5, 7, 11, 0.0)');
+    grad.addColorStop(0.0, 'rgba(12, 15, 22, 0.0)');
+    grad.addColorStop(0.26, 'rgba(18, 22, 30, 0.24)');
+    grad.addColorStop(0.5, 'rgba(110, 126, 148, 0.16)');
+    grad.addColorStop(0.74, 'rgba(18, 22, 30, 0.24)');
+    grad.addColorStop(1.0, 'rgba(12, 15, 22, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(gx - 92, 0, 184, h);
 
-    // Distinct dual-tire rubber wear streaks inside each lane
-    ctx.fillStyle = 'rgba(4, 6, 10, 0.32)';
+    // Subtle polished dual-tire wear tracks inside each lane
+    ctx.fillStyle = 'rgba(14, 18, 26, 0.22)';
     ctx.fillRect(Math.round(gx - 38), 0, 16, h);
     ctx.fillRect(Math.round(gx + 22), 0, 16, h);
 
-    // Fine micro-grain highlight along the inner edge of each tire wear track
-    ctx.fillStyle = 'rgba(162, 176, 196, 0.055)';
-    ctx.fillRect(Math.round(gx - 20), 0, 4, h);
-    ctx.fillRect(Math.round(gx + 16), 0, 4, h);
+    // Bright sunlit specular highlight ribbon along each polished tire track
+    ctx.fillStyle = 'rgba(210, 225, 245, 0.09)';
+    ctx.fillRect(Math.round(gx - 22), 0, 6, h);
+    ctx.fillRect(Math.round(gx + 16), 0, 6, h);
   }
 
   // Longitudinal tar-sealed expansion joints & intermittent high-speed braking rubber streaks
@@ -436,27 +450,27 @@ function createSlowRoadsAsphaltTexture(isNeonHighway = false) {
   ctx.fillRect(w * 0.925, 0, w * 0.075, h);
 
   // 5. Crisp high-contrast solid white outer edge boundary lines
-  ctx.fillStyle = isNeonHighway ? 'rgba(198, 249, 255, 0.95)' : 'rgba(248, 250, 252, 0.94)';
-  ctx.fillRect(Math.round(w * 0.072), 0, 12, h);
-  ctx.fillRect(Math.round(w * 0.928) - 12, 0, 12, h);
+  ctx.fillStyle = isNeonHighway ? 'rgba(215, 252, 255, 0.98)' : 'rgba(255, 255, 255, 0.98)';
+  ctx.fillRect(Math.round(w * 0.072), 0, 13, h);
+  ctx.fillRect(Math.round(w * 0.928) - 13, 0, 13, h);
 
   // 6. Crisp dashed white lane dividers (bold center divider + crisp outer lane guides for high-speed lane precision)
   const centerDashCount = 3;
   const centerDashStep = h / centerDashCount;
-  const centerDashLen = centerDashStep * 0.45;
-  ctx.fillStyle = isNeonHighway ? 'rgba(230, 250, 255, 0.96)' : 'rgba(248, 250, 252, 0.95)';
+  const centerDashLen = centerDashStep * 0.46;
+  ctx.fillStyle = isNeonHighway ? 'rgba(235, 253, 255, 0.98)' : 'rgba(255, 255, 255, 0.98)';
   for (let i = 0; i < centerDashCount; i++) {
-    const y0 = Math.round(i * centerDashStep + centerDashStep * 0.275);
-    ctx.fillRect(Math.round(w * 0.5) - 6, y0, 12, Math.round(centerDashLen));
+    const y0 = Math.round(i * centerDashStep + centerDashStep * 0.27);
+    ctx.fillRect(Math.round(w * 0.5) - 6, y0, 13, Math.round(centerDashLen));
   }
 
   // Secondary dashed white lane dividers at 0.285 and 0.715
-  ctx.fillStyle = isNeonHighway ? 'rgba(214, 244, 255, 0.86)' : 'rgba(241, 245, 249, 0.84)';
-  const subDashLen = centerDashStep * 0.36;
+  ctx.fillStyle = isNeonHighway ? 'rgba(225, 248, 255, 0.92)' : 'rgba(248, 250, 252, 0.92)';
+  const subDashLen = centerDashStep * 0.38;
   for (let i = 0; i < centerDashCount; i++) {
-    const y0 = Math.round(i * centerDashStep + centerDashStep * 0.32);
-    ctx.fillRect(Math.round(w * 0.285) - 4, y0, 8, Math.round(subDashLen));
-    ctx.fillRect(Math.round(w * 0.715) - 4, y0, 8, Math.round(subDashLen));
+    const y0 = Math.round(i * centerDashStep + centerDashStep * 0.31);
+    ctx.fillRect(Math.round(w * 0.285) - 5, y0, 9, Math.round(subDashLen));
+    ctx.fillRect(Math.round(w * 0.715) - 5, y0, 9, Math.round(subDashLen));
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1671,26 +1685,30 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   roadGeo.computeBoundingSphere();
 
   const asphaltTex = trackTex(createSlowRoadsAsphaltTexture(biome.hasHighwayLights));
+  const roadTodCode = (tod) =>
+    tod === 'dawn' ? 1.0 : tod === 'sunset' ? 2.0 : tod === 'night' ? 3.0 : 0.0;
   const roadUniforms = {
     uSnowMix: terrainUniforms.uSnowMix,
     uWetness: terrainUniforms.uWetness,
+    uRoadTodMode: { value: roadTodCode(currentTimeOfDay) },
   };
 
   const roadMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: asphaltTex,
-      roughness: biome.hasHighwayLights ? 0.46 : 0.68,
-      metalness: biome.hasHighwayLights ? 0.14 : 0.06,
-      envMapIntensity: biome.hasHighwayLights ? 0.95 : 0.68,
+      roughness: biome.hasHighwayLights ? 0.32 : 0.36,
+      metalness: biome.hasHighwayLights ? 0.16 : 0.12,
+      envMapIntensity: biome.hasHighwayLights ? 1.25 : 1.15,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
-  roadMat.customProgramCacheKey = () => 'slowroads-asphalt-satin-v3';
+  roadMat.customProgramCacheKey = () => 'slowroads-asphalt-glossy-sunlit-v7';
   roadMat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnowMix = roadUniforms.uSnowMix;
     shader.uniforms.uWetness = roadUniforms.uWetness;
+    shader.uniforms.uRoadTodMode = roadUniforms.uRoadTodMode;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vSrRoadUv;\nvarying vec3 vSrRoadWPos;')
       .replace(
@@ -1703,12 +1721,69 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         `#include <common>
         uniform float uSnowMix;
         uniform float uWetness;
+        uniform float uRoadTodMode;
         varying vec2 vSrRoadUv;
         varying vec3 vSrRoadWPos;`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        // Time-of-Day Calibrated Highway Asphalt Specular Sheen & Night Illuminated Lane Markings:
+        vec3 roadViewDir = normalize(cameraPosition - vSrRoadWPos);
+        float grazingFresnel = pow(1.0 - clamp(abs(roadViewDir.y), 0.0, 1.0), 2.15);
+        vec3 sunDirApprox =
+          uRoadTodMode > 2.5
+            ? normalize(vec3(0.35, 0.52, -0.78))
+            : uRoadTodMode > 1.5
+            ? normalize(vec3(-0.85, 0.17, 0.50))
+            : uRoadTodMode > 0.5
+            ? normalize(vec3(-0.78, 0.24, -0.58))
+            : normalize(vec3(0.45, 0.52, -0.72));
+        vec3 halfVec = normalize(roadViewDir + sunDirApprox);
+        float sunForwardRibbon = pow(max(0.0, halfVec.y), 14.0) * (0.45 + 0.55 * grazingFresnel);
+        float centerCrownGlow = 1.0 - smoothstep(0.0, 0.44, abs(vSrRoadUv.x - 0.5));
+        float laneTrackL = min(abs(vSrRoadUv.x - 0.185), abs(vSrRoadUv.x - 0.39));
+        float laneTrackR = min(abs(vSrRoadUv.x - 0.61), abs(vSrRoadUv.x - 0.815));
+        float polishedRutMask = 1.0 - smoothstep(0.0, 0.085, min(laneTrackL, laneTrackR));
+
+        // 0=Day (strong silver-grey asphalt speculars), 1=Dawn (soft peach-slate),
+        // 2=Sunset (warm golden-amber reflections), 3=Night (cool moonlit indigo rim)
+        vec3 grazingTint =
+          uRoadTodMode > 2.5
+            ? vec3(0.12, 0.20, 0.34)
+            : uRoadTodMode > 1.5
+            ? vec3(0.44, 0.25, 0.12)
+            : uRoadTodMode > 0.5
+            ? vec3(0.28, 0.27, 0.30)
+            : vec3(0.30, 0.34, 0.40);
+        vec3 ribbonTint =
+          uRoadTodMode > 2.5
+            ? vec3(0.18, 0.28, 0.46)
+            : uRoadTodMode > 1.5
+            ? vec3(0.54, 0.32, 0.15)
+            : uRoadTodMode > 0.5
+            ? vec3(0.34, 0.30, 0.28)
+            : vec3(0.38, 0.40, 0.44);
+
+        vec3 sunlitSkySheen =
+          grazingTint * (grazingFresnel * (0.55 + 0.45 * polishedRutMask) + centerCrownGlow * 0.20) +
+          ribbonTint * sunForwardRibbon * (0.45 + 0.55 * polishedRutMask);
+        diffuseColor.rgb += sunlitSkySheen;
+
+        // NIGHT MODE: Crisp illuminated road lane markings (reflective white/cyan-tinted paint lines)
+        if (uRoadTodMode > 2.5) {
+          float roadLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          float laneLineMask = smoothstep(0.54, 0.82, roadLuma);
+          diffuseColor.rgb += vec3(0.46, 0.54, 0.64) * laneLineMask;
+        }
+
+        // Subtle periodic overhead gantry / bridge truss shadow bands sweeping across the sunlit asphalt
+        float bridgeCycle = fract(vSrRoadUv.y * 0.25);
+        float bridgeEnvelope = smoothstep(0.42, 0.47, bridgeCycle) * (1.0 - smoothstep(0.53, 0.58, bridgeCycle));
+        float trussStruts = 0.5 + 0.5 * cos(vSrRoadUv.y * 62.83185 + (vSrRoadUv.x - 0.5) * 3.2);
+        float overheadShadow = bridgeEnvelope * (0.14 + 0.12 * smoothstep(0.35, 0.75, trussStruts));
+        diffuseColor.rgb *= (1.0 - overheadShadow);
+
         // Clean satin asphalt with winter frost dusting on outer shoulders & center median
         if (uSnowMix > 0.01) {
           float edgeBand = max(smoothstep(0.18, 0.02, vSrRoadUv.x), smoothstep(0.82, 0.98, vSrRoadUv.x));
@@ -1719,20 +1794,20 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           float snowMask = clamp((edgeBand + centerFrost * wheelTrackClear) * uSnowMix, 0.0, 0.88);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.92, 0.97), snowMask);
         }
-        diffuseColor.rgb *= (1.0 - uWetness * 0.24);`
+        diffuseColor.rgb *= (1.0 - uWetness * 0.20);`
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        // Subtle specular tire-wear track sheen + icy wheel-rut reflection in Winter + wet-road response
+        // Glossy specular tire-wear track sheen (~0.22-0.32 roughness) + icy wheel-rut reflection in Winter + wet-road response
         float laneClearL = min(abs(vSrRoadUv.x - 0.185), abs(vSrRoadUv.x - 0.39));
         float laneClearR = min(abs(vSrRoadUv.x - 0.61), abs(vSrRoadUv.x - 0.815));
-        float tireWearSheen = 1.0 - smoothstep(0.0, 0.075, min(laneClearL, laneClearR));
-        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.76, tireWearSheen * 0.65);
+        float tireWearSheen = 1.0 - smoothstep(0.0, 0.085, min(laneClearL, laneClearR));
+        roughnessFactor = mix(roughnessFactor, 0.22, tireWearSheen * 0.76);
         if (uSnowMix > 0.01) {
-          roughnessFactor = mix(roughnessFactor, 0.26, tireWearSheen * uSnowMix * 0.65);
+          roughnessFactor = mix(roughnessFactor, 0.18, tireWearSheen * uSnowMix * 0.65);
         }
-        roughnessFactor = mix(roughnessFactor, 0.18, uWetness * 0.78);`
+        roughnessFactor = mix(roughnessFactor, 0.14, uWetness * 0.82);`
       );
   };
 
@@ -3113,6 +3188,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     uSunDiskStrength: { value: initSky.sunDiskStrength },
     uStarStrength: { value: initSky.starStrength },
     uCloudStrength: { value: initSky.cloudStrength },
+    uMistBandStrength: { value: initSky.mistBandStrength ?? 0.0 },
     uTime: { value: 0.0 },
   };
 
@@ -3141,6 +3217,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         uniform float uSunDiskStrength;
         uniform float uStarStrength;
         uniform float uCloudStrength;
+        uniform float uMistBandStrength;
         uniform float uTime;
         varying vec3 vWorldDir;
 
@@ -3170,6 +3247,17 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           float bandT = smoothstep(0.025, 0.28, elev);
           vec3 skyCol = mix(uHorizonColor, uMidColor, bandT);
           skyCol = mix(skyCol, uZenithColor, smoothstep(0.22, 0.80, elev));
+
+          // Zero-draw-call Dawn ground-mist smoothstep band (cool-slate #c8d6e3 + warm-peach #e8c6ad)
+          // Strictly fades to 0 at elev <= 0.025 so the FogExp2 horizon lock stays 100% seamless!
+          if (uMistBandStrength > 0.01) {
+            float mistEnvelope = smoothstep(0.025, 0.095, elev) * (1.0 - smoothstep(0.095, 0.24, elev));
+            vec3 coolSlateMist = vec3(0.784, 0.839, 0.890); // #c8d6e3
+            vec3 warmPeachMist = vec3(0.910, 0.776, 0.678); // #e8c6ad
+            float sunSide = 0.5 + 0.5 * clamp(dot(normalize(vec3(dir.x, 0.0, dir.z)), normalize(vec3(uSunDir.x, 0.0, uSunDir.z))), -1.0, 1.0);
+            vec3 mistVeilCol = mix(coolSlateMist, warmPeachMist, smoothstep(0.25, 0.85, sunSide));
+            skyCol = mix(skyCol, mistVeilCol, mistEnvelope * uMistBandStrength);
+          }
 
           // Soft Mie sun halo + crisp sun/moon disc (faded gently right at the fogged horizon floor)
           float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
@@ -3281,6 +3369,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     let targetSunDisk = initSky.sunDiskStrength;
     let targetStars = initSky.starStrength;
     let targetClouds = initSky.cloudStrength;
+    let targetMistBand = initSky.mistBandStrength ?? 0.0;
 
     function syncSkyTargets() {
       const skyP = SLOWROADS_SKY_PRESETS[currentTimeOfDay] || SLOWROADS_SKY_PRESETS.day;
@@ -3292,11 +3381,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       targetSunDir.copy(skyP.sunDir);
       targetSunDisk = skyP.sunDiskStrength;
       targetStars = skyP.starStrength;
+      targetMistBand = skyP.mistBandStrength ?? 0.0;
       targetClouds = THREE.MathUtils.clamp(
         skyP.cloudStrength + (isActualSnowTrack(currentSeason, currentTimeOfDay) ? 0.22 : 0.0) + currentWetness * 0.25,
         0.0,
         0.95
       );
+      roadUniforms.uRoadTodMode.value = roadTodCode(currentTimeOfDay);
     }
     syncSkyTargets();
 
@@ -3376,6 +3467,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         skyUniforms.uSunDiskStrength.value = targetSunDisk;
         skyUniforms.uStarStrength.value = targetStars;
         skyUniforms.uCloudStrength.value = targetClouds;
+        skyUniforms.uMistBandStrength.value = targetMistBand;
       }
       return currentTimeOfDay;
     }
@@ -3435,6 +3527,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       skyUniforms.uSunDiskStrength.value = THREE.MathUtils.lerp(skyUniforms.uSunDiskStrength.value, targetSunDisk, lerpT);
       skyUniforms.uStarStrength.value = THREE.MathUtils.lerp(skyUniforms.uStarStrength.value, targetStars, lerpT);
       skyUniforms.uCloudStrength.value = THREE.MathUtils.lerp(skyUniforms.uCloudStrength.value, targetClouds, lerpT);
+      skyUniforms.uMistBandStrength.value = THREE.MathUtils.lerp(skyUniforms.uMistBandStrength.value, targetMistBand, lerpT);
 
       if (oceanUniforms) {
         oceanUniforms.uTime.value = elapsedSec;

@@ -614,7 +614,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       }}
     >
       {/* 1. MINIMAL FLOATING TOP BAR: <- Lobby (Left) | Class + Car Name + PR/MAX (Center) | Coin Counter (Right) */}
-      <header className="pointer-events-none flex items-center justify-between gap-2 w-full shrink-0">
+      <header className="pointer-events-none flex items-center justify-between gap-1.5 sm:gap-2 w-full shrink-0">
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -623,28 +623,28 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             onBackToMenu();
           }}
           style={{ touchAction: 'manipulation' }}
-          className="pointer-events-auto h-8 sm:h-9 px-3 sm:px-4 rounded-full bg-[#070b14]/88 border border-white/15 hover:border-cyan-400/60 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0 shadow-lg"
+          className="pointer-events-auto h-8 sm:h-9 px-2.5 sm:px-4 rounded-full bg-[#070b14]/88 border border-white/15 hover:border-cyan-400/60 text-[11px] sm:text-xs font-semibold text-white flex items-center gap-1 sm:gap-1.5 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0 shadow-lg"
         >
           <span aria-hidden="true">←</span>
           <span>Lobby</span>
         </button>
 
-        {/* Clean Center Pill: Class Badge + Car Name + PR / Gold MAX Badge (NO All Cars dropdown) */}
-        <div className="pointer-events-auto flex items-center gap-2 px-3 sm:px-4 py-1 sm:py-1.5 rounded-full bg-[#070b14]/88 border border-white/15 min-w-0 max-w-[58vw] sm:max-w-none shadow-lg">
+        {/* Clean Center Pill: Class Badge + Full Car Name + PR / Gold MAX Badge (never clips to 1 letter!) */}
+        <div className="pointer-events-auto flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full bg-[#070b14]/88 border border-white/15 min-w-0 max-w-[54vw] sm:max-w-none shadow-lg">
           <span
             className={`w-5 h-5 sm:w-6 sm:h-6 rounded-md font-['Orbitron'] italic font-black text-[10px] sm:text-xs flex items-center justify-center shrink-0 ${classColorMap[perf.carClass]}`}
           >
             {perf.carClass}
           </span>
-          <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-sm text-white tracking-wider uppercase truncate">
+          <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-sm text-white tracking-wide sm:tracking-wider uppercase whitespace-nowrap truncate">
             {activeKit.name}
           </span>
           {perf.isMaxUpgraded ? (
-            <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-slate-950 font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-wider uppercase shrink-0 shadow-[0_0_12px_rgba(251,191,36,0.65)]">
+            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-slate-950 font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-wider uppercase shrink-0 shadow-[0_0_12px_rgba(251,191,36,0.65)]">
               MAX · PR {displayedPr}
             </span>
           ) : (
-            <span className="px-1.5 py-0.5 rounded bg-white/10 font-mono font-bold text-[10px] sm:text-[11px] text-cyan-300 tabular-nums shrink-0 flex items-center gap-1">
+            <span className="hidden sm:flex px-1.5 py-0.5 rounded bg-white/10 font-mono font-bold text-[10px] sm:text-[11px] text-cyan-300 tabular-nums shrink-0 items-center gap-1">
               <span>PR {displayedPr}</span>
               {canPreviewUpgrade && previewPerf.pr > perf.pr && (
                 <span className="text-emerald-400">→ {previewPerf.pr}</span>
@@ -656,7 +656,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               className="text-amber-300 inline-flex items-center shrink-0"
               title="Locked Car"
             >
-              {renderLockIcon('w-3.5 h-3.5')}
+              {renderLockIcon('w-3 h-3 sm:w-3.5 sm:h-3.5')}
             </span>
           )}
           <span className="hidden sm:inline text-[10px] font-mono text-slate-400 tabular-nums shrink-0">
@@ -666,7 +666,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
         {/* Unified Gold Coin Counter matching Home Lobby */}
         <div
-          className="pointer-events-auto h-8 sm:h-9 px-3 sm:px-3.5 rounded-full flex items-center gap-1.5 border border-amber-300/25 shrink-0 whitespace-nowrap shadow-lg"
+          className="pointer-events-auto h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full flex items-center gap-1 sm:gap-1.5 border border-amber-300/25 shrink-0 whitespace-nowrap shadow-lg"
           style={{
             background:
               'linear-gradient(135deg, rgba(16, 22, 32, 0.88) 0%, rgba(8, 11, 18, 0.94) 100%)',
@@ -1314,14 +1314,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         )}
 
         {/* SINGLE CLEAN BOTTOM ACTION BAR: Centered Upgrades & Customize | RACE -> / UNLOCK (Right) — NO All Cars */}
-        <footer className="pointer-events-none grid grid-cols-[1fr_auto_1fr] items-center gap-2 w-full">
+        <footer className="pointer-events-none flex sm:grid sm:grid-cols-[1fr_auto_1fr] items-center justify-between gap-2 w-full">
           {/* Left spacer keeps Upgrades & Customize centered symmetrically beneath the 3D car */}
           <div className="hidden sm:block" aria-hidden="true" />
 
           {/* ONLY TWO Clean Center-Bottom Tabs: Upgrades & Customize */}
           <nav
             aria-label="Workshop Sections"
-            className="pointer-events-auto col-span-2 sm:col-span-1 flex items-center justify-start sm:justify-center gap-2.5 sm:gap-3.5"
+            className="pointer-events-auto flex items-center justify-start sm:justify-center gap-1.5 sm:gap-3.5 min-w-0"
           >
             {(
               [
@@ -1338,7 +1338,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   onClick={() => handleTabClick(tab.id)}
                   aria-expanded={isActive}
                   style={{ touchAction: 'manipulation' }}
-                  className={`h-9 sm:h-10 px-4 sm:px-6 rounded-full text-xs sm:text-sm font-semibold border transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-lg ${
+                  className={`h-9 sm:h-10 px-3 sm:px-6 rounded-full text-[11px] sm:text-sm font-semibold border transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-lg ${
                     isActive
                       ? 'bg-cyan-400 border-cyan-200 text-slate-950 font-bold shadow-[0_0_18px_rgba(34,211,238,0.45)]'
                       : 'bg-[#070b14]/90 border-white/15 text-slate-200 hover:border-white/35 hover:text-white'
@@ -1358,15 +1358,15 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={handleUnlockOrEquip}
                 style={{ touchAction: 'manipulation' }}
-                className={`h-9 sm:h-10 px-4 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-wider uppercase border transition-all active:scale-95 whitespace-nowrap flex items-center gap-2 cursor-pointer shadow-lg ${
+                className={`h-9 sm:h-10 px-3 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-[11px] sm:text-sm tracking-wide sm:tracking-wider uppercase border transition-all active:scale-95 whitespace-nowrap flex items-center gap-1.5 sm:gap-2 cursor-pointer shadow-lg ${
                   canAfford
                     ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 border-amber-100 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.5)]'
                     : 'bg-[#070b14]/92 border-amber-400/50 text-amber-300 hover:border-rose-400/75'
                 }`}
               >
-                {renderLockIcon('w-3.5 h-3.5 shrink-0')}
+                {renderLockIcon('w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0')}
                 <span>UNLOCK</span>
-                <span className="font-mono font-extrabold text-[11px] sm:text-xs inline-flex items-center gap-1">
+                <span className="font-mono font-extrabold text-[10px] sm:text-xs inline-flex items-center gap-1">
                   {meetsCareerLevel ? (
                     <span>· LV.{activeKit.unlockCareerLevel}</span>
                   ) : (

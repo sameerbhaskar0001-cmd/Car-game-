@@ -17,6 +17,7 @@ import {
 } from './PbrAssetManager.js';
 import { buildSlowRoadsWorld } from './SlowRoadsWorldBuilder.js';
 import { buildDriftGlbWorld } from './DriftGlbWorldBuilder.js';
+import { buildStraightHighwayWorld, isStraightHighwayId } from './StraightHighwayBuilder.js';
 
 /**
  * Custom 3D Track & AAA Multi-Layered 3D Environment Builder (6 Distinct World Circuits)
@@ -1256,6 +1257,14 @@ function buildSynchronousFallbackTrack(
 }
 
 export function buildRealWorldMap(mapId = 'coast', splineData, scene, initialEnv = null) {
+  if (splineData?.isStraightHighway || isStraightHighwayId(splineData?.trackId)) {
+    return buildStraightHighwayWorld(
+      splineData.trackId || 'hw-city',
+      splineData,
+      scene,
+      initialEnv
+    );
+  }
   const safeMapId = resolveTrackThemeKey(mapId);
   if (safeMapId === 'drift') {
     return buildDriftGlbWorld(splineData, scene, initialEnv);
@@ -2977,28 +2986,28 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
     currentTimeOfDay = String(timeMode || 'day').toLowerCase();
     if (skyMat && skyMat.uniforms) {
       if (currentTimeOfDay === 'night') {
-        skyMat.uniforms.uTopColor?.value.setHex(0x050b19);
-        skyMat.uniforms.uMidColor?.value.setHex(0x0b1933);
-        skyMat.uniforms.uBottomColor?.value.setHex(0x162c4d);
-        skyMat.uniforms.uSunColor?.value.setHex(0x7ca2d6);
-        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.9;
+        skyMat.uniforms.uTopColor?.value.setHex(0x030712);
+        skyMat.uniforms.uMidColor?.value.setHex(0x08142c);
+        skyMat.uniforms.uBottomColor?.value.setHex(0x0d1d38);
+        skyMat.uniforms.uSunColor?.value.setHex(0x8bb4f2);
+        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 1.0;
       } else if (currentTimeOfDay === 'sunset') {
-        skyMat.uniforms.uTopColor?.value.setHex(0x2d2952);
-        skyMat.uniforms.uMidColor?.value.setHex(0x8e526b);
-        skyMat.uniforms.uBottomColor?.value.setHex(0xe8a06e);
-        skyMat.uniforms.uSunColor?.value.setHex(0xffca8a);
-        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.05;
+        skyMat.uniforms.uTopColor?.value.setHex(0x241942);
+        skyMat.uniforms.uMidColor?.value.setHex(0x9c4856);
+        skyMat.uniforms.uBottomColor?.value.setHex(0xe58d52);
+        skyMat.uniforms.uSunColor?.value.setHex(0xff8c42);
+        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.06;
       } else if (currentTimeOfDay === 'dawn') {
-        skyMat.uniforms.uTopColor?.value.setHex(0x284369);
-        skyMat.uniforms.uMidColor?.value.setHex(0x6c8ca8);
-        skyMat.uniforms.uBottomColor?.value.setHex(0xd8b8a4);
+        skyMat.uniforms.uTopColor?.value.setHex(0x2c4a6f);
+        skyMat.uniforms.uMidColor?.value.setHex(0x7c98b3);
+        skyMat.uniforms.uBottomColor?.value.setHex(0xd8cec7);
         skyMat.uniforms.uSunColor?.value.setHex(0xffd7b0);
-        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.12;
+        if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.10;
       } else {
-        skyMat.uniforms.uTopColor?.value.setHex(skyCfg.top);
-        skyMat.uniforms.uMidColor?.value.setHex(skyCfg.mid);
-        skyMat.uniforms.uBottomColor?.value.setHex(skyCfg.bottom);
-        skyMat.uniforms.uSunColor?.value.setHex(skyCfg.sunColor);
+        skyMat.uniforms.uTopColor?.value.setHex(0x1e62a8);
+        skyMat.uniforms.uMidColor?.value.setHex(0x5ba0d8);
+        skyMat.uniforms.uBottomColor?.value.setHex(0xb8d7ee);
+        skyMat.uniforms.uSunColor?.value.setHex(0xfff8eb);
         if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.0;
       }
     }

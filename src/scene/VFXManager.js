@@ -886,20 +886,16 @@ export function createVFXManager(scene) {
     _bodyRight.crossVectors(_bodyFwd, state.normal).normalize();
 
     const absDriftSlip = Math.abs(state.driftAngle || 0.0);
-    const isSharpBrakeSteer =
-      Boolean(state.isBraking) &&
-      Math.abs(state.steerSmooth || 0.0) > 0.24 &&
-      speedMag > 0.032 &&
+    const absSteer = Math.abs(state.steerSmooth || 0.0);
+    const isSharpCornerTurn =
+      ((absSteer > 0.78 && absDriftSlip > 0.055) || (Boolean(state.isDrifting) && absDriftSlip > 0.055)) &&
+      speedMag > 0.055 &&
       !state.countdownLocked &&
       !isAirborne;
-    const isDriftingActive =
-      ((Boolean(state.isDrifting) && absDriftSlip > 0.10) || isSharpBrakeSteer) &&
-      speedMag > 0.026 &&
-      !state.countdownLocked &&
-      !isAirborne;
+    const isDriftingActive = isSharpCornerTurn;
     const isBrakingSmokeActive =
       Boolean(state.isBraking) &&
-      speedMag > 0.042 &&
+      speedMag > 0.055 &&
       !state.countdownLocked &&
       !isAirborne;
     const isSlippingOnAsphalt = isDriftingActive || isBrakingSmokeActive;
@@ -917,15 +913,15 @@ export function createVFXManager(scene) {
       isOnDirtShoulder && (dirtSide > 0 || dirtIntensity > 0.72) ? 1.0 : 0.0;
 
     // ---------------------------------------------------------------------
-    // A. Compute Rear Tire Ground Contact Points & Stamp Skid Marks + Dual Smoke/Dust
-    //    - Main asphalt road -> Crisp dark tire skid marks + billowing tire smoke (dustMix = 0.0)
+    // A. Compute Rear Tire Ground Contact Points & Emit Subtle Under-Tire Smoke Wisps
+    //    - Main asphalt road -> Subtle, light white tire-scrub wisps ONLY during sharp turns or hard braking (zero straight-line smoke)
     //    - 1.5m outer dirt shoulder -> Golden-brown dust cloud (dustMix = 1.0)
     // ---------------------------------------------------------------------
     if (isSlippingOnAsphalt) {
       // Exact rear tire contact patch coordinates on road surface
       const tireHalfW = 0.00405 * kScale;
       const rearWheelZ = 0.0066 * kScale;
-      const tireRadiusY = 0.00012;
+      const tireRadiusY = 0.00008;
 
       _v0
         .copy(state.position)
@@ -936,21 +932,17 @@ export function createVFXManager(scene) {
       currRightTirePos.copy(_v0).addScaledVector(_bodyRight, tireHalfW);
 
       if (hasPrevSkid) {
-        // Only lay heavy dark rubber on genuinely deep drifts (absDriftSlip > ~13 deg);
-        // keep light/shallow drifts clean or barely scuffed, and keep light brake taps subtle.
-        const heavyDriftNorm = THREE.MathUtils.clamp((absDriftSlip - 0.22) / 0.36, 0.0, 1.0);
-        const heavyDriftCurve = heavyDriftNorm * heavyDriftNorm;
-        const shouldStampDriftSkid = isDriftingActive && heavyDriftNorm > 0.08;
-        const shouldStampHardBrakeSkid =
-          !isDriftingActive && isBrakingSmokeActive && speedMag > 0.072;
+        // Subtle, ultra-light tire scuffing (~80% reduction in black skidmark alpha) so the sunlit road stays clean
+        const scrubNorm = THREE.MathUtils.clamp((absDriftSlip - 0.04) / 0.08, 0.0, 1.0);
+        const shouldStampSubtleScuff =
+          (isDriftingActive && scrubNorm > 0.25) ||
+          (!isDriftingActive && isBrakingSmokeActive && speedMag > 0.085);
 
-        if (shouldStampDriftSkid || shouldStampHardBrakeSkid) {
-          const skidPeak = shouldStampDriftSkid
-            ? THREE.MathUtils.lerp(0.12, 0.84, heavyDriftCurve)
-            : THREE.MathUtils.clamp((speedMag - 0.072) * 3.0, 0.10, 0.28);
-          const skidWidth = kScale * (shouldStampDriftSkid
-            ? THREE.MathUtils.lerp(0.86, 1.24, heavyDriftCurve)
-            : 0.86);
+        if (shouldStampSubtleScuff) {
+          const skidPeak = isDriftingActive
+            ? THREE.MathUtils.lerp(0.04, 0.14, scrubNorm)
+            : THREE.MathUtils.clamp((speedMag - 0.085) * 0.85, 0.04, 0.11);
+          const skidWidth = kScale * 0.64;
           if (leftTireDustMix < 0.5) {
             stampSkidSegment(prevLeftTirePos, currLeftTirePos, state.normal, skidWidth, skidPeak);
           }
@@ -960,72 +952,54 @@ export function createVFXManager(scene) {
         }
       }
 
-      const lowSpeedMult = THREE.MathUtils.clamp(1.42 - speedNorm * 0.72, 0.52, 1.42);
-      const emitInterval = isDriftingActive
-        ? THREE.MathUtils.lerp(0.022, 0.012, THREE.MathUtils.clamp((lowSpeedMult - 0.52) / 0.90, 0.0, 1.0))
-        : 0.036;
+      // Subtle, light white tire-scrub wisps right beneath the rear tires ONLY during sharp turns or hard braking
+      const emitInterval = isDriftingActive ? 0.028 : 0.038;
       smokeEmitAccum += clampedDt;
       if (smokeEmitAccum >= emitInterval) {
         smokeEmitAccum = 0;
-        const carrySpeed = speedMag * 0.24;
-        const rearPeel = 0.012 + speedMag * 0.032;
+        const carrySpeed = speedMag * 0.30;
+        const rearPeel = 0.005 + speedMag * 0.016;
         const wakeVx = state.tangent.x * carrySpeed - _bodyFwd.x * rearPeel;
-        const wakeVy = state.tangent.y * carrySpeed + (isDriftingActive ? 0.0038 : 0.0020);
+        const wakeVy = state.tangent.y * carrySpeed + 0.0007;
         const wakeVz = state.tangent.z * carrySpeed - _bodyFwd.z * rearPeel;
-        const driftSign = Math.sign(state.driftAngle || 0.0);
-        const slideOut = isDriftingActive ? (0.015 + absDriftSlip * 0.032) : 0.004;
+        const driftSign = Math.sign(state.driftAngle || -state.steerSmooth || 0.0);
+        const slideOut = isDriftingActive ? (0.003 + absDriftSlip * 0.012) : 0.002;
         const sideSprayX = _bodyRight.x * driftSign * slideOut;
         const sideSprayZ = _bodyRight.z * driftSign * slideOut;
 
         const basePeakAlpha = isDriftingActive
-          ? THREE.MathUtils.clamp((0.36 + absDriftSlip * 0.48) * lowSpeedMult, 0.28, 0.64)
-          : THREE.MathUtils.clamp(0.18 * lowSpeedMult, 0.11, 0.24);
+          ? THREE.MathUtils.clamp(0.14 + absSteer * 0.10, 0.13, 0.22)
+          : 0.13;
+        const layerScale = kScale * (isDriftingActive ? 0.34 : 0.29);
+        const backLag = 0.00042 * kScale;
+        const upLift = 0.00005;
+        const puffLife = isDriftingActive ? 0.38 + Math.random() * 0.12 : 0.32 + Math.random() * 0.08;
 
-        const subSteps = isDriftingActive && (lowSpeedMult > 0.75 || absDriftSlip > 0.35) ? 2 : 1;
-        for (let step = 0; step < subSteps; step++) {
-          const frac = hasPrevSkid ? (step + 1) / subSteps : 1.0;
-          const layerScale = kScale * (isDriftingActive ? (0.92 + step * 0.20) * (0.88 + lowSpeedMult * 0.26) : 0.62);
-          const layerAlpha = basePeakAlpha * (1.0 - step * 0.12);
-          const backLag = (0.0008 + step * 0.0009) * kScale;
-          const upLift = 0.00009 + step * 0.00009;
-          const puffLife = isDriftingActive
-            ? 1.38 + (lowSpeedMult * 0.38) + Math.random() * 0.24
-            : 1.0 + Math.random() * 0.25;
+        spawnSmokePuff(
+          currLeftTirePos.x - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00020,
+          currLeftTirePos.y + upLift,
+          currLeftTirePos.z - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00020,
+          wakeVx + sideSprayX - _bodyRight.x * 0.0025 + (Math.random() - 0.5) * 0.0020,
+          wakeVy + (leftTireDustMix > 0.5 ? 0.0018 : 0.0) + Math.random() * 0.0008,
+          wakeVz + sideSprayZ - _bodyRight.z * 0.0025 + (Math.random() - 0.5) * 0.0020,
+          layerScale * (leftTireDustMix > 0.5 ? 1.55 : 1.0),
+          leftTireDustMix > 0.5 ? Math.min(0.46, basePeakAlpha * 1.8) : basePeakAlpha,
+          puffLife,
+          leftTireDustMix
+        );
 
-          const lx = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.x, currLeftTirePos.x, frac) : currLeftTirePos.x;
-          const ly = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.y, currLeftTirePos.y, frac) : currLeftTirePos.y;
-          const lz = hasPrevSkid ? THREE.MathUtils.lerp(prevLeftTirePos.z, currLeftTirePos.z, frac) : currLeftTirePos.z;
-
-          spawnSmokePuff(
-            lx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00045,
-            ly + upLift,
-            lz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00045,
-            wakeVx + sideSprayX - _bodyRight.x * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
-            wakeVy + (leftTireDustMix > 0.5 ? 0.0022 : 0.0) + Math.random() * 0.0024,
-            wakeVz + sideSprayZ - _bodyRight.z * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
-            layerScale * (leftTireDustMix > 0.5 ? 1.24 : 1.0),
-            leftTireDustMix > 0.5 ? Math.min(0.58, layerAlpha * 1.25) : layerAlpha,
-            puffLife,
-            leftTireDustMix
-          );
-
-          const rx = hasPrevSkid ? THREE.MathUtils.lerp(prevRightTirePos.x, currRightTirePos.x, frac) : currRightTirePos.x;
-          const ry = hasPrevSkid ? THREE.MathUtils.lerp(prevRightTirePos.y, currRightTirePos.y, frac) : currRightTirePos.y;
-          const rz = hasPrevSkid ? THREE.MathUtils.lerp(prevRightTirePos.z, currRightTirePos.z, frac) : currRightTirePos.z;
-
-          spawnSmokePuff(
-            rx - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00045,
-            ry + upLift,
-            rz - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00045,
-            wakeVx + sideSprayX + _bodyRight.x * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
-            wakeVy + (rightTireDustMix > 0.5 ? 0.0022 : 0.0) + Math.random() * 0.0024,
-            wakeVz + sideSprayZ + _bodyRight.z * (0.008 + Math.random() * 0.006) + (Math.random() - 0.5) * 0.006,
-            layerScale * (rightTireDustMix > 0.5 ? 1.24 : 1.0),
-            rightTireDustMix > 0.5 ? Math.min(0.58, layerAlpha * 1.25) : layerAlpha,
-            puffLife,
-            rightTireDustMix
-          );
-        }
+        spawnSmokePuff(
+          currRightTirePos.x - _bodyFwd.x * backLag + (Math.random() - 0.5) * 0.00020,
+          currRightTirePos.y + upLift,
+          currRightTirePos.z - _bodyFwd.z * backLag + (Math.random() - 0.5) * 0.00020,
+          wakeVx + sideSprayX + _bodyRight.x * 0.0025 + (Math.random() - 0.5) * 0.0020,
+          wakeVy + (rightTireDustMix > 0.5 ? 0.0018 : 0.0) + Math.random() * 0.0008,
+          wakeVz + sideSprayZ + _bodyRight.z * 0.0025 + (Math.random() - 0.5) * 0.0020,
+          layerScale * (rightTireDustMix > 0.5 ? 1.55 : 1.0),
+          rightTireDustMix > 0.5 ? Math.min(0.46, basePeakAlpha * 1.8) : basePeakAlpha,
+          puffLife,
+          rightTireDustMix
+        );
       }
       prevLeftTirePos.copy(currLeftTirePos);
       prevRightTirePos.copy(currRightTirePos);
@@ -1077,14 +1051,10 @@ export function createVFXManager(scene) {
     }
 
     // ---------------------------------------------------------------------
-    // A2. World-Space Glowing Nitro / SHOCK Road Trail Streaks
+    // A2. Ground Exhaust Ribbon/Streak Trails Disabled (Replaced by Tight Twin Blue Exhaust Flames)
     // ---------------------------------------------------------------------
     const isShockActive = (state.shockwaveTimer || 0) > 0.04;
-    const isNitroTrailActive =
-      ((state.boostActive || 0) > 0.04 || isShockActive) &&
-      speedMag > 0.032 &&
-      !state.countdownLocked &&
-      !isAirborne;
+    const isNitroTrailActive = false;
 
     if (isNitroTrailActive) {
       const trailHalfW = 0.0026 * kScale;

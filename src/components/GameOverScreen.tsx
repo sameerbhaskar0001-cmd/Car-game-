@@ -48,7 +48,13 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
   onMainMenu,
 }) => {
   const duelOutcome = result.duelOutcome || null;
-  const isDuelRace = Boolean(duelOutcome);
+  const hasRivals = result.modeConfig
+    ? Boolean(result.modeConfig.hasRivals)
+    : result.modeId !== 'time_attack' &&
+      result.modeId !== 'highway_rush' &&
+      result.modeId !== 'chaos_gauntlet';
+  const isSoloMode = !hasRivals;
+  const isDuelRace = Boolean(hasRivals && duelOutcome);
   const rank = isDuelRace
     ? Math.min(2, Math.max(1, result.finishRank || 1))
     : Math.min(6, Math.max(1, result.finishRank || 1));
@@ -85,20 +91,33 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
     } else if (tSum.guardrailWreckCount > 0) {
       simpleTip =
         'Tap brake slightly earlier before sharp hairpins to stay off the guardrails and hold momentum.';
-    } else if (tSum.knockdownCount > 0) {
+    } else if (hasRivals && tSum.knockdownCount > 0) {
       simpleTip =
         'Clean takedowns! Keep chaining aggressive corner drifts to defend the inside line.';
-    } else if (rank > 1 && tSum.winnerName) {
+    } else if (hasRivals && rank > 1 && tSum.winnerName) {
       simpleTip = `Close battle with ${tSum.winnerName} — shave tenths by clipping the inside kerbs cleanly.`;
-    } else if (rank === 1 && tSum.guardrailWreckCount === 0 && obsHits === 0) {
+    } else if ((rank === 1 || isSoloMode) && tSum.guardrailWreckCount === 0 && obsHits === 0) {
       simpleTip =
         'Flawless zero-wreck run! Push your braking points a hair deeper to beat your best time.';
     }
   }
 
-  const placeHeading = isEliminated ? 'ELIMINATED' : getOrdinalPlace(rank);
-  const placeColorClass =
-    rank === 1 && !isEliminated
+  const placeHeading = isEliminated
+    ? 'ELIMINATED'
+    : isSoloMode
+      ? result.modeId === 'highway_rush'
+        ? 'HIGHWAY RUN COMPLETE'
+        : result.modeId === 'chaos_gauntlet'
+          ? 'GAUNTLET COMPLETE'
+          : 'TIME RUN COMPLETE'
+      : getOrdinalPlace(rank);
+  const placeColorClass = isSoloMode
+    ? result.starsEarned >= 3
+      ? 'text-amber-300'
+      : result.starsEarned === 2
+        ? 'text-cyan-300'
+        : 'text-emerald-300'
+    : rank === 1 && !isEliminated
       ? 'text-amber-300'
       : rank === 2 && !isEliminated
         ? 'text-cyan-300'
