@@ -6,7 +6,6 @@ import {
   loadNormalizedSnowDustedPinePack,
   loadNormalizedSnowDustedForestTreePack,
   loadNormalizedBridgeRoadPack,
-  loadNormalizedCaliforniaHighwayPack,
   loadNormalizedStreetLampPack,
   loadNormalizedCanyonCliffPack,
   loadNormalizedRockFacePack,
@@ -16,7 +15,60 @@ import {
   loadNormalizedSnowyMountainPack,
   loadNormalizedDesertTreePack,
   preloadHighwayEnvironmentPacks,
+  evictUnusedBiomePacks,
 } from './HighwayEnvGlbLoader.js';
+
+// Reusable highway CanvasTexture cache (avoids rebuilding 6-7 CanvasTextures on same-biome restarts
+// while cleanly disposing previous biome's CanvasTextures when switching to a different biome).
+let cachedSharedHighwayTextures = null;
+let cachedActiveBiomeTextures = { biomeId: null, textures: null };
+
+function getCachedSharedHighwayTextures() {
+  if (!cachedSharedHighwayTextures) {
+    cachedSharedHighwayTextures = {
+      concreteTex: createConcreteCurbTexture(),
+      guardrailTex: createCorrugatedGuardrailTexture(),
+      coolLampPoolTex: createSoftRadialLightTexture(
+        'rgba(226, 238, 252, 0.55)',
+        'rgba(186, 212, 240, 0.18)'
+      ),
+      warmLampPoolTex: createSoftRadialLightTexture(
+        'rgba(255, 240, 200, 0.55)',
+        'rgba(245, 205, 130, 0.18)'
+      ),
+    };
+  }
+  return cachedSharedHighwayTextures;
+}
+
+function getCachedBiomeHighwayTextures(biome) {
+  if (cachedActiveBiomeTextures.biomeId === biome.id && cachedActiveBiomeTextures.textures) {
+    return cachedActiveBiomeTextures.textures;
+  }
+  // Dispose previous biome's procedural CanvasTextures before allocating the new biome's set
+  if (cachedActiveBiomeTextures.textures) {
+    const prev = cachedActiveBiomeTextures.textures;
+    prev.asphaltTex?.dispose?.();
+    prev.asphaltRoughTex?.dispose?.();
+    prev.asphaltNormalTex?.dispose?.();
+    prev.biomeTerrainTex?.dispose?.();
+    prev.signBoardTex?.dispose?.();
+  }
+  const {
+    albedoMap: asphaltTex,
+    roughnessMap: asphaltRoughTex,
+    normalMap: asphaltNormalTex,
+  } = createFourLaneHighwayAsphaltMaps(biome);
+  const nextTextures = {
+    asphaltTex,
+    asphaltRoughTex,
+    asphaltNormalTex,
+    biomeTerrainTex: createBiomeTerrainTexture(biome),
+    signBoardTex: biome.hasSignGantries ? createHighwayGantrySignTexture(biome) : null,
+  };
+  cachedActiveBiomeTextures = { biomeId: biome.id, textures: nextTextures };
+  return nextTextures;
+}
 
 /**
  * PHASE 2B (AAA Photogrammetry Worlds): Dedicated Straight 4-Lane Looping Highway World Builder
@@ -796,14 +848,14 @@ function createFourLaneHighwayAsphaltMaps(biome) {
   rCtx.fillRect(42, 0, 15, size);
   rCtx.fillRect(size - 57, 0, 15, size);
 
-  // Recessed shoulder rumble strips (high-contrast milled grooves + subtle amber strip)
-  for (let y = 0; y < size; y += 28) {
+  // Recessed shoulder rumble strips (calibrated for repeat.y = 10 -> 12m/tile)
+  for (let y = 0; y < size; y += 32) {
     ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
-    ctx.fillRect(16, y, 18, 10);
-    ctx.fillRect(size - 34, y, 18, 10);
+    ctx.fillRect(16, y, 18, 12);
+    ctx.fillRect(size - 34, y, 18, 12);
     ctx.fillStyle = 'rgba(245, 158, 11, 0.65)';
-    ctx.fillRect(18, y + 10, 14, 6);
-    ctx.fillRect(size - 32, y + 10, 14, 6);
+    ctx.fillRect(18, y + 12, 14, 6);
+    ctx.fillRect(size - 32, y + 12, 14, 6);
   }
 
   // 5. Center double solid yellow lines (U = 0.50)
@@ -815,38 +867,105 @@ function createFourLaneHighwayAsphaltMaps(biome) {
   ctx.fillRect(512 - 4, 0, 8, size);
 
   // 6. Dashed white lane dividers between Lane 1/2 (U = 0.272) and Lane 3/4 (U = 0.728)
+  // At repeat.y = 10 (12m/tile), 2 dashes per tile = authentic 6.0m highway dash rhythm!
   ctx.fillStyle = '#f8fafc';
   const leftLaneDivX = Math.round(0.272 * size) - 6;
   const rightLaneDivX = Math.round(0.728 * size) - 6;
-  for (let y = 24; y < size; y += 128) {
-    ctx.fillRect(leftLaneDivX, y, 12, 66);
-    ctx.fillRect(rightLaneDivX, y, 12, 66);
+  for (let y = 64; y < size; y += 512) {
+    ctx.fillRect(leftLaneDivX, y, 12, 195);
+    ctx.fillRect(rightLaneDivX, y, 12, 195);
   }
 
   // Luminous reflective cat's-eye road studs along lane dividers & center yellow
-  for (let y = 0; y < size; y += 128) {
+  for (let y = 0; y < size; y += 512) {
     ctx.fillStyle = '#e0f2fe';
-    ctx.fillRect(leftLaneDivX + 2, y + 4, 8, 9);
-    ctx.fillRect(rightLaneDivX + 2, y + 4, 8, 9);
+    ctx.fillRect(leftLaneDivX + 2, y + 14, 8, 14);
+    ctx.fillRect(rightLaneDivX + 2, y + 14, 8, 14);
     ctx.fillStyle = '#fde047';
-    ctx.fillRect(512 - 3, y + 56, 6, 8);
+    ctx.fillRect(512 - 3, y + 256, 6, 12);
   }
+
+  // 7. Crisp procedural tangent-space asphalt normal map (512x512) from aggregate + tire ruts + seams
+  const nSize = 512;
+  const heights = new Float32Array(nSize * nSize);
+  let nSeed = 7919;
+  const nRand = () => {
+    nSeed = (nSeed * 16807) % 2147483647;
+    return (nSeed - 1) / 2147483646;
+  };
+  for (let y = 0; y < nSize; y++) {
+    const rowOff = y * nSize;
+    const isJointY = y % 128 < 2;
+    const isRumbleY = y % 16 < 6;
+    for (let x = 0; x < nSize; x++) {
+      const u = x / nSize;
+      // Fine tarmac aggregate grain + subtle coarser pebbles
+      let h = (nRand() - 0.5) * 0.42;
+      // Longitudinal paving seams at lane dividers
+      if (Math.abs(u - 0.272) < 0.004 || Math.abs(u - 0.728) < 0.004) {
+        h -= 0.48;
+      }
+      // Subtle transverse expansion joint
+      if (isJointY && u > 0.05 && u < 0.95) {
+        h -= 0.22;
+      }
+      // Milled shoulder rumble strip grooves
+      if (isRumbleY && (u < 0.036 || u > 0.964)) {
+        h -= 0.65;
+      }
+      heights[rowOff + x] = h;
+    }
+  }
+  const normalCanvas = document.createElement('canvas');
+  normalCanvas.width = nSize;
+  normalCanvas.height = nSize;
+  const nCtx = normalCanvas.getContext('2d');
+  const nImg = nCtx.createImageData(nSize, nSize);
+  const nData = nImg.data;
+  const strength = 2.1;
+  for (let y = 0; y < nSize; y++) {
+    const yPrev = (y - 1 + nSize) % nSize;
+    const yNext = (y + 1) % nSize;
+    for (let x = 0; x < nSize; x++) {
+      const xPrev = (x - 1 + nSize) % nSize;
+      const xNext = (x + 1) % nSize;
+      const dx = (heights[y * nSize + xNext] - heights[y * nSize + xPrev]) * strength;
+      const dy = (heights[yNext * nSize + x] - heights[yPrev * nSize + x]) * strength;
+      const nx = -dx;
+      const ny = -dy;
+      const nz = 1.0;
+      const invLen = 1.0 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      const idx = (y * nSize + x) * 4;
+      nData[idx + 0] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+      nData[idx + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+      nData[idx + 2] = Math.round((nz * invLen * 0.5 + 0.5) * 255);
+      nData[idx + 3] = 255;
+    }
+  }
+  nCtx.putImageData(nImg, 0, 0);
 
   const albedoMap = new THREE.CanvasTexture(albedoCanvas);
   albedoMap.wrapS = THREE.RepeatWrapping;
   albedoMap.wrapT = THREE.RepeatWrapping;
-  albedoMap.repeat.set(1, 5);
+  albedoMap.repeat.set(1, 10);
   albedoMap.colorSpace = THREE.SRGBColorSpace;
   albedoMap.anisotropy = 8;
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(1, 5);
+  roughnessMap.repeat.set(1, 10);
   roughnessMap.colorSpace = THREE.NoColorSpace;
   roughnessMap.anisotropy = 8;
 
-  return { albedoMap, roughnessMap };
+  const normalMap = new THREE.CanvasTexture(normalCanvas);
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.repeat.set(1, 10);
+  normalMap.colorSpace = THREE.NoColorSpace;
+  normalMap.anisotropy = 8;
+
+  return { albedoMap, roughnessMap, normalMap };
 }
 
 /**
@@ -1232,7 +1351,8 @@ export function buildStraightHighwayWorld(
   const biome = STRAIGHT_HIGHWAY_BIOMES[biomeKey];
   const safeMapId = biome.mapId;
 
-  // Kick off background preloading of this biome's photogrammetry GLB packs for seamless switches
+  // Evict & dispose any cached GLB packs from previously played biomes before loading this biome
+  evictUnusedBiomePacks(biomeKey);
   preloadHighwayEnvironmentPacks(biomeKey);
 
   const rootGroup = new THREE.Group();
@@ -1282,6 +1402,7 @@ export function buildStraightHighwayWorld(
     uZenithColor: { value: new THREE.Color(initPal.zenith) },
     uMidColor: { value: new THREE.Color(initPal.mid) },
     uHorizonColor: { value: new THREE.Color(initPal.horizon) },
+    uFogColor: { value: new THREE.Color(initPal.fogColor) },
     uSunGlowColor: { value: new THREE.Color(initPal.sunGlow) },
     uCloudColor: { value: new THREE.Color(initPal.cloudCol) },
     uSunDir: { value: new THREE.Vector3(...initPal.sunDir).normalize() },
@@ -1309,6 +1430,7 @@ export function buildStraightHighwayWorld(
         uniform vec3 uZenithColor;
         uniform vec3 uMidColor;
         uniform vec3 uHorizonColor;
+        uniform vec3 uFogColor;
         uniform vec3 uSunGlowColor;
         uniform vec3 uCloudColor;
         uniform vec3 uSunDir;
@@ -1387,9 +1509,11 @@ export function buildStraightHighwayWorld(
             }
           }
 
-          // Seamless atmospheric horizon haze veil matching FogExp2 1:1
-          float horizonMist = pow(1.0 - smoothstep(0.0, 0.30, abs(dir.y)), 1.5) * max(0.28, uMistStrength);
-          skyCol = mix(skyCol, uHorizonColor, horizonMist);
+          // Seamless atmospheric horizon haze veil matching scene FogExp2 1:1 with zero hard seam
+          float lowerMist = pow(1.0 - smoothstep(0.0, 0.28, max(dir.y, 0.0)), 1.6) * max(0.35, uMistStrength);
+          skyCol = mix(skyCol, uHorizonColor, lowerMist * 0.65);
+          float fogBand = 1.0 - smoothstep(0.005, 0.14, max(dir.y, 0.0));
+          skyCol = mix(skyCol, uFogColor, clamp(fogBand * 0.94, 0.0, 1.0));
 
           gl_FragColor = vec4(skyCol, 1.0);
         }
@@ -1402,25 +1526,25 @@ export function buildStraightHighwayWorld(
   rootGroup.add(skyDome);
 
   // -------------------------------------------------------------------------
-  // 2. HIGH-CRAFT PBR HIGHWAY MATERIALS (Asphalt, Curbs, W-Beam Guardrails)
+  // 2. HIGH-CRAFT PBR HIGHWAY MATERIALS (Cached CanvasTextures per Biome)
   // -------------------------------------------------------------------------
-  const { albedoMap: asphaltTex, roughnessMap: asphaltRoughTex } =
-    createFourLaneHighwayAsphaltMaps(biome);
-  trackTex(asphaltTex);
-  trackTex(asphaltRoughTex);
+  const sharedTexSet = getCachedSharedHighwayTextures();
+  const biomeTexSet = getCachedBiomeHighwayTextures(biome);
+  const asphaltTex = biomeTexSet.asphaltTex;
+  const asphaltRoughTex = biomeTexSet.asphaltRoughTex;
+  const asphaltNormalTex = biomeTexSet.asphaltNormalTex;
 
-  // Low envMapIntensity on asphalt (0.14 on hw-city, 0.22 elsewhere) kills unnatural purple/yellow
-  // HDRI reflection streaks on the tarmac while keeping vehicles glossy and realistic!
+  // Crisp dark tarmac grain with procedural normalMap + roughnessMap + balanced envMapIntensity (~0.38)
   const roadMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xffffff),
       map: asphaltTex,
       roughnessMap: asphaltRoughTex,
-      bumpMap: asphaltRoughTex,
-      bumpScale: 0.00024,
+      normalMap: asphaltNormalTex,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughness: biome.asphaltRoughness,
       metalness: biome.asphaltMetalness,
-      envMapIntensity: biome.id === 'hw-city' ? 0.14 : 0.22,
+      envMapIntensity: 0.38,
     })
   );
 
@@ -1428,7 +1552,7 @@ export function buildStraightHighwayWorld(
   const masterRoadGeo = trackGeo(new THREE.PlaneGeometry(roadWidthWu, CHUNK_LEN_WU, 1, 1));
   masterRoadGeo.rotateX(-Math.PI / 2);
 
-  const concreteTex = trackTex(createConcreteCurbTexture());
+  const concreteTex = sharedTexSet.concreteTex;
   const curbMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xd5dde8),
@@ -1438,7 +1562,7 @@ export function buildStraightHighwayWorld(
     })
   );
 
-  const guardrailTex = trackTex(createCorrugatedGuardrailTexture());
+  const guardrailTex = sharedTexSet.guardrailTex;
   const guardrailMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xcbd5e1),
@@ -1457,7 +1581,7 @@ export function buildStraightHighwayWorld(
     })
   );
 
-  const biomeTerrainTex = trackTex(createBiomeTerrainTexture(biome));
+  const biomeTerrainTex = biomeTexSet.biomeTerrainTex;
   const terrainMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xffffff),
@@ -1554,20 +1678,22 @@ export function buildStraightHighwayWorld(
   const centerBarrierBaseGeo = trackGeo(new THREE.BoxGeometry(0.88 * WU, 0.32 * WU, CHUNK_LEN_WU));
   const centerBarrierTopGeo = trackGeo(new THREE.BoxGeometry(0.42 * WU, 0.62 * WU, CHUNK_LEN_WU));
 
-  // Steep, multi-layered textured roadside embankments starting 5m–8m outside guardrails!
+  // Steep, multi-layered textured roadside embankments starting strictly outside |X| >= 13.0m!
   // Periodic along CHUNK_LEN_M (120m) so adjacent recycled chunks stitch with zero seam!
   const FLANK_WIDTH_M = 210.0;
   const FLANK_START_OFFSET_M = roadHalfWidthM + 3.4 - 0.5; // ~11.9m from road center
 
-  function sampleFlankTerrainHeightM(distFromFlankEdgeM, worldZ, sideSign = 1) {
+  function sampleFlankTerrainHeightM(distFromFlankEdgeM, zCoord, sideSign = 1, isChunkLocalZ = false) {
     const dM = Math.max(0.0, distFromFlankEdgeM);
-    const distNorm = THREE.MathUtils.clamp(dM / FLANK_WIDTH_M, 0.0, 1.0);
-    // Start rising steeply just 2m outside the shoulder edge (~14m from road center = ~5m outside road)
-    const steepRamp = THREE.MathUtils.smoothstep(dM, 1.5, 42.0);
+    // Keep terrain 100% flat through |X| <= 14.1m (dM <= 2.2m) so no embankment ever intrudes into ±13.0m!
+    const steepRamp = THREE.MathUtils.smoothstep(dM, 2.2, 42.0);
     const midRamp = THREE.MathUtils.smoothstep(dM, 14.0, 95.0);
     const farRamp = THREE.MathUtils.smoothstep(dM, 45.0, 185.0);
 
-    const zPhase = (worldZ / CHUNK_LEN_WU) * Math.PI * 2.0;
+    // Align world-space prop Z queries with the `-CHUNK_LEN_WU * 0.5` recycled chunk center offset
+    // so every roadside prop sits 100% flush on terrain height with zero floating or sinking!
+    const alignedZ = isChunkLocalZ ? zCoord : zCoord + CHUNK_LEN_WU * 0.5;
+    const zPhase = (alignedZ / CHUNK_LEN_WU) * Math.PI * 2.0;
     const sBias = sideSign < 0 ? 0.0 : 1.7;
     const ridgeA = Math.sin(zPhase + dM * 0.065 + sBias) * 0.5 + 0.5;
     const ridgeB = Math.cos(zPhase * 2.0 - dM * 0.095 + sBias * 1.4) * 0.5 + 0.5;
@@ -1659,7 +1785,7 @@ export function buildStraightHighwayWorld(
       const distFromEdgeWu =
         sideSign < 0 ? flankWidthWu * 0.5 - lx : lx + flankWidthWu * 0.5;
       const distFromEdgeM = distFromEdgeWu / WU;
-      const hM = sampleFlankTerrainHeightM(distFromEdgeM, lz, sideSign);
+      const hM = sampleFlankTerrainHeightM(distFromEdgeM, lz, sideSign, true);
 
       pos.setY(i, hM * WU);
 
@@ -1699,6 +1825,26 @@ export function buildStraightHighwayWorld(
   const seawallGeo = biome.hasCoastalWater
     ? trackGeo(new THREE.BoxGeometry(1.6 * WU, 2.8 * WU, CHUNK_LEN_WU))
     : null;
+
+  // Crisp concrete metropolitan sidewalks for `hw-city` (extending from |X|=11.4m out to |X|=36.0m)
+  const citySidewalkWidthWu = 24.6 * WU;
+  const citySidewalkHeightWu = 0.20 * WU;
+  const citySidewalkGeo =
+    biome.id === 'hw-city'
+      ? trackGeo(new THREE.BoxGeometry(citySidewalkWidthWu, citySidewalkHeightWu, CHUNK_LEN_WU))
+      : null;
+  const citySidewalkMat =
+    biome.id === 'hw-city'
+      ? trackMat(
+          new THREE.MeshStandardMaterial({
+            color: new THREE.Color(0x9ca6b4),
+            map: concreteTex,
+            roughness: 0.80,
+            metalness: 0.06,
+            envMapIntensity: 0.28,
+          })
+        )
+      : null;
 
   const chunkGroups = [];
   const railOffsetX = roadHalfWidthWu + 1.05 * WU;
@@ -1813,6 +1959,20 @@ export function buildStraightHighwayWorld(
       );
       rightTerrain.receiveShadow = true;
       cg.add(rightTerrain);
+
+      if (citySidewalkGeo && citySidewalkMat) {
+        const sidewalkCenterX = 11.4 * WU + citySidewalkWidthWu * 0.5;
+        const sidewalkY = BASE_GROUND_Y + citySidewalkHeightWu * 0.42;
+        const leftWalk = new THREE.Mesh(citySidewalkGeo, citySidewalkMat);
+        leftWalk.position.set(-sidewalkCenterX, sidewalkY, 0);
+        leftWalk.receiveShadow = true;
+        cg.add(leftWalk);
+
+        const rightWalk = new THREE.Mesh(citySidewalkGeo, citySidewalkMat);
+        rightWalk.position.set(sidewalkCenterX, sidewalkY, 0);
+        rightWalk.receiveShadow = true;
+        cg.add(rightWalk);
+      }
     }
 
     chunksGroup.add(cg);
@@ -1834,6 +1994,60 @@ export function buildStraightHighwayWorld(
   const reactiveEmissiveMaterials = [];
   let isDisposed = false;
 
+  const ROAD_CORRIDOR_CLEARANCE_M = 13.0;
+  const _clearanceBox = new THREE.Box3();
+  const _clearanceMat = new THREE.Matrix4();
+  const _clearancePos = new THREE.Vector3();
+  const _clearanceScale = new THREE.Vector3();
+  const _clearanceQuat = new THREE.Quaternion();
+  const _clearanceEuler = new THREE.Euler();
+
+  function computeLocalBoundingBox(partsOrGeo) {
+    const combined = new THREE.Box3();
+    if (!partsOrGeo) return combined;
+    if (Array.isArray(partsOrGeo)) {
+      for (let i = 0; i < partsOrGeo.length; i++) {
+        const g = partsOrGeo[i]?.geometry;
+        if (!g) continue;
+        if (!g.boundingBox) g.computeBoundingBox();
+        if (g.boundingBox) combined.union(g.boundingBox);
+      }
+    } else if (partsOrGeo.isBufferGeometry) {
+      if (!partsOrGeo.boundingBox) partsOrGeo.computeBoundingBox();
+      if (partsOrGeo.boundingBox) combined.copy(partsOrGeo.boundingBox);
+    }
+    return combined;
+  }
+
+  /**
+   * Hard post-scale world-space Box3 road-clearance guard across ALL straight highways:
+   * guarantees NO roadside prop ever intrudes inside `-minClearanceM <= X <= +minClearanceM`
+   * after applying its final rotation and scale!
+   */
+  function enforceRoadClearanceOnPlacements(localBox, placements, minClearanceM = ROAD_CORRIDOR_CLEARANCE_M) {
+    if (!localBox || localBox.isEmpty() || !Array.isArray(placements) || placements.length === 0) {
+      return;
+    }
+    const minClearanceWu = minClearanceM * WU;
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      _clearancePos.set(p.x, p.y, 0);
+      _clearanceEuler.set(p.rx || 0, p.ry || 0, p.rz || 0);
+      _clearanceQuat.setFromEuler(_clearanceEuler);
+      _clearanceScale.set(p.sx || 1, p.sy || 1, p.sz || 1);
+      _clearanceMat.compose(_clearancePos, _clearanceQuat, _clearanceScale);
+
+      _clearanceBox.copy(localBox).applyMatrix4(_clearanceMat);
+      if (p.x >= 0) {
+        if (_clearanceBox.min.x < minClearanceWu) {
+          p.x += minClearanceWu - _clearanceBox.min.x;
+        }
+      } else if (_clearanceBox.max.x > -minClearanceWu) {
+        p.x -= _clearanceBox.max.x + minClearanceWu;
+      }
+    }
+  }
+
   function wrapZAroundAnchor(baseZ, anchorZ) {
     const rel = baseZ - (anchorZ + BEHIND_OFFSET_WU);
     const wrappedRel =
@@ -1841,15 +2055,32 @@ export function buildStraightHighwayWorld(
     return anchorZ + BEHIND_OFFSET_WU + wrappedRel;
   }
 
-  function registerWrappedInstances(instMesh, placements, defaultCastShadow = false) {
+  function registerWrappedInstances(
+    instMesh,
+    placements,
+    _defaultCastShadow = false,
+    clearanceOpts = null
+  ) {
+    const exemptOverhead = Boolean(clearanceOpts && clearanceOpts.exemptOverhead);
+    if (!exemptOverhead && instMesh && instMesh.geometry) {
+      const minClearanceM =
+        clearanceOpts && typeof clearanceOpts.minClearanceM === 'number'
+          ? clearanceOpts.minClearanceM
+          : ROAD_CORRIDOR_CLEARANCE_M;
+      const localBox = computeLocalBoundingBox(instMesh.geometry);
+      enforceRoadClearanceOnPlacements(localBox, placements, minClearanceM);
+    }
+
     // CRITICAL FIX: Dynamic wrapped instances move along -Z every frame as the car drives down the
     // 2400m straight highway. Leaving `frustumCulled = true` causes Three.js to cull the entire
     // InstancedMesh against its stale Z=0 bounding sphere!
     instMesh.frustumCulled = false;
     instMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    instMesh.castShadow = defaultCastShadow && !isLowPower;
+    // Keep shadow pass strictly off ALL roadside environment InstancedMesh batches for mobile GPU budget
+    instMesh.castShadow = false;
+    instMesh.receiveShadow = false;
     landmarksGroup.add(instMesh);
-    wrappedInstancedEntries.push({ instMesh, placements, defaultCastShadow });
+    wrappedInstancedEntries.push({ instMesh, placements, defaultCastShadow: false });
 
     // Immediately populate matrix positions wrapped around current `lastAnchorZ`
     // (critical for async GLBs resolving mid-race!)
@@ -1865,38 +2096,70 @@ export function buildStraightHighwayWorld(
     instMesh.instanceMatrix.needsUpdate = true;
   }
 
-  function registerNormalizedGlbAssembly(parts, placements, castShadow = true) {
+  function registerNormalizedGlbAssembly(
+    parts,
+    placements,
+    _castShadow = false,
+    clearanceOpts = null
+  ) {
     if (isDisposed || !parts || parts.length === 0 || !placements || placements.length === 0) {
       return [];
     }
+    const exemptOverhead = Boolean(clearanceOpts && clearanceOpts.exemptOverhead);
+    if (!exemptOverhead) {
+      const minClearanceM =
+        clearanceOpts && typeof clearanceOpts.minClearanceM === 'number'
+          ? clearanceOpts.minClearanceM
+          : ROAD_CORRIDOR_CLEARANCE_M;
+      const assemblyBox = computeLocalBoundingBox(parts);
+      enforceRoadClearanceOnPlacements(assemblyBox, placements, minClearanceM);
+    }
+
     const createdMeshes = [];
     const pal = getBiomeTodPalette(biomeKey, currentTimeOfDay);
+    const seenEmissiveMats = new Set();
     for (let pIdx = 0; pIdx < parts.length; pIdx++) {
       const part = parts[pIdx];
       const mat = part.material;
-      if (part.isEmissive && mat) {
+      if (part.isEmissive && mat && !seenEmissiveMats.has(mat)) {
+        seenEmissiveMats.add(mat);
+        const isCityWindows = part.partTag === 'city_windows';
         const activeIntensity =
           part.partTag === 'tunnel_lights'
             ? 2.1
             : part.partTag === 'street_lamp_glass'
               ? pal.lampIntensity || 1.45
-              : 0.95;
+              : isCityWindows
+                ? 1.32
+                : 0.95;
+        const duskIntensity = isCityWindows ? 0.72 : activeIntensity;
         const dayIntensity =
           part.partTag === 'tunnel_lights'
             ? 0.95
             : part.partTag === 'street_lamp_glass'
               ? 0.0
-              : 0.08;
-        mat.emissiveIntensity = pal.lightsActive ? activeIntensity : dayIntensity;
+              : isCityWindows
+                ? 0.04
+                : 0.08;
+        mat.emissiveIntensity =
+          currentTimeOfDay === 'night'
+            ? activeIntensity
+            : pal.lightsActive
+              ? duskIntensity
+              : dayIntensity;
         reactiveEmissiveMaterials.push({
           mat,
           activeIntensity,
+          duskIntensity,
           dayIntensity,
+          partTag: part.partTag || 'default',
         });
       }
       const inst = new THREE.InstancedMesh(part.geometry, mat, placements.length);
-      inst.receiveShadow = true;
-      registerWrappedInstances(inst, placements, castShadow);
+      inst.castShadow = false;
+      inst.receiveShadow = false;
+      // Placements already passed unified assembly-level Box3 clearance above
+      registerWrappedInstances(inst, placements, false, { exemptOverhead: true });
       createdMeshes.push(inst);
     }
     return createdMeshes;
@@ -1969,12 +2232,14 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(
       new THREE.InstancedMesh(gPostGeo, guardrailPostMat, gPostPlacements.length),
       gPostPlacements,
-      false
+      false,
+      { exemptOverhead: true }
     );
     registerWrappedInstances(
       new THREE.InstancedMesh(delineatorGeo, delineatorMat, delineatorPlacements.length),
       delineatorPlacements,
-      false
+      false,
+      { exemptOverhead: true }
     );
   }
 
@@ -1997,11 +2262,11 @@ export function buildStraightHighwayWorld(
 
     loadNormalizedBridgeRoadPack().then((pack) => {
       if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      registerNormalizedGlbAssembly(pack.parts, archPlacements, true);
+      registerNormalizedGlbAssembly(pack.parts, archPlacements, true, { exemptOverhead: true });
     });
   }
 
-  // --- 4B. HIGHWAY OVERHEAD SIGN GANTRIES + `california_highway.glb` GANTRIES & PLAZA BLOCKS ---
+  // --- 4B. HIGHWAY OVERHEAD SIGN GANTRIES ---
   if (biome.hasSignGantries) {
     const gantrySteelMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -2010,7 +2275,7 @@ export function buildStraightHighwayWorld(
         metalness: 0.78,
       })
     );
-    const signBoardTex = trackTex(createHighwayGantrySignTexture(biome));
+    const signBoardTex = biomeTexSet.signBoardTex || trackTex(createHighwayGantrySignTexture(biome));
     const signBoardMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: signBoardTex,
@@ -2027,10 +2292,11 @@ export function buildStraightHighwayWorld(
       dayIntensity: 0.14,
     });
 
-    const gantrySpanW = roadWidthWu + 4.8 * WU;
-    const gantryH = 6.6 * WU;
-    const gantrySpacingWu = 240.0 * WU;
-    const numGantries = Math.floor(TOTAL_WINDOW_WU / gantrySpacingWu); // 5 gantries
+    // Widen gantry span so support posts sit strictly outside -13.0m .. +13.0m (±13.6m!)
+    const gantrySpanW = roadWidthWu + 9.2 * WU;
+    const gantryH = 6.8 * WU;
+    // Place 4 well-spaced gantries cleanly clear of `hw-city` overpasses (-240m, -840m)
+    const gantryZList = [-105.0 * WU, -395.0 * WU, -685.0 * WU, -995.0 * WU];
 
     const postGeo = trackGeo(new THREE.CylinderGeometry(0.24 * WU, 0.28 * WU, gantryH, 8));
     const beamGeo = trackGeo(new THREE.BoxGeometry(gantrySpanW, 0.45 * WU, 0.45 * WU));
@@ -2039,111 +2305,71 @@ export function buildStraightHighwayWorld(
     const postPlacements = [];
     const beamPlacements = [];
     const boardPlacements = [];
-    const caGantryPlacements = [];
 
-    for (let g = 0; g < numGantries; g++) {
-      const gz = -g * gantrySpacingWu - 110.0 * WU;
+    for (let g = 0; g < gantryZList.length; g++) {
+      const gz = gantryZList[g];
       postPlacements.push(
         { x: -(gantrySpanW * 0.5), y: BASE_GROUND_Y + gantryH * 0.5, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 },
         { x: gantrySpanW * 0.5, y: BASE_GROUND_Y + gantryH * 0.5, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 }
       );
       beamPlacements.push({ x: 0, y: BASE_GROUND_Y + gantryH - 0.3 * WU, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
       boardPlacements.push({ x: 0, y: BASE_GROUND_Y + gantryH - 0.45 * WU, z: gz + 0.15 * WU, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
-
-      const side = g % 2 === 0 ? 1 : -1;
-      caGantryPlacements.push({
-        x: side * (roadHalfWidthWu + 2.2 * WU),
-        y: BASE_GROUND_Y,
-        z: gz - 72.0 * WU,
-        rx: 0,
-        ry: side > 0 ? 0 : Math.PI,
-        rz: 0,
-        sx: 1,
-        sy: 1,
-        sz: 1,
-      });
     }
 
-    registerWrappedInstances(new THREE.InstancedMesh(postGeo, gantrySteelMat, postPlacements.length), postPlacements, true);
-    registerWrappedInstances(new THREE.InstancedMesh(beamGeo, gantrySteelMat, beamPlacements.length), beamPlacements, true);
-    registerWrappedInstances(new THREE.InstancedMesh(boardGeo, signBoardMat, boardPlacements.length), boardPlacements, true);
-
-    if (biome.id === 'hw-city' || biome.id === 'hw-desert' || biome.id === 'hw-coastal') {
-      loadNormalizedCaliforniaHighwayPack().then((pack) => {
-        if (isDisposed || !pack) return;
-        if (pack.gantryParts && pack.gantryParts.length > 0) {
-          registerNormalizedGlbAssembly(pack.gantryParts, caGantryPlacements, true);
-        }
-        if (
-          (biome.id === 'hw-city' || biome.id === 'hw-desert') &&
-          pack.buildingParts &&
-          pack.buildingParts.length > 0
-        ) {
-          const caBldgPlacements = [];
-          const count = biome.id === 'hw-city' ? 8 : 4;
-          for (let i = 0; i < count; i++) {
-            const side = i % 2 === 0 ? -1 : 1;
-            const latOffset = biome.id === 'hw-city' ? 24.5 : 28.0;
-            caBldgPlacements.push({
-              x: side * (roadHalfWidthM + latOffset) * WU,
-              y: BASE_GROUND_Y,
-              z: -(i * (TOTAL_WINDOW_WU / count) + 55.0 * WU),
-              rx: 0,
-              ry: side < 0 ? 0 : Math.PI,
-              rz: 0,
-              sx: 1,
-              sy: 1,
-              sz: 1,
-            });
-          }
-          registerNormalizedGlbAssembly(pack.buildingParts, caBldgPlacements, true);
-        }
-      });
-    }
+    registerWrappedInstances(new THREE.InstancedMesh(postGeo, gantrySteelMat, postPlacements.length), postPlacements, false, { minClearanceM: 13.0 });
+    registerWrappedInstances(new THREE.InstancedMesh(beamGeo, gantrySteelMat, beamPlacements.length), beamPlacements, false, { exemptOverhead: true });
+    registerWrappedInstances(new THREE.InstancedMesh(boardGeo, signBoardMat, boardPlacements.length), boardPlacements, false, { exemptOverhead: true });
   }
 
   // --- 4C. REAL PHOTOGRAMMETRY STREETLIGHTS (`street_lamp_01.glb`) + SUBTLE NIGHT POOLS ---
   let lampFixtureMat = null;
   let lampPoolMat = null;
   const isCoolLightBiome = biome.id === 'hw-city' || biome.id === 'hw-snow';
-  const softLampPoolTex = trackTex(
-    isCoolLightBiome
-      ? createSoftRadialLightTexture('rgba(226, 238, 252, 0.55)', 'rgba(186, 212, 240, 0.18)')
-      : createSoftRadialLightTexture('rgba(255, 240, 200, 0.55)', 'rgba(245, 205, 130, 0.18)')
-  );
+  const softLampPoolTex = isCoolLightBiome
+    ? sharedTexSet.coolLampPoolTex
+    : sharedTexSet.warmLampPoolTex;
 
   if (biome.hasStreetlights) {
-    // Subtle road light pool ONLY at night (0.13 opacity — zero neon/yellow streaks across the asphalt!)
+    // Ultra-subtle road pool ONLY at night (0.10 opacity — zero yellow/purple road streaks!)
     const isNightInit = currentTimeOfDay === 'night';
     lampPoolMat = trackMat(
       new THREE.MeshBasicMaterial({
         map: softLampPoolTex,
         color: isCoolLightBiome ? 0xdbeafe : 0xfef3c7,
         transparent: true,
-        opacity: isNightInit ? 0.13 : 0.0,
+        opacity: isNightInit ? 0.10 : 0.0,
         visible: isNightInit,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
 
-    const poolGeo = trackGeo(new THREE.PlaneGeometry(10.5 * WU, 12.5 * WU));
+    const poolGeo = trackGeo(new THREE.PlaneGeometry(9.5 * WU, 11.5 * WU));
     poolGeo.rotateX(-Math.PI / 2);
 
-    const lampSpacingWu = biome.id === 'hw-coastal' ? 45.0 * WU : 44.0 * WU;
-    const numRows = Math.floor(TOTAL_WINDOW_WU / lampSpacingWu);
+    const lampSpacingWu = biome.id === 'hw-coastal' ? 88.0 * WU : 86.0 * WU;
+    const numRows = Math.floor(TOTAL_WINDOW_WU / lampSpacingWu); // ~13 rows = 26 lamps max
     const lampGlbPlacements = [];
     const poolPlacements = [];
 
-    const poleOffsetX = roadHalfWidthWu + 1.65 * WU;
+    // Place streetlamp poles cleanly outside guardrails (|X| >= 12.8m -> ±13.2m on sidewalks/shoulders)
+    const poleOffsetX = roadHalfWidthWu + 4.2 * WU;
+    const lampBaseY = biome.id === 'hw-city' ? BASE_GROUND_Y + citySidewalkHeightWu * 0.90 : BASE_GROUND_Y;
 
     for (let r = 0; r < numRows; r++) {
       // Stagger cleanly away from coastal palms (`-r*45 - 18`)
       const lz = -r * lampSpacingWu - (biome.id === 'hw-coastal' ? 2.0 * WU : 0.0);
+      // Skip streetlamps directly colliding with hw-city concrete overpass piers (-240m, -840m)
+      if (biome.id === 'hw-city') {
+        const lzM = lz / WU;
+        if (Math.abs(lzM - -240.0) < 16.0 || Math.abs(lzM - -840.0) < 16.0) {
+          continue;
+        }
+      }
       for (const side of [-1, 1]) {
         lampGlbPlacements.push({
           x: side * poleOffsetX,
-          y: BASE_GROUND_Y,
+          y: lampBaseY,
           z: lz,
           rx: 0,
           ry: side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
@@ -2169,12 +2395,13 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(
       new THREE.InstancedMesh(poolGeo, lampPoolMat, poolPlacements.length),
       poolPlacements,
-      false
+      false,
+      { exemptOverhead: true }
     );
 
     loadNormalizedStreetLampPack().then((pack) => {
       if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      registerNormalizedGlbAssembly(pack.parts, lampGlbPlacements, false);
+      registerNormalizedGlbAssembly(pack.parts, lampGlbPlacements, false, { minClearanceM: 12.8 });
     });
   }
 
@@ -2258,25 +2485,27 @@ export function buildStraightHighwayWorld(
     const overpassLedMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xe2effc,
-        emissive: new THREE.Color(0xcbdff6),
-        emissiveIntensity: initPal.lightsActive ? 0.85 : 0.25,
+        emissive: new THREE.Color(0xdbeafe),
+        emissiveIntensity: initPal.lightsActive ? 0.72 : 0.16,
         roughness: 0.25,
       })
     );
     reactiveEmissiveMaterials.push({
       mat: overpassLedMat,
-      activeIntensity: 0.85,
-      dayIntensity: 0.25,
+      activeIntensity: 0.72,
+      duskIntensity: 0.55,
+      dayIntensity: 0.16,
     });
 
-    const spanW = 34.0 * WU;
+    // Widen overpass span to 38m so concrete piers stand cleanly at ±14.0m (strictly outside ±13.0m!)
+    const spanW = 38.0 * WU;
     const deckLen = 22.0 * WU;
     const deckClearanceY = BASE_GROUND_Y + 7.4 * WU;
 
     const deckGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.55 * WU, deckLen));
     const parapetGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.15 * WU, 0.55 * WU));
     const pierGeo = trackGeo(new THREE.BoxGeometry(1.45 * WU, 7.6 * WU, 2.2 * WU));
-    const ledStripGeo = trackGeo(new THREE.BoxGeometry(0.28 * WU, 0.10 * WU, deckLen * 0.86));
+    const ledStripGeo = trackGeo(new THREE.BoxGeometry(0.24 * WU, 0.09 * WU, deckLen * 0.86));
 
     const deckPlacements = [];
     const parapetPlacements = [];
@@ -2312,7 +2541,7 @@ export function buildStraightHighwayWorld(
       for (const side of [-1, 1]) {
         for (const zPier of [-deckLen * 0.34, deckLen * 0.34]) {
           pierPlacements.push({
-            x: side * (roadHalfWidthWu + 3.2 * WU),
+            x: side * (roadHalfWidthWu + 5.0 * WU),
             y: BASE_GROUND_Y + 3.8 * WU,
             z: oz + zPier,
             rx: 0,
@@ -2340,22 +2569,26 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(
       new THREE.InstancedMesh(deckGeo, overpassConcreteMat, deckPlacements.length),
       deckPlacements,
-      true
+      false,
+      { exemptOverhead: true }
     );
     registerWrappedInstances(
       new THREE.InstancedMesh(parapetGeo, overpassTrimMat, parapetPlacements.length),
       parapetPlacements,
-      true
+      false,
+      { exemptOverhead: true }
     );
     registerWrappedInstances(
       new THREE.InstancedMesh(pierGeo, overpassConcreteMat, pierPlacements.length),
       pierPlacements,
-      true
+      false,
+      { minClearanceM: 13.0 }
     );
     registerWrappedInstances(
       new THREE.InstancedMesh(ledStripGeo, overpassLedMat, ledPlacements.length),
       ledPlacements,
-      false
+      false,
+      { exemptOverhead: true }
     );
   }
 
@@ -2363,62 +2596,120 @@ export function buildStraightHighwayWorld(
   // 5. ALL 6 DISTINCT AAA PHOTOGRAMMETRY HIGHWAY WORLDS (Zero Cartoon Boxes!)
   // -------------------------------------------------------------------------
 
-  // --- 5A. METROPOLITAN EXPRESS ('hw-city'): Tight Dense 2-Tier `city_buildings.glb` Corridor ---
+  // --- 5A. METROPOLITAN EXPRESS ('hw-city'): 4 Separated Compact Skyscraper Variants,
+  //         Strict >= 1.15x Z-Depth Spacing (Zero Z-Fighting) & Hard |X| >= 14.5m Sidewalk Clearance ---
   if (biome.id === 'hw-city') {
-    const glbBuildingPlacements = [];
-    const numRows = 34;
-    const rowSpacingWu = TOTAL_WINDOW_WU / numRows;
+    loadNormalizedCityBuildingsPack().then((pack) => {
+      if (isDisposed || !pack) return;
+      const variants =
+        Array.isArray(pack.variants) && pack.variants.length > 0
+          ? pack.variants
+          : pack.parts && pack.parts.length > 0
+            ? [{ parts: pack.parts, boundsM: pack.boundsM || { widthM: 15, depthM: 16, heightM: 30 } }]
+            : [];
+      if (variants.length === 0) return;
 
-    let bSeed = 1091;
-    const bRand = () => {
-      bSeed = (bSeed * 16807) % 2147483647;
-      return (bSeed - 1) / 2147483646;
-    };
+      const perVariantPlacements = variants.map(() => []);
+      let bSeed = 1091;
+      const bRand = () => {
+        bSeed = (bSeed * 16807) % 2147483647;
+        return (bSeed - 1) / 2147483646;
+      };
 
-    for (let r = 0; r < numRows; r++) {
-      const bz = -r * rowSpacingWu;
+      const overpassCenterM = [-240.0, -840.0];
+      const isClearOfOverpass = (zM, halfDepthM) => {
+        for (let k = 0; k < overpassCenterM.length; k++) {
+          if (Math.abs(zM - overpassCenterM[k]) < 15.0 + halfDepthM) return false;
+        }
+        return true;
+      };
+
+      const sidewalkTopY = BASE_GROUND_Y + (citySidewalkHeightWu ? citySidewalkHeightWu * 0.90 : 0);
+
+      // Row 1 (Street-Facing Sidewalk Skyline): 16 clean slots/side (~75m center-to-center spacing)
+      // Each individual skyscraper is ~15-19m deep -> >= 3.5x depth spacing (strictly >= 1.15x, ZERO Z-fighting!)
+      const numNearRows = 16;
+      const nearSpacingM = 1200.0 / numNearRows; // 75.0m
       for (const side of [-1, 1]) {
-        // Row 1: Tight street-facing metropolitan buildings (`±16.5m..±19.0m` — zero roadside gaps!)
-        const scX1 = 0.96 + bRand() * 0.34;
-        const scY1 = 0.95 + bRand() * 1.10; // 25m..53m dense urban canyon facade
-        const scZ1 = 0.92 + bRand() * 0.28;
-        const nearLatM = roadHalfWidthM + 7.6 + bRand() * 2.2;
-        glbBuildingPlacements.push({
-          x: side * nearLatM * WU,
-          y: BASE_GROUND_Y,
-          z: bz + (bRand() - 0.5) * 4.5 * WU,
-          rx: 0,
-          ry: side < 0 ? 0 : Math.PI,
-          rz: 0,
-          sx: scX1,
-          sy: scY1,
-          sz: scZ1,
-        });
+        let prevMaxZM = 1e9; // track last placed tower's min-Z edge as we walk toward -1200m
+        for (let r = 0; r < numNearRows; r++) {
+          const vIdx = (r + (side > 0 ? 2 : 0)) % variants.length;
+          const variant = variants[vIdx];
+          const baseW = variant.boundsM?.widthM || 15.0;
+          const baseD = variant.boundsM?.depthM || 16.0;
 
-        // Row 2: Towering staggered second-tier high-rise skyline (`±35m..±56m`)
-        if (r % 2 === 0 || bRand() > 0.25) {
-          const scX2 = 1.32 + bRand() * 0.58;
-          const scY2 = 1.65 + bRand() * 1.35; // 43m..78m skyscrapers
-          const scZ2 = 1.05 + bRand() * 0.35;
-          const farLatM = roadHalfWidthM + 26.0 + bRand() * 20.0;
-          glbBuildingPlacements.push({
-            x: side * farLatM * WU,
-            y: BASE_GROUND_Y,
-            z: bz + (bRand() - 0.5) * 14.0 * WU,
+          const scX = 0.96 + bRand() * 0.24;
+          const scY = 0.90 + bRand() * 0.48;
+          const scZ = 1.04 + bRand() * 0.26;
+          const finalW = baseW * scX;
+          const finalD = baseD * scZ;
+
+          let zM = -(r * nearSpacingM + 22.0 + (bRand() - 0.5) * 10.0);
+          // Enforce strict non-overlapping Z spacing (>= 1.25x rotated Z-depth)
+          const minGapM = Math.max(finalD * 1.25, 22.0);
+          if (prevMaxZM - zM < minGapM) {
+            zM = prevMaxZM - minGapM;
+          }
+          if (zM < -1185.0 || !isClearOfOverpass(zM, finalD * 0.55)) {
+            continue;
+          }
+          prevMaxZM = zM;
+
+          // Place building inner facade edge strictly outside |X| >= 14.5m on concrete sidewalk
+          const innerEdgeM = 15.2 + bRand() * 2.2;
+          const centerLatM = innerEdgeM + finalW * 0.5;
+          perVariantPlacements[vIdx].push({
+            x: side * centerLatM * WU,
+            y: sidewalkTopY,
+            z: zM * WU,
             rx: 0,
             ry: side < 0 ? 0 : Math.PI,
             rz: 0,
-            sx: scX2,
-            sy: scY2,
-            sz: scZ2,
+            sx: scX,
+            sy: scY,
+            sz: scZ,
           });
         }
       }
-    }
 
-    loadNormalizedCityBuildingsPack().then((pack) => {
-      if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      registerNormalizedGlbAssembly(pack.parts, glbBuildingPlacements, true);
+      // Row 2 (Staggered Tall Financial-District Backdrop Skyline): 8 tall towers (4 per side)
+      // Placed cleanly behind Row 1 at |X| >= 38m with >= 140m spacing (zero overlap!)
+      const numFarRows = 4;
+      const farSpacingM = 1200.0 / numFarRows; // 300m
+      for (const side of [-1, 1]) {
+        for (let r = 0; r < numFarRows; r++) {
+          const vIdx = (r + (side > 0 ? 1 : 0)) % Math.min(2, variants.length);
+          const variant = variants[vIdx];
+          const baseW = variant.boundsM?.widthM || 15.0;
+          const scX = 1.25 + bRand() * 0.35;
+          const scY = 1.32 + bRand() * 0.45;
+          const scZ = 1.20 + bRand() * 0.32;
+          const finalW = baseW * scX;
+          const zM = -(r * farSpacingM + (side > 0 ? 145.0 : 65.0) + (bRand() - 0.5) * 18.0);
+          const centerLatM = 37.5 + bRand() * 12.0 + finalW * 0.5;
+
+          perVariantPlacements[vIdx].push({
+            x: side * centerLatM * WU,
+            y: BASE_GROUND_Y,
+            z: zM * WU,
+            rx: 0,
+            ry: side < 0 ? 0 : Math.PI,
+            rz: 0,
+            sx: scX,
+            sy: scY,
+            sz: scZ,
+          });
+        }
+      }
+
+      for (let vIdx = 0; vIdx < variants.length; vIdx++) {
+        const placements = perVariantPlacements[vIdx];
+        if (placements.length === 0) continue;
+        // Hard post-scale Box3 guard enforcing |X| >= 14.5m on every single skyscraper!
+        registerNormalizedGlbAssembly(variants[vIdx].parts, placements, false, {
+          minClearanceM: 14.5,
+        });
+      }
     });
   }
 
@@ -2430,9 +2721,9 @@ export function buildStraightHighwayWorld(
       return (cSeed - 1) / 2147483646;
     };
 
-    // Towering stratified terracotta canyon walls tightly enclosing both sides of the gorge
+    // Towering stratified terracotta canyon walls (capped to 24 instances for mobile GPU budget)
     const cliffPlacements = [];
-    const numCliffRows = 28;
+    const numCliffRows = 12;
     const cliffSpacingWu = TOTAL_WINDOW_WU / numCliffRows;
     for (let r = 0; r < numCliffRows; r++) {
       const cz = -r * cliffSpacingWu;
@@ -2457,12 +2748,12 @@ export function buildStraightHighwayWorld(
       }
     }
 
-    // Dense foreground stratified rock ledges (`rock_face_01.glb`) right outside the guardrails
+    // Foreground stratified rock ledges (`rock_face_01.glb` capped to 20 instances)
     const rockFacePlacements = [];
-    for (let i = 0; i < 56; i++) {
+    for (let i = 0; i < 20; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 6.2 + cRand() * 14.0;
-      const rz = -(i / 56) * TOTAL_WINDOW_WU - cRand() * 10.0 * WU;
+      const rz = -(i / 20) * TOTAL_WINDOW_WU - cRand() * 10.0 * WU;
       const sc = 0.85 + cRand() * 0.65;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.55;
@@ -2479,12 +2770,12 @@ export function buildStraightHighwayWorld(
       });
     }
 
-    // Hero high-detail 1K photogrammetry boulders (`boulder_01.gltf`) near roadside gravel
+    // Hero photogrammetry boulders (`boulder_01.gltf` ~66K tris — strictly capped to 6 instances)
     const boulderPlacements = [];
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 6; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 4.8 + cRand() * 8.5;
-      const bz = -(i / 26) * TOTAL_WINDOW_WU - cRand() * 14.0 * WU;
+      const bz = -(i / 6) * TOTAL_WINDOW_WU - cRand() * 14.0 * WU;
       const sc = 0.72 + cRand() * 0.82;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, bz, side) * 0.85;
@@ -2548,24 +2839,24 @@ export function buildStraightHighwayWorld(
       };
     };
 
-    // Foreground + Midground + Background dense conifer wall (240 pine + 120 forest_tree_01 + 100 forest_trees_scene = 460 trees!)
-    for (let i = 0; i < 90; i++) {
+    // Capped alpine forest counts for mobile triangle budget (36 pine + 30 forest_tree_01 + 24 forest_trees_scene)
+    for (let i = 0; i < 16; i++) {
       pinePlacements.push(makeTreePlacement(3.8, 14.0, 0.82, 1.38, i % 2 === 0 ? -1 : 1));
     }
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 20; i++) {
       pinePlacements.push(makeTreePlacement(14.0, 66.0, 0.95, 1.75, i % 2 === 0 ? -1 : 1));
     }
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 30; i++) {
       deciduousPlacements.push(makeTreePlacement(5.2, 56.0, 0.82, 1.48, i % 2 === 0 ? -1 : 1));
     }
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 24; i++) {
       sceneTreePlacements.push(makeTreePlacement(8.0, 68.0, 0.90, 1.55, i % 2 === 0 ? -1 : 1));
     }
 
-    for (let i = 0; i < 44; i++) {
+    for (let i = 0; i < 16; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 6.5 + pRand() * 22.0;
-      const rz = -(i / 44) * TOTAL_WINDOW_WU - pRand() * 12.0 * WU;
+      const rz = -(i / 16) * TOTAL_WINDOW_WU - pRand() * 12.0 * WU;
       const sc = 0.65 + pRand() * 0.65;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.72;
@@ -2600,10 +2891,10 @@ export function buildStraightHighwayWorld(
     });
   }
 
-  // --- 5D. ARCTIC GLACIER HIGHWAY ('hw-snow'): Realistic Snow-Dusted Conifers + Glacier Peaks + Snowbanks + Falling Snow ---
+  // --- 5D. ARCTIC GLACIER HIGHWAY ('hw-snow'): Capped Snow-Dusted Conifers + Glacier Peaks + Snowbanks ---
   let snowPoints = null;
   let snowVelocities = null;
-  const SNOW_COUNT = 900;
+  const SNOW_COUNT = 360;
   const SNOW_BOX_X = 76.0 * WU;
   const SNOW_BOX_Y = 28.0 * WU;
   const SNOW_BOX_Z = 105.0 * WU;
@@ -2615,9 +2906,9 @@ export function buildStraightHighwayWorld(
       return (sSeed - 1) / 2147483646;
     };
 
-    // 260 realistic snow-dusted conifers (`pine_tree.glb#snow_dusted`) — ZERO crooked cartoon snow_pine.glb!
+    // 36 snow-dusted conifers (`pine_tree.glb#snow_dusted`) capped for mobile triangle budget
     const snowPinePlacements = [];
-    for (let i = 0; i < 95; i++) {
+    for (let i = 0; i < 16; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 3.8 + sRand() * 13.5;
       const tz = -sRand() * TOTAL_WINDOW_WU;
@@ -2636,7 +2927,7 @@ export function buildStraightHighwayWorld(
         sz: sc,
       });
     }
-    for (let i = 0; i < 165; i++) {
+    for (let i = 0; i < 20; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 14.5 + sRand() * 52.0;
       const tz = -sRand() * TOTAL_WINDOW_WU;
@@ -2656,9 +2947,9 @@ export function buildStraightHighwayWorld(
       });
     }
 
-    // 95 secondary snow-dusted alpine trees (`forest_tree_01.glb#snow_dusted`)
+    // 28 secondary snow-dusted alpine trees (`forest_tree_01.glb#snow_dusted`)
     const snowForestPlacements = [];
-    for (let i = 0; i < 95; i++) {
+    for (let i = 0; i < 28; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 6.5 + sRand() * 48.0;
       const tz = -sRand() * TOTAL_WINDOW_WU;
@@ -2678,9 +2969,9 @@ export function buildStraightHighwayWorld(
       });
     }
 
-    // Towering snow-covered glacial mountain peaks pulled close so peaks loom dramatically over the pass!
+    // Towering snow-covered glacial mountain peaks (3 pairs = 6 instances)
     const mountainPlacements = [];
-    const numMountainPairs = 5;
+    const numMountainPairs = 3;
     const mSpacingWu = TOTAL_WINDOW_WU / numMountainPairs;
     for (let m = 0; m < numMountainPairs; m++) {
       const mz = -m * mSpacingWu - 80.0 * WU;
@@ -2701,12 +2992,12 @@ export function buildStraightHighwayWorld(
       }
     }
 
-    // Frosted roadside rocky snowbank ledges (`snowy_mountain_scene.glb#cliff` + `rock_face_01.glb`)
+    // Frosted roadside rocky snowbank ledges (`snowy_mountain_scene.glb#cliff` capped to 14 + `rock_face_01.glb` capped to 14)
     const snowCliffPlacements = [];
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 14; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 7.5 + sRand() * 20.0;
-      const sz = -(i / 38) * TOTAL_WINDOW_WU - sRand() * 14.0 * WU;
+      const sz = -(i / 14) * TOTAL_WINDOW_WU - sRand() * 14.0 * WU;
       const sc = 0.80 + sRand() * 0.65;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, sz, side) * 0.62;
@@ -2724,10 +3015,10 @@ export function buildStraightHighwayWorld(
     }
 
     const frostRockPlacements = [];
-    for (let i = 0; i < 44; i++) {
+    for (let i = 0; i < 14; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 10.0 + sRand() * 26.0;
-      const rz = -(i / 44) * TOTAL_WINDOW_WU - sRand() * 14.0 * WU;
+      const rz = -(i / 14) * TOTAL_WINDOW_WU - sRand() * 14.0 * WU;
       const sc = 0.72 + sRand() * 0.68;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.68;
@@ -2815,12 +3106,12 @@ export function buildStraightHighwayWorld(
       return (dSeed - 1) / 2147483646;
     };
 
-    // Real photogrammetry Mojave quiver trees (`desert_tree_01.glb`)
+    // Real photogrammetry Mojave quiver trees (`desert_tree_01.glb` capped to 36 instances)
     const desertTreePlacements = [];
-    for (let i = 0; i < 96; i++) {
+    for (let i = 0; i < 36; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 4.5 + dRand() * 44.0;
-      const tz = -(i / 96) * TOTAL_WINDOW_WU - dRand() * 10.0 * WU;
+      const tz = -(i / 36) * TOTAL_WINDOW_WU - dRand() * 10.0 * WU;
       const sc = 0.78 + dRand() * 0.78;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, tz, side) - 0.15;
@@ -2837,12 +3128,12 @@ export function buildStraightHighwayWorld(
       });
     }
 
-    // Real photogrammetry 1K boulders (`boulder_01.gltf`)
+    // Real photogrammetry boulders (`boulder_01.gltf` ~66K tris — strictly capped to 6 instances)
     const desertBoulderPlacements = [];
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 6; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 5.5 + dRand() * 20.0;
-      const bz = -(i / 24) * TOTAL_WINDOW_WU - dRand() * 18.0 * WU;
+      const bz = -(i / 6) * TOTAL_WINDOW_WU - dRand() * 18.0 * WU;
       const sc = 0.68 + dRand() * 0.85;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, bz, side) * 0.85;
@@ -2859,12 +3150,12 @@ export function buildStraightHighwayWorld(
       });
     }
 
-    // Sandstone rock outcrops (`rock_face_01.glb`) along near/mid desert ridges
+    // Sandstone rock outcrops (`rock_face_01.glb` capped to 16 instances)
     const desertRockPlacements = [];
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 16; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 8.5 + dRand() * 24.0;
-      const rz = -(i / 38) * TOTAL_WINDOW_WU - dRand() * 14.0 * WU;
+      const rz = -(i / 16) * TOTAL_WINDOW_WU - dRand() * 14.0 * WU;
       const sc = 0.68 + dRand() * 0.65;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
       const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.68;
@@ -2881,12 +3172,12 @@ export function buildStraightHighwayWorld(
       });
     }
 
-    // Towering golden Mojave desert mesas (`canyon_cliff_01.glb`) tightly framing the corridor
+    // Towering golden Mojave desert mesas (`canyon_cliff_01.glb` capped to 16 instances)
     const desertMesaPlacements = [];
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 16; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 30.0 + dRand() * 38.0;
-      const mz = -(i / 36) * TOTAL_WINDOW_WU - dRand() * 18.0 * WU;
+      const mz = -(i / 16) * TOTAL_WINDOW_WU - dRand() * 18.0 * WU;
       const scX = 1.15 + dRand() * 0.85;
       const scY = 0.88 + dRand() * 0.92;
       const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
@@ -2906,7 +3197,7 @@ export function buildStraightHighwayWorld(
 
     loadNormalizedDesertTreePack().then((pack) => {
       if (isDisposed || !pack || !pack.parts) return;
-      registerNormalizedGlbAssembly(pack.parts, desertTreePlacements, true);
+      registerNormalizedGlbAssembly(pack.parts, desertTreePlacements, false);
     });
     loadNormalizedBoulderPack(0xd8b07e, 3.8).then((pack) => {
       if (isDisposed || !pack || !pack.parts) return;
@@ -2914,7 +3205,7 @@ export function buildStraightHighwayWorld(
     });
     loadNormalizedRockFacePack(0xd4a36a, 18.0).then((pack) => {
       if (isDisposed || !pack || !pack.parts) return;
-      registerNormalizedGlbAssembly(pack.parts, desertRockPlacements, true);
+      registerNormalizedGlbAssembly(pack.parts, desertRockPlacements, false);
     });
     loadNormalizedCanyonCliffPack(0xd6a46c, 34.0).then((pack) => {
       if (isDisposed || !pack || !pack.parts) return;
@@ -2958,7 +3249,7 @@ export function buildStraightHighwayWorld(
     bladeGeo.scale(1.0, 1.0, 0.24);
     bladeGeo.translate(0, bladeLen * 0.5 + 0.3 * WU, 0);
 
-    const numTurbines = 14;
+    const numTurbines = 8;
     const turbineSpacingWu = TOTAL_WINDOW_WU / numTurbines;
 
     for (let i = 0; i < numTurbines; i++) {
@@ -3035,8 +3326,8 @@ export function buildStraightHighwayWorld(
       })
     );
 
-    const palmSpacingWu = 36.0 * WU;
-    const numPalmRows = Math.floor(TOTAL_WINDOW_WU / palmSpacingWu);
+    const palmSpacingWu = 84.0 * WU;
+    const numPalmRows = Math.floor(TOTAL_WINDOW_WU / palmSpacingWu); // 14 rows = 28 palms max
     const palmPlacements = [];
     const palmX = roadHalfWidthWu + 2.45 * WU;
 
@@ -3066,17 +3357,17 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(
       new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, palmPlacements.length),
       palmPlacements,
-      true
+      false
     );
 
-    // Distant rocky bay headlands & sea stacks rising out of the ocean water for rich coastal horizon depth
+    // Distant rocky bay headlands & sea stacks (capped to 12 instances)
     let coSeed = 4421;
     const coRand = () => {
       coSeed = (coSeed * 16807) % 2147483647;
       return (coSeed - 1) / 2147483646;
     };
     const headlandPlacements = [];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 12; i++) {
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 62.0 + coRand() * 68.0;
       const scX = 1.4 + coRand() * 1.6;
@@ -3084,7 +3375,7 @@ export function buildStraightHighwayWorld(
       headlandPlacements.push({
         x: side * latM * WU,
         y: BASE_GROUND_Y - 2.2 * WU,
-        z: -(i / 20) * TOTAL_WINDOW_WU - coRand() * 24.0 * WU,
+        z: -(i / 12) * TOTAL_WINDOW_WU - coRand() * 24.0 * WU,
         rx: 0,
         ry: coRand() * Math.PI * 2,
         rz: 0,
@@ -3169,6 +3460,7 @@ export function buildStraightHighwayWorld(
     skyUniforms.uZenithColor.value.setHex(pal.zenith);
     skyUniforms.uMidColor.value.setHex(pal.mid);
     skyUniforms.uHorizonColor.value.setHex(pal.horizon);
+    skyUniforms.uFogColor.value.setHex(pal.fogColor);
     skyUniforms.uSunGlowColor.value.setHex(pal.sunGlow);
     skyUniforms.uCloudColor.value.setHex(pal.cloudCol);
     skyUniforms.uSunDir.value.set(...pal.sunDir).normalize();
@@ -3181,15 +3473,21 @@ export function buildStraightHighwayWorld(
     }
     if (lampPoolMat) {
       const showNightPool = todKey === 'night';
-      lampPoolMat.opacity = showNightPool ? 0.13 : 0.0;
+      lampPoolMat.opacity = showNightPool ? 0.10 : 0.0;
       lampPoolMat.visible = showNightPool;
     }
     for (let i = 0; i < reactiveEmissiveMaterials.length; i++) {
       const item = reactiveEmissiveMaterials[i];
-      if (item.mat) {
-        item.mat.emissiveIntensity = pal.lightsActive
-          ? item.activeIntensity
-          : item.dayIntensity;
+      if (!item.mat) continue;
+      if (item.partTag === 'street_lamp_glass') {
+        item.mat.emissiveIntensity = pal.lightsActive ? pal.lampIntensity || item.activeIntensity : 0.0;
+      } else if (todKey === 'night') {
+        item.mat.emissiveIntensity = item.activeIntensity;
+      } else if (pal.lightsActive) {
+        item.mat.emissiveIntensity =
+          typeof item.duskIntensity === 'number' ? item.duskIntensity : item.activeIntensity;
+      } else {
+        item.mat.emissiveIntensity = item.dayIntensity;
       }
     }
     syncSceneAtmosphereUserData(pal, todKey);
@@ -3219,7 +3517,8 @@ export function buildStraightHighwayWorld(
     landmarksGroup.visible = true;
     for (let i = 0; i < wrappedInstancedEntries.length; i++) {
       const entry = wrappedInstancedEntries[i];
-      entry.instMesh.castShadow = entry.defaultCastShadow && !isLowPower;
+      entry.instMesh.castShadow = false;
+      entry.instMesh.receiveShadow = false;
     }
   }
 
@@ -3287,6 +3586,20 @@ export function buildStraightHighwayWorld(
       scene.userData.straightHighwayBiome = null;
       scene.userData.straightHighwayAtmosphere = null;
     }
+    // Explicitly dispose every InstancedMesh instanceMatrix GPU buffer and clear references
+    for (let i = 0; i < wrappedInstancedEntries.length; i++) {
+      const entry = wrappedInstancedEntries[i];
+      if (entry && entry.instMesh) {
+        if (entry.instMesh.parent) entry.instMesh.parent.remove(entry.instMesh);
+        if (typeof entry.instMesh.dispose === 'function') {
+          entry.instMesh.dispose();
+        }
+      }
+    }
+    wrappedInstancedEntries.length = 0;
+    reactiveEmissiveMaterials.length = 0;
+    windTurbineRotors.length = 0;
+
     for (const g of disposableGeos) {
       if (g && typeof g.dispose === 'function') g.dispose();
     }

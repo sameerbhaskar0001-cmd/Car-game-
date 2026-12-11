@@ -798,8 +798,8 @@ export default function App() {
     maxedCarsCount
   );
 
-  // Live Race Telemetry State
-  const [telemetry, setTelemetry] = useState<RaceTelemetry>({
+  // Initial Race Telemetry Snapshot (updated ONLY when launching a race; live 15Hz ticks stay isolated inside RaceHUD)
+  const [raceInitialTelemetry, setRaceInitialTelemetry] = useState<RaceTelemetry>({
     speedKmh: 0,
     lapCount: 1,
     currentLapTime: 0,
@@ -815,6 +815,69 @@ export default function App() {
     positionRank: 1,
     rivals: [],
   });
+  const latestTelemetryRef = useRef<RaceTelemetry>(raceInitialTelemetry);
+  const pendingRaceStatsRef = useRef<{
+    nitro: number;
+    shockwaves: number;
+    driftMeters: number;
+    topSpeedKmh: number;
+    longestDriftSec: number;
+    dirty: boolean;
+  }>({
+    nitro: 0,
+    shockwaves: 0,
+    driftMeters: 0,
+    topSpeedKmh: 0,
+    longestDriftSec: 0,
+    dirty: false,
+  });
+
+  // Flush accumulated mid-race stats into driverProfile ONCE (on Pause, Exit, or Race Finish)
+  const flushPendingRaceStats = useCallback(() => {
+    const p = pendingRaceStatsRef.current;
+    if (!p.dirty) return;
+    const dNitro = Math.max(0, p.nitro - raceStatSyncRef.current.nitro);
+    const dShock = Math.max(0, p.shockwaves - raceStatSyncRef.current.shockwaves);
+    const dDrift = Math.max(0, p.driftMeters - raceStatSyncRef.current.driftMeters);
+    const peakTopKmh = p.topSpeedKmh;
+    const peakLongDrift = p.longestDriftSec;
+
+    raceStatSyncRef.current = {
+      nitro: Math.max(raceStatSyncRef.current.nitro, p.nitro),
+      shockwaves: Math.max(raceStatSyncRef.current.shockwaves, p.shockwaves),
+      driftMeters: Math.max(raceStatSyncRef.current.driftMeters, p.driftMeters),
+    };
+    p.dirty = false;
+
+    if (dNitro === 0 && dShock === 0 && dDrift < 1 && peakTopKmh <= 0 && peakLongDrift <= 0) {
+      return;
+    }
+
+    setDriverProfile((prev) => {
+      const nextTopSpeed = Math.max(prev.stats.topSpeedKmh, peakTopKmh);
+      const nextLongestDrift = Math.max(prev.stats.longestDriftSec, peakLongDrift);
+      if (
+        dNitro === 0 &&
+        dShock === 0 &&
+        dDrift < 1 &&
+        nextTopSpeed === prev.stats.topSpeedKmh &&
+        nextLongestDrift === prev.stats.longestDriftSec
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        stats: {
+          ...prev.stats,
+          totalNitroUsed: prev.stats.totalNitroUsed + dNitro,
+          totalShockwaves: prev.stats.totalShockwaves + dShock,
+          totalDriftMeters: prev.stats.totalDriftMeters + dDrift,
+          topSpeedKmh: nextTopSpeed,
+          longestDriftSec: nextLongestDrift,
+        },
+      };
+    });
+  }, []);
 
   // Last Completed Race Result
   const [raceResult, setRaceResult] = useState<RaceFinishResult>({
@@ -1042,18 +1105,24 @@ export default function App() {
     };
   }, [resumeCountdownNonce, gameState, settingsOpen, getEngine]);
 
+  const handleOpenRaceSettings = useCallback(() => {
+    flushPendingRaceStats();
+    setSettingsOpen(true);
+  }, [flushPendingRaceStats]);
+
   const handleCloseSettingsModal = useCallback(() => {
     setSettingsOpen(false);
+    const latest = latestTelemetryRef.current;
     if (
       gameState === 'RACE' &&
-      telemetry.countdownStep === 0 &&
-      !telemetry.finishCelebrationActive
+      latest.countdownStep === 0 &&
+      !latest.finishCelebrationActive
     ) {
       setResumeCountdownNonce((n) => n + 1);
     } else {
       setResumeCountdownLabel(null);
     }
-  }, [gameState, telemetry.countdownStep, telemetry.finishCelebrationActive]);
+  }, [gameState]);
 
   // Pause background 3D render loop while Settings, Driver Profile, Rival Inbox, or Pause-Resume Countdown is active
   useEffect(() => {
@@ -1238,14 +1307,22 @@ export default function App() {
   ]);
 
   // Synchronize Driver Profile 3D Cosmetics (Live 3D Rear Number Plate & Ground-Projected Underbody Neon)
+  const lastSyncedCosmeticsKeyRef = useRef<string>('');
   useEffect(() => {
+    const plateText = driverProfile.plateText || driverProfile.driverName || 'RACER';
+    const plateStyleId = driverProfile.equippedPlateStyleId || 'classic_white';
+    const underbodyId = driverProfile.equippedUnderbodyId || 'electric_cyan';
+    const cosmeticsKey = `${plateText}|${plateStyleId}|${underbodyId}`;
+
     const syncCosmetics = () => {
       const engine = getEngine();
       if (!engine || !engine.setDriverProfileCosmetics) return false;
+      if (lastSyncedCosmeticsKeyRef.current === cosmeticsKey) return true;
+      lastSyncedCosmeticsKeyRef.current = cosmeticsKey;
       engine.setDriverProfileCosmetics({
-        plateText: driverProfile.plateText || driverProfile.driverName || 'RACER',
-        plateStyleId: driverProfile.equippedPlateStyleId || 'classic_white',
-        underbodyId: driverProfile.equippedUnderbodyId || 'electric_cyan',
+        plateText,
+        plateStyleId,
+        underbodyId,
       });
       return true;
     };
@@ -1266,7 +1343,7 @@ export default function App() {
     getEngine,
   ]);
 
-  // Subscribe to 3D Engine Telemetry & Race Finish Events
+  // Subscribe to 3D Engine Telemetry (zero React setState in App.tsx!) & Race Finish Events
   useEffect(() => {
     let unsubscribeTelemetry: (() => void) | null = null;
     let unsubscribeFinish: (() => void) | null = null;
@@ -1276,7 +1353,7 @@ export default function App() {
       if (!engine) return false;
 
       unsubscribeTelemetry = engine.onTelemetry((data) => {
-        setTelemetry(data);
+        latestTelemetryRef.current = data;
 
         const rNitro = Math.max(0, data.raceNitroCount || 0);
         const rShock = Math.max(0, data.raceShockwaveCount || 0);
@@ -1291,41 +1368,30 @@ export default function App() {
           rDrift + 1 < raceStatSyncRef.current.driftMeters
         ) {
           raceStatSyncRef.current = { nitro: 0, shockwaves: 0, driftMeters: 0 };
+          pendingRaceStatsRef.current = {
+            nitro: 0,
+            shockwaves: 0,
+            driftMeters: 0,
+            topSpeedKmh: 0,
+            longestDriftSec: 0,
+            dirty: false,
+          };
         }
 
-        const dNitro = Math.max(0, rNitro - raceStatSyncRef.current.nitro);
-        const dShock = Math.max(0, rShock - raceStatSyncRef.current.shockwaves);
-        const dDrift = Math.max(0, rDrift - raceStatSyncRef.current.driftMeters);
-
-        if (dNitro > 0 || dShock > 0 || dDrift >= 1 || rLongDrift > 0 || rTopKmh > 0) {
-          raceStatSyncRef.current.nitro = rNitro;
-          raceStatSyncRef.current.shockwaves = rShock;
-          raceStatSyncRef.current.driftMeters = rDrift;
-
-          setDriverProfile((prev) => {
-            const nextTopSpeed = Math.max(prev.stats.topSpeedKmh, rTopKmh);
-            const nextLongestDrift = Math.max(prev.stats.longestDriftSec, rLongDrift);
-            if (
-              dNitro === 0 &&
-              dShock === 0 &&
-              dDrift < 1 &&
-              nextTopSpeed === prev.stats.topSpeedKmh &&
-              nextLongestDrift === prev.stats.longestDriftSec
-            ) {
-              return prev;
-            }
-            return {
-              ...prev,
-              stats: {
-                ...prev.stats,
-                totalNitroUsed: prev.stats.totalNitroUsed + dNitro,
-                totalShockwaves: prev.stats.totalShockwaves + dShock,
-                totalDriftMeters: prev.stats.totalDriftMeters + dDrift,
-                topSpeedKmh: nextTopSpeed,
-                longestDriftSec: nextLongestDrift,
-              },
-            };
-          });
+        const p = pendingRaceStatsRef.current;
+        if (
+          rNitro > p.nitro ||
+          rShock > p.shockwaves ||
+          rDrift > p.driftMeters ||
+          rTopKmh > p.topSpeedKmh ||
+          rLongDrift > p.longestDriftSec
+        ) {
+          p.nitro = Math.max(p.nitro, rNitro);
+          p.shockwaves = Math.max(p.shockwaves, rShock);
+          p.driftMeters = Math.max(p.driftMeters, rDrift);
+          p.topSpeedKmh = Math.max(p.topSpeedKmh, rTopKmh);
+          p.longestDriftSec = Math.max(p.longestDriftSec, rLongDrift);
+          p.dirty = true;
         }
       });
 
@@ -1721,11 +1787,16 @@ export default function App() {
         });
 
         // Commit any final per-race achievement deltas + Clean Driver win check + Boss Badge stake changes
-        const finalNitro = Math.max(0, finishData.raceNitroCount || 0);
-        const finalShock = Math.max(0, finishData.raceShockwaveCount || 0);
-        const finalDrift = Math.max(0, finishData.raceDriftMeters || 0);
-        const finalLongDrift = Math.max(0, finishData.raceLongestDriftSec || 0);
-        const finalTopKmh = Math.max(0, finishData.raceTopSpeedKmh || 0);
+        const pendingPeak = pendingRaceStatsRef.current;
+        const finalNitro = Math.max(0, finishData.raceNitroCount || 0, pendingPeak.nitro);
+        const finalShock = Math.max(0, finishData.raceShockwaveCount || 0, pendingPeak.shockwaves);
+        const finalDrift = Math.max(0, finishData.raceDriftMeters || 0, pendingPeak.driftMeters);
+        const finalLongDrift = Math.max(
+          0,
+          finishData.raceLongestDriftSec || 0,
+          pendingPeak.longestDriftSec
+        );
+        const finalTopKmh = Math.max(0, finishData.raceTopSpeedKmh || 0, pendingPeak.topSpeedKmh);
         const heavyImpacts = Math.max(0, finishData.raceHeavyWallImpacts || 0);
         const isCleanWin = isWin && !isEliminated && heavyImpacts === 0;
 
@@ -1737,6 +1808,7 @@ export default function App() {
           shockwaves: Math.max(raceStatSyncRef.current.shockwaves, finalShock),
           driftMeters: Math.max(raceStatSyncRef.current.driftMeters, finalDrift),
         };
+        pendingRaceStatsRef.current.dirty = false;
 
         setDriverProfile((prev) => {
           let nextUnlockedTitles = prev.unlockedTitleIds;
@@ -2060,6 +2132,7 @@ export default function App() {
   }, [getEngine]);
 
   const handleExitRaceToMenu = useCallback(() => {
+    flushPendingRaceStats();
     if (activeDuelRef.current) {
       const refundWager = activeDuelRef.current.wager;
       activeDuelRef.current = null;
@@ -2069,7 +2142,7 @@ export default function App() {
       }
     }
     setGameState('MENU');
-  }, []);
+  }, [flushPendingRaceStats]);
 
   const handleStartRace = useCallback(
     (
@@ -2162,8 +2235,8 @@ export default function App() {
         activeSeason
       );
       setWeatherMode(autoWeather);
-      setTelemetry((prev) => ({
-        ...prev,
+      const nextInitTelemetry: RaceTelemetry = {
+        ...latestTelemetryRef.current,
         speedKmh: 0,
         lapCount: 1,
         totalLaps: resolvedModeConfig.isEndless ? 999 : 3,
@@ -2185,7 +2258,9 @@ export default function App() {
         actionBanner: null,
         finishCelebrationActive: false,
         finishCelebrationRank: 0,
-      }));
+      };
+      latestTelemetryRef.current = nextInitTelemetry;
+      setRaceInitialTelemetry(nextInitTelemetry);
       if (engine) {
         engine.setWeather?.(autoWeather);
         engine.setRaceMode?.(targetModeId, resolvedModeConfig);
@@ -2294,8 +2369,8 @@ export default function App() {
       );
       setWeatherMode(autoWeather);
 
-      setTelemetry((prev) => ({
-        ...prev,
+      const nextDuelTelemetry: RaceTelemetry = {
+        ...latestTelemetryRef.current,
         speedKmh: 0,
         lapCount: 1,
         totalLaps: 2,
@@ -2317,7 +2392,9 @@ export default function App() {
         actionBanner: null,
         finishCelebrationActive: false,
         finishCelebrationRank: 0,
-      }));
+      };
+      latestTelemetryRef.current = nextDuelTelemetry;
+      setRaceInitialTelemetry(nextDuelTelemetry);
 
       if (engine) {
         engine.setWeather?.(autoWeather);
@@ -2756,7 +2833,7 @@ export default function App() {
       {gameState === 'RACE' && (
         <>
           <RaceHUD
-            telemetry={telemetry}
+            telemetry={raceInitialTelemetry}
             equippedKit={equippedKit}
             currentMap={activeMapSpec}
             raceMode={selectedModeId}
@@ -2764,7 +2841,7 @@ export default function App() {
             driverProfile={driverProfile}
             resumeCountdownLabel={resumeCountdownLabel}
             onOpenMenu={handleExitRaceToMenu}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={handleOpenRaceSettings}
             onTriggerFinishDemo={handleTriggerFinishDemo}
           />
         </>

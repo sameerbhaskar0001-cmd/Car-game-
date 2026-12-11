@@ -1013,7 +1013,15 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
   // Pure Grip & Brake-to-Drift Racing (W/A/S/D or Arrow Keys, Shift/C for Drift, Space/N for Nitro/Shockwave)
   if (typeof window !== 'undefined' && window.addEventListener) {
-    window.addEventListener('keydown', (e) => {
+    if (window.__chaseMasterKartKbCleanup) {
+      try {
+        window.__chaseMasterKartKbCleanup();
+      } catch {
+        // ignore
+      }
+    }
+
+    const onKeyDown = (e) => {
       if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName) && !e.target.readOnly) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const code = e.code;
@@ -1038,9 +1046,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         resetToStart();
       }
       syncCombinedKeys();
-    });
+    };
 
-    window.addEventListener('keyup', (e) => {
+    const onKeyUp = (e) => {
       const code = e.code;
       if (code === 'KeyW' || code === 'ArrowUp') kbKeys.forward = false;
       else if (code === 'KeyS' || code === 'ArrowDown') kbKeys.backward = false;
@@ -1050,16 +1058,26 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         kbKeys.right = false;
       } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE') kbKeys.drift = false;
       syncCombinedKeys();
-    });
+    };
 
-    window.addEventListener('blur', () => {
+    const onBlur = () => {
       kbKeys.forward = false;
       kbKeys.backward = false;
       kbKeys.left = false;
       kbKeys.right = false;
       kbKeys.drift = false;
       clearTouchKeys();
-    });
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+
+    window.__chaseMasterKartKbCleanup = () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
   }
 
   // -------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCosmoCarInstance } from './CosmoCarLoader.js';
+import { createCosmoCarInstance, evictCosmoGlbCache } from './CosmoCarLoader.js';
 import { BODY_KITS, normalizeCarId } from '../types/game';
 import {
   createUnderbodyNeonController,
@@ -1492,9 +1492,38 @@ export function buildMicroKart() {
     }
   }
 
+  const MAX_CACHED_GARAGE_CARS = 3;
+
+  function touchGarageCarLru(carId, instance) {
+    // Re-insert so Map iteration order tracks least-recently-used -> most-recently-used
+    if (cachedCosmoCars.has(carId)) {
+      cachedCosmoCars.delete(carId);
+    }
+    cachedCosmoCars.set(carId, instance);
+  }
+
+  function evictExcessGarageCars(protectedCarId) {
+    if (cachedCosmoCars.size <= MAX_CACHED_GARAGE_CARS) return;
+    for (const [evictId, evictInst] of cachedCosmoCars.entries()) {
+      if (cachedCosmoCars.size <= MAX_CACHED_GARAGE_CARS) break;
+      if (evictId === protectedCarId || evictInst === attachedCosmoCar) continue;
+      cachedCosmoCars.delete(evictId);
+      if (evictInst?.assemblyRoot && evictInst.assemblyRoot.parent === chassisGroup) {
+        chassisGroup.remove(evictInst.assemblyRoot);
+      }
+      try {
+        evictInst?.dispose?.();
+      } catch (_err) {
+        // ignore disposal edge cases
+      }
+      evictCosmoGlbCache(evictId);
+    }
+  }
+
   function getOrCreateCachedCosmoCar(targetCarId, paintHex = null) {
     const existing = cachedCosmoCars.get(targetCarId);
     if (existing) {
+      touchGarageCarLru(targetCarId, existing);
       return Promise.resolve(existing);
     }
     const pending = inflightCosmoLoads.get(targetCarId);
@@ -1535,8 +1564,9 @@ export function buildMicroKart() {
         instance.contactShadowMesh = contactShadowNode;
         instance.lastAppliedPaint = paintHex ?? null;
         instance.assemblyRoot.visible = false;
-        cachedCosmoCars.set(targetCarId, instance);
+        touchGarageCarLru(targetCarId, instance);
         chassisGroup.add(instance.assemblyRoot);
+        evictExcessGarageCars(targetCarId);
         return instance;
       })
       .catch((err) => {
@@ -1547,23 +1577,10 @@ export function buildMicroKart() {
     return loadPromise;
   }
 
-  async function prewarmAllGarageCars(carIds = null) {
-    const ids = Array.isArray(carIds) && carIds.length > 0
-      ? carIds
-      : BODY_KITS.map((k) => normalizeCarId(k.id)).filter((id) => id !== 's64');
-    const uniqueIds = Array.from(new Set(ids));
-    const loaded = [];
-    for (const id of uniqueIds) {
-      try {
-        const inst = await getOrCreateCachedCosmoCar(id, null);
-        if (inst) loaded.push(inst);
-      } catch (_err) {
-        // Ignore non-fatal individual car prewarm error
-      }
-      await new Promise((r) => setTimeout(r, 35));
-    }
-    syncActiveCarVisibility();
-    return loaded;
+  async function prewarmAllGarageCars() {
+    // Intentionally disabled: eager prewarming of all 14 vehicles caused >1.15GB VRAM OOM crashes on mobile.
+    // Vehicles now load lazily on-demand with a 3-car LRU cache.
+    return [];
   }
 
   function setAllCachedCarsVisibleForCompile(visible) {

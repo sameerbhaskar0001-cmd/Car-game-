@@ -28,33 +28,64 @@ export function buildGoldenHourAtmosphere(scene) {
   atmosphereGroup.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight(0xfffdf8, 0.85 * defaultSunScale);
-  const DEFAULT_SUN_SHADOW_HALF_EXTENT = 0.048;
+  // Expanded shadow half-extent (~60.5m at WORLD_UNITS_PER_METER = 0.003388) so player + traffic
+  // shadows stay crisp ~60-90m ahead down the highway instead of cutting off at 14m!
+  const DEFAULT_SUN_SHADOW_HALF_EXTENT = 0.205;
   const DRIFT_SUN_SHADOW_HALF_EXTENT = 0.165;
   let _activeShadowHalfExtent = DEFAULT_SUN_SHADOW_HALF_EXTENT;
-  const SUN_SHADOW_MAP_SIZE = 2048;
+  const _isMobileShadowEnv =
+    typeof navigator !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+      (typeof window !== 'undefined' &&
+        ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
+        Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
+  const _isLowMemShadowEnv =
+    typeof navigator !== 'undefined' &&
+    ((typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4) ||
+      (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4));
+  let _currentSunShadowMapSize = _isLowMemShadowEnv ? 512 : _isMobileShadowEnv ? 1024 : 2048;
   sunLight.position.set(0.32, 0.78, -0.44);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = SUN_SHADOW_MAP_SIZE;
-  sunLight.shadow.mapSize.height = SUN_SHADOW_MAP_SIZE;
+  sunLight.shadow.mapSize.width = _currentSunShadowMapSize;
+  sunLight.shadow.mapSize.height = _currentSunShadowMapSize;
   sunLight.shadow.camera.near = 0.05;
-  sunLight.shadow.camera.far = 0.95;
+  sunLight.shadow.camera.far = 1.65;
   sunLight.shadow.camera.left = -_activeShadowHalfExtent;
   sunLight.shadow.camera.right = _activeShadowHalfExtent;
   sunLight.shadow.camera.top = _activeShadowHalfExtent;
   sunLight.shadow.camera.bottom = -_activeShadowHalfExtent;
-  sunLight.shadow.bias = -0.00018;
-  sunLight.shadow.normalBias = 0.00055;
-  sunLight.shadow.radius = 2.0;
+  sunLight.shadow.bias = -0.00042;
+  sunLight.shadow.normalBias = 0.0014;
+  sunLight.shadow.radius = _currentSunShadowMapSize <= 1024 ? 1.5 : 2.0;
   sunLight.shadow.autoUpdate = true;
   sunLight.shadow.needsUpdate = true;
   sunLight.visible = defaultSunScale > 0.005;
 
+  function setShadowQuality(tier = 'high') {
+    const nextSize =
+      tier === 'low'
+        ? 512
+        : tier === 'medium' || _isMobileShadowEnv
+        ? 1024
+        : 2048;
+    if (nextSize === _currentSunShadowMapSize) return;
+    _currentSunShadowMapSize = nextSize;
+    if (sunLight.shadow.map) {
+      sunLight.shadow.map.dispose();
+      sunLight.shadow.map = null;
+    }
+    sunLight.shadow.mapSize.width = nextSize;
+    sunLight.shadow.mapSize.height = nextSize;
+    sunLight.shadow.radius = nextSize <= 1024 ? 1.5 : 2.0;
+    sunLight.shadow.needsUpdate = true;
+  }
+
   function setSunShadowExtent(
     halfExtent,
-    bias = -0.00018,
-    normalBias = 0.00055,
+    bias = -0.00042,
+    normalBias = 0.0014,
     near = 0.05,
-    far = 0.95,
+    far = 1.65,
     radius = 2.0
   ) {
     if (
@@ -122,7 +153,8 @@ export function buildGoldenHourAtmosphere(scene) {
   );
   lampKeyLight.position.set(0.352, 0.355, -0.085);
   lampKeyLight.target = lampTarget;
-  lampKeyLight.castShadow = true;
+  // Do NOT allocate an unused 512x512 SpotLight shadow map outdoors (only enabled if indoor desk mode runs)
+  lampKeyLight.castShadow = false;
   lampKeyLight.shadow.mapSize.width = 512;
   lampKeyLight.shadow.mapSize.height = 512;
   lampKeyLight.shadow.camera.near = 0.06;
@@ -131,7 +163,7 @@ export function buildGoldenHourAtmosphere(scene) {
   lampKeyLight.shadow.normalBias = 0.0012;
   lampKeyLight.shadow.radius = 1.15;
   lampKeyLight.shadow.autoUpdate = false;
-  lampKeyLight.shadow.needsUpdate = true;
+  lampKeyLight.shadow.needsUpdate = false;
   atmosphereGroup.add(lampKeyLight);
 
   // Warm orange diffuser surface aura around the lamp head & corkscrew
@@ -656,8 +688,13 @@ export function buildGoldenHourAtmosphere(scene) {
 
     _shadowAnchor.copy(focusPos);
     if (forwardDir) {
-      // Shift ahead of the car so upcoming road, guardrails, banners, flags, and trees stay inside the shadow box
-      const forwardLead = _lastAppliedMapId === 'drift' ? 0.036 : 0.015;
+      // Shift ahead of the car so upcoming road, traffic vehicles, guardrails & cars stay inside the ~60m shadow frustum
+      const forwardLead =
+        _lastAppliedHighwayBiome !== null
+          ? 0.098
+          : _lastAppliedMapId === 'drift'
+            ? 0.036
+            : 0.058;
       _shadowAnchor.addScaledVector(forwardDir, forwardLead);
     }
 
@@ -670,7 +707,7 @@ export function buildGoldenHourAtmosphere(scene) {
     }
     _shadowLightUp.crossVectors(_sunDirection, _shadowLightRight).normalize();
 
-    const texelWorldSize = (_activeShadowHalfExtent * 2.0) / SUN_SHADOW_MAP_SIZE;
+    const texelWorldSize = (_activeShadowHalfExtent * 2.0) / Math.max(1, _currentSunShadowMapSize);
     const rx = _shadowAnchor.dot(_shadowLightRight);
     const ry = _shadowAnchor.dot(_shadowLightUp);
     const rz = _shadowAnchor.dot(_sunDirection);
@@ -685,7 +722,7 @@ export function buildGoldenHourAtmosphere(scene) {
       .addScaledVector(_sunDirection, rz);
 
     sunLight.target.position.copy(_shadowAnchor);
-    sunLight.position.copy(_shadowAnchor).addScaledVector(_sunDirection, 0.52);
+    sunLight.position.copy(_shadowAnchor).addScaledVector(_sunDirection, 0.85);
     sunLight.target.updateMatrixWorld();
     sunLight.updateMatrixWorld();
   }
@@ -747,6 +784,11 @@ export function buildGoldenHourAtmosphere(scene) {
     // Crisp directional sun (2048px shadows) + subtle atmospheric Hemisphere sky/ground fill
     // + horizon-matched FogExp2 so distant rolling hills fade seamlessly into the sky dome!
     lampKeyLight.visible = false;
+    lampKeyLight.castShadow = false;
+    if (lampKeyLight.shadow && lampKeyLight.shadow.map) {
+      lampKeyLight.shadow.map.dispose();
+      lampKeyLight.shadow.map = null;
+    }
     lampGlowPoint.visible = false;
     windowGlowLight.visible = false;
     goldenFillLight.visible = false;
@@ -790,10 +832,10 @@ export function buildGoldenHourAtmosphere(scene) {
     const isDriftGlb = mapId === 'drift';
     setSunShadowExtent(
       isDriftGlb ? DRIFT_SUN_SHADOW_HALF_EXTENT : DEFAULT_SUN_SHADOW_HALF_EXTENT,
-      isDriftGlb ? -0.00010 : -0.00018,
-      isDriftGlb ? 0.00022 : 0.00055,
+      isDriftGlb ? -0.00018 : -0.00042,
+      isDriftGlb ? 0.00045 : 0.0014,
       isDriftGlb ? 0.12 : 0.05,
-      isDriftGlb ? 0.96 : 0.95,
+      isDriftGlb ? 1.15 : 1.65,
       isDriftGlb ? 1.6 : 2.0
     );
 
@@ -875,7 +917,7 @@ export function buildGoldenHourAtmosphere(scene) {
     }
 
     if (shouldSnap) {
-      sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.52);
+      sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.85);
     }
 
     // Apply optional rain/mist weather modifiers on top of Time-of-Day + Season (skip warm dust tints at night!)
@@ -924,7 +966,7 @@ export function buildGoldenHourAtmosphere(scene) {
         baseExposure = hwAtmo.exposure;
       }
       if (shouldSnap) {
-        sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.52);
+        sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.85);
       }
     }
 
@@ -1020,6 +1062,7 @@ export function buildGoldenHourAtmosphere(scene) {
     godRayCurtainGroup,
     dustPoints,
     requestShadowMapUpdate,
+    setShadowQuality,
     updateSunShadowFocus,
     updateAtmosphere,
     applyMapAtmospherePreset,

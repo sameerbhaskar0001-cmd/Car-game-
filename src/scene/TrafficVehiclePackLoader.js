@@ -236,15 +236,148 @@ function loadGlbWithFallbackUrls(urls) {
   })();
 }
 
+const TRAFFIC_TEX_PROPS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+];
+
+function getTrafficMaxTextureDim() {
+  if (typeof navigator === 'undefined') return 512;
+  const ua = String(navigator.userAgent || '');
+  const isMobileUa = /android|iphone|ipad|ipod|mobile/i.test(ua);
+  const lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4;
+  const lowCpu = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
+  if (isMobileUa || lowMem || lowCpu) return 256;
+  return 512;
+}
+
+function downscaleTextureToCanvas(srcTex, maxDim) {
+  const img = srcTex?.image;
+  if (!img) return srcTex;
+  const srcW = img.width || img.naturalWidth || 0;
+  const srcH = img.height || img.naturalHeight || 0;
+  if (srcW <= 0 || srcH <= 0 || (srcW <= maxDim && srcH <= maxDim)) {
+    return srcTex;
+  }
+  const scale = Math.min(maxDim / srcW, maxDim / srcH);
+  const dstW = Math.max(16, Math.round(srcW * scale));
+  const dstH = Math.max(16, Math.round(srcH * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = dstW;
+  canvas.height = dstH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return srcTex;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'medium';
+  ctx.drawImage(img, 0, 0, dstW, dstH);
+
+  const downscaled = new THREE.CanvasTexture(canvas);
+  downscaled.colorSpace = srcTex.colorSpace || THREE.NoColorSpace;
+  downscaled.wrapS = srcTex.wrapS;
+  downscaled.wrapT = srcTex.wrapT;
+  downscaled.flipY = srcTex.flipY;
+  downscaled.repeat.copy(srcTex.repeat);
+  downscaled.offset.copy(srcTex.offset);
+  downscaled.center.copy(srcTex.center);
+  downscaled.rotation = srcTex.rotation;
+  downscaled.generateMipmaps = true;
+  downscaled.minFilter = THREE.LinearMipmapLinearFilter;
+  downscaled.magFilter = THREE.LinearFilter;
+  downscaled.anisotropy = 2;
+  downscaled.needsUpdate = true;
+
+  try {
+    srcTex.dispose();
+    if (typeof img.close === 'function') {
+      img.close();
+    }
+  } catch {
+    // ignore cleanup error
+  }
+  return downscaled;
+}
+
+function optimizeAndSanitizeLoadedTrafficGltf(gltf) {
+  if (!gltf || !gltf.scene) return gltf;
+  const root = gltf.scene;
+  const maxDim = getTrafficMaxTextureDim();
+
+  // 1. Remove and immediately dispose the unused circular display plinth (`Cylinder001`)
+  const plinthNodes = [];
+  root.traverse((obj) => {
+    if (obj.name && normalizeNodeName(obj.name).includes('cylinder001')) {
+      plinthNodes.push(obj);
+    }
+  });
+  for (let i = 0; i < plinthNodes.length; i++) {
+    const node = plinthNodes[i];
+    node.traverse((ch) => {
+      if (ch.isMesh) {
+        ch.geometry?.dispose?.();
+        const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+        for (let m = 0; m < mats.length; m++) {
+          const mat = mats[m];
+          if (!mat) continue;
+          for (let p = 0; p < TRAFFIC_TEX_PROPS.length; p++) {
+            const t = mat[TRAFFIC_TEX_PROPS[p]];
+            if (t && t.isTexture) {
+              t.dispose();
+              if (t.image && typeof t.image.close === 'function') t.image.close();
+            }
+          }
+          mat.dispose?.();
+        }
+      }
+    });
+    if (node.parent) node.parent.remove(node);
+  }
+
+  // 2. Downscale every remaining embedded texture (e.g. 2048x2048 -> 256/512) and dispose original high-res bitmaps
+  const replacedTexMap = new Map();
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (let m = 0; m < mats.length; m++) {
+      const mat = mats[m];
+      if (!mat) continue;
+      let matChanged = false;
+      for (let p = 0; p < TRAFFIC_TEX_PROPS.length; p++) {
+        const prop = TRAFFIC_TEX_PROPS[p];
+        const tex = mat[prop];
+        if (!tex || !tex.isTexture) continue;
+        if (!replacedTexMap.has(tex)) {
+          replacedTexMap.set(tex, downscaleTextureToCanvas(tex, maxDim));
+        }
+        const nextTex = replacedTexMap.get(tex);
+        if (nextTex !== tex) {
+          mat[prop] = nextTex;
+          matChanged = true;
+        }
+      }
+      if (matChanged) mat.needsUpdate = true;
+    }
+  });
+
+  return gltf;
+}
+
 function loadPassengerPackOnce() {
   if (!passengerPackPromise) {
     passengerPackPromise = loadGlbWithFallbackUrls([
       '/models/traffic/passenger_pack.glb',
       '/models/traffic/generic_passenger_car_pack.glb',
-    ]).catch((err) => {
-      passengerPackPromise = null;
-      throw err;
-    });
+    ])
+      .then((gltf) => optimizeAndSanitizeLoadedTrafficGltf(gltf))
+      .catch((err) => {
+        passengerPackPromise = null;
+        throw err;
+      });
   }
   return passengerPackPromise;
 }
@@ -253,10 +386,12 @@ function loadBoxTruckOnce() {
   if (!boxTruckPromise) {
     boxTruckPromise = loadGlbWithFallbackUrls([
       '/models/traffic/box_truck.glb',
-    ]).catch((err) => {
-      boxTruckPromise = null;
-      throw err;
-    });
+    ])
+      .then((gltf) => optimizeAndSanitizeLoadedTrafficGltf(gltf))
+      .catch((err) => {
+        boxTruckPromise = null;
+        throw err;
+      });
   }
   return boxTruckPromise;
 }

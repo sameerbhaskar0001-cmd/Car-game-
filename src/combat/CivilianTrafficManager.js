@@ -255,11 +255,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     }
   }
 
-  // Preload the civilian traffic .glb pool asynchronously in the background during Lobby boot
-  // so 4-lane traffic is 100% ready on frame 1 of the 3-2-1 countdown!
-  setTimeout(() => {
-    ensurePoolLoaded();
-  }, 60);
+  // Lazy-load civilian traffic GLBs strictly on-demand inside configureMode() when a traffic mode is launched
+  // (avoids allocating ~880 MB VRAM in the Lobby before the player enters Highway Rush).
 
   function applyNightFactorToPool() {
     for (let i = 0; i < pool.length; i++) {

@@ -815,29 +815,65 @@ export function createRivalRacersController(splineData, scene) {
     fallbackTireMat.dispose();
   }
 
+  let rivalModelsLoadPromise = null;
+
   async function attachCosmoRivalModels(playerContext = null) {
-    const _measureBox = new THREE.Box3();
-    for (let i = 0; i < RIVAL_CAR_POOL.length; i++) {
-      const carSpec = RIVAL_CAR_POOL[i];
-      if (rivalCarPool.has(carSpec.id)) continue;
-      try {
-        const carInst = await createCosmoCarInstance(
-          carSpec.id,
-          RIVAL_COLOR_PALETTE[i % RIVAL_COLOR_PALETTE.length]
-        );
-        carInst.assemblyRoot.updateMatrixWorld(true);
-        _measureBox.setFromObject(carInst.assemblyRoot);
-        const roofY = Number.isFinite(_measureBox.max.y)
-          ? THREE.MathUtils.clamp(_measureBox.max.y, 0.0046, 0.0096)
-          : 0.0068;
-        rivalCarRoofLocalY.set(carSpec.id, roofY);
-        carInst.assemblyRoot.visible = false;
-        hiddenPoolGroup.add(carInst.assemblyRoot);
-        rivalCarPool.set(carSpec.id, carInst);
-      } catch (err) {
-        console.warn(`Failed to attach pooled Cosmo car ${carSpec.id} for rivals:`, err);
+    if (playerContext && typeof playerContext === 'object') {
+      if (playerContext.playerCarId) {
+        lastPlayerContext.playerCarId = String(playerContext.playerCarId).trim().toLowerCase();
+      }
+      if (playerContext.playerPaintHex !== undefined) {
+        lastPlayerContext.playerPaintHex = playerContext.playerPaintHex;
       }
     }
+
+    const playerCarId = lastPlayerContext.playerCarId || 'scion_gt';
+    // Choose ONLY the 5 distinct cars needed for the 5 rivals (instead of loading all 9 supercars)
+    const candidateSpecs = RIVAL_CAR_POOL.filter((spec) => spec.id !== playerCarId);
+    const neededSpecs = (
+      candidateSpecs.length >= rivals.length ? candidateSpecs : RIVAL_CAR_POOL
+    ).slice(0, rivals.length);
+
+    const missingSpecs = neededSpecs.filter((spec) => !rivalCarPool.has(spec.id));
+    if (missingSpecs.length === 0) {
+      applyRivalLoadoutAssignments(playerContext);
+      return;
+    }
+
+    if (rivalModelsLoadPromise) {
+      await rivalModelsLoadPromise;
+      applyRivalLoadoutAssignments(playerContext);
+      return;
+    }
+
+    rivalModelsLoadPromise = (async () => {
+      const _measureBox = new THREE.Box3();
+      for (let i = 0; i < missingSpecs.length; i++) {
+        const carSpec = missingSpecs[i];
+        if (rivalCarPool.has(carSpec.id)) continue;
+        try {
+          const carInst = await createCosmoCarInstance(
+            carSpec.id,
+            RIVAL_COLOR_PALETTE[i % RIVAL_COLOR_PALETTE.length]
+          );
+          carInst.assemblyRoot.updateMatrixWorld(true);
+          _measureBox.setFromObject(carInst.assemblyRoot);
+          const roofY = Number.isFinite(_measureBox.max.y)
+            ? THREE.MathUtils.clamp(_measureBox.max.y, 0.0046, 0.0096)
+            : 0.0068;
+          rivalCarRoofLocalY.set(carSpec.id, roofY);
+          carInst.assemblyRoot.visible = false;
+          hiddenPoolGroup.add(carInst.assemblyRoot);
+          rivalCarPool.set(carSpec.id, carInst);
+        } catch (err) {
+          console.warn(`Failed to attach pooled Cosmo car ${carSpec.id} for rivals:`, err);
+        }
+      }
+    })().finally(() => {
+      rivalModelsLoadPromise = null;
+    });
+
+    await rivalModelsLoadPromise;
     applyRivalLoadoutAssignments(playerContext);
   }
 

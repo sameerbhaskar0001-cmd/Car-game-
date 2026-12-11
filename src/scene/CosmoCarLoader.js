@@ -5,6 +5,7 @@ import {
   isSupercarId,
   loadSupercarGlb,
   createSupercarInstance,
+  evictSupercarGlbCache,
 } from './SupercarLoader.js';
 import { createRearLicensePlateMesh } from './CarCosmetics3D.js';
 
@@ -310,10 +311,22 @@ function buildPlaceholderCarScene() {
  * Scaled to 1:87 HO micro-scale (~21mm length) with a lowered, wider sports coupe stance
  * and normalized so wheel contact sits flush at Y=0.
  */
+const activeCarRefCounts = new Map();
+
 export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex = null) {
   const normId = normalizeCarId(carId);
   if (isSupercarId(normId)) {
-    return createSupercarInstance(normId, customPaintHex);
+    const scInst = await createSupercarInstance(normId, customPaintHex);
+    activeCarRefCounts.set(normId, (activeCarRefCounts.get(normId) || 0) + 1);
+    const origDispose = scInst.dispose;
+    let disposed = false;
+    scInst.dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      origDispose?.();
+      activeCarRefCounts.set(normId, Math.max(0, (activeCarRefCounts.get(normId) || 1) - 1));
+    };
+    return scInst;
   }
   let gltfSceneSource = null;
   try {
@@ -570,6 +583,9 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
     }
   }
 
+  activeCarRefCounts.set(normId, (activeCarRefCounts.get(normId) || 0) + 1);
+  let disposed = false;
+
   return {
     carId: normId,
     assemblyRoot,
@@ -585,6 +601,8 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
     setDriftRotorHeat,
     scaleFactor,
     dispose() {
+      if (disposed) return;
+      disposed = true;
       assemblyRoot.traverse((obj) => {
         if (obj.isMesh && obj.material) {
           if (Array.isArray(obj.material)) {
@@ -594,44 +612,78 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
           }
         }
       });
+      activeCarRefCounts.set(normId, Math.max(0, (activeCarRefCounts.get(normId) || 1) - 1));
     },
   };
 }
 
-/**
- * Fast startup preload: loads ONLY the player's equipped car and the 3 rival cars
- * so initial boot is snappy with zero multi-megabyte parse stalls.
- */
-export async function preloadCoreCosmoCars(equippedCarId = 'v12_goblin') {
-  const coreIds = Array.from(
-    new Set([normalizeCarId(equippedCarId), 'v12_goblin', 'apex_g82', 'razor_f82'])
-  );
-  for (const id of coreIds) {
-    try {
-      await loadCosmoGlb(id);
-    } catch (err) {
-      console.warn(`Preload ${id} error:`, err);
+const COSMO_TEX_PROPS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+];
+
+export function evictCosmoGlbCache(carId) {
+  const normId = normalizeCarId(carId);
+  // Never evict shared raw GLB buffers while another active instance (e.g. a rival) still uses it
+  if ((activeCarRefCounts.get(normId) || 0) > 0) {
+    return;
+  }
+  if (isSupercarId(normId)) {
+    evictSupercarGlbCache(normId);
+    return;
+  }
+  const cached = rawGlbCache.get(normId);
+  if (!cached) return;
+  rawGlbCache.delete(normId);
+  cached.scene?.traverse?.((obj) => {
+    if (obj.isMesh) {
+      obj.geometry?.dispose?.();
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i];
+        if (!mat) continue;
+        for (let p = 0; p < COSMO_TEX_PROPS.length; p++) {
+          const t = mat[COSMO_TEX_PROPS[p]];
+          if (t && t.isTexture) {
+            t.dispose();
+            if (t.image && typeof t.image.close === 'function') {
+              try {
+                t.image.close();
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+        mat.dispose?.();
+      }
     }
+  });
+}
+
+/**
+ * Fast startup preload: loads ONLY the player's equipped car on boot
+ * (prevents mobile OOM from eagerly decoding multiple Draco supercars in the Lobby).
+ */
+export async function preloadCoreCosmoCars(equippedCarId = 'scion_gt') {
+  const id = normalizeCarId(equippedCarId);
+  try {
+    await loadCosmoGlb(id);
+  } catch (err) {
+    console.warn(`Preload ${id} error:`, err);
   }
 }
 
 /**
- * Staggered background preload of remaining Garage cars so scrolling in the Garage
- * is smooth without blocking app startup.
+ * Disabled eager background preloading of all 14 cars to stay within mobile VRAM budget;
+ * vehicles load lazily on-demand when previewed in the Garage.
  */
-let lazyStarted = false;
 export function preloadAllCosmoCars() {
-  if (lazyStarted) return Promise.resolve();
-  lazyStarted = true;
-
-  const remaining = BODY_KITS.map((k) => normalizeCarId(k.id)).filter(
-    (id, idx, arr) => arr.indexOf(id) === idx && !rawGlbCache.has(id)
-  );
-
-  return (async () => {
-    for (const id of remaining) {
-      await loadCosmoGlb(id).catch(() => {});
-      await new Promise((r) => setTimeout(r, 90));
-    }
-  })();
+  return Promise.resolve();
 }

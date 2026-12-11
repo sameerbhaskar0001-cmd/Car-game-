@@ -485,6 +485,56 @@ export function loadSupercarGlb(carId) {
   return p;
 }
 
+const SUPERCAR_TEX_PROPS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+];
+
+export function evictSupercarGlbCache(carId) {
+  const key = String(carId || '').trim().toLowerCase();
+  const cached = rawSupercarCache.get(key);
+  if (!cached) return;
+  rawSupercarCache.delete(key);
+  const disposedTex = new Set();
+  const disposedGeo = new Set();
+  const disposedMat = new Set();
+  cached.scene?.traverse?.((obj) => {
+    if (obj.isMesh) {
+      if (obj.geometry && !disposedGeo.has(obj.geometry)) {
+        disposedGeo.add(obj.geometry);
+        obj.geometry.dispose();
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (let i = 0; i < mats.length; i++) {
+        const mat = mats[i];
+        if (!mat || disposedMat.has(mat)) continue;
+        disposedMat.add(mat);
+        for (let p = 0; p < SUPERCAR_TEX_PROPS.length; p++) {
+          const t = mat[SUPERCAR_TEX_PROPS[p]];
+          if (t && t.isTexture && !disposedTex.has(t)) {
+            disposedTex.add(t);
+            t.dispose();
+            if (t.image && typeof t.image.close === 'function') {
+              try {
+                t.image.close();
+              } catch {
+                // ignore
+              }
+            }
+          }
+        }
+        mat.dispose?.();
+      }
+    }
+  });
+}
+
 function matchesAny(str, matchers) {
   if (!str || !matchers || matchers.length === 0) return false;
   const low = str.toLowerCase();

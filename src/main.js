@@ -61,6 +61,10 @@ function triggerHaptic(pattern) {
 }
 
 async function initApp() {
+  if (typeof window !== 'undefined') {
+    if (window.__theRaceAppInitialized) return;
+    window.__theRaceAppInitialized = true;
+  }
   const container = document.getElementById('canvas-container');
 
   // -------------------------------------------------------------------------
@@ -121,9 +125,16 @@ async function initApp() {
     }
   }
 
+  const isMobileDevice =
+    typeof navigator !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+      (('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
+        Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
+  const rawDevicePixelRatio = window.devicePixelRatio || 1;
+  const maxDefaultDpr = isMobileDevice ? 1.25 : 1.5;
   const garageHdPixelRatio = isSoftwareGl || isScreenshotUrl
     ? 1.0
-    : Math.min(window.devicePixelRatio || 1, 1.75);
+    : Math.min(rawDevicePixelRatio, maxDefaultDpr);
   let currentPixelRatio = garageHdPixelRatio;
   renderer.setPixelRatio(currentPixelRatio);
   renderer.shadowMap.enabled = !isSoftwareGl;
@@ -235,122 +246,140 @@ async function initApp() {
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
   hdriManager = createHdriEnvironmentManager(renderer, scene, fallbackStudioEnvTex);
 
-  const composer = new EffectComposer(renderer);
-  const rtSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-  composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
-  composer.renderTarget2.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
-
-  const renderPass = new RenderPass(scene, camera);
-  composer.addPass(renderPass);
-
-  const bokehPass = new BokehPass(scene, camera, {
-    focus: 0.12,
-    aperture: 0.0065 * 0.35,
-    maxblur: 0.0045 * 0.35,
-  });
-  const unusedDepthTarget = bokehPass._renderTargetDepth || bokehPass.renderTargetDepth;
-  if (unusedDepthTarget) {
-    unusedDepthTarget.dispose();
-  }
-  bokehPass.setSize = function (width, height) {
-    this.materialBokeh.uniforms['aspect'].value = width / height;
+  // Lazy Post-Processing Pipeline:
+  // Do NOT allocate EffectComposer, full-res FloatType DepthTextures, UnrealBloomPass,
+  // BokehPass, or FXAAShader at boot or during normal direct WebGL racing (~60–110 MB VRAM saved).
+  let composer = null;
+  let bokehPass = null;
+  let bloomPass = null;
+  let fxaaPass = null;
+  const postPassState = {
+    bokehEnabled: false,
+    bloomEnabled: true,
+    bloomStrength: 0.02,
+    bloomThreshold: 1.15,
+    fxaaEnabled: true,
   };
+  let pendingBokehRenderPatch = null;
 
-  // Single-pass hardware-depth BokehPass with a 25-tap Golden-Angle Vogel Spiral disc kernel:
-  // - Reads hardware DepthTexture directly (DEPTH_PACKING = 0 -> zero MeshDepthMaterial geometry pass)
-  // - Single render target pass (no extra downsample pass or dual-sampler branching)
-  // - Uniform disc coverage at 40% fewer texture fetches than the stock 41-tap concentric ring shader
-  bokehPass.materialBokeh.defines.DEPTH_PACKING = 0;
-  bokehPass.materialBokeh.fragmentShader = /* glsl */ `
-    #include <common>
-    varying vec2 vUv;
-    uniform sampler2D tColor;
-    uniform sampler2D tDepth;
-    uniform float maxblur;
-    uniform float aperture;
-    uniform float nearClip;
-    uniform float farClip;
-    uniform float focus;
-    uniform float aspect;
-    #include <packing>
+  function ensurePostComposer() {
+    if (composer) return composer;
 
-    float getDepth( const in vec2 screenPosition ) {
-      return texture2D( tDepth, screenPosition ).x;
+    composer = new EffectComposer(renderer);
+    const rtSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+    composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
+    composer.renderTarget2.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
+
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    bokehPass = new BokehPass(scene, camera, {
+      focus: 0.12,
+      aperture: 0.0065 * 0.35,
+      maxblur: 0.0045 * 0.35,
+    });
+    const unusedDepthTarget = bokehPass._renderTargetDepth || bokehPass.renderTargetDepth;
+    if (unusedDepthTarget) {
+      unusedDepthTarget.dispose();
     }
+    bokehPass.setSize = function (width, height) {
+      this.materialBokeh.uniforms['aspect'].value = width / height;
+    };
 
-    float getViewZ( const in float depth ) {
-      #if PERSPECTIVE_CAMERA == 1
-        return perspectiveDepthToViewZ( depth, nearClip, farClip );
-      #else
-        return orthographicDepthToViewZ( depth, nearClip, farClip );
-      #endif
-    }
+    // Single-pass hardware-depth BokehPass with a 12-tap Golden-Angle Vogel Spiral disc kernel
+    bokehPass.materialBokeh.defines.DEPTH_PACKING = 0;
+    bokehPass.materialBokeh.fragmentShader = /* glsl */ `
+      #include <common>
+      varying vec2 vUv;
+      uniform sampler2D tColor;
+      uniform sampler2D tDepth;
+      uniform float maxblur;
+      uniform float aperture;
+      uniform float nearClip;
+      uniform float farClip;
+      uniform float focus;
+      uniform float aspect;
+      #include <packing>
 
-    void main() {
-      vec2 aspectcorrect = vec2( 1.0, aspect );
-      float viewZ = getViewZ( getDepth( vUv ) );
-      float rawFactor = focus + viewZ;
-      // Keep a generous crystal-sharp focal band (>= ±11mm in macro close-ups) so the entire 13mm
-      // kart body, wheels, and helmet stay 100% tack-sharp while background props melt into bokeh
-      float deadzone = max( 0.011, focus * 0.095 );
-      float absDiff = max( 0.0, abs( rawFactor ) - deadzone );
-      // Relative optical circle-of-confusion scaling so close-up macro shots (focus ~ 0.06m) and
-      // wide shots (focus ~ 0.50m) both transition smoothly without sudden foreground clipping
-      float normScale = 1.0 / max( 0.22, focus * 1.15 );
-      float signedFactor = sign( rawFactor ) * absDiff * ( 0.42 + 0.16 * normScale );
-      vec2 dofblur = vec2( clamp( signedFactor * aperture, -maxblur, maxblur ) );
-      vec2 radius = dofblur * aspectcorrect;
-
-      vec4 col = texture2D( tColor, vUv );
-      float centerBlurMag = abs( dofblur.x );
-      if ( centerBlurMag < 0.00020 ) {
-        gl_FragColor = vec4( col.rgb, 1.0 );
-        return;
+      float getDepth( const in vec2 screenPosition ) {
+        return texture2D( tDepth, screenPosition ).x;
       }
 
-      // Lightweight 12-tap Golden-Angle Vogel spiral for mobile 60 FPS performance
-      float ign = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
-      float thetaJitter = ( ign - 0.5 ) * 0.45;
-      float cj = cos( thetaJitter );
-      float sj = sin( thetaJitter );
-      mat2 rotMat = mat2( cj, -sj, sj, cj );
-
-      vec4 acc = col;
-      float totalWeight = 1.0;
-      for ( int i = 1; i <= 12; i++ ) {
-        float fi = float( i );
-        float r = sqrt( fi / 12.5 );
-        float theta = fi * 2.39996323;
-        vec2 offset = rotMat * ( vec2( cos( theta ), sin( theta ) ) * r );
-        vec2 sampleUv = vUv + offset * radius;
-        acc += texture2D( tColor, sampleUv );
-        totalWeight += 1.0;
+      float getViewZ( const in float depth ) {
+        #if PERSPECTIVE_CAMERA == 1
+          return perspectiveDepthToViewZ( depth, nearClip, farClip );
+        #else
+          return orthographicDepthToViewZ( depth, nearClip, farClip );
+        #endif
       }
 
-      gl_FragColor = vec4( acc.rgb / totalWeight, 1.0 );
+      void main() {
+        vec2 aspectcorrect = vec2( 1.0, aspect );
+        float viewZ = getViewZ( getDepth( vUv ) );
+        float rawFactor = focus + viewZ;
+        float deadzone = max( 0.011, focus * 0.095 );
+        float absDiff = max( 0.0, abs( rawFactor ) - deadzone );
+        float normScale = 1.0 / max( 0.22, focus * 1.15 );
+        float signedFactor = sign( rawFactor ) * absDiff * ( 0.42 + 0.16 * normScale );
+        vec2 dofblur = vec2( clamp( signedFactor * aperture, -maxblur, maxblur ) );
+        vec2 radius = dofblur * aspectcorrect;
+
+        vec4 col = texture2D( tColor, vUv );
+        float centerBlurMag = abs( dofblur.x );
+        if ( centerBlurMag < 0.00020 ) {
+          gl_FragColor = vec4( col.rgb, 1.0 );
+          return;
+        }
+
+        float ign = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+        float thetaJitter = ( ign - 0.5 ) * 0.45;
+        float cj = cos( thetaJitter );
+        float sj = sin( thetaJitter );
+        mat2 rotMat = mat2( cj, -sj, sj, cj );
+
+        vec4 acc = col;
+        float totalWeight = 1.0;
+        for ( int i = 1; i <= 12; i++ ) {
+          float fi = float( i );
+          float r = sqrt( fi / 12.5 );
+          float theta = fi * 2.39996323;
+          vec2 offset = rotMat * ( vec2( cos( theta ), sin( theta ) ) * r );
+          vec2 sampleUv = vUv + offset * radius;
+          acc += texture2D( tColor, sampleUv );
+          totalWeight += 1.0;
+        }
+
+        gl_FragColor = vec4( acc.rgb / totalWeight, 1.0 );
+      }
+    `;
+    bokehPass.materialBokeh.needsUpdate = true;
+    bokehPass.enabled = postPassState.bokehEnabled;
+    if (pendingBokehRenderPatch) {
+      bokehPass.render = pendingBokehRenderPatch;
     }
-  `;
-  bokehPass.materialBokeh.needsUpdate = true;
-  bokehPass.enabled = false;
+    composer.addPass(bokehPass);
 
-  composer.addPass(bokehPass);
+    bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(
+        Math.max(1, Math.floor(window.innerWidth * 0.5)),
+        Math.max(1, Math.floor(window.innerHeight * 0.5))
+      ),
+      postPassState.bloomStrength,
+      0.16,
+      postPassState.bloomThreshold
+    );
+    bloomPass.enabled = postPassState.bloomEnabled;
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
 
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(
-      Math.max(1, Math.floor(window.innerWidth * 0.5)),
-      Math.max(1, Math.floor(window.innerHeight * 0.5))
-    ),
-    0.02, // crisp restrained bloom strength (no showroom white glare)
-    0.16, // radius
-    1.15  // high threshold so only true HDR accents bloom
-  );
-  composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
+    fxaaPass = new ShaderPass(FXAAShader);
+    const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+    fxaaPass.material.uniforms['resolution'].value.set(1.0 / drawSize.x, 1.0 / drawSize.y);
+    fxaaPass.enabled = postPassState.fxaaEnabled;
+    composer.addPass(fxaaPass);
 
-  const fxaaPass = new ShaderPass(FXAAShader);
-  const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-  fxaaPass.material.uniforms['resolution'].value.set(1.0 / drawSize.x, 1.0 / drawSize.y);
-  composer.addPass(fxaaPass);
+    return composer;
+  }
 
   const orbitControls = new OrbitControls(camera, renderer.domElement);
   orbitControls.enableDamping = true;
@@ -828,7 +857,7 @@ async function initApp() {
     }
   };
 
-  bokehPass.render = function (rendererArg, writeBuffer, readBuffer /*, deltaTime, maskActive */) {
+  pendingBokehRenderPatch = function (rendererArg, writeBuffer, readBuffer /*, deltaTime, maskActive */) {
     this.uniforms['tColor'].value = readBuffer.texture;
     this.uniforms['tDepth'].value = readBuffer.depthTexture;
     this.uniforms['nearClip'].value = this.camera.near;
@@ -1088,7 +1117,7 @@ async function initApp() {
       ) {
         const sMat = microKart.sparkPoints.material;
         const prevDepthTex = sMat.uniforms.tSceneDepth.value;
-        sMat.uniforms.tSceneDepth.value = composer.renderTarget2.depthTexture;
+        sMat.uniforms.tSceneDepth.value = composer ? composer.renderTarget2.depthTexture : null;
         sMat.uniforms.uNearClip.value = camera.near;
         sMat.uniforms.uFarClip.value = camera.far;
         sMat.uniforms.uFocus.value = 0.12;
@@ -1344,22 +1373,8 @@ async function initApp() {
   syncKartScaleForCamera(activeCameraMode);
   updateGlbBadge();
 
-  // Stream remaining Garage supercars & Rival pool models sequentially after Lobby settles
-  setTimeout(async () => {
-    try {
-      if (rivalsController && rivalsController.attachCosmoRivalModels) {
-        await rivalsController.attachCosmoRivalModels({
-          playerCarId: currentPlayerCarId,
-          playerPaintHex: currentPlayerPaintHex,
-        });
-      }
-      if (microKart.prewarmAllGarageCars) {
-        await microKart.prewarmAllGarageCars();
-      }
-    } catch (_err) {
-      // Background preload non-fatal
-    }
-  }, 900);
+  // Phase 1 Mobile VRAM Rescue: Do NOT eagerly preload all 14 garage cars or rival pool models at boot.
+  // Garage cars load lazily on-demand (3-car LRU cache) and rivals load lazily ONLY when entering rival modes.
 
   // Load the PLUS Modular Roads 3D Traffic Light Signal Gantry GLB at the Starting Line
   let cachedTrafficLightGlb = null;
@@ -2576,7 +2591,8 @@ async function initApp() {
   if (sliderBloom) {
     sliderBloom.addEventListener('input', (e) => {
       settings.bloomStrength = parseFloat(e.target.value);
-      bloomPass.strength = settings.bloomStrength;
+      postPassState.bloomStrength = settings.bloomStrength;
+      if (bloomPass) bloomPass.strength = settings.bloomStrength;
       if (valBloom) valBloom.textContent = settings.bloomStrength.toFixed(2);
     });
   }
@@ -2599,7 +2615,8 @@ async function initApp() {
     sliderDof.addEventListener('input', (e) => {
       settings.dofStrength = parseFloat(e.target.value);
       if (valDof) valDof.textContent = `${settings.dofStrength.toFixed(2)}x`;
-      bokehPass.enabled = settings.dofStrength > 0.01;
+      postPassState.bokehEnabled = settings.dofStrength > 0.01;
+      if (bokehPass) bokehPass.enabled = postPassState.bokehEnabled;
     });
   }
 
@@ -3098,7 +3115,17 @@ async function initApp() {
     currentRaceMode = normalizeRaceMode(modeId);
     currentModeConfig = buildModeConfigForEngine(currentRaceMode, modeConfigOverrides);
     if (rivalsController && rivalsController.setEnabled) {
-      rivalsController.setEnabled(Boolean(currentModeConfig.hasRivals));
+      const needsRivals = Boolean(currentModeConfig.hasRivals);
+      rivalsController.setEnabled(needsRivals);
+      if (needsRivals && rivalsController.attachCosmoRivalModels) {
+        // Lazy-load the 5 distinct rival models ONLY when entering a mode with rivals
+        rivalsController
+          .attachCosmoRivalModels({
+            playerCarId: currentPlayerCarId,
+            playerPaintHex: currentPlayerPaintHex,
+          })
+          .catch((err) => console.warn('[Rivals] Lazy model attach warning:', err));
+      }
     }
     if (civilianTrafficManager && civilianTrafficManager.configureMode) {
       civilianTrafficManager.configureMode(currentModeConfig);
@@ -4050,12 +4077,16 @@ async function initApp() {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    composer.setSize(w, h);
-    const newDrawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-    fxaaPass.material.uniforms['resolution'].value.set(
-      1.0 / newDrawSize.x,
-      1.0 / newDrawSize.y
-    );
+    if (composer) {
+      composer.setSize(w, h);
+    }
+    if (fxaaPass) {
+      const newDrawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+      fxaaPass.material.uniforms['resolution'].value.set(
+        1.0 / newDrawSize.x,
+        1.0 / newDrawSize.y
+      );
+    }
   });
 
   const clock = new THREE.Clock();
@@ -4403,11 +4434,11 @@ async function initApp() {
     const rawDpr = window.devicePixelRatio || 1;
     if (normalized === 'low') {
       renderer.shadowMap.enabled = false;
-      qualityMaxDpr = isSoftwareGl || isScreenshotUrl ? 1.0 : 1.0;
-      fxaaPass.enabled = false;
-      bloomPass.enabled = false;
-      bloomPass.strength = 0.0;
-      bokehPass.enabled = false;
+      qualityMaxDpr = 1.0;
+      postPassState.fxaaEnabled = false;
+      postPassState.bloomEnabled = false;
+      postPassState.bloomStrength = 0.0;
+      postPassState.bokehEnabled = false;
       settings.visualQuality = 'performance';
       settings.bloomStrength = 0.0;
       settings.dofStrength = 0.0;
@@ -4415,11 +4446,13 @@ async function initApp() {
       if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(true);
     } else if (normalized === 'medium') {
       renderer.shadowMap.enabled = !isSoftwareGl;
-      qualityMaxDpr = isSoftwareGl || isScreenshotUrl ? 1.0 : Math.min(rawDpr, 1.35);
-      fxaaPass.enabled = true;
-      bloomPass.enabled = true;
-      bloomPass.strength = 0.025;
-      bokehPass.enabled = false;
+      qualityMaxDpr = isSoftwareGl || isScreenshotUrl
+        ? 1.0
+        : Math.min(rawDpr, isMobileDevice ? 1.15 : 1.25);
+      postPassState.fxaaEnabled = true;
+      postPassState.bloomEnabled = true;
+      postPassState.bloomStrength = 0.025;
+      postPassState.bokehEnabled = false;
       settings.visualQuality = 'performance';
       settings.bloomStrength = 0.025;
       settings.dofStrength = 0.0;
@@ -4427,22 +4460,35 @@ async function initApp() {
       if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(false);
     } else {
       renderer.shadowMap.enabled = !isSoftwareGl;
-      qualityMaxDpr = isSoftwareGl || isScreenshotUrl ? 1.0 : Math.min(rawDpr, 1.75);
-      fxaaPass.enabled = true;
-      bloomPass.enabled = true;
-      bloomPass.strength = 0.04;
-      bokehPass.enabled = false;
+      qualityMaxDpr = isSoftwareGl || isScreenshotUrl
+        ? 1.0
+        : Math.min(rawDpr, isMobileDevice ? 1.25 : 1.5);
+      postPassState.fxaaEnabled = true;
+      postPassState.bloomEnabled = true;
+      postPassState.bloomStrength = 0.04;
+      postPassState.bokehEnabled = false;
       settings.visualQuality = 'ultra';
       settings.bloomStrength = 0.04;
       settings.dofStrength = 0.0;
       qualityEnvScale = 1.0;
       if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(false);
     }
+    if (fxaaPass) fxaaPass.enabled = postPassState.fxaaEnabled;
+    if (bloomPass) {
+      bloomPass.enabled = postPassState.bloomEnabled;
+      bloomPass.strength = postPassState.bloomStrength;
+    }
+    if (bokehPass) bokehPass.enabled = postPassState.bokehEnabled;
+    if (atmosphere && atmosphere.setShadowQuality) {
+      atmosphere.setShadowQuality(normalized);
+    }
     renderer.shadowMap.needsUpdate = true;
     currentPixelRatio = qualityMaxDpr;
     renderer.setPixelRatio(currentPixelRatio);
-    const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
-    fxaaPass.material.uniforms['resolution'].value.set(1.0 / sz.x, 1.0 / sz.y);
+    if (fxaaPass) {
+      const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
+      fxaaPass.material.uniforms['resolution'].value.set(1.0 / sz.x, 1.0 / sz.y);
+    }
     if (vfxManager && vfxManager.setParticleQuality) {
       vfxManager.setParticleQuality(normalized);
     }
@@ -4909,13 +4955,19 @@ async function initApp() {
       if (typeof newSettings.bloomStrength === 'number') {
         const clampedBloom = Math.min(Math.max(0, newSettings.bloomStrength), 0.05);
         settings.bloomStrength = clampedBloom;
-        bloomPass.strength = clampedBloom;
-        bloomPass.threshold = Math.max(bloomPass.threshold, 1.05);
-        bloomPass.enabled = currentGraphicsQuality !== 'low' && clampedBloom > 0.005;
+        postPassState.bloomStrength = clampedBloom;
+        postPassState.bloomThreshold = Math.max(postPassState.bloomThreshold, 1.05);
+        postPassState.bloomEnabled = currentGraphicsQuality !== 'low' && clampedBloom > 0.005;
+        if (bloomPass) {
+          bloomPass.strength = postPassState.bloomStrength;
+          bloomPass.threshold = postPassState.bloomThreshold;
+          bloomPass.enabled = postPassState.bloomEnabled;
+        }
       }
       if (typeof newSettings.dofStrength === 'number') {
         settings.dofStrength = newSettings.dofStrength;
-        bokehPass.enabled = currentGraphicsQuality !== 'low' && newSettings.dofStrength > 0.01;
+        postPassState.bokehEnabled = currentGraphicsQuality !== 'low' && newSettings.dofStrength > 0.01;
+        if (bokehPass) bokehPass.enabled = postPassState.bokehEnabled;
       }
       if (typeof newSettings.lampIntensity === 'number') {
         settings.lampIntensity = newSettings.lampIntensity;
@@ -5043,9 +5095,13 @@ async function initApp() {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.95;
       scene.environmentIntensity = 0.98 * qualityEnvScale;
-      bloomPass.threshold = 1.35;
-      bloomPass.strength =
+      postPassState.bloomThreshold = 1.35;
+      postPassState.bloomStrength =
         currentGraphicsQuality === 'low' ? 0.0 : Math.min(settings.bloomStrength ?? 0.014, 0.016);
+      if (bloomPass) {
+        bloomPass.threshold = postPassState.bloomThreshold;
+        bloomPass.strength = postPassState.bloomStrength;
+      }
       showroomGroup.visible = true;
       pitGarage.rootGroup.visible = true;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
@@ -5218,12 +5274,17 @@ async function initApp() {
       if (microKart.setHeadlightIntensity) {
         microKart.setHeadlightIntensity(0.0, true);
       }
-      bokehPass.enabled = false;
+      postPassState.bokehEnabled = false;
+      if (bokehPass) bokehPass.enabled = false;
     } else {
       lastStageMode = 'RACE';
       if (hdriManager) hdriManager.setShowroomBoost(false);
-      bloomPass.threshold = 1.05;
-      bloomPass.strength = Math.min(settings.bloomStrength ?? 0.045, 0.05);
+      postPassState.bloomThreshold = 1.05;
+      postPassState.bloomStrength = Math.min(settings.bloomStrength ?? 0.045, 0.05);
+      if (bloomPass) {
+        bloomPass.threshold = postPassState.bloomThreshold;
+        bloomPass.strength = postPassState.bloomStrength;
+      }
       if (microKart.setIdleShowroomMode) {
         microKart.setIdleShowroomMode(currentAppScreen !== 'RACE');
       }
@@ -5935,9 +5996,15 @@ async function initApp() {
         urlDofParam !== null ? parseFloat(urlDofParam) : (settings.dofStrength ?? 0.0);
       const isRoomCam = activeCameraMode === 5 || activeCameraMode === 7 || activeCameraMode === 8;
       const activeDofScale = dofScale > 0.01 && !isRoomCam ? dofScale : 0.0;
-      bokehPass.enabled = activeDofScale > 0.01;
+      postPassState.bokehEnabled = activeDofScale > 0.01;
+      if (postPassState.bokehEnabled && !composer) {
+        ensurePostComposer();
+      }
+      if (bokehPass) {
+        bokehPass.enabled = postPassState.bokehEnabled;
+      }
 
-      if (bokehPass.enabled && bokehPass.uniforms) {
+      if (postPassState.bokehEnabled && bokehPass && bokehPass.uniforms) {
         camera.getWorldDirection(_dofCamDir);
         _dofKartPos.copy(st.position).addScaledVector(st.normal, 0.0030);
         const kartViewDepth = computeExactViewDepth(_dofKartPos);
@@ -5964,7 +6031,7 @@ async function initApp() {
       }
 
       // Update 3D spark uniforms when BokehPass is disabled
-      if (!bokehPass.enabled && microKart && microKart.sparkPoints && microKart.sparkPoints.visible) {
+      if (!postPassState.bokehEnabled && microKart && microKart.sparkPoints && microKart.sparkPoints.visible) {
         const sMat = microKart.sparkPoints.material;
         if (sMat && sMat.uniforms) {
           sMat.uniforms.uNearClip.value = camera.near;
@@ -6342,7 +6409,7 @@ async function initApp() {
 
       renderer.info.autoReset = false;
       renderer.info.reset();
-      composer.render();
+      ensurePostComposer().render();
       window.__deskRacerStats = {
         calls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
@@ -6368,9 +6435,11 @@ async function initApp() {
     renderer.info.autoReset = false;
     renderer.info.reset();
     const usePostComposer =
-      !isSoftwareGl && !isGarageMode && (bokehPass.enabled || (settings.bloomStrength ?? 0) > 0.12);
+      !isSoftwareGl &&
+      !isGarageMode &&
+      (postPassState.bokehEnabled || (settings.bloomStrength ?? 0) > 0.12);
     if (usePostComposer) {
-      composer.render();
+      ensurePostComposer().render();
     } else {
       renderer.setRenderTarget(null);
       renderer.autoClear = true;
@@ -6383,7 +6452,8 @@ async function initApp() {
       }
     }
 
-    // Adaptive FPS Watchdog: protects low-end phones during heavy races WITHOUT ever blurring the Garage or dropping below 1.25x HD!
+    // Adaptive FPS Watchdog: reacts within 30 frames when FPS dips below 42 (< 23.8ms),
+    // stepping DPR cleanly down to 0.85x floor and activating low-power shadow/detail tier on mobile.
     if (!isSoftwareGl && !isScreenshotMode && !isGarageMode) {
       const renderMs = performance.now() - frameStartMs;
       // Ignore one-off asset decode spikes (> 120ms) so switching cars/tracks never triggers a false downgrade
@@ -6391,15 +6461,18 @@ async function initApp() {
         watchdogSamples += 1;
         watchdogAccumMs += renderMs;
       }
-      if (watchdogSamples >= 90) {
+      if (watchdogSamples >= 30) {
         const avgMs = watchdogAccumMs / watchdogSamples;
-        if (avgMs > 34 && currentPixelRatio > 1.25) {
-          currentPixelRatio = Math.max(1.25, Number((currentPixelRatio - 0.15).toFixed(2)));
+        if (avgMs > 23.8 && currentPixelRatio > 0.85) {
+          currentPixelRatio = Math.max(0.85, Number((currentPixelRatio - 0.15).toFixed(2)));
           renderer.setPixelRatio(currentPixelRatio);
-          if (currentPixelRatio <= 1.25 && !gpuLowPowerTier) {
+          if (currentPixelRatio <= 1.0 && !gpuLowPowerTier) {
             gpuLowPowerTier = true;
             if (activeWorldMap && activeWorldMap.setDetailLevel) {
               activeWorldMap.setDetailLevel(true);
+            }
+            if (atmosphere && atmosphere.setShadowQuality) {
+              atmosphere.setShadowQuality('low');
             }
           }
         }

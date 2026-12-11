@@ -16,6 +16,158 @@ const sharedLoader = new GLTFLoader();
 sharedLoader.setDRACOLoader(getSharedDracoLoader());
 const propPackCache = new Map();
 
+const ENV_TEX_PROPS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'displacementMap',
+  'lightMap',
+  'specularMap',
+];
+
+function collectPartTextures(partsList, outSet = new Set()) {
+  if (!Array.isArray(partsList)) return outSet;
+  for (let i = 0; i < partsList.length; i++) {
+    const mat = partsList[i]?.material;
+    if (!mat) continue;
+    for (let p = 0; p < ENV_TEX_PROPS.length; p++) {
+      const tex = mat[ENV_TEX_PROPS[p]];
+      if (tex && tex.isTexture) outSet.add(tex);
+    }
+  }
+  return outSet;
+}
+
+function disposeTextureSafe(tex) {
+  if (!tex || !tex.isTexture) return;
+  try {
+    tex.dispose();
+  } catch {
+    // ignore
+  }
+  if (tex.image && typeof tex.image.close === 'function') {
+    try {
+      tex.image.close();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * Traverses a raw GLTFLoader scene and disposes all geometries, materials, and
+ * unreferenced textures immediately after normalized parts have been extracted.
+ */
+function disposeRawGltfScene(gltf, keptPartsArrays = []) {
+  if (!gltf || !gltf.scene) return;
+  const preservedTextures = new Set();
+  for (let i = 0; i < keptPartsArrays.length; i++) {
+    collectPartTextures(keptPartsArrays[i], preservedTextures);
+  }
+  const disposedMats = new Set();
+  const disposedGeos = new Set();
+  const disposedTex = new Set();
+
+  gltf.scene.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+      disposedGeos.add(obj.geometry);
+      obj.geometry.dispose?.();
+    }
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (let i = 0; i < mats.length; i++) {
+      const mat = mats[i];
+      if (!mat || disposedMats.has(mat)) continue;
+      disposedMats.add(mat);
+      for (let p = 0; p < ENV_TEX_PROPS.length; p++) {
+        const tex = mat[ENV_TEX_PROPS[p]];
+        if (tex && tex.isTexture && !preservedTextures.has(tex) && !disposedTex.has(tex)) {
+          disposedTex.add(tex);
+          disposeTextureSafe(tex);
+        }
+      }
+      mat.dispose?.();
+    }
+  });
+}
+
+function disposePackPartsList(partsList) {
+  if (!Array.isArray(partsList)) return;
+  const disposedTex = new Set();
+  for (let i = 0; i < partsList.length; i++) {
+    const part = partsList[i];
+    if (!part) continue;
+    part.geometry?.dispose?.();
+    const mat = part.material;
+    if (mat) {
+      for (let p = 0; p < ENV_TEX_PROPS.length; p++) {
+        const tex = mat[ENV_TEX_PROPS[p]];
+        if (tex && tex.isTexture && !disposedTex.has(tex)) {
+          disposedTex.add(tex);
+          disposeTextureSafe(tex);
+        }
+      }
+      mat.dispose?.();
+    }
+  }
+}
+
+function disposeResolvedPack(pack) {
+  if (!pack) return;
+  if (Array.isArray(pack.parts)) disposePackPartsList(pack.parts);
+  if (Array.isArray(pack.mountainParts)) disposePackPartsList(pack.mountainParts);
+  if (Array.isArray(pack.cliffParts)) disposePackPartsList(pack.cliffParts);
+  if (Array.isArray(pack.gantryParts)) disposePackPartsList(pack.gantryParts);
+  if (Array.isArray(pack.buildingParts)) disposePackPartsList(pack.buildingParts);
+  if (Array.isArray(pack.variants)) {
+    for (let i = 0; i < pack.variants.length; i++) {
+      if (Array.isArray(pack.variants[i]?.parts)) {
+        disposePackPartsList(pack.variants[i].parts);
+      }
+    }
+  }
+  if (Array.isArray(pack.sharedTextures)) {
+    for (let i = 0; i < pack.sharedTextures.length; i++) {
+      disposeTextureSafe(pack.sharedTextures[i]);
+    }
+  }
+}
+
+const BIOME_PACK_KEYS = {
+  'hw-city': ['street_lamp_01', 'city_buildings'],
+  'hw-pine': ['street_lamp_01', 'pine_tree', 'forest_tree_01', 'forest_trees_scene', 'rock_face_10266777_17'],
+  'hw-snow': ['street_lamp_01', 'snow_dusted_pine', 'snow_dusted_forest_tree', 'snowy_mountain_scene', 'rock_face_13293282_18'],
+  'hw-canyon': ['street_lamp_01', 'canyon_cliff_13596751_38', 'rock_face_13796957_20', 'boulder_01_13930860_4', 'bridge_road'],
+  'hw-desert': ['street_lamp_01', 'desert_tree_01', 'canyon_cliff_14066796_34', 'rock_face_13935466_18', 'boulder_01_14200958_3.8'],
+  'hw-coastal': ['street_lamp_01', 'bridge_road', 'rock_face_8161926_22'],
+};
+
+/**
+ * Evicts and disposes all cached GLB packs that do not belong to `activeBiomeId`
+ * (keeping only shared `street_lamp_01` and the target biome's packs) so switching
+ * tracks never leaks or accumulates GPU memory across biomes.
+ */
+export function evictUnusedBiomePacks(activeBiomeId) {
+  const keepSet = new Set(BIOME_PACK_KEYS[activeBiomeId] || ['street_lamp_01']);
+  keepSet.add('street_lamp_01');
+  for (const [key, promise] of Array.from(propPackCache.entries())) {
+    if (keepSet.has(key)) continue;
+    propPackCache.delete(key);
+    Promise.resolve(promise)
+      .then((resolved) => {
+        disposeResolvedPack(resolved);
+      })
+      .catch(() => {
+        // ignore
+      });
+  }
+}
+
 function resolvePublicAssetUrl(relPath) {
   const cleanRel = String(relPath || '').replace(/^\/+/, '');
   const baseRaw =
@@ -236,7 +388,8 @@ function normalizeMultiPartAssembly(parts, options = {}) {
   const combinedBox = new THREE.Box3();
 
   const workingParts = parts.map((p) => {
-    const g = p.geometry.clone();
+    // Take ownership of freshly baked/sliced p.geometry directly (no redundant clone leak)
+    const g = p.geometry;
     if (rotY !== 0) {
       g.applyMatrix4(rotMatrix);
     }
@@ -423,8 +576,249 @@ function upgradeEnvMaterial(srcMat, options = {}) {
 }
 
 // ============================================================================
-// 1. `city_buildings.glb` — Modern Urban Commercial Block
+// 1. `city_buildings.glb` — 4 Compact Individual Skyscraper Variants + Procedural
+//    Architectural Facade & Window-Grid PBR/Emissive Textures
 // ============================================================================
+
+/**
+ * Generates clean box-projected architectural UVs in real-world meters on a normalized
+ * World-Unit geometry so procedural concrete panels & office window grids map crisply
+ * onto all 4 facades and roofs with zero UV stretching.
+ */
+function applyBoxArchitecturalUvs(geo, metersPerTile = 9.0) {
+  const pos = geo.attributes.position;
+  if (!pos) return;
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  const norm = geo.attributes.normal;
+  const invScale = 1.0 / (WORLD_UNITS_PER_METER * metersPerTile);
+  const uvs = new Float32Array(pos.count * 2);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ax = Math.abs(norm.getX(i));
+    const ay = Math.abs(norm.getY(i));
+    const az = Math.abs(norm.getZ(i));
+
+    let u;
+    let v;
+    if (ay >= ax && ay >= az) {
+      u = x * invScale;
+      v = z * invScale;
+    } else if (ax >= az) {
+      u = z * invScale;
+      v = y * invScale;
+    } else {
+      u = x * invScale;
+      v = y * invScale;
+    }
+    uvs[i * 2 + 0] = u;
+    uvs[i * 2 + 1] = v;
+  }
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+}
+
+/**
+ * Lightweight shared 512×512 procedural architectural facade + window-grid texture set
+ * for `city_buildings.glb` (which ships with zero embedded textures).
+ */
+function createCityArchitecturalTextureSet() {
+  const size = 512;
+
+  let seed = 9187;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // --- A. Architectural Precast Concrete & Structural Facade ---
+  const facadeCanvas = document.createElement('canvas');
+  facadeCanvas.width = size;
+  facadeCanvas.height = size;
+  const fCtx = facadeCanvas.getContext('2d');
+
+  const facadeRoughCanvas = document.createElement('canvas');
+  facadeRoughCanvas.width = size;
+  facadeRoughCanvas.height = size;
+  const frCtx = facadeRoughCanvas.getContext('2d');
+
+  fCtx.fillStyle = '#aeb8c6';
+  fCtx.fillRect(0, 0, size, size);
+  frCtx.fillStyle = '#cfcfcf';
+  frCtx.fillRect(0, 0, size, size);
+
+  // Subtle concrete stone aggregate & panel tonal variation
+  for (let row = 0; row < 8; row++) {
+    const y0 = row * 64;
+    for (let col = 0; col < 8; col++) {
+      const x0 = col * 64;
+      const tone = 166 + Math.floor((rand() - 0.5) * 20);
+      fCtx.fillStyle = `rgb(${tone}, ${tone + 4}, ${tone + 10})`;
+      fCtx.fillRect(x0 + 2, y0 + 2, 60, 60);
+      const rTone = 192 + Math.floor((rand() - 0.5) * 26);
+      frCtx.fillStyle = `rgb(${rTone}, ${rTone}, ${rTone})`;
+      frCtx.fillRect(x0 + 2, y0 + 2, 60, 60);
+    }
+    // Horizontal spandrel ledge & shadow band per floor
+    fCtx.fillStyle = 'rgba(30, 41, 59, 0.34)';
+    fCtx.fillRect(0, y0, size, 4);
+    fCtx.fillStyle = 'rgba(241, 245, 249, 0.22)';
+    fCtx.fillRect(0, y0 + 4, size, 3);
+    frCtx.fillStyle = '#808080';
+    frCtx.fillRect(0, y0, size, 6);
+  }
+  // Vertical architectural joints / mullions
+  for (let col = 0; col < 8; col++) {
+    const x0 = col * 64;
+    fCtx.fillStyle = 'rgba(30, 41, 59, 0.28)';
+    fCtx.fillRect(x0, 0, 3, size);
+    frCtx.fillStyle = '#929292';
+    frCtx.fillRect(x0, 0, 3, size);
+  }
+  // Micro concrete grain
+  for (let i = 0; i < 4500; i++) {
+    const x = Math.floor(rand() * size);
+    const y = Math.floor(rand() * size);
+    fCtx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.09)';
+    fCtx.fillRect(x, y, 2, 2);
+  }
+
+  // --- B. Skyscraper Curtain-Wall Window Grid (Albedo + Roughness + Lit Office Emissive) ---
+  const winCanvas = document.createElement('canvas');
+  winCanvas.width = size;
+  winCanvas.height = size;
+  const wCtx = winCanvas.getContext('2d');
+
+  const winRoughCanvas = document.createElement('canvas');
+  winRoughCanvas.width = size;
+  winRoughCanvas.height = size;
+  const wrCtx = winRoughCanvas.getContext('2d');
+
+  const winEmissiveCanvas = document.createElement('canvas');
+  winEmissiveCanvas.width = size;
+  winEmissiveCanvas.height = size;
+  const weCtx = winEmissiveCanvas.getContext('2d');
+
+  // Dark anodized gunmetal mullions
+  wCtx.fillStyle = '#1b2430';
+  wCtx.fillRect(0, 0, size, size);
+  wrCtx.fillStyle = '#a8a8a8';
+  wrCtx.fillRect(0, 0, size, size);
+  weCtx.fillStyle = '#000000';
+  weCtx.fillRect(0, 0, size, size);
+
+  const cols = 8;
+  const rows = 8;
+  const cellW = size / cols;
+  const cellH = size / rows;
+
+  for (let r = 0; r < rows; r++) {
+    // Per-floor occupancy probability so whole office floors look architecturally realistic
+    const floorLitBias = rand() * 0.45;
+    for (let c = 0; c < cols; c++) {
+      const px = c * cellW + 4;
+      const py = r * cellH + 5;
+      const pw = cellW - 8;
+      const ph = cellH - 12;
+
+      // Reflective tinted architectural glass pane for crisp Day readability
+      const gGrad = wCtx.createLinearGradient(px, py, px, py + ph);
+      const tintShift = Math.floor((rand() - 0.5) * 18);
+      gGrad.addColorStop(0.0, `rgb(${32 + tintShift}, ${52 + tintShift}, ${76 + tintShift})`);
+      gGrad.addColorStop(0.55, `rgb(${44 + tintShift}, ${68 + tintShift}, ${96 + tintShift})`);
+      gGrad.addColorStop(1.0, `rgb(${24 + tintShift}, ${38 + tintShift}, ${56 + tintShift})`);
+      wCtx.fillStyle = gGrad;
+      wCtx.fillRect(px, py, pw, ph);
+
+      // Subtle interior blinds band in top third of select panes
+      if (rand() > 0.58) {
+        wCtx.fillStyle = 'rgba(18, 28, 42, 0.35)';
+        wCtx.fillRect(px, py, pw, ph * (0.25 + rand() * 0.25));
+      }
+
+      // Glossy low-roughness glass vs matte mullions
+      const paneRough = 28 + Math.floor(rand() * 22);
+      wrCtx.fillStyle = `rgb(${paneRough}, ${paneRough}, ${paneRough})`;
+      wrCtx.fillRect(px, py, pw, ph);
+
+      // Night/Sunset/Dawn lit office windows: realistic mix of unlit (~48%), warm tungsten (~30%), cool white (~22%)
+      const litRoll = rand();
+      if (litRoll < 0.30 + floorLitBias * 0.52) {
+        const isWarm = rand() < 0.58;
+        const brightness = 0.52 + rand() * 0.48;
+        const emGrad = weCtx.createLinearGradient(px, py, px, py + ph);
+        if (isWarm) {
+          const rC = Math.round(255 * brightness);
+          const gC = Math.round((205 + rand() * 24) * brightness);
+          const bC = Math.round((135 + rand() * 28) * brightness);
+          emGrad.addColorStop(0.0, `rgb(${rC}, ${gC}, ${bC})`);
+          emGrad.addColorStop(1.0, `rgb(${Math.round(rC * 0.58)}, ${Math.round(gC * 0.54)}, ${Math.round(bC * 0.48)})`);
+        } else {
+          const rC = Math.round((196 + rand() * 32) * brightness);
+          const gC = Math.round((224 + rand() * 24) * brightness);
+          const bC = Math.round(255 * brightness);
+          emGrad.addColorStop(0.0, `rgb(${rC}, ${gC}, ${bC})`);
+          emGrad.addColorStop(1.0, `rgb(${Math.round(rC * 0.56)}, ${Math.round(gC * 0.60)}, ${Math.round(bC * 0.66)})`);
+        }
+        weCtx.fillStyle = emGrad;
+        weCtx.fillRect(px + 1, py + 1, pw - 2, ph - 2);
+      }
+    }
+    // Horizontal opaque spandrel beam between floors
+    wCtx.fillStyle = '#253140';
+    wCtx.fillRect(0, (r + 1) * cellH - 6, size, 6);
+  }
+
+  // --- C. Rooftop Weathered Concrete Texture ---
+  const roofCanvas = document.createElement('canvas');
+  roofCanvas.width = 256;
+  roofCanvas.height = 256;
+  const rCtx = roofCanvas.getContext('2d');
+  rCtx.fillStyle = '#5c6674';
+  rCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i++) {
+    rCtx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.14)';
+    rCtx.fillRect(Math.floor(rand() * 256), Math.floor(rand() * 256), 3, 3);
+  }
+
+  const makeTex = (canvas, isColor) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const facadeMap = makeTex(facadeCanvas, true);
+  const facadeRoughMap = makeTex(facadeRoughCanvas, false);
+  const windowMap = makeTex(winCanvas, true);
+  const windowRoughMap = makeTex(winRoughCanvas, false);
+  const windowEmissiveMap = makeTex(winEmissiveCanvas, true);
+  const roofMap = makeTex(roofCanvas, true);
+
+  return {
+    facadeMap,
+    facadeRoughMap,
+    windowMap,
+    windowRoughMap,
+    windowEmissiveMap,
+    roofMap,
+    allTextures: [
+      facadeMap,
+      facadeRoughMap,
+      windowMap,
+      windowRoughMap,
+      windowEmissiveMap,
+      roofMap,
+    ],
+  };
+}
+
 export function loadNormalizedCityBuildingsPack() {
   const key = 'city_buildings';
   if (propPackCache.has(key)) return propPackCache.get(key);
@@ -437,40 +831,164 @@ export function loadNormalizedCityBuildingsPack() {
     const { gltf } = loaded;
     gltf.scene.updateMatrixWorld(true);
 
-    const rawParts = [];
-    gltf.scene.traverse((child) => {
-      if (!child.isMesh || !child.geometry) return;
-      const matName = String(child.material?.name || '').toLowerCase();
-      const nodeName = String(child.name || '').toLowerCase();
+    // `city_buildings.glb` merges 7 distinct buildings along world X ([-26.04..+14.41]).
+    // Split 4 distinct individual skyscraper silhouettes so each has a compact footprint (~14-17m)
+    // instead of a 71m merged slab, eliminating overlapping Z-fighting & cutting tris by ~5x!
+    const TOWER_SLICES = [
+      {
+        name: 'city_tower_highrise',
+        xMin: -20.8,
+        xMax: -15.1,
+        targetWidthM: 14.5,
+        targetHeightM: 38.0,
+        targetLengthM: 15.5,
+        facadeTint: 0xd6dfe8,
+        glassTint: 0xc2d8f0,
+      },
+      {
+        name: 'city_tower_corporate',
+        xMin: -3.0,
+        xMax: 3.0,
+        targetWidthM: 15.5,
+        targetHeightM: 33.0,
+        targetLengthM: 16.5,
+        facadeTint: 0xc2ccd8,
+        glassTint: 0xb4cde6,
+      },
+      {
+        name: 'city_tower_midrise',
+        xMin: -9.1,
+        xMax: -3.1,
+        targetWidthM: 15.0,
+        targetHeightM: 28.0,
+        targetLengthM: 16.0,
+        facadeTint: 0xd8d2c8,
+        glassTint: 0xc4d6e8,
+      },
+      {
+        name: 'city_tower_commercial',
+        xMin: -26.8,
+        xMax: -21.2,
+        targetWidthM: 14.0,
+        targetHeightM: 23.0,
+        targetLengthM: 15.0,
+        facadeTint: 0xb6c1ce,
+        glassTint: 0xb8d0e8,
+      },
+    ];
 
-      if (matName.includes('bottom') || nodeName.includes('bottom')) {
-        return;
+    const texSet = createCityArchitecturalTextureSet();
+    const variants = [];
+    const allKeptPartsArrays = [];
+
+    for (let sIdx = 0; sIdx < TOWER_SLICES.length; sIdx++) {
+      const slice = TOWER_SLICES[sIdx];
+      const cropBox = new THREE.Box3(
+        new THREE.Vector3(slice.xMin, -2.0, -6.0),
+        new THREE.Vector3(slice.xMax, 24.0, 6.0)
+      );
+
+      // Shared upgraded materials per skyscraper variant (only 3 materials per tower!)
+      const facadeMat = new THREE.MeshStandardMaterial({
+        name: `${slice.name}_facade`,
+        color: new THREE.Color(slice.facadeTint),
+        map: texSet.facadeMap,
+        roughnessMap: texSet.facadeRoughMap,
+        roughness: 0.82,
+        metalness: 0.14,
+        envMapIntensity: 0.52,
+        side: THREE.DoubleSide,
+      });
+      const windowMat = new THREE.MeshStandardMaterial({
+        name: `${slice.name}_windows`,
+        color: new THREE.Color(slice.glassTint),
+        map: texSet.windowMap,
+        roughnessMap: texSet.windowRoughMap,
+        roughness: 0.22,
+        metalness: 0.28,
+        envMapIntensity: 1.05,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: texSet.windowEmissiveMap,
+        emissiveIntensity: 0.95,
+        side: THREE.DoubleSide,
+      });
+      const roofMat = new THREE.MeshStandardMaterial({
+        name: `${slice.name}_roof`,
+        color: new THREE.Color(0x6c7786),
+        map: texSet.roofMap,
+        roughness: 0.88,
+        metalness: 0.08,
+        envMapIntensity: 0.30,
+        side: THREE.DoubleSide,
+      });
+
+      const rawParts = [];
+      gltf.scene.traverse((child) => {
+        if (!child.isMesh || !child.geometry) return;
+        const matName = String(child.material?.name || '').toLowerCase();
+        const nodeName = String(child.name || '').toLowerCase();
+
+        if (matName.includes('bottom') || nodeName.includes('bottom')) {
+          return;
+        }
+
+        const slicedGeo = sliceGeometryByWorldBox(child.geometry, child.matrixWorld, cropBox);
+        if (!slicedGeo) return;
+
+        const isWindows = matName.includes('windows') && !matName.includes('frames');
+        const isRoof = matName.includes('roof');
+
+        rawParts.push({
+          geometry: slicedGeo,
+          material: isWindows ? windowMat : isRoof ? roofMat : facadeMat,
+          isEmissive: isWindows,
+          partTag: isWindows ? 'city_windows' : isRoof ? 'city_roof' : 'city_facade',
+        });
+      });
+
+      const normalized = normalizeMultiPartAssembly(rawParts, {
+        packName: `city_buildings.glb#${slice.name}`,
+        rotY: Math.PI * 0.5,
+        targetWidthM: slice.targetWidthM,
+        targetHeightM: slice.targetHeightM,
+        targetLengthM: slice.targetLengthM,
+        postScaleYOffsetM: -0.05,
+      });
+
+      if (normalized.parts.length > 0) {
+        for (let i = 0; i < normalized.parts.length; i++) {
+          const part = normalized.parts[i];
+          const metersPerTile = part.partTag === 'city_windows' ? 10.5 : 8.5;
+          applyBoxArchitecturalUvs(part.geometry, metersPerTile);
+        }
+        variants.push({
+          name: slice.name,
+          parts: normalized.parts,
+          boundsM: normalized.boundsM,
+        });
+        allKeptPartsArrays.push(normalized.parts);
+      } else {
+        facadeMat.dispose();
+        windowMat.dispose();
+        roofMat.dispose();
       }
+    }
 
-      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
-      const isWindows = matName.includes('windows') && !matName.includes('frames');
-      const mat = upgradeEnvMaterial(child.material, {
-        isDoubleSided: true,
-        envMapIntensity: isWindows ? 0.95 : 0.42,
-        emissiveHex: isWindows ? 0xffe4a0 : undefined,
-        emissiveIntensity: isWindows ? 0.72 : 0.0,
-      });
+    disposeRawGltfScene(gltf, allKeptPartsArrays);
 
-      rawParts.push({
-        geometry: g,
-        material: mat,
-        isEmissive: isWindows,
-        partTag: isWindows ? 'windows' : 'structure',
-      });
-    });
+    if (variants.length === 0) {
+      for (let i = 0; i < texSet.allTextures.length; i++) {
+        disposeTextureSafe(texSet.allTextures[i]);
+      }
+      return null;
+    }
 
-    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
-      packName: 'city_buildings.glb',
-      rotY: Math.PI * 0.5,
-      targetHeightM: 26.0,
-    });
-
-    return parts.length > 0 ? { parts, boundsM } : null;
+    return {
+      parts: variants[0].parts,
+      boundsM: variants[0].boundsM,
+      variants,
+      sharedTextures: texSet.allTextures,
+    };
   });
 
   propPackCache.set(key, p);
@@ -511,6 +1029,7 @@ export function loadNormalizedPineTreePack() {
       packName: 'pine_tree.glb',
       targetHeightM: 15.5,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -611,6 +1130,7 @@ export function loadNormalizedSnowDustedPinePack() {
       targetHeightM: 17.5,
       postScaleYOffsetM: -0.35,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -671,6 +1191,7 @@ export function loadNormalizedSnowDustedForestTreePack() {
       targetHeightM: 16.5,
       postScaleYOffsetM: -0.35,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -750,6 +1271,7 @@ export function loadNormalizedRoadTunnelPack() {
       targetLengthM: 48.0,
       postScaleYOffsetM: -0.35,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -828,6 +1350,7 @@ export function loadNormalizedBridgeRoadPack() {
       postScaleYOffsetM: -2.2,
       postScaleXOffsetM: 0.5,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -837,149 +1360,10 @@ export function loadNormalizedBridgeRoadPack() {
 }
 
 // ============================================================================
-// 6. `california_highway.glb` — Highway Gantries/Signage & Roadside Plaza Block
+// 6. `california_highway.glb` — DISABLED (95 textures / ~20MB VRAM spike)
 // ============================================================================
 export function loadNormalizedCaliforniaHighwayPack() {
-  const key = 'california_highway';
-  if (propPackCache.has(key)) return propPackCache.get(key);
-
-  const p = loadRawGltfWithFallback('california_highway.glb', [
-    'models/env/california_highway.glb',
-    'models/env/california_highway_glb.glb.txt',
-    'california_highway_glb.glb.txt',
-  ]).then((loaded) => {
-    if (!loaded || !loaded.gltf?.scene) return null;
-    const { gltf } = loaded;
-    gltf.scene.updateMatrixWorld(true);
-
-    const gantryCropBox = new THREE.Box3(
-      new THREE.Vector3(-60.0, 1.3, 164.0),
-      new THREE.Vector3(-39.0, 12.5, 172.0)
-    );
-
-    const GROUND_MAT_BLACKLIST = new Set([
-      'street',
-      'sidewalk.003',
-      'dirt',
-      'asphalt.007',
-      'grass.003',
-      'grass_02.002',
-      'grassdead.002',
-      'parking_lot.003',
-      'tiles.004',
-      'scattered.002',
-      'cross',
-      'concrt',
-      'material.007',
-      'background_tree_atlas',
-      'tree_branches_01',
-      'tree_branches_01.001',
-      'tree_trunk_01',
-    ]);
-
-    const buildingCropBox = new THREE.Box3(
-      new THREE.Vector3(-89.5, 1.4, 179.0),
-      new THREE.Vector3(-67.0, 8.8, 203.0)
-    );
-
-    const gantryRawParts = [];
-    const buildingRawParts = [];
-
-    gltf.scene.traverse((child) => {
-      if (!child.isMesh || !child.geometry) return;
-      const matName = String(child.material?.name || '').toLowerCase();
-      if (GROUND_MAT_BLACKLIST.has(matName)) return;
-
-      if (
-        matName.includes('galvanized_steel') ||
-        matName.includes('prop_traffic_material') ||
-        matName.includes('props_material_emission') ||
-        matName.includes('iron.001') ||
-        matName.includes('signage.001')
-      ) {
-        const slicedGantry = sliceGeometryByWorldBox(
-          child.geometry,
-          child.matrixWorld,
-          gantryCropBox
-        );
-        if (slicedGantry) {
-          const isEmissive = matName.includes('emission') || matName.includes('signage');
-          gantryRawParts.push({
-            geometry: slicedGantry,
-            material: upgradeEnvMaterial(child.material, {
-              isDoubleSided: true,
-              envMapIntensity: 0.5,
-              emissiveHex: isEmissive ? 0xfef08a : undefined,
-              emissiveIntensity: isEmissive ? 1.05 : 0.0,
-            }),
-            isEmissive,
-            partTag: 'ca_gantry',
-          });
-        }
-      }
-
-      if (
-        matName.includes('bricks') ||
-        matName.includes('concrete') ||
-        matName.includes('metal_02') ||
-        matName.includes('metal_04') ||
-        matName.includes('plaste') ||
-        matName.includes('roof_tiles') ||
-        matName.includes('sign.005') ||
-        matName.includes('7eleven') ||
-        matName.includes('lights.002') ||
-        matName.includes('door')
-      ) {
-        const slicedBldg = sliceGeometryByWorldBox(
-          child.geometry,
-          child.matrixWorld,
-          buildingCropBox
-        );
-        if (slicedBldg) {
-          const isEmissive =
-            matName.includes('sign') ||
-            matName.includes('7eleven') ||
-            matName.includes('lights');
-          buildingRawParts.push({
-            geometry: slicedBldg,
-            material: upgradeEnvMaterial(child.material, {
-              isDoubleSided: true,
-              envMapIntensity: 0.45,
-              emissiveHex: isEmissive ? 0xffedd5 : undefined,
-              emissiveIntensity: isEmissive ? 0.95 : 0.0,
-            }),
-            isEmissive,
-            partTag: 'ca_building',
-          });
-        }
-      }
-    });
-
-    const gantryNorm = normalizeMultiPartAssembly(gantryRawParts, {
-      packName: 'california_highway.glb#gantry',
-      targetWidthM: 15.5,
-      targetHeightM: 8.6,
-    });
-
-    const buildingNorm = normalizeMultiPartAssembly(buildingRawParts, {
-      packName: 'california_highway.glb#building',
-      targetWidthM: 19.0,
-      targetHeightM: 8.2,
-      targetLengthM: 22.0,
-    });
-
-    return {
-      gantryParts: gantryNorm.parts,
-      buildingParts: buildingNorm.parts,
-      boundsM: {
-        gantry: gantryNorm.boundsM,
-        building: buildingNorm.boundsM,
-      },
-    };
-  });
-
-  propPackCache.set(key, p);
-  return p;
+  return Promise.resolve(null);
 }
 
 // ============================================================================
@@ -1026,6 +1410,7 @@ export function loadNormalizedStreetLampPack() {
       packName: 'street_lamp_01.glb',
       targetHeightM: 7.4,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -1070,6 +1455,7 @@ export function loadNormalizedCanyonCliffPack(tintHex = 0xd98a62, targetHeightM 
       targetHeightM,
       postScaleYOffsetM: -1.6,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -1114,6 +1500,7 @@ export function loadNormalizedRockFacePack(tintHex = 0xffffff, targetHeightM = 1
       targetHeightM,
       postScaleYOffsetM: -1.1,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -1156,6 +1543,7 @@ export function loadNormalizedBoulderPack(tintHex = 0xffffff, targetHeightM = 3.
       targetHeightM,
       postScaleYOffsetM: -0.35,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -1202,6 +1590,7 @@ export function loadNormalizedForestTreePack() {
       packName: 'forest_tree_01.glb',
       targetHeightM: 16.0,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -1257,6 +1646,7 @@ export function loadNormalizedForestTreesScenePack() {
       packName: 'forest_trees_scene.glb#variant',
       targetHeightM: 17.5,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -1329,6 +1719,7 @@ export function loadNormalizedSnowyMountainPack() {
       targetHeightM: 17.5,
       postScaleYOffsetM: -1.6,
     });
+    disposeRawGltfScene(gltf, [mountainNorm.parts, cliffNorm.parts]);
 
     return {
       mountainParts: mountainNorm.parts,
@@ -1380,6 +1771,7 @@ export function loadNormalizedDesertTreePack() {
       targetHeightM: 6.2,
       postScaleYOffsetM: -0.18,
     });
+    disposeRawGltfScene(gltf, [parts]);
 
     return parts.length > 0 ? { parts, boundsM } : null;
   });
@@ -1389,13 +1781,12 @@ export function loadNormalizedDesertTreePack() {
 }
 
 /**
- * Eagerly preloads lightweight core GLB packs in the background for instant frame-1 rendering.
+ * Eagerly preloads lightweight core GLB packs for the requested biome only.
  */
 export function preloadHighwayEnvironmentPacks(biomeId = null) {
   loadNormalizedStreetLampPack();
   if (!biomeId || biomeId === 'hw-city') {
     loadNormalizedCityBuildingsPack();
-    loadNormalizedCaliforniaHighwayPack();
   }
   if (!biomeId || biomeId === 'hw-pine') {
     loadNormalizedPineTreePack();

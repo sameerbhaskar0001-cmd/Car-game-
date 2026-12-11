@@ -30,8 +30,8 @@ interface RaceHUDProps {
   onTriggerFinishDemo: () => void;
 }
 
-export const RaceHUD: React.FC<RaceHUDProps> = ({
-  telemetry,
+const RaceHUDInner: React.FC<RaceHUDProps> = ({
+  telemetry: initialTelemetry,
   currentMap,
   raceMode,
   appSettings = DEFAULT_APP_SETTINGS,
@@ -40,6 +40,38 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
   onOpenSettings,
   onTriggerFinishDemo,
 }) => {
+  // Decoupled live telemetry state: subscribes directly to the 3D engine at 15Hz
+  // so root App.tsx never re-renders during active racing.
+  const [telemetry, setLiveTelemetry] = useState<RaceTelemetry>(initialTelemetry);
+
+  useEffect(() => {
+    setLiveTelemetry(initialTelemetry);
+  }, [initialTelemetry]);
+
+  useEffect(() => {
+    let unsub: (() => void) | null = null;
+    const attach = () => {
+      const engine = window.__theRaceEngine;
+      if (!engine || typeof engine.onTelemetry !== 'function') return false;
+      unsub = engine.onTelemetry((data) => {
+        setLiveTelemetry(data);
+      });
+      return true;
+    };
+    if (!attach()) {
+      const id = window.setInterval(() => {
+        if (attach()) window.clearInterval(id);
+      }, 80);
+      return () => {
+        window.clearInterval(id);
+        if (unsub) unsub();
+      };
+    }
+    return () => {
+      if (unsub) unsub();
+    };
+  }, []);
+
   const activeModeId: RaceModeId = telemetry.modeId || raceMode || 'circuit';
   const hasRivals: boolean = telemetry.modeConfig
     ? Boolean(telemetry.modeConfig.hasRivals)
@@ -1314,3 +1346,5 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
     </div>
   );
 };
+
+export const RaceHUD = React.memo(RaceHUDInner);
