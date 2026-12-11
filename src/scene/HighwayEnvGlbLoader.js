@@ -139,7 +139,7 @@ function disposeResolvedPack(pack) {
 }
 
 const BIOME_PACK_KEYS = {
-  'hw-city': ['street_lamp_01', 'city_buildings'],
+  'hw-city': [],
   'hw-pine': ['street_lamp_01', 'pine_tree', 'forest_tree_01', 'forest_trees_scene', 'rock_face_10266777_17'],
   'hw-snow': ['street_lamp_01', 'snow_dusted_pine', 'snow_dusted_forest_tree', 'snowy_mountain_scene', 'rock_face_13293282_18'],
   'hw-canyon': ['street_lamp_01', 'canyon_cliff_13596751_38', 'rock_face_13796957_20', 'boulder_01_13930860_4', 'bridge_road'],

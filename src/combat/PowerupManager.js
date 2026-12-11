@@ -698,6 +698,7 @@ export function createPowerupManager(initialSplineData, scene) {
   ];
 
   let jumpRamps = [];
+  let rampsEnabled = true;
   let splitGapConfig = initialSplineData.splitGapConfig || null;
   let splitGapLaunchCooldown = 0.0;
 
@@ -954,6 +955,13 @@ export function createPowerupManager(initialSplineData, scene) {
     splitGapLaunchCooldown = 0.0;
     const isDriftGlbArena = Boolean(samples[0] && samples[0].is_drift_glb);
 
+    if (!rampsEnabled) {
+      jumpRamps = [];
+      rootGroup.visible = false;
+      return;
+    }
+    rootGroup.visible = true;
+
     // Enforce max 2 stunt ramps per track (1 Flat Spin + 1 Compact Half-Cut Barrel-Roll)
     const rawRampConfigs = (
       Array.isArray(splineData.jumpRampConfigs)
@@ -1076,6 +1084,9 @@ export function createPowerupManager(initialSplineData, scene) {
     }
 
     // Step 2A cut-road split jump ramps are completely removed for continuous 22.0m asphalt roads.
+    if (!rampsEnabled || jumpRamps.length === 0) {
+      return;
+    }
 
     for (let jIdx = 0; jIdx < jumpRamps.length; jIdx++) {
       const ramp = jumpRamps[jIdx];
@@ -1215,9 +1226,26 @@ export function createPowerupManager(initialSplineData, scene) {
     }
   }
 
+  let lastSplineData = initialSplineData;
+
   function rebuildForSpline(newSplineData) {
     if (!newSplineData || !Array.isArray(newSplineData.samples)) return;
+    lastSplineData = newSplineData;
     buildTrackFeatures(newSplineData);
+  }
+
+  function setRampsEnabled(enabled) {
+    const nextEnabled = Boolean(enabled);
+    const changed = nextEnabled !== rampsEnabled;
+    rampsEnabled = nextEnabled;
+    if (!rampsEnabled) {
+      clearMountedInstances();
+      rootGroup.visible = false;
+    } else if (changed && lastSplineData) {
+      buildTrackFeatures(lastSplineData);
+    } else {
+      rootGroup.visible = true;
+    }
   }
 
   function reset() {
@@ -1263,7 +1291,8 @@ export function createPowerupManager(initialSplineData, scene) {
   return {
     rootGroup,
     getNitroPickupNodes: () => [],
-    getJumpRamps: () => jumpRamps,
+    getJumpRamps: () => (rampsEnabled ? jumpRamps : []),
+    setRampsEnabled,
     update,
     rebuildForSpline,
     reset,

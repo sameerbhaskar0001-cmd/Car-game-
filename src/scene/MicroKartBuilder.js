@@ -1577,9 +1577,46 @@ export function buildMicroKart() {
     return loadPromise;
   }
 
+  const carLoadStateListeners = new Set();
+  let currentLoadingCarId = null;
+
+  function emitCarLoadState(loading, carId) {
+    currentLoadingCarId = loading ? carId : null;
+    for (const cb of carLoadStateListeners) {
+      try {
+        cb({ loading: Boolean(loading), carId: carId || null });
+      } catch (_err) {
+        // ignore listener errors
+      }
+    }
+  }
+
+  function onCarLoadStateChange(cb) {
+    if (typeof cb !== 'function') return () => {};
+    carLoadStateListeners.add(cb);
+    try {
+      cb({ loading: Boolean(currentLoadingCarId), carId: currentLoadingCarId });
+    } catch (_err) {
+      // ignore
+    }
+    return () => {
+      carLoadStateListeners.delete(cb);
+    };
+  }
+
+  function prefetchGarageCar(carId) {
+    const normId = normalizeCarId(carId);
+    if (!normId || normId === 's64') return Promise.resolve(null);
+    if (cachedCosmoCars.has(normId) || inflightCosmoLoads.has(normId)) {
+      return Promise.resolve(cachedCosmoCars.get(normId) || null);
+    }
+    // Warm strictly 1 adjacent neighbor while respecting the 3-car LRU VRAM cap
+    return getOrCreateCachedCosmoCar(normId, null).catch(() => null);
+  }
+
   async function prewarmAllGarageCars() {
     // Intentionally disabled: eager prewarming of all 14 vehicles caused >1.15GB VRAM OOM crashes on mobile.
-    // Vehicles now load lazily on-demand with a 3-car LRU cache.
+    // Vehicles now load lazily on-demand with a 3-car LRU cache + single-neighbor Garage prefetch.
     return [];
   }
 
@@ -1660,9 +1697,11 @@ export function buildMicroKart() {
         currentUpgradeLevels
       );
       syncActiveCarVisibility();
+      emitCarLoadState(false, targetCarId);
       return cached;
     }
 
+    emitCarLoadState(true, targetCarId);
     try {
       const cosmoInstance = await getOrCreateCachedCosmoCar(targetCarId, resolvedPaint);
       if (reqId !== cosmoLoadReqId) {
@@ -1683,8 +1722,12 @@ export function buildMicroKart() {
         currentUpgradeLevels
       );
       syncActiveCarVisibility();
+      emitCarLoadState(false, targetCarId);
       return cosmoInstance;
     } catch (err) {
+      if (reqId === cosmoLoadReqId) {
+        emitCarLoadState(false, targetCarId);
+      }
       console.warn('attachCosmoCar error:', err);
     }
   }
@@ -2046,6 +2089,8 @@ export function buildMicroKart() {
     attachGlbKart,
     attachS64ModularCar,
     attachCosmoCar,
+    prefetchGarageCar,
+    onCarLoadStateChange,
     prewarmAllGarageCars,
     setAllCachedCarsVisibleForCompile,
     getActiveCarBounds,

@@ -1348,6 +1348,13 @@ async function initApp() {
   if (microKart.setBodyKit) {
     microKart.setBodyKit(initialSavedKitId, { paintHex: initialSavedPaintHex });
   }
+  if (microKart.onCarLoadStateChange) {
+    microKart.onCarLoadStateChange(({ loading }) => {
+      if (!loading) {
+        syncKartScaleForCamera(activeCameraMode);
+      }
+    });
+  }
   if (ghostManager && ghostManager.setCarId) {
     ghostManager.setCarId(initialSavedKitId);
   }
@@ -3127,6 +3134,10 @@ async function initApp() {
           .catch((err) => console.warn('[Rivals] Lazy model attach warning:', err));
       }
     }
+    if (powerupManager && powerupManager.setRampsEnabled) {
+      const allowStuntRamps = currentRaceMode !== 'highway_rush';
+      powerupManager.setRampsEnabled(allowStuntRamps);
+    }
     if (civilianTrafficManager && civilianTrafficManager.configureMode) {
       civilianTrafficManager.configureMode(currentModeConfig);
     }
@@ -4272,6 +4283,9 @@ async function initApp() {
     if (rivalsController && rivalsController.setSplineData) {
       rivalsController.setSplineData(splineData);
     }
+    if (powerupManager && powerupManager.setRampsEnabled) {
+      powerupManager.setRampsEnabled(currentRaceMode !== 'highway_rush');
+    }
     if (powerupManager && powerupManager.rebuildForSpline) {
       powerupManager.rebuildForSpline(splineData);
     }
@@ -4668,6 +4682,9 @@ async function initApp() {
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = true;
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(false);
+      if (microKart.attachCosmoCar && currentPlayerCarId) {
+        microKart.attachCosmoCar(currentPlayerCarId, currentPlayerPaintHex);
+      }
       const raceCam =
         activeCameraMode === 2 || activeCameraMode === 4 ? activeCameraMode : 1;
       setCameraMode(raceCam);
@@ -4701,6 +4718,17 @@ async function initApp() {
         physics.setVehicleStats(stats);
       }
       showroomPreviewBounce = 1.0;
+    },
+    prefetchCar(kitId) {
+      if (kitId && microKart.prefetchGarageCar) {
+        microKart.prefetchGarageCar(kitId);
+      }
+    },
+    onCarLoadStateChange(cb) {
+      if (microKart.onCarLoadStateChange) {
+        return microKart.onCarLoadStateChange(cb);
+      }
+      return () => {};
     },
     setCustomParts(parts) {
       if (parts && parts.bodyId) {

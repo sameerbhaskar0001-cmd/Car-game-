@@ -23,6 +23,7 @@ import {
   Mail,
   Trophy,
   Shuffle,
+  Check,
 } from 'lucide-react';
 
 export interface SlowRoadsTrackVariant {
@@ -506,133 +507,169 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SCREEN 2: 4 PHOTOREALISTIC SKY CIRCLES + ENDLESS/TIME + ROAD SIGNS   */}
+      {/* SCREEN 2: CLEAN, SPACIOUS HIGHWAY MATCH SETUP (Zero Crowding!)        */}
       {/* ===================================================================== */}
       {screenStep === 'highway_setup' && (
-        <div className="flex-1 flex flex-col items-center justify-center gap-4 sm:gap-6 px-10 py-3 overflow-y-auto">
-          {/* Top Row: 4 Photorealistic Circular Highway Previews (Bright Sky, Sunset, Night, Fog) */}
-          <div className="flex items-center justify-center gap-5 sm:gap-10 flex-wrap">
-            {SKY_CIRCLES.map((sky) => {
-              const isSelected = selectedSkyTod === sky.tod;
-              return (
-                <button
-                  key={sky.tod}
-                  type="button"
-                  onClick={() => setSelectedSkyTod(sky.tod)}
-                  className="group flex flex-col items-center focus:outline-none cursor-pointer"
-                >
-                  <div
-                    className={`w-24 h-24 sm:w-32 sm:h-32 rounded-full overflow-hidden transition-all duration-150 bg-slate-900 ${
-                      isSelected
-                        ? 'border-[3.5px] border-[#22c55e] shadow-[0_0_24px_rgba(34,197,94,0.8)] scale-105'
-                        : 'border-2 border-white/80 group-hover:border-white shadow-[0_10px_25px_rgba(0,0,0,0.75)] opacity-90 group-hover:opacity-100'
+        <div className="flex-1 flex flex-col items-center justify-center px-12 sm:px-14 py-2 overflow-y-auto">
+          <div className="w-full max-w-3xl flex flex-col items-center gap-3 sm:gap-4">
+            {/* Compact Header + Single-Row Highway Biome Strip */}
+            <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-['Orbitron'] font-black text-xs sm:text-sm tracking-[0.12em] uppercase text-[#F5B800]">
+                  {activeCardId === 'chaos_gauntlet' ? 'CHAOS GAUNTLET' : 'HIGHWAY RUSH'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-center sm:justify-end gap-1 flex-wrap">
+                {HIGHWAY_ENV_PILLS.map((env) => {
+                  const active = highwayEnvSelection === env.id;
+                  return (
+                    <button
+                      key={env.id}
+                      type="button"
+                      onClick={() => setHighwayEnvSelection(env.id)}
+                      className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md border font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider uppercase transition cursor-pointer ${
+                        active
+                          ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
+                          : 'bg-slate-900/75 border-white/15 text-slate-300 hover:border-white/45 hover:text-white'
+                      }`}
+                    >
+                      {env.id === 'random' && <Shuffle size={10} />}
+                      <span>{env.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Weather / Time-of-Day Selector: 4 Circular Previews with Bold Moving Green Active Ring */}
+            <div className="flex items-center justify-center gap-4 sm:gap-8 flex-wrap py-1">
+              {SKY_CIRCLES.map((sky) => {
+                const isSelected = selectedSkyTod === sky.tod;
+                return (
+                  <button
+                    key={sky.tod}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedSkyTod(sky.tod)}
+                    className="group flex flex-col items-center focus:outline-none cursor-pointer"
+                  >
+                    {/* Non-clipped outer emerald ring wrapper so active green highlight moves unmistakably */}
+                    <div
+                      className={`relative rounded-full p-[3px] transition-all duration-150 ${
+                        isSelected
+                          ? 'bg-[#22c55e] ring-[3px] ring-[#4ade80] ring-offset-2 ring-offset-slate-950 shadow-[0_0_24px_rgba(34,197,94,0.9)] scale-[1.06]'
+                          : 'bg-white/40 ring-1 ring-white/30 group-hover:bg-white/75 opacity-80 group-hover:opacity-100'
+                      }`}
+                    >
+                      <div className="w-[70px] h-[70px] sm:w-[92px] sm:h-[92px] rounded-full overflow-hidden bg-slate-900">
+                        <img
+                          src={sky.imageUrl}
+                          alt={sky.label}
+                          className="w-full h-full object-cover object-center"
+                          draggable={false}
+                        />
+                      </div>
+                      {isSelected && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#22c55e] border-2 border-slate-950 text-slate-950 flex items-center justify-center shadow-md"
+                        >
+                          <Check size={12} strokeWidth={3.2} />
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`mt-1.5 text-[11px] sm:text-xs font-semibold tracking-wide transition-colors ${
+                        isSelected ? 'text-[#4ade80]' : 'text-slate-300 group-hover:text-white'
+                      }`}
+                    >
+                      {sky.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Bottom Action Bar: Run Format Toggle + ONE WAY / TWO WAY Launch Road Signs */}
+            <div className="w-full flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-10 pt-2 border-t border-white/10">
+              {/* Segmented Run Format Capsule */}
+              <div className="flex flex-col items-center gap-1.5">
+                <span className="text-[9px] font-['Orbitron'] font-bold tracking-[0.16em] text-slate-400 uppercase">
+                  RUN FORMAT
+                </span>
+                <div className="flex items-center p-1 rounded-xl bg-slate-950/85 border border-white/15 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRunFormat('endless')}
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border font-['Orbitron'] font-bold text-[11px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
+                      runFormat === 'endless'
+                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_12px_rgba(34,197,94,0.45)]'
+                        : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                     }`}
                   >
-                    <img
-                      src={sky.imageUrl}
-                      alt={sky.label}
-                      className="w-full h-full object-cover object-center"
-                      draggable={false}
+                    <InfinityIcon
+                      size={14}
+                      className={runFormat === 'endless' ? 'text-[#4ade80]' : 'text-slate-400'}
                     />
-                  </div>
-                  <span
-                    className={`mt-2 text-xs sm:text-base font-medium tracking-wide transition-colors ${
-                      isSelected ? 'text-white font-semibold' : 'text-slate-300 group-hover:text-white'
+                    <span>ENDLESS</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setRunFormat('time_attack')}
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border font-['Orbitron'] font-bold text-[11px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
+                      runFormat === 'time_attack'
+                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_12px_rgba(34,197,94,0.45)]'
+                        : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                     }`}
                   >
-                    {sky.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <Clock
+                      size={13}
+                      className={runFormat === 'time_attack' ? 'text-[#4ade80]' : 'text-slate-400'}
+                    />
+                    <span>TIME</span>
+                  </button>
+                </div>
+              </div>
 
-          {/* Middle Row 1: Compact Straight 4-Lane Highway Selector (RANDOM default + 6 Biomes) */}
-          <div className="flex items-center justify-center gap-1.5 sm:gap-2 flex-wrap">
-            {HIGHWAY_ENV_PILLS.map((env) => {
-              const active = highwayEnvSelection === env.id;
-              return (
+              {/* Authentic ONE WAY & TWO WAY Road Sign Launchers */}
+              <div className="flex items-center justify-center gap-5 sm:gap-7">
+                {/* ONE WAY Road Sign */}
                 <button
-                  key={env.id}
                   type="button"
-                  onClick={() => setHighwayEnvSelection(env.id)}
-                  className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-md border font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
-                    active
-                      ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.55)]'
-                      : 'bg-slate-900/80 border-white/20 text-slate-300 hover:border-white/50 hover:text-white'
-                  }`}
+                  onClick={() => handleLaunchFromRoadSign('one_way')}
+                  className="group relative w-[84px] sm:w-[96px] h-[100px] sm:h-[114px] rounded-lg bg-[#1d6fa5] p-1 border-2 border-white shadow-[0_10px_24px_rgba(0,0,0,0.7)] hover:scale-105 hover:border-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
                 >
-                  {env.id === 'random' && <Shuffle size={11} />}
-                  <span>{env.label}</span>
+                  <div className="w-full h-full rounded bg-white flex flex-col items-center justify-between py-1.5 px-1">
+                    <svg viewBox="0 0 40 60" className="w-7 h-11 sm:w-8 sm:h-12">
+                      <polygon points="20,4 34,24 25,24 25,56 15,56 15,24 6,24" fill="#1d6fa5" />
+                    </svg>
+                    <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-tight text-[#1d6fa5] uppercase leading-none">
+                      ONE WAY
+                    </span>
+                  </div>
                 </button>
-              );
-            })}
-          </div>
 
-          {/* Middle Row 2: Strictly ENDLESS and TIME only */}
-          <div className="flex items-center justify-center gap-3 sm:gap-4">
-            <button
-              type="button"
-              onClick={() => setRunFormat('endless')}
-              className={`flex items-center gap-2 px-5 py-2 rounded-lg border-2 font-['Orbitron'] font-bold text-xs sm:text-sm tracking-wider uppercase transition cursor-pointer ${
-                runFormat === 'endless'
-                  ? 'bg-emerald-950/85 border-[#22c55e] text-white shadow-[0_0_16px_rgba(34,197,94,0.55)]'
-                  : 'bg-slate-900/75 border-white/25 text-slate-300 hover:border-white/50'
-              }`}
-            >
-              <InfinityIcon size={16} className={runFormat === 'endless' ? 'text-[#22c55e]' : 'text-slate-400'} />
-              <span>ENDLESS</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setRunFormat('time_attack')}
-              className={`flex items-center gap-2 px-5 py-2 rounded-lg border-2 font-['Orbitron'] font-bold text-xs sm:text-sm tracking-wider uppercase transition cursor-pointer ${
-                runFormat === 'time_attack'
-                  ? 'bg-emerald-950/85 border-[#22c55e] text-white shadow-[0_0_16px_rgba(34,197,94,0.55)]'
-                  : 'bg-slate-900/75 border-white/25 text-slate-300 hover:border-white/50'
-              }`}
-            >
-              <Clock size={15} className={runFormat === 'time_attack' ? 'text-[#22c55e]' : 'text-slate-400'} />
-              <span>TIME</span>
-            </button>
-          </div>
-
-          {/* Bottom Row: Authentic ONE WAY & TWO WAY Road Signs */}
-          <div className="flex items-center justify-center gap-8 sm:gap-14">
-            {/* ONE WAY Road Sign */}
-            <button
-              type="button"
-              onClick={() => handleLaunchFromRoadSign('one_way')}
-              className="group relative w-24 sm:w-28 h-32 sm:h-36 rounded-lg bg-[#1d6fa5] p-1.5 border-2 border-white shadow-[0_12px_28px_rgba(0,0,0,0.75)] hover:scale-105 hover:border-[#22c55e] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
-            >
-              <div className="w-full h-full rounded bg-white flex flex-col items-center justify-between py-2 px-1">
-                <svg viewBox="0 0 40 60" className="w-9 h-14 sm:w-10 sm:h-16">
-                  <polygon points="20,4 34,24 25,24 25,56 15,56 15,24 6,24" fill="#1d6fa5" />
-                </svg>
-                <span className="font-['Orbitron'] font-black text-[11px] sm:text-xs tracking-tight text-[#1d6fa5] uppercase leading-none">
-                  ONE WAY
-                </span>
+                {/* TWO WAY Road Sign */}
+                <button
+                  type="button"
+                  onClick={() => handleLaunchFromRoadSign('two_way')}
+                  className="group relative w-[84px] sm:w-[96px] h-[100px] sm:h-[114px] rounded-lg bg-white p-1 border-2 border-slate-900 ring-2 ring-white shadow-[0_10px_24px_rgba(0,0,0,0.7)] hover:scale-105 hover:ring-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
+                >
+                  <div className="w-full h-full rounded border border-slate-900 flex flex-col items-center justify-between py-1.5 px-1">
+                    <svg viewBox="0 0 60 60" className="w-10 h-11 sm:w-11 sm:h-12">
+                      <polygon points="16,5 26,21 20,21 20,55 12,55 12,21 6,21" fill="#0f172a" />
+                      <line x1="30" y1="6" x2="30" y2="54" stroke="#0f172a" strokeWidth="2.2" strokeDasharray="5 4" />
+                      <polygon points="44,55 34,39 40,39 40,5 48,5 48,39 54,39" fill="#0f172a" />
+                    </svg>
+                    <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-tight text-slate-950 uppercase leading-none">
+                      TWO WAY
+                    </span>
+                  </div>
+                </button>
               </div>
-            </button>
-
-            {/* TWO WAY Road Sign */}
-            <button
-              type="button"
-              onClick={() => handleLaunchFromRoadSign('two_way')}
-              className="group relative w-24 sm:w-28 h-32 sm:h-36 rounded-lg bg-white p-1.5 border-2 border-slate-900 ring-2 ring-white shadow-[0_12px_28px_rgba(0,0,0,0.75)] hover:scale-105 hover:ring-[#22c55e] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
-            >
-              <div className="w-full h-full rounded border border-slate-900 flex flex-col items-center justify-between py-2 px-1">
-                <svg viewBox="0 0 60 60" className="w-12 h-14 sm:w-14 sm:h-16">
-                  <polygon points="16,5 26,21 20,21 20,55 12,55 12,21 6,21" fill="#0f172a" />
-                  <line x1="30" y1="6" x2="30" y2="54" stroke="#0f172a" strokeWidth="2.2" strokeDasharray="5 4" />
-                  <polygon points="44,55 34,39 40,39 40,5 48,5 48,39 54,39" fill="#0f172a" />
-                </svg>
-                <span className="font-['Orbitron'] font-black text-[11px] sm:text-xs tracking-tight text-slate-950 uppercase leading-none">
-                  TWO WAY
-                </span>
-              </div>
-            </button>
+            </div>
           </div>
         </div>
       )}

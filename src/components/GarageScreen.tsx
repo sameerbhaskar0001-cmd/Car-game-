@@ -154,6 +154,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     viaCareerLevel?: boolean;
     id: number;
   } | null>(null);
+  const [isCarModelLoading, setIsCarModelLoading] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const unlockBannerTimerRef = useRef<number | null>(null);
 
@@ -255,6 +256,28 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   useEffect(() => {
     onPreviewKit(activeKit, previewRimId, previewSpoilerId, previewPaintHex, previewPaintId);
   }, []);
+
+  // Subscribe to 3D car GLB load state so Garage shows instant visual feedback for cold car loads
+  useEffect(() => {
+    const unsub = window.__theRaceEngine?.onCarLoadStateChange?.((st) => {
+      setIsCarModelLoading(Boolean(st?.loading));
+    });
+    return () => {
+      unsub?.();
+    };
+  }, []);
+
+  // Prefetch the immediate next car (+1) after 140ms so tapping '>' switches instantaneously
+  // while strictly staying inside MicroKartBuilder's 3-car LRU VRAM cap!
+  useEffect(() => {
+    const nextIdx = (currentIndex + 1) % BODY_KITS.length;
+    const nextKit = BODY_KITS[nextIdx];
+    if (!nextKit || nextKit.id === activeKit.id) return;
+    const timer = window.setTimeout(() => {
+      window.__theRaceEngine?.prefetchCar?.(nextKit.id);
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [currentIndex, activeKit.id]);
 
   const showToast = (text: string, tone: 'error' | 'success' = 'error') => {
     setToastMsg({ text, tone });
@@ -613,6 +636,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         paddingRight: 'max(14px, env(safe-area-inset-right))',
       }}
     >
+      {/* Subtle Non-Intrusive Car Model Loading Indicator (auto-hides immediately once ready) */}
+      {isCarModelLoading && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/85 border border-sky-400/40 shadow-lg backdrop-blur-sm">
+          <span className="w-2.5 h-2.5 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+          <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.14em] uppercase text-sky-200">
+            Loading Vehicle...
+          </span>
+        </div>
+      )}
+
       {/* 1. MINIMAL FLOATING TOP BAR: <- Lobby (Left) | Class + Car Name + PR/MAX (Center) | Coin Counter (Right) */}
       <header className="pointer-events-none flex items-center justify-between gap-1.5 sm:gap-2 w-full shrink-0">
         <button

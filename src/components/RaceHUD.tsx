@@ -538,13 +538,13 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           )}
         </div>
 
-        {/* TOP-CENTER: SLIM LINEAR GREEN RACE PROGRESS BAR + CHECKERED FLAG & EVENT MODE WIDGET */}
-        <div className="flex flex-col items-center justify-center gap-0.5 min-w-0 -mt-1">
+        {/* TOP-CENTER: SLIM LINEAR GREEN RACE PROGRESS BAR (Anchored cleanly at top-1.5 to clear overhead highway signboards) */}
+        <div className="fixed top-1.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center justify-center gap-0.5 min-w-0">
           {/* Reference-Style Top-Center Linear Green Race Progress Bar with Checkered Flag Icon */}
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-950/75 border border-white/15 shadow-md backdrop-blur-sm">
-            <div className="relative w-20 sm:w-36 h-1.5 rounded-full bg-slate-800/95 border border-white/15 overflow-hidden">
+          <div className="flex items-center gap-1.5 px-2 py-[2px] rounded-full bg-slate-950/75 border border-white/15 shadow-md backdrop-blur-sm">
+            <div className="relative w-20 sm:w-32 h-1 rounded-full bg-slate-800/95 border border-white/15 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-lime-400 to-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.85)] transition-all duration-100"
+                className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-lime-400 to-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.85)] transition-all duration-100"
                 style={{
                   width: `${Math.min(100, Math.max(3, Math.round((telemetry.raceProgress ?? ((telemetry.lapCount - 1) / (telemetry.totalLaps || 3))) * 100)))}%`,
                 }}
@@ -553,7 +553,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             {/* Checkered Finish Flag Icon */}
             <svg
               viewBox="0 0 20 20"
-              className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+              className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
               aria-label="Finish Line"
             >
               <path

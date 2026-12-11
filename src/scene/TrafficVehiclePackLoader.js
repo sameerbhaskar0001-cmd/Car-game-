@@ -163,10 +163,10 @@ export const TRAFFIC_PAINT_PALETTE = [
 ];
 
 export const TRUCK_PAINT_PALETTE = [
-  { hex: '#ffffff', metalness: 0.28, roughness: 0.24 }, // Factory Fleet White
-  { hex: '#e2e8f0', metalness: 0.36, roughness: 0.24 }, // Commercial Silver
-  { hex: '#dbeafe', metalness: 0.32, roughness: 0.24 }, // Cargo Ice
-  { hex: '#fef9c3', metalness: 0.28, roughness: 0.26 }, // Express Cream
+  { hex: '#c4ccd6', metalness: 0.16, roughness: 0.48 }, // Commercial Fleet Off-White
+  { hex: '#adb8c6', metalness: 0.22, roughness: 0.44 }, // Brushed Aluminum Silver
+  { hex: '#a5b8cc', metalness: 0.18, roughness: 0.46 }, // Cargo Slate Blue
+  { hex: '#ccc4ae', metalness: 0.15, roughness: 0.50 }, // Express Warm Putty
 ];
 
 let passengerPackPromise = null;
@@ -420,28 +420,40 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
   if (role === 'body') {
     const isMatte = paintSpec?.finish === 'matte';
     const hasCustomHex = Boolean(paintHex && paintHex !== '#ffffff');
+    const resolvedColorHex = hasCustomHex
+      ? paintHex
+      : isBoxTruck
+        ? '#c8d0da'
+        : '#ffffff';
+    const baseEnvInt = isMatte
+      ? 0.48
+      : isBoxTruck
+        ? 0.44
+        : 1.28;
     // Keep baked texture map by default so grilles, bumper trim & door seams remain razor-sharp!
     const mat = new THREE.MeshPhysicalMaterial({
       name: `${mName}_polished`,
-      color: new THREE.Color(hasCustomHex ? paintHex : '#ffffff'),
+      color: new THREE.Color(resolvedColorHex),
       map: origMap,
       roughnessMap: origRoughMap,
       metalnessMap: origMetalMap,
       normalMap: origNormal,
       metalness: isMatte
         ? (paintSpec?.metalness ?? 0.25)
-        : (paintSpec?.metalness ?? (isBoxTruck ? 0.34 : 0.48)),
+        : (paintSpec?.metalness ?? (isBoxTruck ? 0.16 : 0.46)),
       roughness: isMatte
         ? (paintSpec?.roughness ?? 0.65)
-        : (paintSpec?.roughness ?? (isBoxTruck ? 0.24 : 0.18)),
-      clearcoat: isMatte ? 0.0 : 1.0,
-      clearcoatRoughness: isMatte ? 0.0 : (paintSpec?.clearcoatRoughness ?? 0.06),
-      reflectivity: 0.96,
-      envMapIntensity: isMatte ? 0.48 : (isBoxTruck ? 1.18 : 1.42),
+        : (paintSpec?.roughness ?? (isBoxTruck ? 0.48 : 0.20)),
+      clearcoat: isMatte ? 0.0 : (isBoxTruck ? 0.26 : 0.96),
+      clearcoatRoughness: isMatte ? 0.0 : (isBoxTruck ? 0.34 : (paintSpec?.clearcoatRoughness ?? 0.07)),
+      reflectivity: isBoxTruck ? 0.45 : 0.94,
+      envMapIntensity: baseEnvInt,
       side,
     });
     mat.userData.origMap = origMap;
     mat.userData.isBoxTruck = isBoxTruck;
+    mat.userData.baseColor = mat.color.clone();
+    mat.userData.baseEnvMapIntensity = baseEnvInt;
     return mat;
   }
 
@@ -1019,6 +1031,25 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
     }
   }
 
+  function applyNightShadingToBody(mat, nf) {
+    const baseCol = mat.userData?.baseColor;
+    const baseEnv =
+      typeof mat.userData?.baseEnvMapIntensity === 'number'
+        ? mat.userData.baseEnvMapIntensity
+        : isBoxTruck
+          ? 0.44
+          : 1.28;
+    const targetNightEnv = isBoxTruck ? 0.14 : 0.36;
+    mat.envMapIntensity = THREE.MathUtils.lerp(baseEnv, targetNightEnv, nf);
+    if (baseCol) {
+      // Attenuate bright white commercial cargo walls at Night so they shade naturally under streetlights
+      const nightAlbedoScale = isBoxTruck
+        ? THREE.MathUtils.lerp(1.0, 0.66, nf)
+        : THREE.MathUtils.lerp(1.0, 0.84, nf);
+      mat.color.copy(baseCol).multiplyScalar(nightAlbedoScale);
+    }
+  }
+
   function setPaint(hex, finishSpec = null) {
     const hasCustom = Boolean(hex && hex !== '#ffffff');
     const isMatte = finishSpec?.finish === 'matte';
@@ -1026,22 +1057,33 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
       const m = bodyMaterials[i];
       // Always preserve baked body texture (grilles, bumpers, panel lines) while tinting cleanly
       m.map = m.userData?.origMap || null;
-      m.color.set(hasCustom ? hex : '#ffffff');
+      const baseHex = hasCustom ? hex : (isBoxTruck ? '#c8d0da' : '#ffffff');
+      m.color.set(baseHex);
+      m.userData.baseColor = m.color.clone();
       if (finishSpec && typeof finishSpec === 'object') {
-        m.clearcoat = isMatte ? 0.0 : 1.0;
-        m.clearcoatRoughness = isMatte ? 0.0 : Math.min(0.08, finishSpec.clearcoatRoughness ?? 0.06);
-        m.roughness = isMatte ? (finishSpec.roughness ?? 0.64) : Math.min(0.22, finishSpec.roughness ?? 0.17);
-        m.metalness = isMatte ? (finishSpec.metalness ?? 0.25) : Math.max(0.42, finishSpec.metalness ?? 0.56);
+        m.clearcoat = isMatte ? 0.0 : (isBoxTruck ? 0.28 : 0.96);
+        m.clearcoatRoughness = isMatte ? 0.0 : (isBoxTruck ? 0.34 : Math.min(0.08, finishSpec.clearcoatRoughness ?? 0.06));
+        m.roughness = isMatte
+          ? (finishSpec.roughness ?? 0.64)
+          : isBoxTruck
+            ? Math.max(0.42, finishSpec.roughness ?? 0.48)
+            : Math.min(0.24, finishSpec.roughness ?? 0.18);
+        m.metalness = isMatte
+          ? (finishSpec.metalness ?? 0.25)
+          : isBoxTruck
+            ? Math.min(0.24, finishSpec.metalness ?? 0.16)
+            : Math.max(0.42, finishSpec.metalness ?? 0.56);
         m.iridescence = finishSpec.iridescence ?? 0.0;
-        m.envMapIntensity = isMatte ? 0.48 : 1.44;
+        m.userData.baseEnvMapIntensity = isMatte ? 0.48 : (isBoxTruck ? 0.44 : 1.32);
       } else {
-        m.clearcoat = 1.0;
-        m.clearcoatRoughness = 0.06;
-        m.metalness = isBoxTruck ? 0.34 : 0.48;
-        m.roughness = isBoxTruck ? 0.24 : 0.18;
+        m.clearcoat = isBoxTruck ? 0.26 : 0.96;
+        m.clearcoatRoughness = isBoxTruck ? 0.34 : 0.07;
+        m.metalness = isBoxTruck ? 0.16 : 0.46;
+        m.roughness = isBoxTruck ? 0.48 : 0.20;
         m.iridescence = 0.0;
-        m.envMapIntensity = isBoxTruck ? 1.18 : 1.42;
+        m.userData.baseEnvMapIntensity = isBoxTruck ? 0.44 : 1.28;
       }
+      applyNightShadingToBody(m, currentNightFactor);
       m.needsUpdate = true;
     }
   }
@@ -1050,6 +1092,9 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
     currentNightFactor = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
     for (let i = 0; i < opticsMaterials.length; i++) {
       opticsMaterials[i].emissiveIntensity = 0.65 + currentNightFactor * 1.95;
+    }
+    for (let i = 0; i < bodyMaterials.length; i++) {
+      applyNightShadingToBody(bodyMaterials[i], currentNightFactor);
     }
   }
 

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_UNITS_PER_METER, BASE_GROUND_Y } from './WorldTrackRegistry.js';
 import {
-  loadNormalizedCityBuildingsPack,
   loadNormalizedPineTreePack,
   loadNormalizedSnowDustedPinePack,
   loadNormalizedSnowDustedForestTreePack,
@@ -1082,16 +1081,24 @@ function createHighwayGantrySignTexture(biome) {
   const ctx = canvas.getContext('2d');
 
   const isBlueSign = biome.id === 'hw-city' || biome.id === 'hw-snow';
-  ctx.fillStyle = isBlueSign ? '#0353a4' : '#046a38';
+  // Rich low-albedo highway sign blue/green so ACES tone mapping never blows out to white at Night
+  ctx.fillStyle = isBlueSign ? '#0a3a70' : '#065c32';
   ctx.fillRect(0, 0, 512, 128);
 
-  // Crisp white reflective border
-  ctx.strokeStyle = '#f8fafc';
-  ctx.lineWidth = 6;
+  // Subtle brushed aluminum sheen gradient across sign face
+  const sheen = ctx.createLinearGradient(0, 0, 0, 128);
+  sheen.addColorStop(0.0, 'rgba(255,255,255,0.06)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,0.0)');
+  sheen.addColorStop(1.0, 'rgba(0,0,0,0.14)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 512, 128);
+
+  // Crisp light-slate reflective border (avoids peak-white bloom blow-out at Night)
+  ctx.strokeStyle = '#dde6f0';
+  ctx.lineWidth = 5;
   ctx.strokeRect(8, 8, 496, 112);
 
-  // Destination text
-  ctx.fillStyle = '#ffffff';
+  // Destination text with subtle contrast shadow
   ctx.font = 'bold 28px Orbitron, sans-serif';
   ctx.textAlign = 'center';
 
@@ -1121,15 +1128,20 @@ function createHighwayGantrySignTexture(biome) {
               ? 'SOLAR FLATS ↑'
               : 'HARBOR BAY ↑';
 
+  ctx.fillStyle = 'rgba(2, 8, 20, 0.55)';
+  ctx.fillText(leftTitle, 146, 64);
+  ctx.fillText(rightTitle, 376, 64);
+
+  ctx.fillStyle = '#e6eef8';
   ctx.fillText(leftTitle, 145, 62);
   ctx.fillText(rightTitle, 375, 62);
 
   // Route shield divider
-  ctx.fillStyle = '#facc15';
+  ctx.fillStyle = '#e5b82e';
   ctx.fillRect(253, 20, 6, 88);
 
   ctx.font = 'bold 18px Orbitron, sans-serif';
-  ctx.fillStyle = '#bae6fd';
+  ctx.fillStyle = '#a8d5f2';
   ctx.fillText('FAST LANE ↓   ↓', 145, 98);
   ctx.fillText('THRU TRAFFIC ↓   ↓', 375, 98);
 
@@ -1137,6 +1149,418 @@ function createHighwayGantrySignTexture(biome) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+let cachedCitySkylineTexSet = null;
+
+/**
+ * Generates shared realistic architectural facade & sparse ~28-32% lit curtain-wall window
+ * textures for `hw-city` skyscrapers. Cached once so switching/restarting costs 0ms & 0 extra VRAM.
+ */
+function getSharedCitySkylineTextures() {
+  if (cachedCitySkylineTexSet) return cachedCitySkylineTexSet;
+
+  // 1. Curtain-Wall Glazing Albedo + Sparse Night/Sunset Emissive Window Map (512x512)
+  const wSize = 512;
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = wSize;
+  albedoCanvas.height = wSize;
+  const aCtx = albedoCanvas.getContext('2d');
+
+  const emissiveCanvas = document.createElement('canvas');
+  emissiveCanvas.width = wSize;
+  emissiveCanvas.height = wSize;
+  const eCtx = emissiveCanvas.getContext('2d');
+
+  // Dark aluminum mullions & structural spandrel background
+  aCtx.fillStyle = '#1e2530';
+  aCtx.fillRect(0, 0, wSize, wSize);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, wSize, wSize);
+
+  const cols = 8;
+  const rows = 12;
+  const cellW = wSize / cols;
+  const cellH = wSize / rows;
+  let wSeed = 9187;
+  const wRand = () => {
+    wSeed = (wSeed * 16807) % 2147483647;
+    return (wSeed - 1) / 2147483646;
+  };
+
+  // Pre-roll realistic clustered office suites (~29% lit overall — NEVER 100% white grids!)
+  const litGrid = new Array(rows * cols).fill(0);
+  for (let r = 0; r < rows; r++) {
+    // Some mechanical/unoccupied floors stay mostly dark
+    const floorOcc = wRand() < 0.16 ? 0.08 : 0.24 + wRand() * 0.14;
+    let c = 0;
+    while (c < cols) {
+      if (wRand() < floorOcc) {
+        const span = 1 + Math.floor(wRand() * 2.3); // 1 to 3 adjacent office panes
+        const tone = wRand() < 0.62 ? 1 : wRand() < 0.86 ? 2 : 3; // warm-amber / soft-tungsten / cool-office
+        for (let k = 0; k < span && c + k < cols; k++) {
+          litGrid[r * cols + (c + k)] = tone;
+        }
+        c += span + 1;
+      } else {
+        c += 1;
+      }
+    }
+  }
+
+  for (let r = 0; r < rows; r++) {
+    const y0 = Math.round(r * cellH);
+    // Floor slab spandrel band (architectural aluminum/concrete strip between floors)
+    aCtx.fillStyle = r % 4 === 0 ? '#2b3442' : '#232b37';
+    aCtx.fillRect(0, y0, wSize, Math.round(cellH * 0.26));
+
+    for (let c = 0; c < cols; c++) {
+      const x0 = Math.round(c * cellW);
+      const padX = Math.max(3, Math.round(cellW * 0.11));
+      const padTop = Math.round(cellH * 0.28);
+      const padBot = Math.max(2, Math.round(cellH * 0.08));
+      const pw = Math.max(4, Math.round(cellW - padX * 2));
+      const ph = Math.max(4, Math.round(cellH - padTop - padBot));
+
+      // Smoked architectural glass pane (subtle sky/interior depth gradient)
+      const gGrad = aCtx.createLinearGradient(x0 + padX, y0 + padTop, x0 + padX, y0 + padTop + ph);
+      const shade = wRand();
+      if (shade < 0.45) {
+        gGrad.addColorStop(0.0, '#1f3045');
+        gGrad.addColorStop(0.55, '#132030');
+        gGrad.addColorStop(1.0, '#0c1522');
+      } else if (shade < 0.80) {
+        gGrad.addColorStop(0.0, '#273a50');
+        gGrad.addColorStop(0.55, '#182636');
+        gGrad.addColorStop(1.0, '#101a28');
+      } else {
+        gGrad.addColorStop(0.0, '#192636');
+        gGrad.addColorStop(0.6, '#101925');
+        gGrad.addColorStop(1.0, '#09101a');
+      }
+      aCtx.fillStyle = gGrad;
+      aCtx.fillRect(x0 + padX, y0 + padTop, pw, ph);
+
+      // Subtle glass reflection diagonal glint in daytime
+      if (wRand() < 0.35) {
+        aCtx.fillStyle = 'rgba(186, 214, 240, 0.08)';
+        aCtx.fillRect(x0 + padX, y0 + padTop, Math.round(pw * 0.45), Math.round(ph * 0.55));
+      }
+
+      // Sparse interior office glow (visible ONLY when emissiveIntensity > 0 at Sunset/Night/Fog)
+      const litType = litGrid[r * cols + c];
+      if (litType > 0) {
+        const bright = 0.72 + wRand() * 0.28;
+        const eGrad = eCtx.createLinearGradient(x0 + padX, y0 + padTop, x0 + padX, y0 + padTop + ph);
+        if (litType === 1) {
+          // Warm amber office glow
+          eGrad.addColorStop(0.0, `rgba(255, 206, 134, ${bright.toFixed(2)})`);
+          eGrad.addColorStop(0.65, `rgba(235, 168, 86, ${(bright * 0.78).toFixed(2)})`);
+          eGrad.addColorStop(1.0, `rgba(140, 88, 36, ${(bright * 0.45).toFixed(2)})`);
+        } else if (litType === 2) {
+          // Soft warm-white tungsten office
+          eGrad.addColorStop(0.0, `rgba(255, 232, 188, ${bright.toFixed(2)})`);
+          eGrad.addColorStop(0.65, `rgba(225, 198, 152, ${(bright * 0.75).toFixed(2)})`);
+          eGrad.addColorStop(1.0, `rgba(128, 110, 82, ${(bright * 0.42).toFixed(2)})`);
+        } else {
+          // Cool fluorescent office white-blue
+          eGrad.addColorStop(0.0, `rgba(202, 228, 255, ${(bright * 0.88).toFixed(2)})`);
+          eGrad.addColorStop(0.65, `rgba(154, 192, 232, ${(bright * 0.68).toFixed(2)})`);
+          eGrad.addColorStop(1.0, `rgba(82, 114, 152, ${(bright * 0.38).toFixed(2)})`);
+        }
+        eCtx.fillStyle = eGrad;
+        eCtx.fillRect(x0 + padX + 1, y0 + padTop + 1, Math.max(2, pw - 2), Math.max(2, ph - 2));
+
+        // Subtle interior venetian blind / ceiling beam shadow bar across lit window
+        if (wRand() < 0.45) {
+          eCtx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+          eCtx.fillRect(x0 + padX + 1, y0 + padTop + 1, Math.max(2, pw - 2), Math.max(2, Math.round(ph * 0.25)));
+        }
+      }
+    }
+  }
+
+  const windowMap = new THREE.CanvasTexture(albedoCanvas);
+  windowMap.colorSpace = THREE.SRGBColorSpace;
+  windowMap.wrapS = THREE.RepeatWrapping;
+  windowMap.wrapT = THREE.RepeatWrapping;
+  windowMap.anisotropy = 4;
+
+  const windowEmissiveMap = new THREE.CanvasTexture(emissiveCanvas);
+  windowEmissiveMap.colorSpace = THREE.SRGBColorSpace;
+  windowEmissiveMap.wrapS = THREE.RepeatWrapping;
+  windowEmissiveMap.wrapT = THREE.RepeatWrapping;
+  windowEmissiveMap.anisotropy = 4;
+
+  // 2. Architectural Precast Concrete & Brushed Steel Cladding Texture (256x256)
+  const cSize = 256;
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = cSize;
+  cCanvas.height = cSize;
+  const cCtx = cCanvas.getContext('2d');
+  cCtx.fillStyle = '#aeb6c2';
+  cCtx.fillRect(0, 0, cSize, cSize);
+
+  let cSeed = 4219;
+  const cRand = () => {
+    cSeed = (cSeed * 16807) % 2147483647;
+    return (cSeed - 1) / 2147483646;
+  };
+  for (let row = 0; row < 8; row++) {
+    const ry = row * 32;
+    const tone = 166 + Math.floor((cRand() - 0.5) * 18);
+    cCtx.fillStyle = `rgb(${tone}, ${tone + 4}, ${tone + 9})`;
+    cCtx.fillRect(0, ry, cSize, 31);
+    cCtx.fillStyle = 'rgba(28, 34, 44, 0.34)';
+    cCtx.fillRect(0, ry + 31, cSize, 1);
+    for (let col = 0; col < 4; col++) {
+      const cx = col * 64 + (row % 2) * 32;
+      cCtx.fillStyle = 'rgba(28, 34, 44, 0.22)';
+      cCtx.fillRect(cx % cSize, ry, 1, 31);
+    }
+  }
+  for (let i = 0; i < 900; i++) {
+    const v = cRand() > 0.5 ? 230 : 95;
+    cCtx.fillStyle = `rgba(${v},${v},${v},0.06)`;
+    cCtx.fillRect(Math.floor(cRand() * cSize), Math.floor(cRand() * cSize), 2, 2);
+  }
+  const facadeCladdingMap = new THREE.CanvasTexture(cCanvas);
+  facadeCladdingMap.colorSpace = THREE.SRGBColorSpace;
+  facadeCladdingMap.wrapS = THREE.RepeatWrapping;
+  facadeCladdingMap.wrapT = THREE.RepeatWrapping;
+  facadeCladdingMap.anisotropy = 4;
+
+  cachedCitySkylineTexSet = { windowMap, windowEmissiveMap, facadeCladdingMap };
+  return cachedCitySkylineTexSet;
+}
+
+/**
+ * Lightweight zero-dependency BufferGeometry merger for architectural box/cylinder primitives.
+ * Preserves world-scaled UVs so curtain-wall windows stay crisp and non-stretched at all heights.
+ */
+function mergeSimpleGeometries(geometries) {
+  let totalVerts = 0;
+  let totalIdx = 0;
+  const normalized = [];
+  for (let i = 0; i < geometries.length; i++) {
+    const g = geometries[i];
+    if (!g || !g.attributes?.position) continue;
+    const pos = g.attributes.position;
+    const norm = g.attributes.normal;
+    const uv = g.attributes.uv;
+    const idx = g.index;
+    const vCount = pos.count;
+    const iCount = idx ? idx.count : vCount;
+    normalized.push({ g, pos, norm, uv, idx, vCount, iCount });
+    totalVerts += vCount;
+    totalIdx += iCount;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const indices = new Uint32Array(totalIdx);
+
+  let vOffset = 0;
+  let iOffset = 0;
+  for (let n = 0; n < normalized.length; n++) {
+    const item = normalized[n];
+    positions.set(item.pos.array, vOffset * 3);
+    if (item.norm) {
+      normals.set(item.norm.array, vOffset * 3);
+    }
+    if (item.uv) {
+      uvs.set(item.uv.array, vOffset * 2);
+    }
+    if (item.idx) {
+      const arr = item.idx.array;
+      for (let k = 0; k < item.iCount; k++) {
+        indices[iOffset + k] = arr[k] + vOffset;
+      }
+    } else {
+      for (let k = 0; k < item.iCount; k++) {
+        indices[iOffset + k] = k + vOffset;
+      }
+    }
+    vOffset += item.vCount;
+    iOffset += item.iCount;
+    item.g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  merged.setIndex(new THREE.BufferAttribute(indices, 1));
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/**
+ * Creates a translated BoxGeometry with world-meter-proportional UVs (`tileM` meters per UV repeat)
+ * so building windows and cladding panels keep realistic architectural floor heights.
+ */
+function makeWorldUvBox(wM, hM, dM, cxM, cyM, czM, WU, tileUM = 14.0, tileVM = 36.0) {
+  const geo = new THREE.BoxGeometry(wM * WU, hM * WU, dM * WU);
+  const uv = geo.attributes.uv;
+  const norm = geo.attributes.normal;
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    const pxM = pos.getX(i) / WU + cxM;
+    const pyM = pos.getY(i) / WU + cyM;
+    const pzM = pos.getZ(i) / WU + czM;
+    if (ny > 0.7) {
+      uv.setXY(i, pxM / tileUM, pzM / tileUM);
+    } else if (nx > 0.7) {
+      uv.setXY(i, pzM / tileUM, pyM / tileVM);
+    } else {
+      uv.setXY(i, pxM / tileUM, pyM / tileVM);
+    }
+  }
+  uv.needsUpdate = true;
+  geo.translate(cxM * WU, cyM * WU, czM * WU);
+  return geo;
+}
+
+/**
+ * Builds 4 distinct realistic metropolitan skyscraper architectural profiles synchronously
+ * (base Y = 0, centered on X/Z) with podiums, setbacks, structural corner ribs, crowns & rooftop accents.
+ */
+function buildCitySkyscraperProfiles(WU) {
+  const profiles = [];
+
+  // PROFILE 0: Tall Stepped Smoked-Glass Financial Skyscraper (15m x 16m x 49m base, scaled up to 68m)
+  {
+    const glassParts = [
+      makeWorldUvBox(13.6, 28.0, 14.2, 0, 5.8 + 14.0, 0, WU, 13.0, 34.0),
+      makeWorldUvBox(10.6, 11.2, 11.0, 0, 33.8 + 5.6, 0, WU, 13.0, 34.0),
+      makeWorldUvBox(7.8, 4.2, 8.0, 0, 45.0 + 2.1, 0, WU, 13.0, 34.0),
+    ];
+    const facadeParts = [
+      // Grounded stone/concrete street podium
+      makeWorldUvBox(15.2, 5.8, 16.0, 0, 2.9, 0, WU, 12.0, 12.0),
+      // Setback terrace ledges & corner steel piers
+      makeWorldUvBox(14.3, 0.9, 14.9, 0, 33.9, 0, WU, 12.0, 12.0),
+      makeWorldUvBox(11.2, 0.85, 11.6, 0, 45.1, 0, WU, 12.0, 12.0),
+      makeWorldUvBox(1.15, 28.2, 1.15, -6.5, 19.9, -6.8, WU, 8.0, 16.0),
+      makeWorldUvBox(1.15, 28.2, 1.15, 6.5, 19.9, -6.8, WU, 8.0, 16.0),
+      makeWorldUvBox(1.15, 28.2, 1.15, -6.5, 19.9, 6.8, WU, 8.0, 16.0),
+      makeWorldUvBox(1.15, 28.2, 1.15, 6.5, 19.9, 6.8, WU, 8.0, 16.0),
+    ];
+    const trimParts = [
+      // Rooftop mechanical crown & slim spire
+      makeWorldUvBox(8.4, 0.8, 8.6, 0, 49.4, 0, WU, 10.0, 10.0),
+      makeWorldUvBox(4.2, 2.6, 4.2, 0, 51.1, 0, WU, 10.0, 10.0),
+      makeWorldUvBox(0.32, 7.2, 0.32, 0, 55.8, 0, WU, 4.0, 8.0),
+    ];
+    profiles.push({
+      name: 'stepped_glass_tower',
+      glassGeo: mergeSimpleGeometries(glassParts),
+      facadeGeo: mergeSimpleGeometries(facadeParts),
+      trimGeo: mergeSimpleGeometries(trimParts),
+      boundsM: { widthM: 15.2, depthM: 16.0, heightM: 50.0 },
+      facadeColor: 0x5c6775,
+      glassTint: 0xd0deee,
+      trimColor: 0x2c3645,
+    });
+  }
+
+  // PROFILE 1: Brushed Architectural Concrete Corporate Tower (16.5m x 17.5m x 36m base)
+  {
+    const glassParts = [
+      makeWorldUvBox(14.6, 22.8, 15.6, 0, 5.4 + 11.4, 0, WU, 14.0, 32.0),
+      makeWorldUvBox(11.0, 6.8, 11.4, -1.2, 28.2 + 3.4, 0.8, WU, 14.0, 32.0),
+    ];
+    const facadeParts = [
+      // Double-height concrete podium & recessed entrance cornice
+      makeWorldUvBox(16.6, 5.4, 17.6, 0, 2.7, 0, WU, 12.0, 12.0),
+      // Brushed architectural concrete vertical structural columns framing glass
+      makeWorldUvBox(1.5, 23.2, 16.4, -6.9, 17.0, 0, WU, 10.0, 14.0),
+      makeWorldUvBox(1.5, 23.2, 16.4, 6.9, 17.0, 0, WU, 10.0, 14.0),
+      makeWorldUvBox(15.4, 1.1, 16.4, 0, 28.4, 0, WU, 12.0, 12.0),
+      makeWorldUvBox(11.8, 1.0, 12.2, -1.2, 35.3, 0.8, WU, 12.0, 12.0),
+    ];
+    const trimParts = [
+      // Rooftop HVAC chiller housings & parapet screen
+      makeWorldUvBox(5.2, 2.4, 4.8, 2.6, 30.1, -2.8, WU, 8.0, 8.0),
+      makeWorldUvBox(4.4, 2.2, 4.2, -1.2, 36.8, 0.8, WU, 8.0, 8.0),
+    ];
+    profiles.push({
+      name: 'concrete_corporate',
+      glassGeo: mergeSimpleGeometries(glassParts),
+      facadeGeo: mergeSimpleGeometries(facadeParts),
+      trimGeo: mergeSimpleGeometries(trimParts),
+      boundsM: { widthM: 16.6, depthM: 17.6, heightM: 36.5 },
+      facadeColor: 0x9aa3ae,
+      glassTint: 0xc2d0de,
+      trimColor: 0x454f5e,
+    });
+  }
+
+  // PROFILE 2: Broad Commercial Mid-Rise & Terraced Plaza Block (18.4m x 20.4m x 24m base)
+  {
+    const glassParts = [
+      makeWorldUvBox(17.2, 15.6, 19.0, 0, 4.8 + 7.8, 0, WU, 15.0, 30.0),
+      makeWorldUvBox(13.4, 4.8, 14.4, 0.8, 20.4 + 2.4, -0.6, WU, 15.0, 30.0),
+    ];
+    const facadeParts = [
+      makeWorldUvBox(18.4, 4.8, 20.4, 0, 2.4, 0, WU, 12.0, 10.0),
+      // Horizontal architectural floor-slab spandrel bands
+      makeWorldUvBox(18.0, 0.75, 19.8, 0, 10.2, 0, WU, 12.0, 10.0),
+      makeWorldUvBox(18.0, 0.75, 19.8, 0, 15.4, 0, WU, 12.0, 10.0),
+      makeWorldUvBox(18.0, 0.95, 19.8, 0, 20.6, 0, WU, 12.0, 10.0),
+      makeWorldUvBox(14.0, 0.85, 15.0, 0.8, 25.4, -0.6, WU, 12.0, 10.0),
+    ];
+    const trimParts = [
+      makeWorldUvBox(6.8, 2.1, 6.2, -1.6, 26.8, 1.4, WU, 8.0, 8.0),
+    ];
+    profiles.push({
+      name: 'commercial_midrise',
+      glassGeo: mergeSimpleGeometries(glassParts),
+      facadeGeo: mergeSimpleGeometries(facadeParts),
+      trimGeo: mergeSimpleGeometries(trimParts),
+      boundsM: { widthM: 18.4, depthM: 20.4, heightM: 26.5 },
+      facadeColor: 0xa6a096,
+      glassTint: 0xbac7d4,
+      trimColor: 0x3b424d,
+    });
+  }
+
+  // PROFILE 3: Sleek Twin-Setback Anodized Steel & Curtain-Wall High-Rise (14.4m x 15.6m x 45m base)
+  {
+    const glassParts = [
+      makeWorldUvBox(13.2, 20.5, 14.2, 0, 6.0 + 10.25, 0, WU, 12.5, 34.0),
+      makeWorldUvBox(10.8, 12.5, 11.8, 0, 26.5 + 6.25, 0, WU, 12.5, 34.0),
+      makeWorldUvBox(8.6, 6.2, 9.2, 0, 39.0 + 3.1, 0, WU, 12.5, 34.0),
+    ];
+    const facadeParts = [
+      // Dark granite lobby base
+      makeWorldUvBox(14.4, 6.0, 15.6, 0, 3.0, 0, WU, 10.0, 10.0),
+      // Anodized steel setback frames & vertical spine fins
+      makeWorldUvBox(13.8, 0.9, 14.8, 0, 26.6, 0, WU, 10.0, 10.0),
+      makeWorldUvBox(11.4, 0.9, 12.4, 0, 39.1, 0, WU, 10.0, 10.0),
+      makeWorldUvBox(0.95, 33.2, 14.6, 0, 22.6, 0, WU, 8.0, 16.0),
+    ];
+    const trimParts = [
+      makeWorldUvBox(9.0, 1.1, 9.6, 0, 45.6, 0, WU, 8.0, 8.0),
+      makeWorldUvBox(0.24, 5.4, 0.24, -2.2, 48.8, 0, WU, 4.0, 8.0),
+      makeWorldUvBox(0.24, 4.0, 0.24, 2.2, 48.1, 0, WU, 4.0, 8.0),
+    ];
+    profiles.push({
+      name: 'steel_curtain_highrise',
+      glassGeo: mergeSimpleGeometries(glassParts),
+      facadeGeo: mergeSimpleGeometries(facadeParts),
+      trimGeo: mergeSimpleGeometries(trimParts),
+      boundsM: { widthM: 14.4, depthM: 15.6, heightM: 46.5 },
+      facadeColor: 0x4b5768,
+      glassTint: 0xc8daf0,
+      trimColor: 0x263140,
+    });
+  }
+
+  return profiles;
 }
 
 /**
@@ -2279,17 +2703,22 @@ export function buildStraightHighwayWorld(
     const signBoardMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: signBoardTex,
-        roughness: 0.30,
-        metalness: 0.15,
+        roughness: 0.64,
+        metalness: 0.04,
+        envMapIntensity: 0.20,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: signBoardTex,
-        emissiveIntensity: initPal.lightsActive ? 0.65 : 0.14,
+        // Clamped night/dusk self-illumination so METRO EXPY blue sign stays razor-sharp (never blows out white!)
+        emissiveIntensity:
+          currentTimeOfDay === 'night' ? 0.18 : initPal.lightsActive ? 0.12 : 0.0,
       })
     );
     reactiveEmissiveMaterials.push({
       mat: signBoardMat,
-      activeIntensity: 0.65,
-      dayIntensity: 0.14,
+      activeIntensity: 0.18,
+      duskIntensity: 0.12,
+      dayIntensity: 0.0,
+      partTag: 'highway_signboard',
     });
 
     // Widen gantry span so support posts sit strictly outside -13.0m .. +13.0m (±13.6m!)
@@ -2321,48 +2750,66 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(new THREE.InstancedMesh(boardGeo, signBoardMat, boardPlacements.length), boardPlacements, false, { exemptOverhead: true });
   }
 
-  // --- 4C. REAL PHOTOGRAMMETRY STREETLIGHTS (`street_lamp_01.glb`) + SUBTLE NIGHT POOLS ---
+  // --- 4C. HIGHWAY STREETLIGHTS (Instant Cobra-Head Poles on `hw-city`, Photogrammetry on others) ---
   let lampFixtureMat = null;
   let lampPoolMat = null;
-  const isCoolLightBiome = biome.id === 'hw-city' || biome.id === 'hw-snow';
+  const isCityLampBiome = biome.id === 'hw-city';
+  const isCoolLightBiome = biome.id === 'hw-snow';
   const softLampPoolTex = isCoolLightBiome
     ? sharedTexSet.coolLampPoolTex
     : sharedTexSet.warmLampPoolTex;
 
   if (biome.hasStreetlights) {
-    // Ultra-subtle road pool ONLY at night (0.10 opacity — zero yellow/purple road streaks!)
     const isNightInit = currentTimeOfDay === 'night';
+    const isWarmPoolActive = isCityLampBiome
+      ? currentTimeOfDay === 'night' || currentTimeOfDay === 'sunset' || currentTimeOfDay === 'dawn'
+      : isNightInit;
+    const initPoolOpacity = isCityLampBiome
+      ? currentTimeOfDay === 'night'
+        ? 0.17
+        : currentTimeOfDay === 'sunset'
+          ? 0.11
+          : currentTimeOfDay === 'dawn'
+            ? 0.10
+            : 0.0
+      : isNightInit
+        ? 0.10
+        : 0.0;
+
     lampPoolMat = trackMat(
       new THREE.MeshBasicMaterial({
         map: softLampPoolTex,
-        color: isCoolLightBiome ? 0xdbeafe : 0xfef3c7,
+        color: isCityLampBiome ? 0xffdfa3 : isCoolLightBiome ? 0xdbeafe : 0xfef3c7,
         transparent: true,
-        opacity: isNightInit ? 0.10 : 0.0,
-        visible: isNightInit,
+        opacity: initPoolOpacity,
+        visible: isWarmPoolActive,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
 
-    const poolGeo = trackGeo(new THREE.PlaneGeometry(9.5 * WU, 11.5 * WU));
+    const poolGeo = trackGeo(new THREE.PlaneGeometry(10.2 * WU, 13.0 * WU));
     poolGeo.rotateX(-Math.PI / 2);
 
-    const lampSpacingWu = biome.id === 'hw-coastal' ? 88.0 * WU : 86.0 * WU;
-    const numRows = Math.floor(TOTAL_WINDOW_WU / lampSpacingWu); // ~13 rows = 26 lamps max
+    const lampSpacingWu = isCityLampBiome
+      ? 60.0 * WU
+      : biome.id === 'hw-coastal'
+        ? 88.0 * WU
+        : 86.0 * WU;
+    const numRows = Math.floor(TOTAL_WINDOW_WU / lampSpacingWu);
     const lampGlbPlacements = [];
     const poolPlacements = [];
 
-    // Place streetlamp poles cleanly outside guardrails (|X| >= 12.8m -> ±13.2m on sidewalks/shoulders)
-    const poleOffsetX = roadHalfWidthWu + 4.2 * WU;
-    const lampBaseY = biome.id === 'hw-city' ? BASE_GROUND_Y + citySidewalkHeightWu * 0.90 : BASE_GROUND_Y;
+    // Place streetlamp poles cleanly outside guardrails (|X| >= 12.8m -> ±13.15m on sidewalks/shoulders)
+    const poleOffsetX = roadHalfWidthWu + 4.15 * WU;
+    const lampBaseY = isCityLampBiome ? BASE_GROUND_Y + citySidewalkHeightWu * 0.90 : BASE_GROUND_Y;
 
     for (let r = 0; r < numRows; r++) {
-      // Stagger cleanly away from coastal palms (`-r*45 - 18`)
-      const lz = -r * lampSpacingWu - (biome.id === 'hw-coastal' ? 2.0 * WU : 0.0);
+      const lz = -r * lampSpacingWu - (biome.id === 'hw-coastal' ? 2.0 * WU : 12.0 * WU);
       // Skip streetlamps directly colliding with hw-city concrete overpass piers (-240m, -840m)
-      if (biome.id === 'hw-city') {
+      if (isCityLampBiome) {
         const lzM = lz / WU;
-        if (Math.abs(lzM - -240.0) < 16.0 || Math.abs(lzM - -840.0) < 16.0) {
+        if (Math.abs(lzM - -240.0) < 18.0 || Math.abs(lzM - -840.0) < 18.0) {
           continue;
         }
       }
@@ -2379,7 +2826,7 @@ export function buildStraightHighwayWorld(
           sz: 1,
         });
         poolPlacements.push({
-          x: side * (roadHalfWidthWu * 0.54),
+          x: side * (roadHalfWidthWu * 0.56),
           y: BASE_GROUND_Y + 0.00045,
           z: lz,
           rx: 0,
@@ -2399,10 +2846,82 @@ export function buildStraightHighwayWorld(
       { exemptOverhead: true }
     );
 
-    loadNormalizedStreetLampPack().then((pack) => {
-      if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      registerNormalizedGlbAssembly(pack.parts, lampGlbPlacements, false, { minClearanceM: 12.8 });
-    });
+    if (isCityLampBiome) {
+      // Synchronous Frame-0 Modern Highway Cobra-Head Streetlights (Zero pop-in, <3.5K tris total!)
+      // Built in local space facing +Z (ry = +PI/2 on left side points cantilever +X toward road;
+      // ry = -PI/2 on right side points cantilever -X toward road).
+      const poleHeightM = 9.2;
+      const armReachM = 2.75;
+      const mastParts = [];
+      const basePlinth = new THREE.CylinderGeometry(0.28 * WU, 0.36 * WU, 0.55 * WU, 8);
+      basePlinth.translate(0, 0.275 * WU, 0);
+      mastParts.push(basePlinth);
+
+      const mastCyl = new THREE.CylinderGeometry(0.11 * WU, 0.19 * WU, poleHeightM * WU, 8);
+      mastCyl.translate(0, (poleHeightM * 0.5 + 0.35) * WU, 0);
+      mastParts.push(mastCyl);
+
+      // Swept cantilever arm extending toward road (+Z in local pole space)
+      const armBar = new THREE.BoxGeometry(0.14 * WU, 0.14 * WU, armReachM * WU);
+      armBar.rotateX(-0.14);
+      armBar.translate(0, (poleHeightM + 0.35 + 0.18) * WU, (armReachM * 0.5) * WU);
+      mastParts.push(armBar);
+
+      // Cobra-head aluminum housing
+      const headShell = new THREE.BoxGeometry(0.46 * WU, 0.16 * WU, 1.05 * WU);
+      headShell.translate(0, (poleHeightM + 0.72) * WU, (armReachM + 0.32) * WU);
+      mastParts.push(headShell);
+
+      const poleSteelGeo = trackGeo(mergeSimpleGeometries(mastParts));
+      const poleSteelMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x6b7788,
+          roughness: 0.42,
+          metalness: 0.72,
+          envMapIntensity: 0.55,
+        })
+      );
+
+      // Warm-white LED diffuser head underneath luminaire
+      const lampLensGeo = trackGeo(new THREE.BoxGeometry(0.38 * WU, 0.07 * WU, 0.86 * WU));
+      lampLensGeo.translate(0, (poleHeightM + 0.63) * WU, (armReachM + 0.34) * WU);
+      lampFixtureMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff3d6,
+          emissive: new THREE.Color(0xffd284),
+          emissiveIntensity:
+            currentTimeOfDay === 'night' ? 1.85 : initPal.lightsActive ? 1.25 : 0.0,
+          roughness: 0.22,
+          metalness: 0.05,
+        })
+      );
+      reactiveEmissiveMaterials.push({
+        mat: lampFixtureMat,
+        activeIntensity: 1.85,
+        duskIntensity: 1.25,
+        dayIntensity: 0.0,
+        partTag: 'city_cobra_lamp',
+      });
+
+      // Keep mast bases strictly outside |X| >= 12.8m (cantilever arm reaches cleanly over outer shoulder)
+      registerWrappedInstances(
+        new THREE.InstancedMesh(poleSteelGeo, poleSteelMat, lampGlbPlacements.length),
+        lampGlbPlacements,
+        false,
+        { exemptOverhead: true }
+      );
+      registerWrappedInstances(
+        new THREE.InstancedMesh(lampLensGeo, lampFixtureMat, lampGlbPlacements.length),
+        lampGlbPlacements,
+        false,
+        { exemptOverhead: true }
+      );
+    } else {
+      loadNormalizedStreetLampPack().then((pack) => {
+        if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
+        registerNormalizedGlbAssembly(pack.parts, lampGlbPlacements, false, { minClearanceM: 12.8 });
+      });
+    }
   }
 
   // --- 4D. UTILITY POLES WITH CATENARY POWER LINES (Cleanly Separated Outside Streetlights) ---
@@ -2459,64 +2978,85 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(new THREE.InstancedMesh(wireSpanGeo, wireMat, wirePlacements.length), wirePlacements, false);
   }
 
-  // --- 4E. CLEAN ARCHITECTURAL CONCRETE HIGHWAY OVERPASSES (`hw-city` ONLY!) ---
-  // Completely removed broken floating `road_tunnel.glb` from `hw-pine`, `hw-snow`, and `hw-city`!
-  // On `hw-city`, sleek solid dark concrete box-girder highway overpasses span cleanly above the
-  // 4 lanes with subtle cool-white underside LED strips (zero yellow ceiling glare, zero sky gaps!).
+  // --- 4E. ARCHITECTURAL TEXTURED CONCRETE & STEEL HIGHWAY OVERPASSES (`hw-city` ONLY!) ---
+  // Textured weathered concrete deck, side parapets, structural steel I-beams & support piers
+  // strictly outside |X| >= 13.0m, and warm-white underside LED strip lights in Sunset/Night/Fog!
   if (biome.id === 'hw-city') {
     const overpassZPositions = [-240.0 * WU, -840.0 * WU];
+    const cityTexPack = getSharedCitySkylineTextures();
     const overpassConcreteMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x3b4452,
-        map: concreteTex,
-        roughness: 0.82,
-        metalness: 0.08,
+        color: 0x9aa4b2,
+        map: cityTexPack.facadeCladdingMap,
+        roughness: 0.78,
+        metalness: 0.06,
+        envMapIntensity: 0.44,
         side: THREE.DoubleSide,
       })
     );
-    const overpassTrimMat = trackMat(
+    const overpassParapetMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x252d38,
-        roughness: 0.65,
-        metalness: 0.28,
-        side: THREE.DoubleSide,
+        color: 0xb0bac6,
+        map: concreteTex,
+        roughness: 0.72,
+        metalness: 0.05,
+        envMapIntensity: 0.46,
+      })
+    );
+    const overpassSteelMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x4f5c6e,
+        roughness: 0.42,
+        metalness: 0.64,
+        envMapIntensity: 0.55,
       })
     );
     const overpassLedMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xe2effc,
-        emissive: new THREE.Color(0xdbeafe),
-        emissiveIntensity: initPal.lightsActive ? 0.72 : 0.16,
-        roughness: 0.25,
+        color: 0xfff1d6,
+        emissive: new THREE.Color(0xffd796),
+        emissiveIntensity:
+          currentTimeOfDay === 'night' ? 1.38 : initPal.lightsActive ? 0.92 : 0.0,
+        roughness: 0.22,
       })
     );
     reactiveEmissiveMaterials.push({
       mat: overpassLedMat,
-      activeIntensity: 0.72,
-      duskIntensity: 0.55,
-      dayIntensity: 0.16,
+      activeIntensity: 1.38,
+      duskIntensity: 0.92,
+      dayIntensity: 0.0,
+      partTag: 'overpass_led',
     });
 
-    // Widen overpass span to 38m so concrete piers stand cleanly at ±14.0m (strictly outside ±13.0m!)
-    const spanW = 38.0 * WU;
+    const spanW = 40.0 * WU;
     const deckLen = 22.0 * WU;
-    const deckClearanceY = BASE_GROUND_Y + 7.4 * WU;
+    const deckClearanceY = BASE_GROUND_Y + 7.45 * WU;
 
-    const deckGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.55 * WU, deckLen));
-    const parapetGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.15 * WU, 0.55 * WU));
-    const pierGeo = trackGeo(new THREE.BoxGeometry(1.45 * WU, 7.6 * WU, 2.2 * WU));
-    const ledStripGeo = trackGeo(new THREE.BoxGeometry(0.24 * WU, 0.09 * WU, deckLen * 0.86));
+    // Composite concrete deck + beveled fascia + side concrete parapets
+    const deckGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.45 * WU, deckLen));
+    const parapetGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.20 * WU, 0.58 * WU));
+    const steelRailGeo = trackGeo(new THREE.BoxGeometry(spanW, 0.18 * WU, 0.18 * WU));
+    const girderGeo = trackGeo(new THREE.BoxGeometry(spanW * 0.96, 0.55 * WU, 0.42 * WU));
+    // Tapered architectural steel pier + concrete base footing (strictly at ±14.2m -> outside |X| >= 13.0m!)
+    const pierCylGeo = trackGeo(new THREE.CylinderGeometry(0.62 * WU, 0.76 * WU, 7.6 * WU, 10));
+    const pierFootGeo = trackGeo(new THREE.BoxGeometry(2.1 * WU, 1.15 * WU, 2.4 * WU));
+    const ledHousingGeo = trackGeo(new THREE.BoxGeometry(0.46 * WU, 0.14 * WU, deckLen * 0.88));
+    const ledStripGeo = trackGeo(new THREE.BoxGeometry(0.28 * WU, 0.08 * WU, deckLen * 0.84));
 
     const deckPlacements = [];
     const parapetPlacements = [];
+    const railPlacements = [];
+    const girderPlacements = [];
     const pierPlacements = [];
+    const footPlacements = [];
+    const ledHousingPlacements = [];
     const ledPlacements = [];
 
     for (let i = 0; i < overpassZPositions.length; i++) {
       const oz = overpassZPositions[i];
       deckPlacements.push({
         x: 0,
-        y: deckClearanceY + 0.78 * WU,
+        y: deckClearanceY + 0.86 * WU,
         z: oz,
         rx: 0,
         ry: 0,
@@ -2528,7 +3068,18 @@ export function buildStraightHighwayWorld(
       for (const zEdge of [-deckLen * 0.48, deckLen * 0.48]) {
         parapetPlacements.push({
           x: 0,
-          y: deckClearanceY + 2.08 * WU,
+          y: deckClearanceY + 2.12 * WU,
+          z: oz + zEdge,
+          rx: 0,
+          ry: 0,
+          rz: 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+        });
+        railPlacements.push({
+          x: 0,
+          y: deckClearanceY + 2.86 * WU,
           z: oz + zEdge,
           rx: 0,
           ry: 0,
@@ -2538,11 +3089,37 @@ export function buildStraightHighwayWorld(
           sz: 1,
         });
       }
+      // 4 underside structural steel cross-girders
+      for (const zG of [-deckLen * 0.40, -deckLen * 0.14, deckLen * 0.14, deckLen * 0.40]) {
+        girderPlacements.push({
+          x: 0,
+          y: deckClearanceY + 0.02 * WU,
+          z: oz + zG,
+          rx: 0,
+          ry: 0,
+          rz: 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+        });
+      }
       for (const side of [-1, 1]) {
-        for (const zPier of [-deckLen * 0.34, deckLen * 0.34]) {
+        const pierX = side * (roadHalfWidthWu + 5.25 * WU); // ±14.25m, inner edge >= 13.2m
+        for (const zPier of [-deckLen * 0.34, 0, deckLen * 0.34]) {
           pierPlacements.push({
-            x: side * (roadHalfWidthWu + 5.0 * WU),
-            y: BASE_GROUND_Y + 3.8 * WU,
+            x: pierX,
+            y: BASE_GROUND_Y + 3.85 * WU,
+            z: oz + zPier,
+            rx: 0,
+            ry: 0,
+            rz: 0,
+            sx: 1,
+            sy: 1,
+            sz: 1,
+          });
+          footPlacements.push({
+            x: pierX,
+            y: BASE_GROUND_Y + 0.58 * WU,
             z: oz + zPier,
             rx: 0,
             ry: 0,
@@ -2552,165 +3129,222 @@ export function buildStraightHighwayWorld(
             sz: 1,
           });
         }
-        ledPlacements.push({
-          x: side * 4.2 * WU,
-          y: deckClearanceY - 0.04 * WU,
-          z: oz,
-          rx: 0,
-          ry: 0,
-          rz: 0,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-        });
+        // Dual warm-white underside LED strips per carriageway side
+        for (const laneOff of [2.6, 6.2]) {
+          ledHousingPlacements.push({
+            x: side * laneOff * WU,
+            y: deckClearanceY + 0.08 * WU,
+            z: oz,
+            rx: 0,
+            ry: 0,
+            rz: 0,
+            sx: 1,
+            sy: 1,
+            sz: 1,
+          });
+          ledPlacements.push({
+            x: side * laneOff * WU,
+            y: deckClearanceY - 0.01 * WU,
+            z: oz,
+            rx: 0,
+            ry: 0,
+            rz: 0,
+            sx: 1,
+            sy: 1,
+            sz: 1,
+          });
+        }
       }
     }
 
-    registerWrappedInstances(
-      new THREE.InstancedMesh(deckGeo, overpassConcreteMat, deckPlacements.length),
-      deckPlacements,
-      false,
-      { exemptOverhead: true }
-    );
-    registerWrappedInstances(
-      new THREE.InstancedMesh(parapetGeo, overpassTrimMat, parapetPlacements.length),
-      parapetPlacements,
-      false,
-      { exemptOverhead: true }
-    );
-    registerWrappedInstances(
-      new THREE.InstancedMesh(pierGeo, overpassConcreteMat, pierPlacements.length),
-      pierPlacements,
-      false,
-      { minClearanceM: 13.0 }
-    );
-    registerWrappedInstances(
-      new THREE.InstancedMesh(ledStripGeo, overpassLedMat, ledPlacements.length),
-      ledPlacements,
-      false,
-      { exemptOverhead: true }
-    );
+    registerWrappedInstances(new THREE.InstancedMesh(deckGeo, overpassConcreteMat, deckPlacements.length), deckPlacements, false, { exemptOverhead: true });
+    registerWrappedInstances(new THREE.InstancedMesh(parapetGeo, overpassParapetMat, parapetPlacements.length), parapetPlacements, false, { exemptOverhead: true });
+    registerWrappedInstances(new THREE.InstancedMesh(steelRailGeo, overpassSteelMat, railPlacements.length), railPlacements, false, { exemptOverhead: true });
+    registerWrappedInstances(new THREE.InstancedMesh(girderGeo, overpassSteelMat, girderPlacements.length), girderPlacements, false, { exemptOverhead: true });
+    registerWrappedInstances(new THREE.InstancedMesh(pierCylGeo, overpassSteelMat, pierPlacements.length), pierPlacements, false, { minClearanceM: 13.0 });
+    registerWrappedInstances(new THREE.InstancedMesh(pierFootGeo, overpassParapetMat, footPlacements.length), footPlacements, false, { minClearanceM: 13.0 });
+    registerWrappedInstances(new THREE.InstancedMesh(ledHousingGeo, overpassSteelMat, ledHousingPlacements.length), ledHousingPlacements, false, { exemptOverhead: true });
+    registerWrappedInstances(new THREE.InstancedMesh(ledStripGeo, overpassLedMat, ledPlacements.length), ledPlacements, false, { exemptOverhead: true });
   }
 
   // -------------------------------------------------------------------------
   // 5. ALL 6 DISTINCT AAA PHOTOGRAMMETRY HIGHWAY WORLDS (Zero Cartoon Boxes!)
   // -------------------------------------------------------------------------
 
-  // --- 5A. METROPOLITAN EXPRESS ('hw-city'): 4 Separated Compact Skyscraper Variants,
-  //         Strict >= 1.15x Z-Depth Spacing (Zero Z-Fighting) & Hard |X| >= 14.5m Sidewalk Clearance ---
+  // --- 5A. METROPOLITAN EXPRESS ('hw-city'): Synchronous Frame-0 Architectural Skyline
+  //         (Zero Pop-In at 00:00, 4 Varied Setback Tower Profiles 18m-68m, Sparse 28-32% TOD Windows) ---
   if (biome.id === 'hw-city') {
-    loadNormalizedCityBuildingsPack().then((pack) => {
-      if (isDisposed || !pack) return;
-      const variants =
-        Array.isArray(pack.variants) && pack.variants.length > 0
-          ? pack.variants
-          : pack.parts && pack.parts.length > 0
-            ? [{ parts: pack.parts, boundsM: pack.boundsM || { widthM: 15, depthM: 16, heightM: 30 } }]
-            : [];
-      if (variants.length === 0) return;
+    const cityTexPack = getSharedCitySkylineTextures();
+    const profiles = buildCitySkyscraperProfiles(WU);
+    const perProfilePlacements = profiles.map(() => []);
 
-      const perVariantPlacements = variants.map(() => []);
-      let bSeed = 1091;
-      const bRand = () => {
-        bSeed = (bSeed * 16807) % 2147483647;
-        return (bSeed - 1) / 2147483646;
-      };
+    let bSeed = 1091;
+    const bRand = () => {
+      bSeed = (bSeed * 16807) % 2147483647;
+      return (bSeed - 1) / 2147483646;
+    };
 
-      const overpassCenterM = [-240.0, -840.0];
-      const isClearOfOverpass = (zM, halfDepthM) => {
-        for (let k = 0; k < overpassCenterM.length; k++) {
-          if (Math.abs(zM - overpassCenterM[k]) < 15.0 + halfDepthM) return false;
-        }
-        return true;
-      };
-
-      const sidewalkTopY = BASE_GROUND_Y + (citySidewalkHeightWu ? citySidewalkHeightWu * 0.90 : 0);
-
-      // Row 1 (Street-Facing Sidewalk Skyline): 16 clean slots/side (~75m center-to-center spacing)
-      // Each individual skyscraper is ~15-19m deep -> >= 3.5x depth spacing (strictly >= 1.15x, ZERO Z-fighting!)
-      const numNearRows = 16;
-      const nearSpacingM = 1200.0 / numNearRows; // 75.0m
-      for (const side of [-1, 1]) {
-        let prevMaxZM = 1e9; // track last placed tower's min-Z edge as we walk toward -1200m
-        for (let r = 0; r < numNearRows; r++) {
-          const vIdx = (r + (side > 0 ? 2 : 0)) % variants.length;
-          const variant = variants[vIdx];
-          const baseW = variant.boundsM?.widthM || 15.0;
-          const baseD = variant.boundsM?.depthM || 16.0;
-
-          const scX = 0.96 + bRand() * 0.24;
-          const scY = 0.90 + bRand() * 0.48;
-          const scZ = 1.04 + bRand() * 0.26;
-          const finalW = baseW * scX;
-          const finalD = baseD * scZ;
-
-          let zM = -(r * nearSpacingM + 22.0 + (bRand() - 0.5) * 10.0);
-          // Enforce strict non-overlapping Z spacing (>= 1.25x rotated Z-depth)
-          const minGapM = Math.max(finalD * 1.25, 22.0);
-          if (prevMaxZM - zM < minGapM) {
-            zM = prevMaxZM - minGapM;
-          }
-          if (zM < -1185.0 || !isClearOfOverpass(zM, finalD * 0.55)) {
-            continue;
-          }
-          prevMaxZM = zM;
-
-          // Place building inner facade edge strictly outside |X| >= 14.5m on concrete sidewalk
-          const innerEdgeM = 15.2 + bRand() * 2.2;
-          const centerLatM = innerEdgeM + finalW * 0.5;
-          perVariantPlacements[vIdx].push({
-            x: side * centerLatM * WU,
-            y: sidewalkTopY,
-            z: zM * WU,
-            rx: 0,
-            ry: side < 0 ? 0 : Math.PI,
-            rz: 0,
-            sx: scX,
-            sy: scY,
-            sz: scZ,
-          });
-        }
+    const overpassCenterM = [-240.0, -840.0];
+    const isClearOfOverpass = (zM, halfDepthM) => {
+      for (let k = 0; k < overpassCenterM.length; k++) {
+        if (Math.abs(zM - overpassCenterM[k]) < 16.5 + halfDepthM) return false;
       }
+      return true;
+    };
 
-      // Row 2 (Staggered Tall Financial-District Backdrop Skyline): 8 tall towers (4 per side)
-      // Placed cleanly behind Row 1 at |X| >= 38m with >= 140m spacing (zero overlap!)
-      const numFarRows = 4;
-      const farSpacingM = 1200.0 / numFarRows; // 300m
-      for (const side of [-1, 1]) {
-        for (let r = 0; r < numFarRows; r++) {
-          const vIdx = (r + (side > 0 ? 1 : 0)) % Math.min(2, variants.length);
-          const variant = variants[vIdx];
-          const baseW = variant.boundsM?.widthM || 15.0;
-          const scX = 1.25 + bRand() * 0.35;
-          const scY = 1.32 + bRand() * 0.45;
-          const scZ = 1.20 + bRand() * 0.32;
-          const finalW = baseW * scX;
-          const zM = -(r * farSpacingM + (side > 0 ? 145.0 : 65.0) + (bRand() - 0.5) * 18.0);
-          const centerLatM = 37.5 + bRand() * 12.0 + finalW * 0.5;
+    const sidewalkTopY = BASE_GROUND_Y + (citySidewalkHeightWu ? citySidewalkHeightWu * 0.90 : 0);
 
-          perVariantPlacements[vIdx].push({
-            x: side * centerLatM * WU,
-            y: BASE_GROUND_Y,
-            z: zM * WU,
-            rx: 0,
-            ry: side < 0 ? 0 : Math.PI,
-            rz: 0,
-            sx: scX,
-            sy: scY,
-            sz: scZ,
-          });
+    // Row 1 (Street-Facing Sidewalk Skyline): 18 architectural towers per side spanning 18m..68m height!
+    const numNearRows = 18;
+    const nearSpacingM = 1200.0 / numNearRows; // ~66.7m
+    for (const side of [-1, 1]) {
+      let prevMinZM = 1e9;
+      for (let r = 0; r < numNearRows; r++) {
+        // Mix all 4 tower profiles unevenly so the skyline feels organic, never repetitive
+        const vIdx = (r * 3 + (side > 0 ? 1 : 0) + Math.floor(bRand() * 2)) % profiles.length;
+        const prof = profiles[vIdx];
+        const baseW = prof.boundsM.widthM;
+        const baseD = prof.boundsM.depthM;
+        const baseH = prof.boundsM.heightM;
+
+        // Target varied heights 18m to 68m based on profile archetype
+        const targetH =
+          vIdx === 0
+            ? 44.0 + bRand() * 24.0 // 44m..68m tall glass financial tower
+            : vIdx === 3
+              ? 36.0 + bRand() * 22.0 // 36m..58m sleek steel high-rise
+              : vIdx === 1
+                ? 26.0 + bRand() * 18.0 // 26m..44m brushed concrete corporate tower
+                : 18.0 + bRand() * 14.0; // 18m..32m wide commercial mid-rise
+
+        const scX = 0.86 + bRand() * 0.34;
+        const scY = targetH / baseH;
+        const scZ = 0.90 + bRand() * 0.36;
+        const finalW = baseW * scX;
+        const finalD = baseD * scZ;
+
+        let zM = -(r * nearSpacingM + 18.0 + (bRand() - 0.5) * 10.0);
+        const minGapM = Math.max(finalD * 1.25, 22.0);
+        if (prevMinZM - zM < minGapM) {
+          zM = prevMinZM - minGapM;
         }
-      }
+        if (zM < -1182.0 || !isClearOfOverpass(zM, finalD * 0.55)) {
+          continue;
+        }
+        prevMinZM = zM;
 
-      for (let vIdx = 0; vIdx < variants.length; vIdx++) {
-        const placements = perVariantPlacements[vIdx];
-        if (placements.length === 0) continue;
-        // Hard post-scale Box3 guard enforcing |X| >= 14.5m on every single skyscraper!
-        registerNormalizedGlbAssembly(variants[vIdx].parts, placements, false, {
-          minClearanceM: 14.5,
+        // Inner facade strictly outside |X| >= 14.8m on concrete sidewalk
+        const innerEdgeM = 15.0 + bRand() * 3.8;
+        const centerLatM = innerEdgeM + finalW * 0.5;
+        perProfilePlacements[vIdx].push({
+          x: side * centerLatM * WU,
+          y: sidewalkTopY,
+          z: zM * WU,
+          rx: 0,
+          ry: side < 0 ? 0 : Math.PI,
+          rz: 0,
+          sx: scX,
+          sy: scY,
+          sz: scZ,
         });
       }
-    });
+    }
+
+    // Row 2 (Deep Financial-District Backdrop Skyline): 10 soaring towers (5 per side, 46m..68m)
+    const numFarRows = 5;
+    const farSpacingM = 1200.0 / numFarRows; // 240m
+    for (const side of [-1, 1]) {
+      for (let r = 0; r < numFarRows; r++) {
+        const vIdx = (r + (side > 0 ? 3 : 0)) % profiles.length;
+        const prof = profiles[vIdx];
+        const targetH = 46.0 + bRand() * 22.0; // 46m..68m backdrop skyline
+        const scX = 1.15 + bRand() * 0.38;
+        const scY = targetH / prof.boundsM.heightM;
+        const scZ = 1.15 + bRand() * 0.34;
+        const finalW = prof.boundsM.widthM * scX;
+        const zM = -(r * farSpacingM + (side > 0 ? 115.0 : 48.0) + (bRand() - 0.5) * 24.0);
+        const centerLatM = 39.0 + bRand() * 14.0 + finalW * 0.5;
+
+        perProfilePlacements[vIdx].push({
+          x: side * centerLatM * WU,
+          y: BASE_GROUND_Y,
+          z: zM * WU,
+          rx: 0,
+          ry: side < 0 ? 0 : Math.PI,
+          rz: 0,
+          sx: scX,
+          sy: scY,
+          sz: scZ,
+        });
+      }
+    }
+
+    for (let pIdx = 0; pIdx < profiles.length; pIdx++) {
+      const prof = profiles[pIdx];
+      const placements = perProfilePlacements[pIdx];
+      trackGeo(prof.glassGeo);
+      trackGeo(prof.facadeGeo);
+      trackGeo(prof.trimGeo);
+      if (placements.length === 0) continue;
+
+      // Enforce unified Box3 clearance strictly >= 14.5m across all 3 sub-meshes of the tower
+      const towerBox = computeLocalBoundingBox([
+        { geometry: prof.glassGeo },
+        { geometry: prof.facadeGeo },
+        { geometry: prof.trimGeo },
+      ]);
+      enforceRoadClearanceOnPlacements(towerBox, placements, 14.5);
+
+      const glassMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: prof.glassTint,
+          map: cityTexPack.windowMap,
+          emissive: new THREE.Color(0xffffff),
+          emissiveMap: cityTexPack.windowEmissiveMap,
+          emissiveIntensity:
+            currentTimeOfDay === 'night'
+              ? 0.96
+              : currentTimeOfDay === 'sunset'
+                ? 0.56
+                : currentTimeOfDay === 'dawn'
+                  ? 0.48
+                  : 0.0,
+          roughness: 0.22,
+          metalness: 0.58,
+          envMapIntensity: 0.82,
+        })
+      );
+      reactiveEmissiveMaterials.push({
+        mat: glassMat,
+        activeIntensity: 0.96,
+        duskIntensity: 0.54,
+        dayIntensity: 0.0,
+        partTag: 'city_windows',
+      });
+
+      const facadeMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: prof.facadeColor,
+          map: cityTexPack.facadeCladdingMap,
+          roughness: 0.78,
+          metalness: pIdx === 3 ? 0.42 : 0.14,
+          envMapIntensity: 0.36,
+        })
+      );
+
+      const trimMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: prof.trimColor,
+          roughness: 0.52,
+          metalness: 0.55,
+          envMapIntensity: 0.45,
+        })
+      );
+
+      registerWrappedInstances(new THREE.InstancedMesh(prof.glassGeo, glassMat, placements.length), placements, false, { exemptOverhead: true });
+      registerWrappedInstances(new THREE.InstancedMesh(prof.facadeGeo, facadeMat, placements.length), placements, false, { exemptOverhead: true });
+      registerWrappedInstances(new THREE.InstancedMesh(prof.trimGeo, trimMat, placements.length), placements, false, { exemptOverhead: true });
+    }
   }
 
   // --- 5B. RED ROCK GORGE ('hw-canyon'): Towering Tight `canyon_cliff_01.glb` + `rock_face_01.glb` + `boulder_01.gltf` ---
@@ -3469,12 +4103,20 @@ export function buildStraightHighwayWorld(
     skyUniforms.uCloudCover.value = pal.cloudCover ?? 0.52;
 
     if (lampFixtureMat) {
-      lampFixtureMat.emissiveIntensity = pal.lampIntensity;
+      lampFixtureMat.emissiveIntensity =
+        todKey === 'night' ? 1.85 : pal.lightsActive ? 1.25 : 0.0;
     }
     if (lampPoolMat) {
-      const showNightPool = todKey === 'night';
-      lampPoolMat.opacity = showNightPool ? 0.10 : 0.0;
-      lampPoolMat.visible = showNightPool;
+      if (isCityLampBiome) {
+        const showWarmPool = todKey === 'night' || todKey === 'sunset' || todKey === 'dawn';
+        lampPoolMat.opacity =
+          todKey === 'night' ? 0.17 : todKey === 'sunset' ? 0.11 : todKey === 'dawn' ? 0.10 : 0.0;
+        lampPoolMat.visible = showWarmPool;
+      } else {
+        const showNightPool = todKey === 'night';
+        lampPoolMat.opacity = showNightPool ? 0.10 : 0.0;
+        lampPoolMat.visible = showNightPool;
+      }
     }
     for (let i = 0; i < reactiveEmissiveMaterials.length; i++) {
       const item = reactiveEmissiveMaterials[i];

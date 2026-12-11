@@ -1999,6 +1999,8 @@ export interface TheRaceEngineBridge {
     isMaxUpgraded?: boolean
   ) => void;
   triggerCarUnlockCeremony?: (kitId: BodyKitId) => void;
+  prefetchCar?: (kitId: BodyKitId) => void;
+  onCarLoadStateChange?: (cb: (state: { loading: boolean; carId: string | null }) => void) => () => void;
   playVictoryVoice?: () => void;
   playGameOverVoice?: () => void;
   playEvilLaugh?: () => void;
