@@ -99,6 +99,9 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   let N = samples.length;
   let totalLength = initialSplineData?.total_length_m || 3.8371;
   let startFinishArc = initialSplineData?.startFinishArc || 0.0;
+  let isStraightHighway = Boolean(
+    initialSplineData?.isStraightHighway || samples[0]?.is_straight_highway
+  );
   let jumpRampArcs = [];
 
   let activeTrafficMode = 'none'; // 'none' | 'one_way' | 'two_way'
@@ -130,6 +133,16 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       return out;
     }
     const wrappedS = ((arc % totalLength) + totalLength) % totalLength;
+    if (isStraightHighway) {
+      const s0 = samples[0];
+      const baseY = (s0.position || s0.pos)?.[1] ?? 0.035;
+      out.pos.set(0, baseY, -wrappedS);
+      out.tangent.set(0, 0, -1);
+      out.normal.set(0, 1, 0);
+      out.right.set(1, 0, 0);
+      out.halfWidth = s0.halfWidth || s0.half_width_m || 0.03049;
+      return out;
+    }
     let lo = 0;
     let hi = N - 1;
     while (lo < hi - 1) {
@@ -242,6 +255,12 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     }
   }
 
+  // Preload the civilian traffic .glb pool asynchronously in the background during Lobby boot
+  // so 4-lane traffic is 100% ready on frame 1 of the 3-2-1 countdown!
+  setTimeout(() => {
+    ensurePoolLoaded();
+  }, 60);
+
   function applyNightFactorToPool() {
     for (let i = 0; i < pool.length; i++) {
       pool[i].inst?.setNightFactor?.(nightFactor);
@@ -259,6 +278,9 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     N = samples.length;
     totalLength = splineData?.total_length_m || 3.8371;
     startFinishArc = splineData?.startFinishArc || 0.0;
+    isStraightHighway = Boolean(
+      splineData?.isStraightHighway || samples[0]?.is_straight_highway
+    );
     jumpRampArcs = Array.isArray(jumpRamps)
       ? jumpRamps
           .map((r) => (typeof r?.s === 'number' ? r.s : typeof r?.arc === 'number' ? r.arc : -1))
@@ -305,16 +327,26 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   }
 
   // -------------------------------------------------------------------------
-  // Safe-Zone Checks (140m start, 48m ramps, 100m finish, open passing lane)
+  // Safe-Zone Checks (instant traffic ahead on Straight Highways, 48m ramps)
   // -------------------------------------------------------------------------
   function isArcInSafeZone(candidateArc, playerState) {
+    const playerArc = playerState?.s ?? playerState?.arcLength ?? 0;
+    const distFromPlayerM =
+      Math.abs(wrapSignedArc(candidateArc - playerArc, totalLength)) * METERS_PER_WORLD_UNIT;
+
+    // Never spawn directly on top of the player's car (keep 28m personal buffer)
+    if (distFromPlayerM < 28.0) {
+      return true;
+    }
+
     const totalM = totalLength * METERS_PER_WORLD_UNIT;
     const distFromStartM =
       (((candidateArc - startFinishArc) % totalLength) + totalLength) % totalLength *
       METERS_PER_WORLD_UNIT;
 
-    // Keep first 140m after start clear on Lap 1
-    if ((playerState.lapCount || 1) <= 1 && distFromStartM < 140.0) {
+    // On curved circuit tracks (non-straight-highway), keep first 110m clear;
+    // on Straight 4-Lane Highways, allow traffic immediately ahead from 38m+ during 3-2-1 countdown!
+    if (!isStraightHighway && (playerState.lapCount || 1) <= 1 && distFromStartM < 110.0) {
       return true;
     }
 
@@ -638,21 +670,24 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       }
     }
 
-    // Spawn new traffic vehicles smoothly up to 240m ahead
+    // Spawn new traffic vehicles smoothly across 38m..220m ahead on initial populate (visible during 3-2-1 countdown!)
     spawnCooldown = Math.max(0, spawnCooldown - safeDt);
-    const targetActive = activeTrafficMode === 'two_way' ? 11 : 10;
+    const targetActive = activeTrafficMode === 'two_way' ? 12 : 11;
     if (activeCount < targetActive && spawnCooldown <= 0) {
-      // On initial populate, stagger vehicles between 155m..240m; during driving, spawn 195m..240m ahead
-      const isInitialFill = activeCount < 4;
-      const aheadMinM = isInitialFill ? 155.0 : 195.0;
-      const aheadMaxM = 240.0;
+      const isInitialFill = activeCount < 8;
+      let spawnedInTick = 0;
 
       for (let i = 0; i < pool.length && activeCount < targetActive; i++) {
         const slot = pool[i];
         if (slot.active) continue;
+        // Stagger initial vehicles cleanly from 38m..220m ahead so the highway is alive immediately on frame 1!
+        const bandFrac = spawnedInTick / Math.max(1, targetActive - 1);
+        const aheadMinM = isInitialFill ? 38.0 + bandFrac * 135.0 : 168.0;
+        const aheadMaxM = isInitialFill ? Math.min(225.0, aheadMinM + 42.0) : 230.0;
         if (trySpawnSlotAhead(slot, playerArc, playerState, aheadMinM, aheadMaxM)) {
           activeCount++;
-          spawnCooldown = isInitialFill ? 0.05 : 0.22;
+          spawnedInTick++;
+          spawnCooldown = isInitialFill ? 0.0 : 0.16;
           if (!isInitialFill) break;
         }
       }

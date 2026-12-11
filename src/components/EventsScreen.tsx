@@ -238,7 +238,7 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
     regionLabel: 'GLACIER HIGHWAY',
     season: 'winter',
     timeOfDay: 'day',
-    mapId: 'canyon',
+    mapId: 'forest',
     accentHex: '#38bdf8',
     secondaryHex: '#e2e8f0',
     badgeLabel: '4-LANE HWY',
@@ -414,8 +414,6 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       timeOfDay: selectedSkyTod,
     };
 
-    onSelectMode(modeId, config);
-    onSelectTrack(updatedTrack);
     onStartRace(updatedTrack.id, updatedTrack.mapId, modeId, config);
   };
 
@@ -427,8 +425,6 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       isEndless: false,
       subMode: rivalSubMode,
     });
-    onSelectMode(rivalSubMode, config);
-    onSelectTrack(track);
     onStartRace(track.id, track.mapId, rivalSubMode, config);
   };
 

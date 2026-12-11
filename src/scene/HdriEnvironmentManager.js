@@ -121,7 +121,9 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
   }
 
   function setMapAndWeather(mapId, weather = 'sunny') {
-    const safeId = HDRI_URLS[mapId] ? mapId : 'coast';
+    const isStraightCity = Boolean(scene?.userData?.isStraightHighway && mapId === 'city');
+    const resolvedId = isStraightCity ? 'coast' : mapId;
+    const safeId = HDRI_URLS[resolvedId] ? resolvedId : 'coast';
     activeMapId = safeId;
     activeWeather = weather;
 

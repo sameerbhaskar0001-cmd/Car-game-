@@ -507,10 +507,10 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
         </div>
 
         {/* TOP-CENTER: SLIM LINEAR GREEN RACE PROGRESS BAR + CHECKERED FLAG & EVENT MODE WIDGET */}
-        <div className="flex flex-col items-center justify-center gap-1 min-w-0">
+        <div className="flex flex-col items-center justify-center gap-0.5 min-w-0 -mt-1">
           {/* Reference-Style Top-Center Linear Green Race Progress Bar with Checkered Flag Icon */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 border border-white/15 shadow-lg backdrop-blur-sm">
-            <div className="relative w-24 sm:w-44 h-2 rounded-full bg-slate-800/95 border border-white/15 overflow-hidden">
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-950/75 border border-white/15 shadow-md backdrop-blur-sm">
+            <div className="relative w-20 sm:w-36 h-1.5 rounded-full bg-slate-800/95 border border-white/15 overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-lime-400 to-emerald-300 shadow-[0_0_10px_rgba(52,211,153,0.85)] transition-all duration-100"
                 style={{
@@ -521,7 +521,7 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             {/* Checkered Finish Flag Icon */}
             <svg
               viewBox="0 0 20 20"
-              className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+              className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
               aria-label="Finish Line"
             >
               <path
@@ -914,28 +914,15 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
 
       {/* CENTER 3 - 2 - 1 - GO! RACE START COUNTDOWN OVERLAY + EQUIPPED PROFILE TAG */}
       {(telemetry.countdownStep > 0 || telemetry.countdownStep === -1) && (
-        <div className="fixed inset-0 pointer-events-none flex flex-col items-center justify-center gap-3 z-40">
+        <div className="fixed inset-0 pointer-events-none flex flex-col items-center justify-start pt-12 sm:pt-14 gap-1.5 z-40">
           <div
-            className={`font-['Orbitron'] italic font-black text-7xl sm:text-8xl tracking-wider leading-none ${
-              telemetry.countdownStep === -1 ? 'text-emerald-300 scale-110' : 'text-white animate-pulse'
-            }`}
-            style={{
-              textShadow:
-                telemetry.countdownStep === -1
-                  ? '0 0 36px rgba(16, 185, 129, 0.98), 0 0 18px rgba(0, 240, 255, 0.9), 0 6px 20px rgba(0, 0, 0, 0.95)'
-                  : '0 0 32px rgba(255, 59, 48, 0.92), 0 6px 20px rgba(0, 0, 0, 0.95)',
-            }}
-          >
-            {telemetry.countdownStep === -1 ? 'GO!' : telemetry.countdownStep}
-          </div>
-          <div
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-950/85 border shadow-[0_4px_20px_rgba(0,0,0,0.8)]"
+            className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/85 border shadow-[0_4px_20px_rgba(0,0,0,0.8)]"
             style={{
               borderColor: `${equippedTitleSpec.accentHex}75`,
             }}
           >
             {equippedBossBadgeId ? (
-              <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={18} glow />
+              <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={16} glow />
             ) : (
               <span
                 className="w-1.5 h-1.5 rounded-full"
@@ -959,6 +946,19 @@ export const RaceHUD: React.FC<RaceHUDProps> = ({
             >
               {equippedTitleSpec.label}
             </span>
+          </div>
+          <div
+            className={`font-['Orbitron'] italic font-black text-6xl sm:text-7xl tracking-wider leading-none ${
+              telemetry.countdownStep === -1 ? 'text-emerald-300 scale-110' : 'text-white animate-pulse'
+            }`}
+            style={{
+              textShadow:
+                telemetry.countdownStep === -1
+                  ? '0 0 36px rgba(16, 185, 129, 0.98), 0 0 18px rgba(0, 240, 255, 0.9), 0 6px 20px rgba(0, 0, 0, 0.95)'
+                  : '0 0 32px rgba(255, 59, 48, 0.92), 0 6px 20px rgba(0, 0, 0, 0.95)',
+            }}
+          >
+            {telemetry.countdownStep === -1 ? 'GO!' : telemetry.countdownStep}
           </div>
         </div>
       )}

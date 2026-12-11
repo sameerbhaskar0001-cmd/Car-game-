@@ -28,6 +28,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
   let sampleHasRailLeft = [];
   let sampleHasRailRight = [];
   let isCustomDriftGlbTrack = false;
+  let isStraightHighwayTrack = false;
   let smoothRacingOffsets = [];
   let smoothRacingFactors = [];
   let rawCurvatures = new Float32Array(0);
@@ -65,6 +66,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     sampleHasRailLeft = samples.map((s) => s.has_rail_left !== false);
     sampleHasRailRight = samples.map((s) => s.has_rail_right !== false);
     isCustomDriftGlbTrack = Boolean(samples[0] && samples[0].is_drift_glb);
+    isStraightHighwayTrack = Boolean(samples[0] && samples[0].is_straight_highway);
     smoothRacingOffsets = samples.map((s) => s.racing_line_offset_m || 0.0);
     smoothRacingFactors = samples.map((s) => s.racing_line_speed_factor || 1.0);
 
@@ -232,10 +234,17 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     const segLen = Math.max(1e-6, arc1 - arc0);
     const alpha = THREE.MathUtils.clamp((wrappedS - arc0) / segLen, 0, 1);
 
-    out.position.copy(smoothPositions[i0]).lerp(smoothPositions[i1], alpha);
-    out.tangent.copy(smoothTangents[i0]).lerp(smoothTangents[i1], alpha).normalize();
-    out.right.copy(smoothRights[i0]).lerp(smoothRights[i1], alpha).normalize();
-    out.normal.copy(smoothNormals[i0]).lerp(smoothNormals[i1], alpha).normalize();
+    if (isStraightHighwayTrack) {
+      out.position.set(0.0, smoothPositions[0] ? smoothPositions[0].y : 0.035, -wrappedS);
+      out.tangent.set(0.0, 0.0, -1.0);
+      out.right.set(1.0, 0.0, 0.0);
+      out.normal.set(0.0, 1.0, 0.0);
+    } else {
+      out.position.copy(smoothPositions[i0]).lerp(smoothPositions[i1], alpha);
+      out.tangent.copy(smoothTangents[i0]).lerp(smoothTangents[i1], alpha).normalize();
+      out.right.copy(smoothRights[i0]).lerp(smoothRights[i1], alpha).normalize();
+      out.normal.copy(smoothNormals[i0]).lerp(smoothNormals[i1], alpha).normalize();
+    }
 
     const signedCurvature = THREE.MathUtils.lerp(
       smoothCurvatures[i0],
@@ -563,21 +572,27 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     _rearAxlePos
       .copy(rearFrame.position)
       .addScaledVector(rearFrame.right, state.lateralOffset);
-    _wheelbaseTangent.subVectors(_frontAxlePos, _rearAxlePos);
-    if (_wheelbaseTangent.lengthSq() > 1e-10) {
-      _wheelbaseTangent.normalize();
+    if (isStraightHighwayTrack) {
+      _wheelbaseTangent.set(0.0, 0.0, -1.0);
+      _wheelbaseNormal.set(0.0, 1.0, 0.0);
+      _left.set(-1.0, 0.0, 0.0);
     } else {
-      _wheelbaseTangent.copy(newFrame.tangent);
-    }
+      _wheelbaseTangent.subVectors(_frontAxlePos, _rearAxlePos);
+      if (_wheelbaseTangent.lengthSq() > 1e-10) {
+        _wheelbaseTangent.normalize();
+      } else {
+        _wheelbaseTangent.copy(newFrame.tangent);
+      }
 
-    _wheelbaseNormal
-      .copy(newFrame.normal)
-      .add(aheadFrame.normal)
-      .add(rearFrame.normal)
-      .normalize();
-    // Orthonormalize _wheelbaseNormal against _wheelbaseTangent
-    _left.crossVectors(_wheelbaseNormal, _wheelbaseTangent).normalize();
-    _wheelbaseNormal.crossVectors(_wheelbaseTangent, _left).normalize();
+      _wheelbaseNormal
+        .copy(newFrame.normal)
+        .add(aheadFrame.normal)
+        .add(rearFrame.normal)
+        .normalize();
+      // Orthonormalize _wheelbaseNormal against _wheelbaseTangent
+      _left.crossVectors(_wheelbaseNormal, _wheelbaseTangent).normalize();
+      _wheelbaseNormal.crossVectors(_wheelbaseTangent, _left).normalize();
+    }
 
     state.tangent.copy(_wheelbaseTangent);
     state.right.copy(newFrame.right);

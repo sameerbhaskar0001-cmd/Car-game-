@@ -1504,13 +1504,34 @@ export function buildMicroKart() {
     const loadPromise = createCosmoCarInstance(targetCarId, paintHex)
       .then((instance) => {
         inflightCosmoLoads.delete(targetCarId);
-        // Cache contact shadow node once so syncActiveCarVisibility never traverses the mesh hierarchy per click
+        // Cache contact shadow node once and measure exact 3D bounding box (excluding contact shadow plane)
         let contactShadowNode = null;
+        const bbox = new THREE.Box3();
+        const meshBox = new THREE.Box3();
+        instance.assemblyRoot.updateMatrixWorld(true);
         instance.assemblyRoot.traverse((c) => {
           if (c.userData && c.userData.isContactShadow) {
             contactShadowNode = c;
+          } else if (c.isMesh && c.geometry) {
+            c.geometry.computeBoundingBox();
+            if (c.geometry.boundingBox) {
+              meshBox.copy(c.geometry.boundingBox).applyMatrix4(c.matrixWorld);
+              bbox.union(meshBox);
+            }
           }
         });
+        const sizeVec = new THREE.Vector3(0.0094, 0.0062, 0.0212);
+        let minY = 0.0;
+        if (!bbox.isEmpty()) {
+          bbox.getSize(sizeVec);
+          minY = bbox.min.y;
+        }
+        instance.bounds = {
+          width: Math.max(0.006, sizeVec.x),
+          height: Math.max(0.0045, sizeVec.y),
+          length: Math.max(0.015, sizeVec.z),
+          minY: Number.isFinite(minY) ? minY : 0.0,
+        };
         instance.contactShadowMesh = contactShadowNode;
         instance.lastAppliedPaint = paintHex ?? null;
         instance.assemblyRoot.visible = false;
@@ -1975,6 +1996,18 @@ export function buildMicroKart() {
     });
   }
 
+  function getActiveCarBounds() {
+    if (attachedCosmoCar && attachedCosmoCar.bounds) {
+      return attachedCosmoCar.bounds;
+    }
+    return {
+      width: 0.0094,
+      height: 0.0062,
+      length: 0.0212,
+      minY: 0.0,
+    };
+  }
+
   return {
     kartRoot,
     chassisGroup,
@@ -1998,5 +2031,6 @@ export function buildMicroKart() {
     attachCosmoCar,
     prewarmAllGarageCars,
     setAllCachedCarsVisibleForCompile,
+    getActiveCarBounds,
   };
 }

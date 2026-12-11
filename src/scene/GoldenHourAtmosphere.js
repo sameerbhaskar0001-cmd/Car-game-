@@ -641,6 +641,7 @@ export function buildGoldenHourAtmosphere(scene) {
   const _shadowLightUp = new THREE.Vector3();
   const _worldUp = new THREE.Vector3(0, 1, 0);
   let _lastAppliedMapId = null;
+  let _lastAppliedHighwayBiome = null;
   let _lastAppliedShowroom = null;
   let _lastAppliedTod = null;
   let _lastAppliedSeason = null;
@@ -764,15 +765,22 @@ export function buildGoldenHourAtmosphere(scene) {
     const safeSeason =
       season === 'spring' || season === 'autumn' || season === 'winter' ? season : 'summer';
 
+    const activeHighwayBiome =
+      targetScene && targetScene.userData && targetScene.userData.isStraightHighway
+        ? targetScene.userData.straightHighwayBiome || null
+        : null;
+
     const shouldSnap =
       snapImmediate ||
       !_hasSnappedOutdoor ||
       _lastAppliedShowroom === true ||
       _lastAppliedMapId !== mapId ||
+      _lastAppliedHighwayBiome !== activeHighwayBiome ||
       _lastAppliedTod !== safeTod ||
       _lastAppliedSeason !== safeSeason;
     _lastAppliedShowroom = false;
     _lastAppliedMapId = mapId;
+    _lastAppliedHighwayBiome = activeHighwayBiome;
     _lastAppliedTod = safeTod;
     _lastAppliedSeason = safeSeason;
     _hasSnappedOutdoor = true;
@@ -881,10 +889,76 @@ export function buildGoldenHourAtmosphere(scene) {
       _targetBgCol.lerp(_tintScratch, wMod.fogMix * (isDriftGlb ? 0.40 : 0.72));
     }
 
+    const isStraightHighway = Boolean(
+      targetScene && targetScene.userData && targetScene.userData.isStraightHighway
+    );
+    const hwAtmo =
+      isStraightHighway && targetScene?.userData?.straightHighwayAtmosphere
+        ? targetScene.userData.straightHighwayAtmosphere
+        : null;
+
+    if (hwAtmo) {
+      if (hwAtmo.fogColor !== undefined) {
+        _targetFogCol.setHex(hwAtmo.fogColor);
+        _targetBgCol.copy(_targetFogCol);
+      }
+      if (hwAtmo.sunColor !== undefined) {
+        _targetSunCol.setHex(hwAtmo.sunColor);
+      }
+      if (typeof hwAtmo.sunInt === 'number') {
+        baseSunInt = hwAtmo.sunInt;
+      }
+      if (Array.isArray(hwAtmo.sunDir) && hwAtmo.sunDir.length === 3) {
+        _sunDirection.set(hwAtmo.sunDir[0], hwAtmo.sunDir[1], hwAtmo.sunDir[2]).normalize();
+      }
+      if (hwAtmo.hemiSky !== undefined) {
+        _targetHemiSky.setHex(hwAtmo.hemiSky);
+      }
+      if (hwAtmo.hemiGround !== undefined) {
+        _targetHemiGround.setHex(hwAtmo.hemiGround);
+      }
+      if (typeof hwAtmo.hemiInt === 'number') {
+        baseHemiInt = hwAtmo.hemiInt;
+      }
+      if (typeof hwAtmo.exposure === 'number') {
+        baseExposure = hwAtmo.exposure;
+      }
+      if (shouldSnap) {
+        sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.52);
+      }
+    }
+
     const targetSunInt = baseSunInt * wMod.sunIntensityMult;
-    const targetFogDensity = isDriftGlb
-      ? THREE.MathUtils.clamp(baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 0.25, 0.06, 0.45)
-      : THREE.MathUtils.clamp(baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 1.4, 1.35, 2.35);
+    let targetFogDensity;
+    if (isDriftGlb) {
+      targetFogDensity = THREE.MathUtils.clamp(
+        baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 0.25,
+        0.06,
+        0.45
+      );
+    } else if (isStraightHighway) {
+      const straightBaseFog =
+        typeof hwAtmo?.fogDensity === 'number'
+          ? hwAtmo.fogDensity
+          : safeTod === 'dawn'
+            ? 0.44
+            : safeTod === 'sunset'
+              ? 0.28
+              : safeTod === 'night'
+                ? 0.30
+                : 0.24;
+      targetFogDensity = THREE.MathUtils.clamp(
+        straightBaseFog + wMod.fogDensityAdd * 0.16,
+        0.18,
+        safeTod === 'dawn' ? 0.52 : 0.42
+      );
+    } else {
+      targetFogDensity = THREE.MathUtils.clamp(
+        baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 1.4,
+        1.35,
+        2.35
+      );
+    }
     const targetEnvInt = baseEnvInt * wMod.envIntensityMult;
     const targetExposure = THREE.MathUtils.clamp(
       baseExposure + wMod.exposureOffset,

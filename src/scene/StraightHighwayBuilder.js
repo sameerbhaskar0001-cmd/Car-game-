@@ -3,31 +3,33 @@ import { WORLD_UNITS_PER_METER, BASE_GROUND_Y } from './WorldTrackRegistry.js';
 import {
   loadNormalizedCityBuildingsPack,
   loadNormalizedPineTreePack,
-  loadNormalizedSnowPinePack,
-  loadNormalizedRoadTunnelPack,
+  loadNormalizedSnowDustedPinePack,
+  loadNormalizedSnowDustedForestTreePack,
   loadNormalizedBridgeRoadPack,
   loadNormalizedCaliforniaHighwayPack,
+  loadNormalizedStreetLampPack,
+  loadNormalizedCanyonCliffPack,
+  loadNormalizedRockFacePack,
+  loadNormalizedBoulderPack,
+  loadNormalizedForestTreePack,
+  loadNormalizedForestTreesScenePack,
+  loadNormalizedSnowyMountainPack,
+  loadNormalizedDesertTreePack,
   preloadHighwayEnvironmentPacks,
 } from './HighwayEnvGlbLoader.js';
 
 /**
- * STAGE 2A + 2B (Hardened): Dedicated Straight 4-Lane Looping Highway World Builder
+ * PHASE 2B (AAA Photogrammetry Worlds): Dedicated Straight 4-Lane Looping Highway World Builder
  *
- * Features:
- * - High-craft straight 4-lane highway architecture (18.0m road width, halfWidth = 9.0m = 0.03049 WU)
- *   with weathered multi-lane asphalt albedo + specular roughness & bump maps, solid yellow/white
- *   markings, cat's-eye road studs, recessed rumble strips, segmented concrete raised sidewalks/curbs,
- *   chamfered New Jersey center medians, and corrugated metallic W-beam guardrails with steel posts
- *   & reflective roadside delineators.
- * - Seamless infinite loop via recycled 120m track chunks + `frustumCulled = false` wrapped
- *   `InstancedMesh` batches (`det === +1.0`, zero floating-point drift, zero frustum culling drops).
- * - All 6 normalized `.glb` environment packs wired prominently across the 6 Straight Highways:
- *   1. `city_buildings.glb` (`hw-city`)
- *   2. `pine_tree.glb` (`hw-pine`, `hw-canyon`)
- *   3. `snow_pine.glb` (`hw-snow`)
- *   4. `road_tunnel.glb` (`hw-city`, `hw-pine`, `hw-snow`) with illuminated ceiling light strips
- *   5. `bridge_road.glb` (`hw-canyon`, `hw-coastal`, `hw-desert`, `hw-snow`) aligned flush at y = 0
- *   6. `california_highway.glb` (`hw-city`, `hw-desert`, `hw-coastal`) gantries & commercial blocks
+ * All 6 Straight Highways powered by real Draco-decoded photogrammetry `.glb` / `.gltf` assets
+ * in `public/models/env/` rendered via wrapped `InstancedMesh` batches (`det === +1.0`,
+ * `frustumCulled = false`) at locked 60–120 FPS with per-biome cinematic sky & atmosphere:
+ *   1. `hw-city`    — Tight dense 2-tier `city_buildings.glb` + `california_highway.glb` + concrete overpasses + `street_lamp_01.glb`
+ *   2. `hw-canyon`  — Steep terraced gorge + towering `canyon_cliff_01.glb` + `rock_face_01.glb` + `boulder_01.gltf` + `bridge_road.glb`
+ *   3. `hw-pine`    — Steep alpine valley + 3x dense `pine_tree.glb`, `forest_tree_01.glb`, `forest_trees_scene.glb` + `rock_face_01.glb` + utility poles
+ *   4. `hw-snow`    — Overcast winter pass + realistic snow-dusted conifers (`pine_tree.glb` + `forest_tree_01.glb`) + `snowy_mountain_scene.glb` + `rock_face_01.glb` + pooled falling snow
+ *   5. `hw-desert`  — Golden Mojave ridges + `desert_tree_01.glb` + `canyon_cliff_01.glb` mesas + `rock_face_01.glb` + `boulder_01.gltf` + spinning wind turbines
+ *   6. `hw-coastal` — Sunlit marine bay + dense 13-frond coastal palms + `bridge_road.glb` + `street_lamp_01.glb` + coastal headland cliffs
  */
 
 export const STRAIGHT_HIGHWAY_BIOMES = {
@@ -41,13 +43,13 @@ export const STRAIGHT_HIGHWAY_BIOMES = {
     defaultTod: 'night',
     accentHex: '#38bdf8',
     secondaryHex: '#f59e0b',
-    asphaltColor: 0x3b4350,
-    asphaltRoughness: 0.34,
-    asphaltMetalness: 0.24,
-    shoulderColor: 0x4b5563,
+    asphaltColor: 0x1f242c,
+    asphaltRoughness: 0.64,
+    asphaltMetalness: 0.06,
+    shoulderColor: 0x333b48,
     groundColorA: 0x1c232e,
     groundColorB: 0x26303e,
-    hasCenterJerseyBarrier: true,
+    hasCenterJerseyBarrier: false,
     hasStreetlights: true,
     hasSignGantries: true,
     hasTrussBridges: false,
@@ -65,10 +67,10 @@ export const STRAIGHT_HIGHWAY_BIOMES = {
     defaultTod: 'sunset',
     accentHex: '#ea580c',
     secondaryHex: '#f59e0b',
-    asphaltColor: 0x434852,
-    asphaltRoughness: 0.40,
-    asphaltMetalness: 0.18,
-    shoulderColor: 0x8c583a,
+    asphaltColor: 0x1f242c,
+    asphaltRoughness: 0.66,
+    asphaltMetalness: 0.05,
+    shoulderColor: 0x7c4d32,
     groundColorA: 0xb4532a,
     groundColorB: 0x8f391b,
     hasCenterJerseyBarrier: false,
@@ -89,10 +91,10 @@ export const STRAIGHT_HIGHWAY_BIOMES = {
     defaultTod: 'dawn',
     accentHex: '#10b981',
     secondaryHex: '#34d399',
-    asphaltColor: 0x3f4650,
-    asphaltRoughness: 0.38,
-    asphaltMetalness: 0.18,
-    shoulderColor: 0x526050,
+    asphaltColor: 0x1f242c,
+    asphaltRoughness: 0.65,
+    asphaltMetalness: 0.06,
+    shoulderColor: 0x3e4a3d,
     groundColorA: 0x2a5433,
     groundColorB: 0x1c3d23,
     hasCenterJerseyBarrier: false,
@@ -108,15 +110,15 @@ export const STRAIGHT_HIGHWAY_BIOMES = {
     name: 'ARCTIC SNOW HIGHWAY · 4-LANE',
     shortLabel: 'SNOW',
     regionLabel: 'GLACIER EXPRESSWAY',
-    mapId: 'canyon',
+    mapId: 'forest',
     defaultSeason: 'winter',
     defaultTod: 'day',
     accentHex: '#38bdf8',
     secondaryHex: '#e2e8f0',
-    asphaltColor: 0x4f5a6b,
-    asphaltRoughness: 0.27,
-    asphaltMetalness: 0.28,
-    shoulderColor: 0xdbeafe,
+    asphaltColor: 0x232933,
+    asphaltRoughness: 0.60,
+    asphaltMetalness: 0.08,
+    shoulderColor: 0xcbd5e1,
     groundColorA: 0xeff6ff,
     groundColorB: 0xcbd5e1,
     hasCenterJerseyBarrier: false,
@@ -137,10 +139,10 @@ export const STRAIGHT_HIGHWAY_BIOMES = {
     defaultTod: 'day',
     accentHex: '#f59e0b',
     secondaryHex: '#fbbf24',
-    asphaltColor: 0x464a52,
-    asphaltRoughness: 0.42,
-    asphaltMetalness: 0.16,
-    shoulderColor: 0xc29b61,
+    asphaltColor: 0x21262e,
+    asphaltRoughness: 0.68,
+    asphaltMetalness: 0.05,
+    shoulderColor: 0xa8824e,
     groundColorA: 0xd9a05b,
     groundColorB: 0xb87d3b,
     hasCenterJerseyBarrier: false,
@@ -161,13 +163,13 @@ export const STRAIGHT_HIGHWAY_BIOMES = {
     defaultTod: 'day',
     accentHex: '#0ea5e9',
     secondaryHex: '#22c55e',
-    asphaltColor: 0x404854,
-    asphaltRoughness: 0.34,
-    asphaltMetalness: 0.22,
-    shoulderColor: 0x94a3b8,
+    asphaltColor: 0x1f242c,
+    asphaltRoughness: 0.64,
+    asphaltMetalness: 0.06,
+    shoulderColor: 0x64748b,
     groundColorA: 0x0369a1,
     groundColorB: 0x0284c7,
-    hasCenterJerseyBarrier: true,
+    hasCenterJerseyBarrier: false,
     hasStreetlights: true,
     hasSignGantries: true,
     hasTrussBridges: true,
@@ -183,57 +185,506 @@ export function isStraightHighwayId(trackId) {
   return Boolean(trackId && STRAIGHT_HIGHWAY_BIOMES[String(trackId)]);
 }
 
-// Sky and fog palette presets matching our 4 upgraded times of day
-const HIGHWAY_TOD_PALETTES = {
-  dawn: {
-    zenith: 0x3b4d7a,
-    mid: 0xc97b84,
-    horizon: 0xf7c59f,
-    sunGlow: 0xffdfba,
-    cloudCol: 0xffe4d6,
-    fogColor: 0xe8b89a,
-    fogDensity: 0.62,
-    sunDir: [0.36, 0.20, -0.91],
-    lightsActive: true,
-    lampIntensity: 1.05,
+// Per-Biome Photorealistic Atmospheric Palettes (Synced 1:1 with GoldenHourAtmosphere.js across all 4 times of day)
+const BIOME_TOD_PALETTES = {
+  'hw-snow': {
+    day: {
+      zenith: 0x7b8d9f,
+      mid: 0xaab9c7,
+      horizon: 0xd9e3ec,
+      sunGlow: 0xedf4fa,
+      cloudCol: 0xe6edf4,
+      cloudCover: 0.84,
+      fogColor: 0xd4dfe9,
+      fogDensity: 0.35,
+      sunDir: [0.24, 0.56, -0.79],
+      sunColor: 0xe8f0f8,
+      sunInt: 1.62,
+      hemiSky: 0xc2d0de,
+      hemiGround: 0x9aa8b8,
+      hemiInt: 0.74,
+      exposure: 0.94,
+      mistStrength: 0.42,
+      lightsActive: false,
+      lampIntensity: 0.0,
+    },
+    dawn: {
+      zenith: 0x5c6d82,
+      mid: 0xa99fa8,
+      horizon: 0xd9cbd0,
+      sunGlow: 0xf2dfd8,
+      cloudCol: 0xe5d8dc,
+      cloudCover: 0.78,
+      fogColor: 0xd1c6cc,
+      fogDensity: 0.44,
+      sunDir: [0.42, 0.22, -0.88],
+      sunColor: 0xf2d9cc,
+      sunInt: 1.25,
+      hemiSky: 0xbac4d0,
+      hemiGround: 0x8792a0,
+      hemiInt: 0.66,
+      exposure: 0.92,
+      mistStrength: 0.54,
+      lightsActive: true,
+      lampIntensity: 0.95,
+    },
+    sunset: {
+      zenith: 0x37425c,
+      mid: 0x8a6c7a,
+      horizon: 0xd1a48e,
+      sunGlow: 0xf2c8a8,
+      cloudCol: 0xd9b5a6,
+      cloudCover: 0.72,
+      fogColor: 0xc29886,
+      fogDensity: 0.36,
+      sunDir: [-0.36, 0.19, -0.91],
+      sunColor: 0xf2aa7c,
+      sunInt: 1.55,
+      hemiSky: 0x9a889c,
+      hemiGround: 0x6f6c78,
+      hemiInt: 0.56,
+      exposure: 0.93,
+      mistStrength: 0.38,
+      lightsActive: true,
+      lampIntensity: 1.15,
+    },
+    night: {
+      zenith: 0x060c18,
+      mid: 0x122036,
+      horizon: 0x203452,
+      sunGlow: 0x9ec5e8,
+      cloudCol: 0x22334c,
+      cloudCover: 0.52,
+      fogColor: 0x16263d,
+      fogDensity: 0.34,
+      sunDir: [0.22, 0.58, -0.78],
+      sunColor: 0x9bbce0,
+      sunInt: 0.52,
+      hemiSky: 0x2c4466,
+      hemiGround: 0x283648,
+      hemiInt: 0.38,
+      exposure: 0.91,
+      mistStrength: 0.30,
+      lightsActive: true,
+      lampIntensity: 1.55,
+    },
   },
-  day: {
-    zenith: 0x0b4f9c,
-    mid: 0x3898ec,
-    horizon: 0xbbe1fa,
-    sunGlow: 0xfffbeb,
-    cloudCol: 0xffffff,
-    fogColor: 0xa8d5f7,
-    fogDensity: 0.36,
-    sunDir: [0.28, 0.76, -0.58],
-    lightsActive: false,
-    lampIntensity: 0.0,
+  'hw-pine': {
+    day: {
+      zenith: 0x4b7499,
+      mid: 0x86a8c4,
+      horizon: 0xc8d8e4,
+      sunGlow: 0xfff4e0,
+      cloudCol: 0xedf2f7,
+      cloudCover: 0.60,
+      fogColor: 0xbfd1de,
+      fogDensity: 0.29,
+      sunDir: [0.32, 0.68, -0.66],
+      sunColor: 0xfff5e4,
+      sunInt: 2.05,
+      hemiSky: 0x9eb8ce,
+      hemiGround: 0x2f442e,
+      hemiInt: 0.60,
+      exposure: 0.95,
+      mistStrength: 0.34,
+      lightsActive: false,
+      lampIntensity: 0.0,
+    },
+    dawn: {
+      zenith: 0x3f536e,
+      mid: 0x99888d,
+      horizon: 0xdec4b0,
+      sunGlow: 0xffdfc2,
+      cloudCol: 0xebd7c9,
+      cloudCover: 0.64,
+      fogColor: 0xd1b9a8,
+      fogDensity: 0.44,
+      sunDir: [0.40, 0.22, -0.89],
+      sunColor: 0xffd7b0,
+      sunInt: 1.38,
+      hemiSky: 0xb8c4cf,
+      hemiGround: 0x38463a,
+      hemiInt: 0.58,
+      exposure: 0.92,
+      mistStrength: 0.56,
+      lightsActive: true,
+      lampIntensity: 1.0,
+    },
+    sunset: {
+      zenith: 0x27304d,
+      mid: 0x995849,
+      horizon: 0xdfa074,
+      sunGlow: 0xffd5a6,
+      cloudCol: 0xe6b593,
+      cloudCover: 0.56,
+      fogColor: 0xc98b63,
+      fogDensity: 0.32,
+      sunDir: [-0.36, 0.18, -0.91],
+      sunColor: 0xff9b54,
+      sunInt: 1.88,
+      hemiSky: 0xa6747e,
+      hemiGround: 0x2d3025,
+      hemiInt: 0.48,
+      exposure: 0.94,
+      mistStrength: 0.36,
+      lightsActive: true,
+      lampIntensity: 1.15,
+    },
+    night: {
+      zenith: 0x050a14,
+      mid: 0x0f1c30,
+      horizon: 0x1a2c44,
+      sunGlow: 0x8bb4e6,
+      cloudCol: 0x1b283c,
+      cloudCover: 0.40,
+      fogColor: 0x111f33,
+      fogDensity: 0.32,
+      sunDir: [0.24, 0.55, -0.80],
+      sunColor: 0x8bb4e6,
+      sunInt: 0.46,
+      hemiSky: 0x213658,
+      hemiGround: 0x101815,
+      hemiInt: 0.32,
+      exposure: 0.90,
+      mistStrength: 0.26,
+      lightsActive: true,
+      lampIntensity: 1.55,
+    },
   },
-  sunset: {
-    zenith: 0x1e1b4b,
-    mid: 0xb9382c,
-    horizon: 0xfdba74,
-    sunGlow: 0xffedd5,
-    cloudCol: 0xfed7aa,
-    fogColor: 0xe77c4b,
-    fogDensity: 0.46,
-    sunDir: [-0.32, 0.19, -0.93],
-    lightsActive: true,
-    lampIntensity: 1.15,
+  'hw-canyon': {
+    day: {
+      zenith: 0x456e96,
+      mid: 0x8faac2,
+      horizon: 0xe2ceb8,
+      sunGlow: 0xfff0d4,
+      cloudCol: 0xf4ebe1,
+      cloudCover: 0.36,
+      fogColor: 0xdcc4aa,
+      fogDensity: 0.25,
+      sunDir: [0.46, 0.62, -0.63],
+      sunColor: 0xffe8c6,
+      sunInt: 2.38,
+      hemiSky: 0xb5c6d4,
+      hemiGround: 0x6b3d24,
+      hemiInt: 0.56,
+      exposure: 0.95,
+      mistStrength: 0.28,
+      lightsActive: false,
+      lampIntensity: 0.0,
+    },
+    dawn: {
+      zenith: 0x474f70,
+      mid: 0xb37b6c,
+      horizon: 0xebc29e,
+      sunGlow: 0xffdfb8,
+      cloudCol: 0xf0cfb3,
+      cloudCover: 0.42,
+      fogColor: 0xdeb491,
+      fogDensity: 0.36,
+      sunDir: [0.48, 0.22, -0.85],
+      sunColor: 0xffcf9e,
+      sunInt: 1.55,
+      hemiSky: 0xc2a8a4,
+      hemiGround: 0x5c3724,
+      hemiInt: 0.55,
+      exposure: 0.93,
+      mistStrength: 0.44,
+      lightsActive: true,
+      lampIntensity: 1.0,
+    },
+    sunset: {
+      zenith: 0x28294a,
+      mid: 0xa64e38,
+      horizon: 0xeba56a,
+      sunGlow: 0xffd29c,
+      cloudCol: 0xeab080,
+      cloudCover: 0.40,
+      fogColor: 0xd68c57,
+      fogDensity: 0.28,
+      sunDir: [-0.46, 0.18, -0.87],
+      sunColor: 0xff9347,
+      sunInt: 2.10,
+      hemiSky: 0xb06e74,
+      hemiGround: 0x522a18,
+      hemiInt: 0.48,
+      exposure: 0.94,
+      mistStrength: 0.32,
+      lightsActive: true,
+      lampIntensity: 1.15,
+    },
+    night: {
+      zenith: 0x060914,
+      mid: 0x131d33,
+      horizon: 0x24304a,
+      sunGlow: 0x94b8e6,
+      cloudCol: 0x1e2940,
+      cloudCover: 0.25,
+      fogColor: 0x172033,
+      fogDensity: 0.28,
+      sunDir: [0.28, 0.58, -0.76],
+      sunColor: 0x8bb4e6,
+      sunInt: 0.45,
+      hemiSky: 0x223558,
+      hemiGround: 0x1c1410,
+      hemiInt: 0.30,
+      exposure: 0.90,
+      mistStrength: 0.22,
+      lightsActive: true,
+      lampIntensity: 1.55,
+    },
   },
-  night: {
-    zenith: 0x020617,
-    mid: 0x0b1736,
-    horizon: 0x172a54,
-    sunGlow: 0x7dd3fc,
-    cloudCol: 0x1e293b,
-    fogColor: 0x091326,
-    fogDensity: 0.48,
-    sunDir: [0.22, 0.65, -0.73],
-    lightsActive: true,
-    lampIntensity: 1.65,
+  'hw-desert': {
+    day: {
+      zenith: 0x4e7aa0,
+      mid: 0x9bb5c9,
+      horizon: 0xe8d7bc,
+      sunGlow: 0xfff4d9,
+      cloudCol: 0xf5efe4,
+      cloudCover: 0.30,
+      fogColor: 0xe0cda9,
+      fogDensity: 0.24,
+      sunDir: [0.42, 0.68, -0.60],
+      sunColor: 0xfff0d1,
+      sunInt: 2.42,
+      hemiSky: 0xc2d1dc,
+      hemiGround: 0x826038,
+      hemiInt: 0.56,
+      exposure: 0.95,
+      mistStrength: 0.28,
+      lightsActive: false,
+      lampIntensity: 0.0,
+    },
+    dawn: {
+      zenith: 0x4e5875,
+      mid: 0xb88b72,
+      horizon: 0xefd0a8,
+      sunGlow: 0xffe6c2,
+      cloudCol: 0xf2d9ba,
+      cloudCover: 0.36,
+      fogColor: 0xe0c098,
+      fogDensity: 0.35,
+      sunDir: [0.48, 0.22, -0.85],
+      sunColor: 0xffd7a8,
+      sunInt: 1.58,
+      hemiSky: 0xc8b5a6,
+      hemiGround: 0x6b4e30,
+      hemiInt: 0.54,
+      exposure: 0.93,
+      mistStrength: 0.42,
+      lightsActive: true,
+      lampIntensity: 1.0,
+    },
+    sunset: {
+      zenith: 0x2c2b4a,
+      mid: 0xae5b3c,
+      horizon: 0xf0b272,
+      sunGlow: 0xffdba6,
+      cloudCol: 0xedbc87,
+      cloudCover: 0.34,
+      fogColor: 0xd9995e,
+      fogDensity: 0.28,
+      sunDir: [-0.46, 0.18, -0.87],
+      sunColor: 0xff9b4d,
+      sunInt: 2.12,
+      hemiSky: 0xb57978,
+      hemiGround: 0x5c3d22,
+      hemiInt: 0.48,
+      exposure: 0.94,
+      mistStrength: 0.30,
+      lightsActive: true,
+      lampIntensity: 1.15,
+    },
+    night: {
+      zenith: 0x050914,
+      mid: 0x121d33,
+      horizon: 0x222f4a,
+      sunGlow: 0x94b8e6,
+      cloudCol: 0x1c283e,
+      cloudCover: 0.22,
+      fogColor: 0x162033,
+      fogDensity: 0.28,
+      sunDir: [0.28, 0.58, -0.76],
+      sunColor: 0x8bb4e6,
+      sunInt: 0.44,
+      hemiSky: 0x223558,
+      hemiGround: 0x1e1912,
+      hemiInt: 0.30,
+      exposure: 0.90,
+      mistStrength: 0.22,
+      lightsActive: true,
+      lampIntensity: 1.55,
+    },
+  },
+  'hw-city': {
+    day: {
+      zenith: 0x4e6c8c,
+      mid: 0x8da4ba,
+      horizon: 0xcfd9e3,
+      sunGlow: 0xfff7ea,
+      cloudCol: 0xe8eef4,
+      cloudCover: 0.54,
+      fogColor: 0xc3cfd9,
+      fogDensity: 0.24,
+      sunDir: [0.34, 0.72, -0.60],
+      sunColor: 0xfff6ea,
+      sunInt: 2.10,
+      hemiSky: 0xaabbd0,
+      hemiGround: 0x3b4452,
+      hemiInt: 0.58,
+      exposure: 0.95,
+      mistStrength: 0.28,
+      lightsActive: false,
+      lampIntensity: 0.0,
+    },
+    dawn: {
+      zenith: 0x3e4b68,
+      mid: 0x968592,
+      horizon: 0xd9c2b8,
+      sunGlow: 0xffdfc8,
+      cloudCol: 0xe5d3cc,
+      cloudCover: 0.58,
+      fogColor: 0xc9b4ad,
+      fogDensity: 0.34,
+      sunDir: [0.42, 0.22, -0.88],
+      sunColor: 0xffd9be,
+      sunInt: 1.45,
+      hemiSky: 0xb6becb,
+      hemiGround: 0x3a404c,
+      hemiInt: 0.56,
+      exposure: 0.93,
+      mistStrength: 0.44,
+      lightsActive: true,
+      lampIntensity: 1.0,
+    },
+    sunset: {
+      zenith: 0x252b48,
+      mid: 0x8c5658,
+      horizon: 0xdfa27e,
+      sunGlow: 0xffd8b2,
+      cloudCol: 0xe0b29b,
+      cloudCover: 0.50,
+      fogColor: 0xc78d70,
+      fogDensity: 0.28,
+      sunDir: [-0.38, 0.19, -0.90],
+      sunColor: 0xffa060,
+      sunInt: 1.88,
+      hemiSky: 0x9e7888,
+      hemiGround: 0x33303a,
+      hemiInt: 0.48,
+      exposure: 0.94,
+      mistStrength: 0.32,
+      lightsActive: true,
+      lampIntensity: 1.2,
+    },
+    night: {
+      zenith: 0x060b18,
+      mid: 0x111f38,
+      horizon: 0x1f3152,
+      sunGlow: 0x8bb8e8,
+      cloudCol: 0x1b2b44,
+      cloudCover: 0.36,
+      fogColor: 0x132038,
+      fogDensity: 0.28,
+      sunDir: [0.24, 0.58, -0.78],
+      sunColor: 0x93b8e6,
+      sunInt: 0.52,
+      hemiSky: 0x263e64,
+      hemiGround: 0x18202c,
+      hemiInt: 0.36,
+      exposure: 0.91,
+      mistStrength: 0.24,
+      lightsActive: true,
+      lampIntensity: 1.45,
+    },
+  },
+  'hw-coastal': {
+    day: {
+      zenith: 0x3c70a4,
+      mid: 0x7aa8cf,
+      horizon: 0xcce0ee,
+      sunGlow: 0xfff8e8,
+      cloudCol: 0xf2f6fa,
+      cloudCover: 0.46,
+      fogColor: 0xc2d8e8,
+      fogDensity: 0.23,
+      sunDir: [0.36, 0.72, -0.59],
+      sunColor: 0xfff7e6,
+      sunInt: 2.25,
+      hemiSky: 0x9ec4e2,
+      hemiGround: 0x2c566e,
+      hemiInt: 0.62,
+      exposure: 0.95,
+      mistStrength: 0.26,
+      lightsActive: false,
+      lampIntensity: 0.0,
+    },
+    dawn: {
+      zenith: 0x40587a,
+      mid: 0xa494a0,
+      horizon: 0xe2ccb8,
+      sunGlow: 0xffe4c8,
+      cloudCol: 0xeddcd0,
+      cloudCover: 0.52,
+      fogColor: 0xd4c0b0,
+      fogDensity: 0.36,
+      sunDir: [0.44, 0.22, -0.87],
+      sunColor: 0xffd9b4,
+      sunInt: 1.48,
+      hemiSky: 0xb8c8d8,
+      hemiGround: 0x325064,
+      hemiInt: 0.58,
+      exposure: 0.93,
+      mistStrength: 0.44,
+      lightsActive: true,
+      lampIntensity: 1.0,
+    },
+    sunset: {
+      zenith: 0x242c52,
+      mid: 0xa6584e,
+      horizon: 0xebb07a,
+      sunGlow: 0xffd9a8,
+      cloudCol: 0xebbc94,
+      cloudCover: 0.46,
+      fogColor: 0xd49a6b,
+      fogDensity: 0.28,
+      sunDir: [-0.42, 0.18, -0.89],
+      sunColor: 0xff9b52,
+      sunInt: 2.02,
+      hemiSky: 0xab7884,
+      hemiGround: 0x2a3c4e,
+      hemiInt: 0.50,
+      exposure: 0.94,
+      mistStrength: 0.30,
+      lightsActive: true,
+      lampIntensity: 1.15,
+    },
+    night: {
+      zenith: 0x050b18,
+      mid: 0x10203a,
+      horizon: 0x1c3456,
+      sunGlow: 0x8bb8e8,
+      cloudCol: 0x1a2c46,
+      cloudCover: 0.32,
+      fogColor: 0x12223b,
+      fogDensity: 0.28,
+      sunDir: [0.25, 0.58, -0.77],
+      sunColor: 0x8bb4e6,
+      sunInt: 0.48,
+      hemiSky: 0x223c62,
+      hemiGround: 0x102234,
+      hemiInt: 0.34,
+      exposure: 0.90,
+      mistStrength: 0.22,
+      lightsActive: true,
+      lampIntensity: 1.5,
+    },
   },
 };
+
+function getBiomeTodPalette(biomeId, todKey) {
+  const biomeSet = BIOME_TOD_PALETTES[biomeId] || BIOME_TOD_PALETTES['hw-city'];
+  return biomeSet[todKey] || biomeSet.day;
+}
 
 /**
  * Generates paired weathered 4-lane highway PBR maps:
@@ -258,53 +709,53 @@ function createFourLaneHighwayAsphaltMaps(biome) {
   const isSnow = biome.id === 'hw-snow';
   const isDesert = biome.id === 'hw-desert' || biome.id === 'hw-canyon';
 
-  // 1. Base rich weathered asphalt tone & baseline roughness
-  ctx.fillStyle = isSnow ? '#444f60' : isDesert ? '#383d46' : '#313844';
+  // 1. Base rich deep matte-satin charcoal asphalt tone (#1f242c) & matte-satin baseline roughness
+  ctx.fillStyle = isSnow ? '#232933' : isDesert ? '#21262e' : '#1f242c';
   ctx.fillRect(0, 0, size, size);
 
-  rCtx.fillStyle = isSnow ? '#565656' : '#8e8e8e';
+  rCtx.fillStyle = isSnow ? '#9c9c9c' : '#b2b2b2';
   rCtx.fillRect(0, 0, size, size);
 
   // Subtle dusty/frosted outer shoulder edge weathering
   const edgeTint = isSnow
-    ? 'rgba(226, 238, 252, 0.32)'
+    ? 'rgba(226, 238, 252, 0.22)'
     : isDesert
-      ? 'rgba(194, 146, 98, 0.24)'
-      : 'rgba(148, 163, 184, 0.14)';
-  const leftEdgeGrad = ctx.createLinearGradient(0, 0, 90, 0);
+      ? 'rgba(180, 132, 84, 0.18)'
+      : 'rgba(100, 116, 139, 0.10)';
+  const leftEdgeGrad = ctx.createLinearGradient(0, 0, 76, 0);
   leftEdgeGrad.addColorStop(0, edgeTint);
   leftEdgeGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = leftEdgeGrad;
-  ctx.fillRect(0, 0, 90, size);
+  ctx.fillRect(0, 0, 76, size);
 
-  const rightEdgeGrad = ctx.createLinearGradient(size, 0, size - 90, 0);
+  const rightEdgeGrad = ctx.createLinearGradient(size, 0, size - 76, 0);
   rightEdgeGrad.addColorStop(0, edgeTint);
   rightEdgeGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = rightEdgeGrad;
-  ctx.fillRect(size - 90, 0, 90, size);
+  ctx.fillRect(size - 76, 0, 76, size);
 
-  // 2. Realistic twin wheel-track tire wear + sunlit specular polish in each of the 4 lanes
+  // 2. Realistic twin wheel-track tire wear + subtle satin polish in each of the 4 lanes
   const laneCentersU = [0.16, 0.38, 0.62, 0.84];
   for (let i = 0; i < laneCentersU.length; i++) {
     const cx = laneCentersU[i] * size;
     const laneGrad = ctx.createLinearGradient(cx - 102, 0, cx + 102, 0);
-    laneGrad.addColorStop(0.0, 'rgba(255,255,255,0.0)');
-    laneGrad.addColorStop(0.24, 'rgba(14,18,26,0.28)');
-    laneGrad.addColorStop(0.36, 'rgba(10,14,20,0.34)');
-    laneGrad.addColorStop(0.50, 'rgba(255,255,255,0.06)');
-    laneGrad.addColorStop(0.64, 'rgba(10,14,20,0.34)');
-    laneGrad.addColorStop(0.76, 'rgba(14,18,26,0.28)');
-    laneGrad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    laneGrad.addColorStop(0.0, 'rgba(0,0,0,0.0)');
+    laneGrad.addColorStop(0.24, 'rgba(10,13,18,0.34)');
+    laneGrad.addColorStop(0.36, 'rgba(7,10,15,0.44)');
+    laneGrad.addColorStop(0.50, 'rgba(38,45,56,0.12)');
+    laneGrad.addColorStop(0.64, 'rgba(7,10,15,0.44)');
+    laneGrad.addColorStop(0.76, 'rgba(10,13,18,0.34)');
+    laneGrad.addColorStop(1.0, 'rgba(0,0,0,0.0)');
     ctx.fillStyle = laneGrad;
     ctx.fillRect(cx - 102, 0, 204, size);
 
-    // Smoother polished tire tracks in roughnessMap (darker = glossier specular sun/headlight sheen!)
+    // Subtle satin tire tracks in roughnessMap (no mirror-plastic glare!)
     const roughGrad = rCtx.createLinearGradient(cx - 96, 0, cx + 96, 0);
-    roughGrad.addColorStop(0.0, 'rgba(155,155,155,0.0)');
-    roughGrad.addColorStop(0.30, 'rgba(42,42,42,0.75)');
-    roughGrad.addColorStop(0.50, 'rgba(120,120,120,0.20)');
-    roughGrad.addColorStop(0.70, 'rgba(42,42,42,0.75)');
-    roughGrad.addColorStop(1.0, 'rgba(155,155,155,0.0)');
+    roughGrad.addColorStop(0.0, 'rgba(178,178,178,0.0)');
+    roughGrad.addColorStop(0.30, 'rgba(112,112,112,0.65)');
+    roughGrad.addColorStop(0.50, 'rgba(164,164,164,0.20)');
+    roughGrad.addColorStop(0.70, 'rgba(112,112,112,0.65)');
+    roughGrad.addColorStop(1.0, 'rgba(178,178,178,0.0)');
     rCtx.fillStyle = roughGrad;
     rCtx.fillRect(cx - 96, 0, 192, size);
   }
@@ -315,16 +766,16 @@ function createFourLaneHighwayAsphaltMaps(biome) {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 12000; i++) {
+  for (let i = 0; i < 16000; i++) {
     const x = Math.floor(rand() * size);
     const y = Math.floor(rand() * size);
     const w = rand() > 0.72 ? 3 : 2;
     const h = rand() > 0.6 ? 4 : 2;
-    const bright = rand() > 0.48;
-    ctx.fillStyle = bright ? 'rgba(226,232,240,0.075)' : 'rgba(8,12,18,0.12)';
+    const bright = rand() > 0.46;
+    ctx.fillStyle = bright ? 'rgba(148,163,184,0.065)' : 'rgba(6,9,14,0.18)';
     ctx.fillRect(x, y, w, h);
 
-    rCtx.fillStyle = bright ? 'rgba(195,195,195,0.22)' : 'rgba(55,55,55,0.22)';
+    rCtx.fillStyle = bright ? 'rgba(215,215,215,0.22)' : 'rgba(120,120,120,0.22)';
     rCtx.fillRect(x, y, w, h);
   }
 
@@ -570,46 +1021,202 @@ function createHighwayGantrySignTexture(biome) {
 }
 
 /**
- * Generates illuminated city building facade texture for distant high-rise skyline in 'hw-city'.
+ * Generates high-detail procedural terrain albedo textures per biome so flanking ground
+ * slopes have rich natural strata, moss/grass, snowpack, or wind-rippled desert sand
+ * (completely eliminating flat plastic or smooth red blob ground planes).
  */
-function createUrbanSkylineTexture() {
+function createBiomeTerrainTexture(biome) {
+  const size = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#111827';
-  ctx.fillRect(0, 0, 256, 512);
-
-  const cols = 8;
-  const rows = 24;
-  let seed = 9127;
+  let seed = 6133;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const p = rand();
-      if (p < 0.32) {
-        ctx.fillStyle = '#1e293b';
-      } else if (p < 0.68) {
-        ctx.fillStyle = '#fde68a';
-      } else if (p < 0.88) {
-        ctx.fillStyle = '#7dd3fc';
-      } else {
-        ctx.fillStyle = '#f8fafc';
-      }
-      ctx.fillRect(c * 32 + 5, r * 21 + 4, 22, 13);
+  if (biome.id === 'hw-canyon') {
+    ctx.fillStyle = '#9c5231';
+    ctx.fillRect(0, 0, size, size);
+    // Sedimentary sandstone bands & desert gravel grit
+    for (let y = 0; y < size; y += 8) {
+      const shade = rand();
+      ctx.fillStyle =
+        shade < 0.35
+          ? 'rgba(122, 54, 28, 0.30)'
+          : shade < 0.70
+            ? 'rgba(184, 108, 66, 0.26)'
+            : 'rgba(210, 148, 104, 0.18)';
+      ctx.fillRect(0, y, size, 4 + Math.floor(rand() * 8));
+    }
+    for (let i = 0; i < 6000; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(65, 30, 15, 0.24)' : 'rgba(232, 178, 134, 0.16)';
+      ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 2 + Math.floor(rand() * 3), 2);
+    }
+  } else if (biome.id === 'hw-pine') {
+    ctx.fillStyle = '#2d4d2c';
+    ctx.fillRect(0, 0, size, size);
+    // Layered alpine moss, pine-needle loam, and rocky earth patches
+    for (let i = 0; i < 900; i++) {
+      const r = 6 + rand() * 22;
+      ctx.fillStyle =
+        rand() > 0.52
+          ? 'rgba(54, 92, 46, 0.24)'
+          : rand() > 0.25
+            ? 'rgba(34, 58, 30, 0.28)'
+            : 'rgba(92, 74, 50, 0.20)';
+      ctx.beginPath();
+      ctx.arc(rand() * size, rand() * size, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < 5500; i++) {
+      ctx.fillStyle = rand() > 0.45 ? 'rgba(95, 132, 68, 0.22)' : 'rgba(24, 38, 22, 0.26)';
+      ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 2, 4);
+    }
+  } else if (biome.id === 'hw-snow') {
+    ctx.fillStyle = '#e6eef7';
+    ctx.fillRect(0, 0, size, size);
+    // Wind-sculpted snow drifts & pale glacier blue shadow ripples
+    for (let y = 0; y < size; y += 14) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(186, 206, 228, 0.26)' : 'rgba(255, 255, 255, 0.45)';
+      ctx.fillRect(0, y, size, 6 + Math.floor(rand() * 10));
+    }
+    for (let i = 0; i < 3800; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.40)' : 'rgba(148,163,184,0.16)';
+      ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 3, 2);
+    }
+  } else if (biome.id === 'hw-desert') {
+    ctx.fillStyle = '#cfa063';
+    ctx.fillRect(0, 0, size, size);
+    // Wind-blown Mojave golden sand ripples & dry scrub gravel
+    for (let y = 0; y < size; y += 10) {
+      ctx.fillStyle = y % 20 === 0 ? 'rgba(168, 114, 58, 0.22)' : 'rgba(242, 208, 152, 0.22)';
+      ctx.fillRect(0, y, size, 5);
+    }
+    for (let i = 0; i < 5200; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(130, 88, 44, 0.22)' : 'rgba(248, 224, 178, 0.18)';
+      ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 2, 2);
+    }
+  } else {
+    // hw-city dark textured urban concrete/asphalt verge
+    ctx.fillStyle = '#242b36';
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 4200; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(148, 163, 184, 0.08)' : 'rgba(15, 23, 42, 0.20)';
+      ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 3, 3);
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(9, 6);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
+}
+
+/**
+ * Builds high-craft 2-tier 13-frond V-section pinnate tropical coastal palm geometries
+ * (matching our upgraded Marina rooftop palms) scaled into highway World Units.
+ */
+function buildHighwayCoastalPalmGeometries(WU) {
+  const height = 8.4 * WU;
+  const trunkCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.42 * WU, height * 0.52, 0.14 * WU),
+    new THREE.Vector3(1.15 * WU, height, 0)
+  );
+  const trunkGeo = new THREE.TubeGeometry(trunkCurve, 14, 0.26 * WU, 7, false);
+  const posAttr = trunkGeo.attributes.position;
+  const trunkColors = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    const vy = posAttr.getY(i);
+    const t = Math.min(1, Math.max(0, vy / height));
+    const ringSwell = 1.0 + Math.sin(t * Math.PI * 18.0) * 0.06;
+    const scale = (1.32 - t * 0.72) * ringSwell;
+    const cx = 1.15 * WU * t * t + 0.84 * WU * (1 - t) * t;
+    posAttr.setX(i, cx + (posAttr.getX(i) - cx) * scale);
+    posAttr.setZ(i, posAttr.getZ(i) * scale);
+
+    const ringShade = 0.85 + 0.15 * Math.cos(t * Math.PI * 18.0);
+    const heightShade = 0.80 + 0.24 * t;
+    const c = ringShade * heightShade;
+    trunkColors[i * 3] = c;
+    trunkColors[i * 3 + 1] = c * 0.95;
+    trunkColors[i * 3 + 2] = c * 0.88;
+  }
+  trunkGeo.setAttribute('color', new THREE.BufferAttribute(trunkColors, 3));
+  trunkGeo.computeVertexNormals();
+
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const crownOrigin = new THREE.Vector3(1.15 * WU, height - 0.1 * WU, 0);
+
+  const tiers = [
+    { count: 8, yawOffset: 0.0, lenBase: 3.9 * WU, droopBase: 2.05 * WU, archBase: 1.15 * WU, widthBase: 0.74 * WU, shade: 0.92 },
+    { count: 5, yawOffset: 0.39, lenBase: 2.9 * WU, droopBase: 1.0 * WU, archBase: 1.50 * WU, widthBase: 0.62 * WU, shade: 1.08 },
+  ];
+
+  const segsPerFrond = 7;
+  for (let tierIdx = 0; tierIdx < tiers.length; tierIdx++) {
+    const tier = tiers[tierIdx];
+    for (let f = 0; f < tier.count; f++) {
+      const yaw = (f / tier.count) * Math.PI * 2 + tier.yawOffset + (f % 2 === 0 ? 0.09 : -0.07);
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const frondLen = tier.lenBase + (f % 3) * 0.34 * WU;
+      const droopDrop = tier.droopBase + (f % 2) * 0.28 * WU;
+      const archPeak = tier.archBase;
+      const maxHalfW = tier.widthBase;
+
+      const baseVertexIndex = positions.length / 3;
+      for (let s = 0; s <= segsPerFrond; s++) {
+        const t = s / segsPerFrond;
+        const r = t * frondLen;
+        const yOff = Math.sin(t * Math.PI * 0.92) * archPeak - t * t * droopDrop;
+        const serration = s === 0 || s === segsPerFrond ? 1.0 : s % 2 === 1 ? 1.14 : 0.82;
+        const widthEnv = Math.sin(Math.pow(t, 0.62) * Math.PI) * serration;
+        const hw = maxHalfW * widthEnv;
+
+        const lx = crownOrigin.x + cosY * r;
+        const ly = crownOrigin.y + yOff;
+        const lz = crownOrigin.z + sinY * r;
+        const px = -sinY;
+        const pz = cosY;
+
+        positions.push(lx - px * hw, ly - hw * 0.30, lz - pz * hw);
+        positions.push(lx, ly + hw * 0.16, lz);
+        positions.push(lx + px * hw, ly - hw * 0.30, lz + pz * hw);
+
+        const tipSun = (0.78 + 0.28 * Math.sin(t * Math.PI)) * tier.shade;
+        colors.push(tipSun * 0.80, tipSun * 0.96, tipSun * 0.76);
+        colors.push(tipSun * 1.18, tipSun * 1.24, tipSun * 0.90);
+        colors.push(tipSun * 0.80, tipSun * 0.96, tipSun * 0.76);
+      }
+
+      for (let s = 0; s < segsPerFrond; s++) {
+        const r0 = baseVertexIndex + s * 3;
+        const r1 = baseVertexIndex + (s + 1) * 3;
+        indices.push(r0, r1, r0 + 1);
+        indices.push(r0 + 1, r1, r1 + 1);
+        indices.push(r0 + 1, r1 + 1, r0 + 2);
+        indices.push(r0 + 2, r1 + 1, r1 + 2);
+      }
+    }
+  }
+
+  const crownGeo = new THREE.BufferGeometry();
+  crownGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  crownGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  crownGeo.setIndex(indices);
+  crownGeo.computeVertexNormals();
+
+  return { trunkGeo, crownGeo };
 }
 
 /**
@@ -625,8 +1232,8 @@ export function buildStraightHighwayWorld(
   const biome = STRAIGHT_HIGHWAY_BIOMES[biomeKey];
   const safeMapId = biome.mapId;
 
-  // Kick off background preloading of the lightweight GLB environment packs for seamless switches
-  preloadHighwayEnvironmentPacks();
+  // Kick off background preloading of this biome's photogrammetry GLB packs for seamless switches
+  preloadHighwayEnvironmentPacks(biomeKey);
 
   const rootGroup = new THREE.Group();
   rootGroup.name = `StraightHighway_${biomeKey}`;
@@ -668,9 +1275,9 @@ export function buildStraightHighwayWorld(
   const BEHIND_OFFSET_WU = 2.0 * CHUNK_LEN_WU;
 
   // -------------------------------------------------------------------------
-  // 1. ATMOSPHERIC SKY DOME (Follows camera, smooth Dawn/Day/Sunset/Night)
+  // 1. PER-BIOME CINEMATIC ATMOSPHERIC SKY DOME (Dawn/Day/Sunset/Night)
   // -------------------------------------------------------------------------
-  const initPal = HIGHWAY_TOD_PALETTES[currentTimeOfDay] || HIGHWAY_TOD_PALETTES.day;
+  const initPal = getBiomeTodPalette(biomeKey, currentTimeOfDay);
   const skyUniforms = {
     uZenithColor: { value: new THREE.Color(initPal.zenith) },
     uMidColor: { value: new THREE.Color(initPal.mid) },
@@ -680,7 +1287,8 @@ export function buildStraightHighwayWorld(
     uSunDir: { value: new THREE.Vector3(...initPal.sunDir).normalize() },
     uTime: { value: 0.0 },
     uStarStrength: { value: currentTimeOfDay === 'night' ? 1.0 : 0.0 },
-    uMistStrength: { value: currentTimeOfDay === 'dawn' ? 0.55 : 0.15 },
+    uMistStrength: { value: initPal.mistStrength ?? 0.28 },
+    uCloudCover: { value: initPal.cloudCover ?? 0.52 },
   };
 
   const skyGeo = trackGeo(new THREE.SphereGeometry(2.65, 32, 20));
@@ -707,55 +1315,80 @@ export function buildStraightHighwayWorld(
         uniform float uTime;
         uniform float uStarStrength;
         uniform float uMistStrength;
+        uniform float uCloudCover;
         varying vec3 vWorldDir;
 
         float hash21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
-          return fract(p.x * p.y);
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
         }
 
-        float valueNoise(vec2 p) {
+        float smoothNoise(vec2 p) {
           vec2 i = floor(p);
           vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
+          vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
           float a = hash21(i);
           float b = hash21(i + vec2(1.0, 0.0));
           float c = hash21(i + vec2(0.0, 1.0));
           float d = hash21(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        // Rotated 4-octave FBM completely eliminates grid/diagonal streak artifacts
+        const mat2 mRot = mat2(0.80, -0.60, 0.60, 0.80);
+        float fbmClouds(vec2 p) {
+          float v = 0.0;
+          float amp = 0.52;
+          for (int i = 0; i < 4; i++) {
+            v += amp * smoothNoise(p);
+            p = mRot * p * 2.04 + vec2(17.3, 11.7);
+            amp *= 0.48;
+          }
+          return v;
         }
 
         void main() {
           vec3 dir = normalize(vWorldDir);
           float y = clamp(dir.y, 0.0, 1.0);
           vec3 skyCol = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.34, y));
-          skyCol = mix(skyCol, uZenithColor, smoothstep(0.28, 0.92, y));
+          skyCol = mix(skyCol, uZenithColor, smoothstep(0.24, 0.90, y));
 
-          // Sun disk & atmospheric halo
-          float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-          skyCol += uSunGlowColor * (pow(sunDot, 12.0) * 0.38 + smoothstep(0.996, 0.9995, sunDot) * 1.18);
+          // Sun disk & smooth atmospheric Rayleigh/Mie halo (attenuated under overcast winter cloud cover)
+          vec3 sDir = normalize(uSunDir);
+          float sunDot = max(0.0, dot(dir, sDir));
+          float overcastDamp = mix(1.0, 0.32, smoothstep(0.62, 0.90, uCloudCover));
+          skyCol += uSunGlowColor * (pow(sunDot, 10.0) * 0.28 + pow(sunDot, 64.0) * 0.36 + smoothstep(0.9965, 0.9996, sunDot) * 0.95) * overcastDamp;
 
-          // Soft volumetric cumulus cloud layer
-          if (y > 0.03) {
-            vec2 uv = dir.xz / (y + 0.16) * 1.45 + vec2(uTime * 0.008, -uTime * 0.005);
-            float n = valueNoise(uv * 2.1) * 0.6 + valueNoise(uv * 4.5) * 0.4;
-            float cloudMask = smoothstep(0.48, 0.78, n) * smoothstep(0.03, 0.22, y) * (1.0 - smoothstep(0.65, 0.95, y));
-            skyCol = mix(skyCol, uCloudColor, cloudMask * 0.65);
+          // Soft volumetric multi-octave FBM clouds scaled by per-biome cloud cover
+          if (y > 0.02) {
+            float domeProj = 1.0 / (y + 0.46);
+            vec2 cloudUv = dir.xz * domeProj * 1.32 + vec2(uTime * 0.0045, -uTime * 0.0030);
+            float warp = fbmClouds(cloudUv * 0.82);
+            float n = fbmClouds(cloudUv * 1.58 + vec2(warp * 0.42, -warp * 0.32));
+            float lowEdge = mix(0.62, 0.28, clamp(uCloudCover, 0.0, 1.0));
+            float highEdge = mix(0.84, 0.64, clamp(uCloudCover, 0.0, 1.0));
+            float cloudDensity = smoothstep(lowEdge, highEdge, n);
+            float heightFade = smoothstep(0.02, 0.18, y) * (1.0 - smoothstep(0.76, 0.98, y));
+            float cloudMask = cloudDensity * heightFade;
+
+            float silverLining = pow(sunDot, 6.0) * 0.24 * overcastDamp;
+            vec3 shadedCloud = mix(uCloudColor * 0.86, uCloudColor + uSunGlowColor * silverLining, smoothstep(lowEdge, highEdge, n));
+            skyCol = mix(skyCol, shadedCloud, cloudMask * mix(0.55, 0.84, uCloudCover));
           }
 
           // Crisp stars at Night
-          if (uStarStrength > 0.01 && y > 0.12) {
-            vec2 starUv = floor(dir.xz / (y + 0.1) * 190.0);
+          if (uStarStrength > 0.01 && y > 0.10) {
+            vec2 starUv = floor(dir.xz / (y + 0.32) * 160.0);
             float sVal = hash21(starUv);
             if (sVal > 0.994) {
               float twinkle = 0.65 + 0.35 * sin(uTime * 2.5 + sVal * 90.0);
-              skyCol += vec3(0.88, 0.94, 1.0) * twinkle * uStarStrength * smoothstep(0.12, 0.35, y);
+              skyCol += vec3(0.88, 0.94, 1.0) * twinkle * uStarStrength * smoothstep(0.10, 0.32, y);
             }
           }
 
-          // Dawn low-lying morning mist veil near horizon
-          float horizonMist = (1.0 - smoothstep(0.0, 0.24, abs(dir.y))) * uMistStrength;
+          // Seamless atmospheric horizon haze veil matching FogExp2 1:1
+          float horizonMist = pow(1.0 - smoothstep(0.0, 0.30, abs(dir.y)), 1.5) * max(0.28, uMistStrength);
           skyCol = mix(skyCol, uHorizonColor, horizonMist);
 
           gl_FragColor = vec4(skyCol, 1.0);
@@ -776,16 +1409,18 @@ export function buildStraightHighwayWorld(
   trackTex(asphaltTex);
   trackTex(asphaltRoughTex);
 
+  // Low envMapIntensity on asphalt (0.14 on hw-city, 0.22 elsewhere) kills unnatural purple/yellow
+  // HDRI reflection streaks on the tarmac while keeping vehicles glossy and realistic!
   const roadMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: new THREE.Color(0xffffff),
       map: asphaltTex,
       roughnessMap: asphaltRoughTex,
       bumpMap: asphaltRoughTex,
-      bumpScale: 0.00018,
-      roughness: biome.asphaltRoughness + 0.22,
+      bumpScale: 0.00024,
+      roughness: biome.asphaltRoughness,
       metalness: biome.asphaltMetalness,
-      envMapIntensity: biome.id === 'hw-snow' ? 1.35 : 1.05,
+      envMapIntensity: biome.id === 'hw-city' ? 0.14 : 0.22,
     })
   );
 
@@ -822,11 +1457,14 @@ export function buildStraightHighwayWorld(
     })
   );
 
+  const biomeTerrainTex = trackTex(createBiomeTerrainTexture(biome));
   const terrainMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: new THREE.Color(biome.groundColorA),
-      roughness: biome.id === 'hw-snow' ? 0.45 : 0.86,
-      metalness: biome.id === 'hw-snow' ? 0.12 : 0.04,
+      color: new THREE.Color(0xffffff),
+      map: biomeTerrainTex,
+      roughness: biome.id === 'hw-snow' ? 0.58 : 0.90,
+      metalness: biome.id === 'hw-snow' ? 0.06 : 0.02,
+      envMapIntensity: biome.id === 'hw-snow' ? 0.35 : 0.22,
       vertexColors: true,
     })
   );
@@ -840,12 +1478,13 @@ export function buildStraightHighwayWorld(
     })
   );
 
-  // Coastal water shader material for 'hw-coastal'
+  // Realistic sunlit coastal blue-green ocean shader material for 'hw-coastal'
   const waterUniforms = {
     uTime: { value: 0.0 },
-    uDeepColor: { value: new THREE.Color(0x0369a1) },
-    uShallowColor: { value: new THREE.Color(0x0ea5e9) },
-    uSunColor: { value: new THREE.Color(0xfffbeb) },
+    uDeepColor: { value: new THREE.Color(0x0c4266) },
+    uShallowColor: { value: new THREE.Color(0x1b7a8c) },
+    uFoamColor: { value: new THREE.Color(0xdcecf2) },
+    uSunColor: { value: new THREE.Color(0xfff5e0) },
   };
   const coastalWaterMat = trackMat(
     new THREE.ShaderMaterial({
@@ -864,15 +1503,22 @@ export function buildStraightHighwayWorld(
         uniform float uTime;
         uniform vec3 uDeepColor;
         uniform vec3 uShallowColor;
+        uniform vec3 uFoamColor;
         uniform vec3 uSunColor;
         varying vec2 vUv;
         varying vec3 vWorldPos;
         void main() {
-          float wave1 = sin(vWorldPos.z * 85.0 + uTime * 2.2) * 0.5 + 0.5;
-          float wave2 = cos(vWorldPos.x * 65.0 - uTime * 1.7 + vWorldPos.z * 40.0) * 0.5 + 0.5;
-          float shimmer = smoothstep(0.72, 0.98, wave1 * wave2);
-          vec3 col = mix(uDeepColor, uShallowColor, wave1 * 0.55);
-          col += uSunColor * shimmer * 0.42;
+          float distFromRoad = abs(vWorldPos.x);
+          float coastalBlend = 1.0 - smoothstep(0.04, 0.26, distFromRoad);
+          float w1 = sin(vWorldPos.z * 92.0 + uTime * 2.1 + vWorldPos.x * 28.0) * 0.5 + 0.5;
+          float w2 = cos(vWorldPos.x * 74.0 - uTime * 1.65 + vWorldPos.z * 48.0) * 0.5 + 0.5;
+          float w3 = sin((vWorldPos.x - vWorldPos.z) * 145.0 + uTime * 2.8) * 0.5 + 0.5;
+          float shimmer = smoothstep(0.76, 0.98, w1 * w2 * 0.8 + w3 * 0.25);
+          vec3 col = mix(uDeepColor, uShallowColor, clamp(coastalBlend * 0.72 + w1 * 0.28, 0.0, 1.0));
+          // Subtle shoreline foam crest along the seawall edge
+          float foamBand = (1.0 - smoothstep(0.041, 0.056, distFromRoad)) * smoothstep(0.35, 0.85, w2);
+          col = mix(col, uFoamColor, foamBand * 0.55);
+          col += uSunColor * shimmer * 0.52;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -908,23 +1554,102 @@ export function buildStraightHighwayWorld(
   const centerBarrierBaseGeo = trackGeo(new THREE.BoxGeometry(0.88 * WU, 0.32 * WU, CHUNK_LEN_WU));
   const centerBarrierTopGeo = trackGeo(new THREE.BoxGeometry(0.42 * WU, 0.62 * WU, CHUNK_LEN_WU));
 
-  // Sculpted side terrain geometry per chunk (left & right flanks outside ±12.4m)
+  // Steep, multi-layered textured roadside embankments starting 5m–8m outside guardrails!
+  // Periodic along CHUNK_LEN_M (120m) so adjacent recycled chunks stitch with zero seam!
+  const FLANK_WIDTH_M = 210.0;
+  const FLANK_START_OFFSET_M = roadHalfWidthM + 3.4 - 0.5; // ~11.9m from road center
+
+  function sampleFlankTerrainHeightM(distFromFlankEdgeM, worldZ, sideSign = 1) {
+    const dM = Math.max(0.0, distFromFlankEdgeM);
+    const distNorm = THREE.MathUtils.clamp(dM / FLANK_WIDTH_M, 0.0, 1.0);
+    // Start rising steeply just 2m outside the shoulder edge (~14m from road center = ~5m outside road)
+    const steepRamp = THREE.MathUtils.smoothstep(dM, 1.5, 42.0);
+    const midRamp = THREE.MathUtils.smoothstep(dM, 14.0, 95.0);
+    const farRamp = THREE.MathUtils.smoothstep(dM, 45.0, 185.0);
+
+    const zPhase = (worldZ / CHUNK_LEN_WU) * Math.PI * 2.0;
+    const sBias = sideSign < 0 ? 0.0 : 1.7;
+    const ridgeA = Math.sin(zPhase + dM * 0.065 + sBias) * 0.5 + 0.5;
+    const ridgeB = Math.cos(zPhase * 2.0 - dM * 0.095 + sBias * 1.4) * 0.5 + 0.5;
+    const crag = ridgeA * 0.65 + ridgeB * 0.35;
+
+    if (biome.id === 'hw-canyon') {
+      // Steep terraced sedimentary canyon gorge walls rising sharply to 24m–44m
+      const rawH = steepRamp * (12.0 + crag * 10.5) + midRamp * (14.0 + ridgeA * 8.5) + farRamp * (10.0 + ridgeB * 6.0);
+      // Subtle sedimentary cliff bench terracing
+      const terrace = Math.floor(rawH / 5.5) * 5.5 + THREE.MathUtils.smoothstep(rawH % 5.5, 0.0, 5.5) * 5.5;
+      return THREE.MathUtils.lerp(rawH, terrace, 0.38);
+    }
+    if (biome.id === 'hw-snow') {
+      // Dramatic alpine snow pass embankments rising steeply to 18m–38m
+      return (
+        steepRamp * (7.5 + crag * 6.5) +
+        midRamp * (12.5 + ridgeA * 9.0) +
+        farRamp * (11.0 + ridgeB * 7.5)
+      );
+    }
+    if (biome.id === 'hw-pine') {
+      // Steep mossy alpine timberline valley walls rising to 16m–34m
+      return (
+        steepRamp * (6.2 + crag * 5.2) +
+        midRamp * (11.5 + ridgeA * 7.5) +
+        farRamp * (9.5 + ridgeB * 6.5)
+      );
+    }
+    if (biome.id === 'hw-desert') {
+      // Sculpted Mojave desert embankments, sand ridges & mesas rising to 9m–22m
+      return (
+        steepRamp * (3.2 + crag * 3.8) +
+        midRamp * (6.8 + ridgeA * 6.0) +
+        farRamp * (6.5 + ridgeB * 4.5)
+      );
+    }
+    if (biome.id === 'hw-city') {
+      // Grounded urban concrete plaza + subtle outer highway sound-berm
+      return THREE.MathUtils.smoothstep(dM, 26.0, 90.0) * 1.8;
+    }
+    return 0.0;
+  }
+
   function createSideTerrainGeometry(sideSign) {
-    const flankWidthWu = 185.0 * WU;
-    const g = trackGeo(new THREE.PlaneGeometry(flankWidthWu, CHUNK_LEN_WU, 24, 16));
+    const flankWidthWu = FLANK_WIDTH_M * WU;
+    const g = trackGeo(new THREE.PlaneGeometry(flankWidthWu, CHUNK_LEN_WU, 28, 16));
     g.rotateX(-Math.PI / 2);
     const pos = g.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const colA = new THREE.Color(biome.groundColorA);
-    const colB = new THREE.Color(biome.groundColorB);
-    const colPeak = new THREE.Color(
+
+    const colBase = new THREE.Color(
       biome.id === 'hw-snow'
-        ? 0xffffff
+        ? 0xeef5fc
         : biome.id === 'hw-canyon'
-          ? 0xd97736
+          ? 0xd48e66
           : biome.id === 'hw-pine'
-            ? 0x3b6e4c
-            : biome.groundColorB
+            ? 0x7d9973
+            : biome.id === 'hw-desert'
+              ? 0xe2c391
+              : 0xbac4d0
+    );
+    const colSlope = new THREE.Color(
+      biome.id === 'hw-snow'
+        ? 0xc4d4e4
+        : biome.id === 'hw-canyon'
+          ? 0xa35130
+          : biome.id === 'hw-pine'
+            ? 0x4b6944
+            : biome.id === 'hw-desert'
+              ? 0xc99658
+              : 0x9aa6b5
+    );
+    const colCrest = new THREE.Color(
+      biome.id === 'hw-snow'
+        ? 0xf4f8fc
+        : biome.id === 'hw-canyon'
+          ? 0xdca47a
+          : biome.id === 'hw-pine'
+            ? 0x6f8c63
+            : biome.id === 'hw-desert'
+              ? 0xebd1a4
+              : 0xb4bfcc
     );
     const tmp = new THREE.Color();
 
@@ -933,34 +1658,28 @@ export function buildStraightHighwayWorld(
       const lz = pos.getZ(i);
       const distFromEdgeWu =
         sideSign < 0 ? flankWidthWu * 0.5 - lx : lx + flankWidthWu * 0.5;
-      const distNorm = THREE.MathUtils.clamp(distFromEdgeWu / flankWidthWu, 0.0, 1.0);
-      const blend = THREE.MathUtils.smoothstep(distNorm, 0.03, 0.35);
-
-      const zAngle = (lz / CHUNK_LEN_WU) * Math.PI * 2.0;
-      const hillWave =
-        Math.sin(zAngle * 2.0 + distNorm * 9.0) * 0.5 +
-        Math.cos(zAngle * 3.0 - distNorm * 14.0) * 0.35 +
-        Math.sin(distNorm * 18.0) * 0.25;
-
-      let hM = 0.0;
-      if (biome.id === 'hw-canyon') {
-        const rawH = Math.max(0.0, 8.0 + hillWave * 11.0) * blend;
-        hM = Math.round(rawH * 0.45) / 0.45 + rawH * 0.35;
-      } else if (biome.id === 'hw-pine' || biome.id === 'hw-snow') {
-        hM = Math.max(0.0, (6.5 + hillWave * 9.5) * blend);
-      } else if (biome.id === 'hw-desert') {
-        hM = Math.max(0.0, (2.5 + hillWave * 4.2) * blend);
-      } else if (biome.id === 'hw-city') {
-        hM = 0.15 * blend;
-      }
+      const distFromEdgeM = distFromEdgeWu / WU;
+      const hM = sampleFlankTerrainHeightM(distFromEdgeM, lz, sideSign);
 
       pos.setY(i, hM * WU);
 
-      const hNorm = THREE.MathUtils.clamp(hM / 18.0, 0.0, 1.0);
-      tmp.copy(colA).lerp(colB, distNorm * 0.75).lerp(colPeak, hNorm * 0.65);
-      colors[i * 3 + 0] = tmp.r;
-      colors[i * 3 + 1] = tmp.g;
-      colors[i * 3 + 2] = tmp.b;
+      const heightNorm = THREE.MathUtils.clamp(hM / 34.0, 0.0, 1.0);
+      const strataBand = 0.5 + 0.5 * Math.sin(hM * 1.15);
+      if (heightNorm < 0.45) {
+        tmp.copy(colBase).lerp(colSlope, heightNorm / 0.45);
+      } else {
+        tmp.copy(colSlope).lerp(colCrest, (heightNorm - 0.45) / 0.55);
+      }
+      if (biome.id === 'hw-canyon' || biome.id === 'hw-desert') {
+        tmp.multiplyScalar(0.86 + strataBand * 0.22);
+      } else if (biome.id === 'hw-snow') {
+        tmp.multiplyScalar(0.92 + strataBand * 0.10);
+      } else {
+        tmp.multiplyScalar(0.88 + strataBand * 0.16);
+      }
+      colors[i * 3 + 0] = Math.min(1.0, tmp.r);
+      colors[i * 3 + 1] = Math.min(1.0, tmp.g);
+      colors[i * 3 + 2] = Math.min(1.0, tmp.b);
     }
 
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -1151,13 +1870,23 @@ export function buildStraightHighwayWorld(
       return [];
     }
     const createdMeshes = [];
-    const pal = HIGHWAY_TOD_PALETTES[currentTimeOfDay] || HIGHWAY_TOD_PALETTES.day;
+    const pal = getBiomeTodPalette(biomeKey, currentTimeOfDay);
     for (let pIdx = 0; pIdx < parts.length; pIdx++) {
       const part = parts[pIdx];
       const mat = part.material;
       if (part.isEmissive && mat) {
-        const activeIntensity = part.partTag === 'tunnel_lights' ? 2.1 : 0.95;
-        const dayIntensity = part.partTag === 'tunnel_lights' ? 0.95 : 0.12;
+        const activeIntensity =
+          part.partTag === 'tunnel_lights'
+            ? 2.1
+            : part.partTag === 'street_lamp_glass'
+              ? pal.lampIntensity || 1.45
+              : 0.95;
+        const dayIntensity =
+          part.partTag === 'tunnel_lights'
+            ? 0.95
+            : part.partTag === 'street_lamp_glass'
+              ? 0.0
+              : 0.08;
         mat.emissiveIntensity = pal.lightsActive ? activeIntensity : dayIntensity;
         reactiveEmissiveMaterials.push({
           mat,
@@ -1249,98 +1978,30 @@ export function buildStraightHighwayWorld(
     );
   }
 
-  // --- 4A. MONUMENTAL ARCH BRIDGES (`bridge_road.glb` on Red Canyon, Coastal, Desert, Snow) ---
-  if (
-    biome.hasTrussBridges ||
-    biome.id === 'hw-desert' ||
-    biome.id === 'hw-snow'
-  ) {
-    const trussSteelMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(biome.id === 'hw-canyon' ? 0x2b1d19 : 0x1e293b),
-        roughness: 0.38,
-        metalness: 0.82,
-      })
-    );
-    const shadowStripMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0x020617,
-        transparent: true,
-        opacity: 0.34,
-        depthWrite: false,
-      })
-    );
+  // --- 4A. MONUMENTAL ARCH BRIDGES (`bridge_road.glb` ONLY on `hw-canyon` & `hw-coastal`) ---
+  // Scaled to 44.5m outer width (~20.6m clear inner bore) so cables & towers stay 100% outside our 18m lanes!
+  // Completely removed from `hw-desert` and `hw-snow`!
+  if (biome.id === 'hw-canyon' || biome.id === 'hw-coastal') {
+    const bridgeZPositions = [-175.0 * WU, -775.0 * WU];
+    const archPlacements = bridgeZPositions.map((baseZ) => ({
+      x: 0,
+      y: BASE_GROUND_Y,
+      z: baseZ,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      sx: 1,
+      sy: 1,
+      sz: 1,
+    }));
 
-    const spanW = roadWidthWu + 6.5 * WU;
-    const bridgeH = 7.4 * WU;
-    const bridgeLen = 28.0 * WU;
-
-    const pillarGeo = trackGeo(new THREE.BoxGeometry(0.75 * WU, bridgeH, bridgeLen));
-    const topChordGeo = trackGeo(new THREE.BoxGeometry(spanW, 0.72 * WU, 0.85 * WU));
-    const shadowBarGeo = trackGeo(new THREE.PlaneGeometry(roadWidthWu, 1.45 * WU));
-    shadowBarGeo.rotateX(-Math.PI / 2);
-
-    // 2 monumental bridge spans per 1200m window (first one visible immediately ahead at -165m!)
-    const bridgeZPositions = [-165.0 * WU, -765.0 * WU];
-    const pillarPlacements = [];
-    const chordPlacements = [];
-    const shadowPlacements = [];
-    const archPlacements = [];
-
-    for (let b = 0; b < bridgeZPositions.length; b++) {
-      const baseZ = bridgeZPositions[b];
-      archPlacements.push({
-        x: 0,
-        y: BASE_GROUND_Y,
-        z: baseZ,
-        rx: 0,
-        ry: 0,
-        rz: 0,
-        sx: 1,
-        sy: 1,
-        sz: 1,
-      });
-
-      if (biome.hasTrussBridges) {
-        pillarPlacements.push(
-          { x: -(spanW * 0.5), y: BASE_GROUND_Y + bridgeH * 0.5, z: baseZ, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 },
-          { x: spanW * 0.5, y: BASE_GROUND_Y + bridgeH * 0.5, z: baseZ, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 }
-        );
-        for (let g = -2; g <= 2; g++) {
-          const gz = baseZ + g * (5.8 * WU);
-          chordPlacements.push({ x: 0, y: BASE_GROUND_Y + bridgeH, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
-          shadowPlacements.push({ x: 0, y: BASE_GROUND_Y + 0.00035, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
-        }
-      }
-    }
-
-    let pillarFallbackInst = null;
-    let chordFallbackInst = null;
-    if (pillarPlacements.length > 0) {
-      pillarFallbackInst = new THREE.InstancedMesh(pillarGeo, trussSteelMat, pillarPlacements.length);
-      registerWrappedInstances(pillarFallbackInst, pillarPlacements, true);
-
-      chordFallbackInst = new THREE.InstancedMesh(topChordGeo, trussSteelMat, chordPlacements.length);
-      registerWrappedInstances(chordFallbackInst, chordPlacements, true);
-
-      registerWrappedInstances(
-        new THREE.InstancedMesh(shadowBarGeo, shadowStripMat, shadowPlacements.length),
-        shadowPlacements,
-        false
-      );
-    }
-
-    // Wire normalized `bridge_road.glb` monumental arch bridge spans flush at y = 0,
-    // and cleanly hide temporary box truss fallbacks once loaded!
     loadNormalizedBridgeRoadPack().then((pack) => {
       if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      if (pillarFallbackInst) pillarFallbackInst.visible = false;
-      if (chordFallbackInst) chordFallbackInst.visible = false;
       registerNormalizedGlbAssembly(pack.parts, archPlacements, true);
     });
   }
 
-  // --- 4B. HIGHWAY OVERHEAD SIGN GANTRIES + `california_highway.glb` GANTRIES & BUILDINGS ---
+  // --- 4B. HIGHWAY OVERHEAD SIGN GANTRIES + `california_highway.glb` GANTRIES & PLAZA BLOCKS ---
   if (biome.hasSignGantries) {
     const gantrySteelMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -1357,23 +2018,23 @@ export function buildStraightHighwayWorld(
         metalness: 0.15,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: signBoardTex,
-        emissiveIntensity: initPal.lightsActive ? 0.65 : 0.18,
+        emissiveIntensity: initPal.lightsActive ? 0.65 : 0.14,
       })
     );
     reactiveEmissiveMaterials.push({
       mat: signBoardMat,
       activeIntensity: 0.65,
-      dayIntensity: 0.18,
+      dayIntensity: 0.14,
     });
 
     const gantrySpanW = roadWidthWu + 4.8 * WU;
-    const gantryH = 6.4 * WU;
-    const gantrySpacingWu = 200.0 * WU;
-    const numGantries = Math.floor(TOTAL_WINDOW_WU / gantrySpacingWu); // 6 gantries
+    const gantryH = 6.6 * WU;
+    const gantrySpacingWu = 240.0 * WU;
+    const numGantries = Math.floor(TOTAL_WINDOW_WU / gantrySpacingWu); // 5 gantries
 
     const postGeo = trackGeo(new THREE.CylinderGeometry(0.24 * WU, 0.28 * WU, gantryH, 8));
     const beamGeo = trackGeo(new THREE.BoxGeometry(gantrySpanW, 0.45 * WU, 0.45 * WU));
-    const boardGeo = trackGeo(new THREE.BoxGeometry(roadWidthWu * 0.78, 2.15 * WU, 0.18 * WU));
+    const boardGeo = trackGeo(new THREE.BoxGeometry(roadWidthWu * 0.76, 2.1 * WU, 0.18 * WU));
 
     const postPlacements = [];
     const beamPlacements = [];
@@ -1381,7 +2042,7 @@ export function buildStraightHighwayWorld(
     const caGantryPlacements = [];
 
     for (let g = 0; g < numGantries; g++) {
-      const gz = -g * gantrySpacingWu - 105.0 * WU;
+      const gz = -g * gantrySpacingWu - 110.0 * WU;
       postPlacements.push(
         { x: -(gantrySpanW * 0.5), y: BASE_GROUND_Y + gantryH * 0.5, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 },
         { x: gantrySpanW * 0.5, y: BASE_GROUND_Y + gantryH * 0.5, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 }
@@ -1389,12 +2050,11 @@ export function buildStraightHighwayWorld(
       beamPlacements.push({ x: 0, y: BASE_GROUND_Y + gantryH - 0.3 * WU, z: gz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
       boardPlacements.push({ x: 0, y: BASE_GROUND_Y + gantryH - 0.45 * WU, z: gz + 0.15 * WU, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
 
-      // Roadside cantilever highway gantry/signage from `california_highway.glb`
       const side = g % 2 === 0 ? 1 : -1;
       caGantryPlacements.push({
-        x: side * (roadHalfWidthWu + 1.8 * WU),
+        x: side * (roadHalfWidthWu + 2.2 * WU),
         y: BASE_GROUND_Y,
-        z: gz - 65.0 * WU,
+        z: gz - 72.0 * WU,
         rx: 0,
         ry: side > 0 ? 0 : Math.PI,
         rz: 0,
@@ -1408,7 +2068,6 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(new THREE.InstancedMesh(beamGeo, gantrySteelMat, beamPlacements.length), beamPlacements, true);
     registerWrappedInstances(new THREE.InstancedMesh(boardGeo, signBoardMat, boardPlacements.length), boardPlacements, true);
 
-    // Wire normalized `california_highway.glb` gantries & roadside commercial buildings
     if (biome.id === 'hw-city' || biome.id === 'hw-desert' || biome.id === 'hw-coastal') {
       loadNormalizedCaliforniaHighwayPack().then((pack) => {
         if (isDisposed || !pack) return;
@@ -1421,12 +2080,14 @@ export function buildStraightHighwayWorld(
           pack.buildingParts.length > 0
         ) {
           const caBldgPlacements = [];
-          for (let i = 0; i < 8; i++) {
+          const count = biome.id === 'hw-city' ? 8 : 4;
+          for (let i = 0; i < count; i++) {
             const side = i % 2 === 0 ? -1 : 1;
+            const latOffset = biome.id === 'hw-city' ? 24.5 : 28.0;
             caBldgPlacements.push({
-              x: side * (roadHalfWidthM + 20.5) * WU,
+              x: side * (roadHalfWidthM + latOffset) * WU,
               y: BASE_GROUND_Y,
-              z: -(i * 150.0 + 45.0) * WU,
+              z: -(i * (TOTAL_WINDOW_WU / count) + 55.0 * WU),
               rx: 0,
               ry: side < 0 ? 0 : Math.PI,
               rz: 0,
@@ -1441,94 +2102,58 @@ export function buildStraightHighwayWorld(
     }
   }
 
-  // --- 4C. WARM GLOWING ROADSIDE STREETLIGHTS + SOFT RADIAL LIGHT POOLS (Night, Sunset, Dawn) ---
+  // --- 4C. REAL PHOTOGRAMMETRY STREETLIGHTS (`street_lamp_01.glb`) + SUBTLE NIGHT POOLS ---
   let lampFixtureMat = null;
   let lampPoolMat = null;
+  const isCoolLightBiome = biome.id === 'hw-city' || biome.id === 'hw-snow';
   const softLampPoolTex = trackTex(
-    createSoftRadialLightTexture('rgba(255, 236, 179, 0.92)', 'rgba(251, 191, 36, 0.42)')
+    isCoolLightBiome
+      ? createSoftRadialLightTexture('rgba(226, 238, 252, 0.55)', 'rgba(186, 212, 240, 0.18)')
+      : createSoftRadialLightTexture('rgba(255, 240, 200, 0.55)', 'rgba(245, 205, 130, 0.18)')
   );
 
   if (biome.hasStreetlights) {
-    const poleMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.32,
-        metalness: 0.82,
-      })
-    );
-    lampFixtureMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xfffbeb,
-        emissive: new THREE.Color(0xf59e0b),
-        emissiveIntensity: initPal.lampIntensity,
-        roughness: 0.18,
-      })
-    );
+    // Subtle road light pool ONLY at night (0.13 opacity — zero neon/yellow streaks across the asphalt!)
+    const isNightInit = currentTimeOfDay === 'night';
     lampPoolMat = trackMat(
       new THREE.MeshBasicMaterial({
         map: softLampPoolTex,
-        color: 0xffd580,
+        color: isCoolLightBiome ? 0xdbeafe : 0xfef3c7,
         transparent: true,
-        opacity: initPal.lightsActive ? 0.52 : 0.0,
+        opacity: isNightInit ? 0.13 : 0.0,
+        visible: isNightInit,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
     );
 
-    const poleH = 7.0 * WU;
-    const poleGeo = trackGeo(new THREE.CylinderGeometry(0.14 * WU, 0.21 * WU, poleH, 8));
-    const armGeo = trackGeo(new THREE.BoxGeometry(2.6 * WU, 0.14 * WU, 0.16 * WU));
-    const bulbGeo = trackGeo(new THREE.BoxGeometry(0.88 * WU, 0.14 * WU, 0.36 * WU));
-    const poolGeo = trackGeo(new THREE.PlaneGeometry(11.5 * WU, 13.5 * WU));
+    const poolGeo = trackGeo(new THREE.PlaneGeometry(10.5 * WU, 12.5 * WU));
     poolGeo.rotateX(-Math.PI / 2);
 
-    const lampSpacingWu = 40.0 * WU;
-    const numRows = Math.floor(TOTAL_WINDOW_WU / lampSpacingWu); // 30 rows
-    const polePlacements = [];
-    const armPlacements = [];
-    const bulbPlacements = [];
+    const lampSpacingWu = biome.id === 'hw-coastal' ? 45.0 * WU : 44.0 * WU;
+    const numRows = Math.floor(TOTAL_WINDOW_WU / lampSpacingWu);
+    const lampGlbPlacements = [];
     const poolPlacements = [];
 
     const poleOffsetX = roadHalfWidthWu + 1.65 * WU;
 
     for (let r = 0; r < numRows; r++) {
-      const lz = -r * lampSpacingWu;
+      // Stagger cleanly away from coastal palms (`-r*45 - 18`)
+      const lz = -r * lampSpacingWu - (biome.id === 'hw-coastal' ? 2.0 * WU : 0.0);
       for (const side of [-1, 1]) {
-        polePlacements.push({
+        lampGlbPlacements.push({
           x: side * poleOffsetX,
-          y: BASE_GROUND_Y + poleH * 0.5,
+          y: BASE_GROUND_Y,
           z: lz,
           rx: 0,
-          ry: 0,
-          rz: 0,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-        });
-        armPlacements.push({
-          x: side * (poleOffsetX - 1.15 * WU),
-          y: BASE_GROUND_Y + poleH - 0.1 * WU,
-          z: lz,
-          rx: 0,
-          ry: 0,
-          rz: 0,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-        });
-        bulbPlacements.push({
-          x: side * (poleOffsetX - 2.1 * WU),
-          y: BASE_GROUND_Y + poleH - 0.19 * WU,
-          z: lz,
-          rx: 0,
-          ry: 0,
+          ry: side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
           rz: 0,
           sx: 1,
           sy: 1,
           sz: 1,
         });
         poolPlacements.push({
-          x: side * (roadHalfWidthWu * 0.50),
+          x: side * (roadHalfWidthWu * 0.54),
           y: BASE_GROUND_Y + 0.00045,
           z: lz,
           rx: 0,
@@ -1541,43 +2166,52 @@ export function buildStraightHighwayWorld(
       }
     }
 
-    registerWrappedInstances(new THREE.InstancedMesh(poleGeo, poleMat, polePlacements.length), polePlacements, false);
-    registerWrappedInstances(new THREE.InstancedMesh(armGeo, poleMat, armPlacements.length), armPlacements, false);
-    registerWrappedInstances(new THREE.InstancedMesh(bulbGeo, lampFixtureMat, bulbPlacements.length), bulbPlacements, false);
-    registerWrappedInstances(new THREE.InstancedMesh(poolGeo, lampPoolMat, poolPlacements.length), poolPlacements, false);
+    registerWrappedInstances(
+      new THREE.InstancedMesh(poolGeo, lampPoolMat, poolPlacements.length),
+      poolPlacements,
+      false
+    );
+
+    loadNormalizedStreetLampPack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
+      registerNormalizedGlbAssembly(pack.parts, lampGlbPlacements, false);
+    });
   }
 
-  // --- 4D. UTILITY POLES WITH CATENARY POWER LINES (Pine, Snow, Desert) ---
+  // --- 4D. UTILITY POLES WITH CATENARY POWER LINES (Cleanly Separated Outside Streetlights) ---
   if (biome.hasUtilityPoles) {
     const woodPoleMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x4a3525,
-        roughness: 0.85,
-        metalness: 0.05,
+        roughness: 0.88,
+        metalness: 0.04,
       })
     );
     const wireMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x1e293b }));
 
-    const poleH = 7.6 * WU;
-    const poleSpacingWu = 48.0 * WU;
+    const poleH = 8.4 * WU;
+    const poleSpacingWu = 52.0 * WU;
     const numPoles = Math.floor(TOTAL_WINDOW_WU / poleSpacingWu);
-    const poleX = roadHalfWidthWu + 3.8 * WU;
+    // Placed cleanly at ±14.6m (well outside the 10.65m streetlights & guardrails!)
+    const poleX = roadHalfWidthWu + 5.6 * WU;
 
-    const uPoleGeo = trackGeo(new THREE.CylinderGeometry(0.16 * WU, 0.22 * WU, poleH, 7));
-    const crossArmGeo = trackGeo(new THREE.BoxGeometry(2.6 * WU, 0.18 * WU, 0.18 * WU));
-    const wireSpanGeo = trackGeo(new THREE.BoxGeometry(0.045 * WU, 0.045 * WU, poleSpacingWu));
+    const uPoleGeo = trackGeo(new THREE.CylinderGeometry(0.15 * WU, 0.22 * WU, poleH, 7));
+    const crossArmGeo = trackGeo(new THREE.BoxGeometry(2.4 * WU, 0.16 * WU, 0.16 * WU));
+    const wireSpanGeo = trackGeo(new THREE.BoxGeometry(0.04 * WU, 0.04 * WU, poleSpacingWu));
 
     const uPolePlacements = [];
     const crossPlacements = [];
     const wirePlacements = [];
 
     for (let i = 0; i < numPoles; i++) {
-      const pz = -i * poleSpacingWu;
-      for (const side of [-1, 1]) {
+      const pz = -i * poleSpacingWu - 14.0 * WU;
+      // Place utility line along the right side only in alpine/snow to avoid visual clutter
+      const sides = biome.id === 'hw-desert' ? [-1, 1] : [1];
+      for (const side of sides) {
         const px = side * poleX;
         uPolePlacements.push({ x: px, y: BASE_GROUND_Y + poleH * 0.5, z: pz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
         crossPlacements.push({ x: px, y: BASE_GROUND_Y + poleH - 0.45 * WU, z: pz, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 });
-        for (const wireOff of [-0.95 * WU, 0.95 * WU]) {
+        for (const wireOff of [-0.90 * WU, 0.90 * WU]) {
           wirePlacements.push({
             x: px + wireOff,
             y: BASE_GROUND_Y + poleH - 0.55 * WU,
@@ -1598,60 +2232,89 @@ export function buildStraightHighwayWorld(
     registerWrappedInstances(new THREE.InstancedMesh(wireSpanGeo, wireMat, wirePlacements.length), wirePlacements, false);
   }
 
-  // --- 4E. PERIODIC GLOWING-INTERIOR HIGHWAY TUNNELS (`road_tunnel.glb` on `hw-city`, `hw-pine`, `hw-snow`) ---
-  let tunnelCeilingPoolMat = null;
-  if (biome.id === 'hw-city' || biome.id === 'hw-pine' || biome.id === 'hw-snow') {
-    // 2 periodic glowing Highway Tunnel stretches per 1200m window (first portal immediately visible ahead at -210m!)
-    // Each stretch is 2 consecutive 48m segments = 96m dramatic illuminated tunnel run!
-    const tunnelSegmentPositionsZ = [
-      -210.0 * WU,
-      -258.0 * WU,
-      -810.0 * WU,
-      -858.0 * WU,
-    ];
-    const tunnelPlacements = tunnelSegmentPositionsZ.map((tz) => ({
-      x: 0,
-      y: BASE_GROUND_Y,
-      z: tz,
-      rx: 0,
-      ry: 0,
-      rz: 0,
-      sx: 1,
-      sy: 1,
-      sz: 1,
-    }));
-
-    // Illuminated interior tunnel ceiling LED strips + soft warm radial asphalt light pools
-    const tunnelCeilingBarMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffd580,
+  // --- 4E. CLEAN ARCHITECTURAL CONCRETE HIGHWAY OVERPASSES (`hw-city` ONLY!) ---
+  // Completely removed broken floating `road_tunnel.glb` from `hw-pine`, `hw-snow`, and `hw-city`!
+  // On `hw-city`, sleek solid dark concrete box-girder highway overpasses span cleanly above the
+  // 4 lanes with subtle cool-white underside LED strips (zero yellow ceiling glare, zero sky gaps!).
+  if (biome.id === 'hw-city') {
+    const overpassZPositions = [-240.0 * WU, -840.0 * WU];
+    const overpassConcreteMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4452,
+        map: concreteTex,
+        roughness: 0.82,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
       })
     );
-    const tunnelCeilingBarGeo = trackGeo(new THREE.BoxGeometry(0.45 * WU, 0.14 * WU, 12.0 * WU));
-    const ceilingBarPlacements = [];
-
-    tunnelCeilingPoolMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: softLampPoolTex,
-        color: 0xffb74d,
-        transparent: true,
-        opacity: initPal.lightsActive ? 0.56 : 0.28,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
+    const overpassTrimMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x252d38,
+        roughness: 0.65,
+        metalness: 0.28,
+        side: THREE.DoubleSide,
       })
     );
-    const tunnelPoolGeo = trackGeo(new THREE.PlaneGeometry(roadWidthWu * 0.92, 24.0 * WU));
-    tunnelPoolGeo.rotateX(-Math.PI / 2);
-    const tunnelPoolPlacements = [];
+    const overpassLedMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xe2effc,
+        emissive: new THREE.Color(0xcbdff6),
+        emissiveIntensity: initPal.lightsActive ? 0.85 : 0.25,
+        roughness: 0.25,
+      })
+    );
+    reactiveEmissiveMaterials.push({
+      mat: overpassLedMat,
+      activeIntensity: 0.85,
+      dayIntensity: 0.25,
+    });
 
-    for (let s = 0; s < tunnelSegmentPositionsZ.length; s++) {
-      const tz = tunnelSegmentPositionsZ[s];
-      for (const zOff of [-14.0 * WU, 0, 14.0 * WU]) {
-        for (const xOff of [-4.2 * WU, 4.2 * WU]) {
-          ceilingBarPlacements.push({
-            x: xOff,
-            y: BASE_GROUND_Y + 7.65 * WU,
-            z: tz + zOff,
+    const spanW = 34.0 * WU;
+    const deckLen = 22.0 * WU;
+    const deckClearanceY = BASE_GROUND_Y + 7.4 * WU;
+
+    const deckGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.55 * WU, deckLen));
+    const parapetGeo = trackGeo(new THREE.BoxGeometry(spanW, 1.15 * WU, 0.55 * WU));
+    const pierGeo = trackGeo(new THREE.BoxGeometry(1.45 * WU, 7.6 * WU, 2.2 * WU));
+    const ledStripGeo = trackGeo(new THREE.BoxGeometry(0.28 * WU, 0.10 * WU, deckLen * 0.86));
+
+    const deckPlacements = [];
+    const parapetPlacements = [];
+    const pierPlacements = [];
+    const ledPlacements = [];
+
+    for (let i = 0; i < overpassZPositions.length; i++) {
+      const oz = overpassZPositions[i];
+      deckPlacements.push({
+        x: 0,
+        y: deckClearanceY + 0.78 * WU,
+        z: oz,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      for (const zEdge of [-deckLen * 0.48, deckLen * 0.48]) {
+        parapetPlacements.push({
+          x: 0,
+          y: deckClearanceY + 2.08 * WU,
+          z: oz + zEdge,
+          rx: 0,
+          ry: 0,
+          rz: 0,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+        });
+      }
+      for (const side of [-1, 1]) {
+        for (const zPier of [-deckLen * 0.34, deckLen * 0.34]) {
+          pierPlacements.push({
+            x: side * (roadHalfWidthWu + 3.2 * WU),
+            y: BASE_GROUND_Y + 3.8 * WU,
+            z: oz + zPier,
             rx: 0,
             ry: 0,
             rz: 0,
@@ -1660,10 +2323,10 @@ export function buildStraightHighwayWorld(
             sz: 1,
           });
         }
-        tunnelPoolPlacements.push({
-          x: 0,
-          y: BASE_GROUND_Y + 0.0005,
-          z: tz + zOff,
+        ledPlacements.push({
+          x: side * 4.2 * WU,
+          y: deckClearanceY - 0.04 * WU,
+          z: oz,
           rx: 0,
           ry: 0,
           rz: 0,
@@ -1675,52 +2338,35 @@ export function buildStraightHighwayWorld(
     }
 
     registerWrappedInstances(
-      new THREE.InstancedMesh(tunnelCeilingBarGeo, tunnelCeilingBarMat, ceilingBarPlacements.length),
-      ceilingBarPlacements,
-      false
+      new THREE.InstancedMesh(deckGeo, overpassConcreteMat, deckPlacements.length),
+      deckPlacements,
+      true
     );
     registerWrappedInstances(
-      new THREE.InstancedMesh(tunnelPoolGeo, tunnelCeilingPoolMat, tunnelPoolPlacements.length),
-      tunnelPoolPlacements,
+      new THREE.InstancedMesh(parapetGeo, overpassTrimMat, parapetPlacements.length),
+      parapetPlacements,
+      true
+    );
+    registerWrappedInstances(
+      new THREE.InstancedMesh(pierGeo, overpassConcreteMat, pierPlacements.length),
+      pierPlacements,
+      true
+    );
+    registerWrappedInstances(
+      new THREE.InstancedMesh(ledStripGeo, overpassLedMat, ledPlacements.length),
+      ledPlacements,
       false
     );
-
-    loadNormalizedRoadTunnelPack().then((pack) => {
-      if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      registerNormalizedGlbAssembly(pack.parts, tunnelPlacements, true);
-    });
   }
 
   // -------------------------------------------------------------------------
-  // 5. BIOME-SPECIFIC HERO ARCHITECTURE & SCENERY (GLB InstancedMesh + Clean Fallback)
+  // 5. ALL 6 DISTINCT AAA PHOTOGRAMMETRY HIGHWAY WORLDS (Zero Cartoon Boxes!)
   // -------------------------------------------------------------------------
 
-  // --- 5A. METROPOLITAN CITY EXPRESS ('hw-city'): Normalized `city_buildings.glb` + Distant Skyline ---
+  // --- 5A. METROPOLITAN EXPRESS ('hw-city'): Tight Dense 2-Tier `city_buildings.glb` Corridor ---
   if (biome.id === 'hw-city') {
-    const facadeTex = trackTex(createUrbanSkylineTexture());
-    const buildingMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x94a3b8,
-        map: facadeTex,
-        roughness: 0.42,
-        metalness: 0.35,
-        emissive: new THREE.Color(0xffe4b5),
-        emissiveMap: facadeTex,
-        emissiveIntensity: initPal.lightsActive ? 0.65 : 0.08,
-      })
-    );
-    reactiveEmissiveMaterials.push({
-      mat: buildingMat,
-      activeIntensity: 0.65,
-      dayIntensity: 0.08,
-    });
-
-    const towerGeo = trackGeo(new THREE.BoxGeometry(1.0, 1.0, 1.0));
-    const nearTowerPlacements = [];
-    const farTowerPlacements = [];
     const glbBuildingPlacements = [];
-
-    const numRows = 24;
+    const numRows = 34;
     const rowSpacingWu = TOTAL_WINDOW_WU / numRows;
 
     let bSeed = 1091;
@@ -1732,209 +2378,585 @@ export function buildStraightHighwayWorld(
     for (let r = 0; r < numRows; r++) {
       const bz = -r * rowSpacingWu;
       for (const side of [-1, 1]) {
-        const scX = 0.90 + bRand() * 0.35;
-        const scY = 0.78 + bRand() * 0.95; // 18m to 41m varied urban heights
-        const scZ = 0.85 + bRand() * 0.25;
-        const nearLatM = roadHalfWidthM + 11.2 + bRand() * 2.5;
+        // Row 1: Tight street-facing metropolitan buildings (`±16.5m..±19.0m` — zero roadside gaps!)
+        const scX1 = 0.96 + bRand() * 0.34;
+        const scY1 = 0.95 + bRand() * 1.10; // 25m..53m dense urban canyon facade
+        const scZ1 = 0.92 + bRand() * 0.28;
+        const nearLatM = roadHalfWidthM + 7.6 + bRand() * 2.2;
         glbBuildingPlacements.push({
           x: side * nearLatM * WU,
           y: BASE_GROUND_Y,
-          z: bz,
+          z: bz + (bRand() - 0.5) * 4.5 * WU,
           rx: 0,
           ry: side < 0 ? 0 : Math.PI,
+          rz: 0,
+          sx: scX1,
+          sy: scY1,
+          sz: scZ1,
+        });
+
+        // Row 2: Towering staggered second-tier high-rise skyline (`±35m..±56m`)
+        if (r % 2 === 0 || bRand() > 0.25) {
+          const scX2 = 1.32 + bRand() * 0.58;
+          const scY2 = 1.65 + bRand() * 1.35; // 43m..78m skyscrapers
+          const scZ2 = 1.05 + bRand() * 0.35;
+          const farLatM = roadHalfWidthM + 26.0 + bRand() * 20.0;
+          glbBuildingPlacements.push({
+            x: side * farLatM * WU,
+            y: BASE_GROUND_Y,
+            z: bz + (bRand() - 0.5) * 14.0 * WU,
+            rx: 0,
+            ry: side < 0 ? 0 : Math.PI,
+            rz: 0,
+            sx: scX2,
+            sy: scY2,
+            sz: scZ2,
+          });
+        }
+      }
+    }
+
+    loadNormalizedCityBuildingsPack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
+      registerNormalizedGlbAssembly(pack.parts, glbBuildingPlacements, true);
+    });
+  }
+
+  // --- 5B. RED ROCK GORGE ('hw-canyon'): Towering Tight `canyon_cliff_01.glb` + `rock_face_01.glb` + `boulder_01.gltf` ---
+  if (biome.id === 'hw-canyon') {
+    let cSeed = 3491;
+    const cRand = () => {
+      cSeed = (cSeed * 16807) % 2147483647;
+      return (cSeed - 1) / 2147483646;
+    };
+
+    // Towering stratified terracotta canyon walls tightly enclosing both sides of the gorge
+    const cliffPlacements = [];
+    const numCliffRows = 28;
+    const cliffSpacingWu = TOTAL_WINDOW_WU / numCliffRows;
+    for (let r = 0; r < numCliffRows; r++) {
+      const cz = -r * cliffSpacingWu;
+      for (const side of [-1, 1]) {
+        const latM = roadHalfWidthM + 14.5 + cRand() * 22.0;
+        const scX = 1.05 + cRand() * 0.72;
+        const scY = 0.95 + cRand() * 0.95; // 36m..72m soaring red rock gorge walls
+        const scZ = 1.15 + cRand() * 0.55;
+        const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+        const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, cz, side) * 0.35;
+        cliffPlacements.push({
+          x: side * latM * WU,
+          y: BASE_GROUND_Y + groundLiftM * WU,
+          z: cz + (cRand() - 0.5) * 12.0 * WU,
+          rx: 0,
+          ry: (side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (cRand() - 0.5) * 0.45,
           rz: 0,
           sx: scX,
           sy: scY,
           sz: scZ,
         });
+      }
+    }
 
-        const nearH = 24.0 * scY;
-        nearTowerPlacements.push({
-          x: side * (nearLatM + 3.0) * WU,
-          y: BASE_GROUND_Y + nearH * 0.5 * WU,
-          z: bz,
-          rx: 0,
-          ry: 0,
-          rz: 0,
-          sx: 12.0 * WU,
-          sy: nearH * WU,
-          sz: 28.0 * WU,
-        });
+    // Dense foreground stratified rock ledges (`rock_face_01.glb`) right outside the guardrails
+    const rockFacePlacements = [];
+    for (let i = 0; i < 56; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 6.2 + cRand() * 14.0;
+      const rz = -(i / 56) * TOTAL_WINDOW_WU - cRand() * 10.0 * WU;
+      const sc = 0.85 + cRand() * 0.65;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.55;
+      rockFacePlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + groundLiftM * WU,
+        z: rz,
+        rx: 0,
+        ry: (side < 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (cRand() - 0.5) * 0.55,
+        rz: 0,
+        sx: sc * 1.2,
+        sy: sc * 0.95,
+        sz: sc * 1.15,
+      });
+    }
 
-        // Distant high-rise skyline row behind the detailed `city_buildings.glb` street front
-        const farW = 18.0 + bRand() * 14.0;
-        const farD = 18.0 + bRand() * 16.0;
-        const farH = 46.0 + bRand() * 52.0;
-        const farLatM = roadHalfWidthM + 36.0 + bRand() * 12.0;
-        farTowerPlacements.push({
-          x: side * farLatM * WU,
-          y: BASE_GROUND_Y + farH * 0.5 * WU,
-          z: bz + (bRand() - 0.5) * 10.0 * WU,
+    // Hero high-detail 1K photogrammetry boulders (`boulder_01.gltf`) near roadside gravel
+    const boulderPlacements = [];
+    for (let i = 0; i < 26; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 4.8 + cRand() * 8.5;
+      const bz = -(i / 26) * TOTAL_WINDOW_WU - cRand() * 14.0 * WU;
+      const sc = 0.72 + cRand() * 0.82;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, bz, side) * 0.85;
+      boulderPlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + groundLiftM * WU,
+        z: bz,
+        rx: 0,
+        ry: cRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc * 1.15,
+        sy: sc * 0.9,
+        sz: sc,
+      });
+    }
+
+    loadNormalizedCanyonCliffPack(0xcf784f, 38.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, cliffPlacements, true);
+    });
+    loadNormalizedRockFacePack(0xd2865d, 20.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, rockFacePlacements, true);
+    });
+    loadNormalizedBoulderPack(0xd4916c, 4.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, boulderPlacements, false);
+    });
+  }
+
+  // --- 5C. ALPINE PINE FOREST ('hw-pine'): 3x-4x Dense 3-Species Photogrammetry Forest + Granite Outcrops ---
+  if (biome.id === 'hw-pine') {
+    let pSeed = 7723;
+    const pRand = () => {
+      pSeed = (pSeed * 16807) % 2147483647;
+      return (pSeed - 1) / 2147483646;
+    };
+
+    const pinePlacements = [];
+    const deciduousPlacements = [];
+    const sceneTreePlacements = [];
+    const granitePlacements = [];
+
+    const makeTreePlacement = (minLat, maxLat, minScale, maxScale, forcedSide = null) => {
+      const side = forcedSide !== null ? forcedSide : pRand() > 0.5 ? 1 : -1;
+      const latM = roadHalfWidthM + minLat + pRand() * (maxLat - minLat);
+      const tz = -pRand() * TOTAL_WINDOW_WU;
+      const sc = minScale + pRand() * (maxScale - minScale);
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, tz, side) - 0.45;
+      return {
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + hillLiftM * WU,
+        z: tz,
+        rx: 0,
+        ry: pRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc,
+        sy: sc * (0.92 + pRand() * 0.26),
+        sz: sc,
+      };
+    };
+
+    // Foreground + Midground + Background dense conifer wall (240 pine + 120 forest_tree_01 + 100 forest_trees_scene = 460 trees!)
+    for (let i = 0; i < 90; i++) {
+      pinePlacements.push(makeTreePlacement(3.8, 14.0, 0.82, 1.38, i % 2 === 0 ? -1 : 1));
+    }
+    for (let i = 0; i < 150; i++) {
+      pinePlacements.push(makeTreePlacement(14.0, 66.0, 0.95, 1.75, i % 2 === 0 ? -1 : 1));
+    }
+    for (let i = 0; i < 120; i++) {
+      deciduousPlacements.push(makeTreePlacement(5.2, 56.0, 0.82, 1.48, i % 2 === 0 ? -1 : 1));
+    }
+    for (let i = 0; i < 100; i++) {
+      sceneTreePlacements.push(makeTreePlacement(8.0, 68.0, 0.90, 1.55, i % 2 === 0 ? -1 : 1));
+    }
+
+    for (let i = 0; i < 44; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 6.5 + pRand() * 22.0;
+      const rz = -(i / 44) * TOTAL_WINDOW_WU - pRand() * 12.0 * WU;
+      const sc = 0.65 + pRand() * 0.65;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.72;
+      granitePlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + hillLiftM * WU,
+        z: rz,
+        rx: 0,
+        ry: pRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc * 1.18,
+        sy: sc * 0.85,
+        sz: sc,
+      });
+    }
+
+    loadNormalizedPineTreePack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, pinePlacements, true);
+    });
+    loadNormalizedForestTreePack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, deciduousPlacements, true);
+    });
+    loadNormalizedForestTreesScenePack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, sceneTreePlacements, true);
+    });
+    loadNormalizedRockFacePack(0x9ca899, 17.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, granitePlacements, false);
+    });
+  }
+
+  // --- 5D. ARCTIC GLACIER HIGHWAY ('hw-snow'): Realistic Snow-Dusted Conifers + Glacier Peaks + Snowbanks + Falling Snow ---
+  let snowPoints = null;
+  let snowVelocities = null;
+  const SNOW_COUNT = 900;
+  const SNOW_BOX_X = 76.0 * WU;
+  const SNOW_BOX_Y = 28.0 * WU;
+  const SNOW_BOX_Z = 105.0 * WU;
+
+  if (biome.id === 'hw-snow') {
+    let sSeed = 8831;
+    const sRand = () => {
+      sSeed = (sSeed * 16807) % 2147483647;
+      return (sSeed - 1) / 2147483646;
+    };
+
+    // 260 realistic snow-dusted conifers (`pine_tree.glb#snow_dusted`) — ZERO crooked cartoon snow_pine.glb!
+    const snowPinePlacements = [];
+    for (let i = 0; i < 95; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 3.8 + sRand() * 13.5;
+      const tz = -sRand() * TOTAL_WINDOW_WU;
+      const sc = 0.78 + sRand() * 0.56;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, tz, side) - 0.45;
+      snowPinePlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + hillLiftM * WU,
+        z: tz,
+        rx: 0,
+        ry: sRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc,
+        sy: sc * (0.94 + sRand() * 0.24),
+        sz: sc,
+      });
+    }
+    for (let i = 0; i < 165; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 14.5 + sRand() * 52.0;
+      const tz = -sRand() * TOTAL_WINDOW_WU;
+      const sc = 0.92 + sRand() * 0.78;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, tz, side) - 0.55;
+      snowPinePlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + hillLiftM * WU,
+        z: tz,
+        rx: 0,
+        ry: sRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc,
+        sy: sc * (0.92 + sRand() * 0.26),
+        sz: sc,
+      });
+    }
+
+    // 95 secondary snow-dusted alpine trees (`forest_tree_01.glb#snow_dusted`)
+    const snowForestPlacements = [];
+    for (let i = 0; i < 95; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 6.5 + sRand() * 48.0;
+      const tz = -sRand() * TOTAL_WINDOW_WU;
+      const sc = 0.78 + sRand() * 0.65;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, tz, side) - 0.45;
+      snowForestPlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + hillLiftM * WU,
+        z: tz,
+        rx: 0,
+        ry: sRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc,
+        sy: sc,
+        sz: sc,
+      });
+    }
+
+    // Towering snow-covered glacial mountain peaks pulled close so peaks loom dramatically over the pass!
+    const mountainPlacements = [];
+    const numMountainPairs = 5;
+    const mSpacingWu = TOTAL_WINDOW_WU / numMountainPairs;
+    for (let m = 0; m < numMountainPairs; m++) {
+      const mz = -m * mSpacingWu - 80.0 * WU;
+      for (const side of [-1, 1]) {
+        const latM = roadHalfWidthM + 86.0 + sRand() * 24.0;
+        const scY = 0.90 + sRand() * 0.44;
+        mountainPlacements.push({
+          x: side * latM * WU,
+          y: BASE_GROUND_Y + 4.0 * WU,
+          z: mz + (sRand() - 0.5) * 32.0 * WU,
           rx: 0,
-          ry: 0,
+          ry: side < 0 ? 0.18 : Math.PI - 0.18,
           rz: 0,
-          sx: farW * WU,
-          sy: farH * WU,
-          sz: farD * WU,
+          sx: 1.0 + sRand() * 0.22,
+          sy: scY,
+          sz: 1.12,
         });
       }
     }
 
-    const nearFallbackInst = new THREE.InstancedMesh(towerGeo, buildingMat, nearTowerPlacements.length);
-    nearFallbackInst.receiveShadow = true;
-    registerWrappedInstances(nearFallbackInst, nearTowerPlacements, true);
-
-    const farSkylineInst = new THREE.InstancedMesh(towerGeo, buildingMat, farTowerPlacements.length);
-    farSkylineInst.receiveShadow = true;
-    registerWrappedInstances(farSkylineInst, farTowerPlacements, true);
-
-    loadNormalizedCityBuildingsPack().then((pack) => {
-      if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      nearFallbackInst.visible = false;
-      registerNormalizedGlbAssembly(pack.parts, glbBuildingPlacements, true);
-    });
-  }
-
-  // --- 5B. ALPINE PINE VALLEY ('hw-pine'), ARCTIC SNOW ('hw-snow'), & RED CANYON ('hw-canyon'):
-  //         Normalized `pine_tree.glb` & `snow_pine.glb` InstancedMesh Batches ---
-  if (biome.id === 'hw-pine' || biome.id === 'hw-snow' || biome.id === 'hw-canyon') {
-    const isSnowBiome = biome.id === 'hw-snow';
-    const isCanyonBiome = biome.id === 'hw-canyon';
-    const foliageMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color(
-          isSnowBiome ? 0xdbeafe : isCanyonBiome ? 0x3f6212 : 0x166534
-        ),
-        roughness: 0.78,
-        metalness: 0.05,
-      })
-    );
-    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 }));
-
-    const coneGeo = trackGeo(new THREE.ConeGeometry(2.4 * WU, 7.8 * WU, 7));
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.32 * WU, 0.45 * WU, 2.4 * WU, 6));
-
-    const treeCount = isCanyonBiome ? 72 : 175;
-    const conePlacements = [];
-    const trunkPlacements = [];
-    const glbTreePlacements = [];
-
-    let tSeed = 7723;
-    const tRand = () => {
-      tSeed = (tSeed * 16807) % 2147483647;
-      return (tSeed - 1) / 2147483646;
-    };
-
-    for (let i = 0; i < treeCount; i++) {
+    // Frosted roadside rocky snowbank ledges (`snowy_mountain_scene.glb#cliff` + `rock_face_01.glb`)
+    const snowCliffPlacements = [];
+    for (let i = 0; i < 38; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const latM = roadHalfWidthM + 7.2 + tRand() * 48.0;
-      const tz = -tRand() * TOTAL_WINDOW_WU;
-      const scale = 0.78 + tRand() * 0.72;
-      const hillLiftM = Math.max(0.0, (latM - (roadHalfWidthM + 6.0)) * 0.11);
-      const baseY = BASE_GROUND_Y + hillLiftM * WU;
-      const rotY = tRand() * Math.PI * 2;
-
-      glbTreePlacements.push({
+      const latM = roadHalfWidthM + 7.5 + sRand() * 20.0;
+      const sz = -(i / 38) * TOTAL_WINDOW_WU - sRand() * 14.0 * WU;
+      const sc = 0.80 + sRand() * 0.65;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, sz, side) * 0.62;
+      snowCliffPlacements.push({
         x: side * latM * WU,
-        y: baseY,
-        z: tz,
+        y: BASE_GROUND_Y + hillLiftM * WU,
+        z: sz,
         rx: 0,
-        ry: rotY,
+        ry: (side < 0 ? 0 : Math.PI) + (sRand() - 0.5) * 0.5,
         rz: 0,
-        sx: scale,
-        sy: scale,
-        sz: scale,
-      });
-
-      trunkPlacements.push({
-        x: side * latM * WU,
-        y: baseY + 1.1 * scale * WU,
-        z: tz,
-        rx: 0,
-        ry: rotY,
-        rz: 0,
-        sx: scale,
-        sy: scale,
-        sz: scale,
-      });
-      conePlacements.push({
-        x: side * latM * WU,
-        y: baseY + 4.8 * scale * WU,
-        z: tz,
-        rx: 0,
-        ry: rotY,
-        rz: 0,
-        sx: scale,
-        sy: scale,
-        sz: scale,
-      });
-    }
-
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, trunkPlacements.length);
-    const coneInst = new THREE.InstancedMesh(coneGeo, foliageMat, conePlacements.length);
-    registerWrappedInstances(trunkInst, trunkPlacements, false);
-    registerWrappedInstances(coneInst, conePlacements, true);
-
-    const treeLoaderPromise = isSnowBiome
-      ? loadNormalizedSnowPinePack()
-      : loadNormalizedPineTreePack();
-
-    treeLoaderPromise.then((pack) => {
-      if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
-      trunkInst.visible = false;
-      coneInst.visible = false;
-      registerNormalizedGlbAssembly(pack.parts, glbTreePlacements, true);
-    });
-  }
-
-  // --- 5C. MOJAVE DESERT WINDMILL RUN ('hw-desert'): Animated Distant Wind Turbines + Rocks ---
-  const windTurbineRotors = [];
-  if (biome.hasWindTurbines) {
-    const turbineWhiteMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
-        roughness: 0.35,
-        metalness: 0.25,
-      })
-    );
-    const desertRockMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x9a5b32,
-        roughness: 0.88,
-      })
-    );
-
-    const rockGeo = trackGeo(new THREE.DodecahedronGeometry(2.2 * WU, 0));
-    const rockPlacements = [];
-    for (let i = 0; i < 64; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const latM = roadHalfWidthM + 8.0 + ((i * 17) % 45);
-      const rz = -(i / 64) * TOTAL_WINDOW_WU;
-      const sc = 0.7 + (i % 5) * 0.45;
-      rockPlacements.push({
-        x: side * latM * WU,
-        y: BASE_GROUND_Y + 0.7 * sc * WU,
-        z: rz,
-        rx: i * 0.4,
-        ry: i * 1.1,
-        rz: 0,
-        sx: sc * 1.3,
-        sy: sc * 0.75,
+        sx: sc * 1.15,
+        sy: sc * 0.92,
         sz: sc,
       });
     }
-    registerWrappedInstances(
-      new THREE.InstancedMesh(rockGeo, desertRockMat, rockPlacements.length),
-      rockPlacements,
-      false
+
+    const frostRockPlacements = [];
+    for (let i = 0; i < 44; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 10.0 + sRand() * 26.0;
+      const rz = -(i / 44) * TOTAL_WINDOW_WU - sRand() * 14.0 * WU;
+      const sc = 0.72 + sRand() * 0.68;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const hillLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.68;
+      frostRockPlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + hillLiftM * WU,
+        z: rz,
+        rx: 0,
+        ry: sRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc * 1.15,
+        sy: sc * 0.92,
+        sz: sc,
+      });
+    }
+
+    loadNormalizedSnowDustedPinePack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, snowPinePlacements, true);
+    });
+    loadNormalizedSnowDustedForestTreePack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, snowForestPlacements, true);
+    });
+    loadNormalizedSnowyMountainPack().then((pack) => {
+      if (isDisposed || !pack) return;
+      if (pack.mountainParts && pack.mountainParts.length > 0) {
+        registerNormalizedGlbAssembly(pack.mountainParts, mountainPlacements, false);
+      }
+      if (pack.cliffParts && pack.cliffParts.length > 0) {
+        registerNormalizedGlbAssembly(pack.cliffParts, snowCliffPlacements, true);
+      }
+    });
+    loadNormalizedRockFacePack(0xcad6e2, 18.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, frostRockPlacements, false);
+    });
+
+    // Lightweight single-draw-call pooled falling snow particles wrapping around player camera
+    const snowPositions = new Float32Array(SNOW_COUNT * 3);
+    snowVelocities = new Float32Array(SNOW_COUNT * 2);
+    for (let i = 0; i < SNOW_COUNT; i++) {
+      snowPositions[i * 3 + 0] = (sRand() - 0.5) * SNOW_BOX_X;
+      snowPositions[i * 3 + 1] = BASE_GROUND_Y + sRand() * SNOW_BOX_Y;
+      snowPositions[i * 3 + 2] = -sRand() * SNOW_BOX_Z + 18.0 * WU;
+      snowVelocities[i * 2 + 0] = (0.8 + sRand() * 1.4) * WU; // fall speed
+      snowVelocities[i * 2 + 1] = sRand() * Math.PI * 2; // wind sway phase
+    }
+    const snowGeo = trackGeo(new THREE.BufferGeometry());
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPositions, 3));
+    const snowFlakeCanvas = document.createElement('canvas');
+    snowFlakeCanvas.width = 32;
+    snowFlakeCanvas.height = 32;
+    const sfCtx = snowFlakeCanvas.getContext('2d');
+    const sfGrad = sfCtx.createRadialGradient(16, 16, 1, 16, 16, 15);
+    sfGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
+    sfGrad.addColorStop(0.5, 'rgba(235, 244, 255, 0.55)');
+    sfGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+    sfCtx.fillStyle = sfGrad;
+    sfCtx.fillRect(0, 0, 32, 32);
+    const snowFlakeTex = trackTex(new THREE.CanvasTexture(snowFlakeCanvas));
+    const snowMat = trackMat(
+      new THREE.PointsMaterial({
+        map: snowFlakeTex,
+        color: 0xf4f8ff,
+        size: 0.42 * WU,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        sizeAttenuation: true,
+      })
+    );
+    snowPoints = new THREE.Points(snowGeo, snowMat);
+    snowPoints.frustumCulled = false;
+    rootGroup.add(snowPoints);
+  }
+
+  // --- 5E. MOJAVE WINDMILL RUN ('hw-desert'): Dense `desert_tree_01.glb` + `canyon_cliff_01.glb` Mesas +
+  //         `rock_face_01.glb` Outcrops + `boulder_01.gltf` + Realistic Spinning Wind Turbines (ZERO Bridges!) ---
+  const windTurbineRotors = [];
+  if (biome.hasWindTurbines) {
+    let dSeed = 5209;
+    const dRand = () => {
+      dSeed = (dSeed * 16807) % 2147483647;
+      return (dSeed - 1) / 2147483646;
+    };
+
+    // Real photogrammetry Mojave quiver trees (`desert_tree_01.glb`)
+    const desertTreePlacements = [];
+    for (let i = 0; i < 96; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 4.5 + dRand() * 44.0;
+      const tz = -(i / 96) * TOTAL_WINDOW_WU - dRand() * 10.0 * WU;
+      const sc = 0.78 + dRand() * 0.78;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, tz, side) - 0.15;
+      desertTreePlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + groundLiftM * WU,
+        z: tz,
+        rx: 0,
+        ry: dRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc,
+        sy: sc,
+        sz: sc,
+      });
+    }
+
+    // Real photogrammetry 1K boulders (`boulder_01.gltf`)
+    const desertBoulderPlacements = [];
+    for (let i = 0; i < 24; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 5.5 + dRand() * 20.0;
+      const bz = -(i / 24) * TOTAL_WINDOW_WU - dRand() * 18.0 * WU;
+      const sc = 0.68 + dRand() * 0.85;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, bz, side) * 0.85;
+      desertBoulderPlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + groundLiftM * WU,
+        z: bz,
+        rx: 0,
+        ry: dRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc * 1.2,
+        sy: sc * 0.82,
+        sz: sc,
+      });
+    }
+
+    // Sandstone rock outcrops (`rock_face_01.glb`) along near/mid desert ridges
+    const desertRockPlacements = [];
+    for (let i = 0; i < 38; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 8.5 + dRand() * 24.0;
+      const rz = -(i / 38) * TOTAL_WINDOW_WU - dRand() * 14.0 * WU;
+      const sc = 0.68 + dRand() * 0.65;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, rz, side) * 0.68;
+      desertRockPlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + groundLiftM * WU,
+        z: rz,
+        rx: 0,
+        ry: dRand() * Math.PI * 2,
+        rz: 0,
+        sx: sc * 1.25,
+        sy: sc * 0.88,
+        sz: sc * 1.1,
+      });
+    }
+
+    // Towering golden Mojave desert mesas (`canyon_cliff_01.glb`) tightly framing the corridor
+    const desertMesaPlacements = [];
+    for (let i = 0; i < 36; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 30.0 + dRand() * 38.0;
+      const mz = -(i / 36) * TOTAL_WINDOW_WU - dRand() * 18.0 * WU;
+      const scX = 1.15 + dRand() * 0.85;
+      const scY = 0.88 + dRand() * 0.92;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, mz, side) * 0.45;
+      desertMesaPlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y + groundLiftM * WU,
+        z: mz,
+        rx: 0,
+        ry: dRand() * Math.PI * 2,
+        rz: 0,
+        sx: scX,
+        sy: scY,
+        sz: 1.15 + dRand() * 0.65,
+      });
+    }
+
+    loadNormalizedDesertTreePack().then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, desertTreePlacements, true);
+    });
+    loadNormalizedBoulderPack(0xd8b07e, 3.8).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, desertBoulderPlacements, false);
+    });
+    loadNormalizedRockFacePack(0xd4a36a, 18.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, desertRockPlacements, true);
+    });
+    loadNormalizedCanyonCliffPack(0xd6a46c, 34.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, desertMesaPlacements, false);
+    });
+
+    // Multi-part realistic tapered wind turbines (foundation plinth + tapered mast + nacelle + nose cone + 3 airfoil blades)
+    const turbineWhiteMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        roughness: 0.34,
+        metalness: 0.22,
+        envMapIntensity: 0.65,
+      })
+    );
+    const turbineAccentMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        roughness: 0.55,
+        metalness: 0.45,
+      })
+    );
+    const turbinePlinthMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.88,
+        metalness: 0.08,
+      })
     );
 
-    const towerH = 26.0 * WU;
-    const bladeLen = 11.5 * WU;
-    const towerGeo = trackGeo(new THREE.CylinderGeometry(0.32 * WU, 0.78 * WU, towerH, 10));
-    const hubGeo = trackGeo(new THREE.BoxGeometry(0.9 * WU, 0.9 * WU, 1.6 * WU));
-    const bladeGeo = trackGeo(new THREE.BoxGeometry(0.36 * WU, bladeLen, 0.12 * WU));
-    bladeGeo.translate(0, bladeLen * 0.5, 0);
+    const towerH = 30.0 * WU;
+    const bladeLen = 13.5 * WU;
+    const plinthGeo = trackGeo(new THREE.CylinderGeometry(1.4 * WU, 1.9 * WU, 1.2 * WU, 10));
+    const towerGeo = trackGeo(new THREE.CylinderGeometry(0.38 * WU, 0.96 * WU, towerH, 12));
+    const nacelleGeo = trackGeo(new THREE.CylinderGeometry(0.68 * WU, 0.78 * WU, 3.2 * WU, 10));
+    nacelleGeo.rotateX(Math.PI * 0.5);
+    const spinnerGeo = trackGeo(new THREE.ConeGeometry(0.68 * WU, 1.65 * WU, 10));
+    spinnerGeo.rotateX(Math.PI * 0.5);
+
+    const bladeGeo = trackGeo(new THREE.CylinderGeometry(0.08 * WU, 0.48 * WU, bladeLen, 6));
+    bladeGeo.scale(1.0, 1.0, 0.24);
+    bladeGeo.translate(0, bladeLen * 0.5 + 0.3 * WU, 0);
 
     const numTurbines = 14;
     const turbineSpacingWu = TOTAL_WINDOW_WU / numTurbines;
@@ -1943,16 +2965,29 @@ export function buildStraightHighwayWorld(
       const side = i % 2 === 0 ? -1 : 1;
       const latM = roadHalfWidthM + 26.0 + (i % 3) * 16.0;
       const baseZ = -i * turbineSpacingWu;
+      const distFromFlankM = Math.max(0, latM - FLANK_START_OFFSET_M);
+      const groundLiftM = sampleFlankTerrainHeightM(distFromFlankM, baseZ, side) * 0.85;
 
       const tGroup = new THREE.Group();
+
+      const plinthMesh = new THREE.Mesh(plinthGeo, turbinePlinthMat);
+      plinthMesh.position.y = BASE_GROUND_Y + (groundLiftM + 0.5) * WU;
+      tGroup.add(plinthMesh);
+
       const towerMesh = new THREE.Mesh(towerGeo, turbineWhiteMat);
-      towerMesh.position.y = BASE_GROUND_Y + towerH * 0.5;
+      towerMesh.position.y = BASE_GROUND_Y + groundLiftM * WU + towerH * 0.5 + 0.5 * WU;
       tGroup.add(towerMesh);
 
+      const nacelleMesh = new THREE.Mesh(nacelleGeo, turbineAccentMat);
+      nacelleMesh.position.set(0, BASE_GROUND_Y + groundLiftM * WU + towerH + 0.55 * WU, -0.35 * WU);
+      tGroup.add(nacelleMesh);
+
       const rotorGroup = new THREE.Group();
-      rotorGroup.position.set(0, BASE_GROUND_Y + towerH, 0.5 * WU);
-      const hubMesh = new THREE.Mesh(hubGeo, turbineWhiteMat);
-      rotorGroup.add(hubMesh);
+      rotorGroup.position.set(0, BASE_GROUND_Y + groundLiftM * WU + towerH + 0.55 * WU, 1.25 * WU);
+
+      const spinnerMesh = new THREE.Mesh(spinnerGeo, turbineWhiteMat);
+      spinnerMesh.position.z = 0.65 * WU;
+      rotorGroup.add(spinnerMesh);
 
       for (let b = 0; b < 3; b++) {
         const bMesh = new THREE.Mesh(bladeGeo, turbineWhiteMat);
@@ -1967,56 +3002,101 @@ export function buildStraightHighwayWorld(
         rotor: rotorGroup,
         x: side * latM * WU,
         baseZ,
-        speed: 1.55 + (i % 4) * 0.22,
+        speed: 1.35 + (i % 4) * 0.18,
         phase: i * 0.85,
       });
     }
   }
 
-  // --- 5D. COASTAL BAY CAUSEWAY ('hw-coastal'): Coastal Palms Along Causeway Curbs ---
+  // --- 5F. PACIFIC BAY CAUSEWAY ('hw-coastal'): Dense Multi-Frond Coastal Palms + Bay Headland Cliffs ---
   if (biome.id === 'hw-coastal') {
-    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x78553a, roughness: 0.88 }));
-    const frondMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.65 }));
+    const { trunkGeo: palmTrunkGeo, crownGeo: palmCrownGeo } =
+      buildHighwayCoastalPalmGeometries(WU);
+    trackGeo(palmTrunkGeo);
+    trackGeo(palmCrownGeo);
 
-    const palmTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.18 * WU, 0.28 * WU, 5.4 * WU, 7));
-    const palmCrownGeo = trackGeo(new THREE.ConeGeometry(2.1 * WU, 1.8 * WU, 7));
+    const palmTrunkMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x7c502e,
+        roughness: 0.88,
+        metalness: 0.02,
+        envMapIntensity: 0.18,
+        vertexColors: true,
+      })
+    );
+    const palmCrownMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x246334,
+        roughness: 0.72,
+        metalness: 0.02,
+        envMapIntensity: 0.22,
+        vertexColors: true,
+        side: THREE.DoubleSide,
+      })
+    );
 
-    const palmSpacingWu = 45.0 * WU;
+    const palmSpacingWu = 36.0 * WU;
     const numPalmRows = Math.floor(TOTAL_WINDOW_WU / palmSpacingWu);
-    const trunkPlacements = [];
-    const crownPlacements = [];
-    const palmX = roadHalfWidthWu + 2.25 * WU;
+    const palmPlacements = [];
+    const palmX = roadHalfWidthWu + 2.45 * WU;
 
     for (let r = 0; r < numPalmRows; r++) {
       const pz = -r * palmSpacingWu - 18.0 * WU;
       for (const side of [-1, 1]) {
-        trunkPlacements.push({
+        const sc = 0.90 + ((r * 7 + (side > 0 ? 3 : 0)) % 5) * 0.07;
+        palmPlacements.push({
           x: side * palmX,
-          y: BASE_GROUND_Y + 2.7 * WU,
+          y: BASE_GROUND_Y,
           z: pz,
           rx: 0,
-          ry: r * 0.9,
-          rz: -side * 0.06,
-          sx: 1,
-          sy: 1,
-          sz: 1,
-        });
-        crownPlacements.push({
-          x: side * (palmX + 0.16 * WU),
-          y: BASE_GROUND_Y + 5.5 * WU,
-          z: pz,
-          rx: 0,
-          ry: r * 1.3,
+          ry: side < 0 ? Math.PI + ((r % 3) - 1) * 0.25 : ((r % 3) - 1) * 0.25,
           rz: 0,
-          sx: 1.15,
-          sy: 0.75,
-          sz: 1.15,
+          sx: sc,
+          sy: sc,
+          sz: sc,
         });
       }
     }
 
-    registerWrappedInstances(new THREE.InstancedMesh(palmTrunkGeo, trunkMat, trunkPlacements.length), trunkPlacements, false);
-    registerWrappedInstances(new THREE.InstancedMesh(palmCrownGeo, frondMat, crownPlacements.length), crownPlacements, true);
+    registerWrappedInstances(
+      new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmPlacements.length),
+      palmPlacements,
+      false
+    );
+    registerWrappedInstances(
+      new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, palmPlacements.length),
+      palmPlacements,
+      true
+    );
+
+    // Distant rocky bay headlands & sea stacks rising out of the ocean water for rich coastal horizon depth
+    let coSeed = 4421;
+    const coRand = () => {
+      coSeed = (coSeed * 16807) % 2147483647;
+      return (coSeed - 1) / 2147483646;
+    };
+    const headlandPlacements = [];
+    for (let i = 0; i < 20; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const latM = roadHalfWidthM + 62.0 + coRand() * 68.0;
+      const scX = 1.4 + coRand() * 1.6;
+      const scY = 0.85 + coRand() * 1.15;
+      headlandPlacements.push({
+        x: side * latM * WU,
+        y: BASE_GROUND_Y - 2.2 * WU,
+        z: -(i / 20) * TOTAL_WINDOW_WU - coRand() * 24.0 * WU,
+        rx: 0,
+        ry: coRand() * Math.PI * 2,
+        rz: 0,
+        sx: scX,
+        sy: scY,
+        sz: scX * (0.8 + coRand() * 0.4),
+      });
+    }
+    loadNormalizedRockFacePack(0x7c8a86, 22.0).then((pack) => {
+      if (isDisposed || !pack || !pack.parts) return;
+      registerNormalizedGlbAssembly(pack.parts, headlandPlacements, false);
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -2062,10 +3142,30 @@ export function buildStraightHighwayWorld(
   syncRecycledChunksAndInstances(0, 0);
 
   // -------------------------------------------------------------------------
-  // 7. ENVIRONMENT CONTROLS (Time of Day, Season, Wetness, Update, Dispose)
+  // 7. ENVIRONMENT CONTROLS (Per-Biome Time of Day, Snow Update, Dispose)
   // -------------------------------------------------------------------------
+  function syncSceneAtmosphereUserData(pal, todKey) {
+    if (!scene) return;
+    if (!scene.userData) scene.userData = {};
+    scene.userData.isStraightHighway = true;
+    scene.userData.straightHighwayBiome = biomeKey;
+    scene.userData.straightHighwayAtmosphere = {
+      biomeId: biomeKey,
+      todKey,
+      fogColor: pal.fogColor,
+      fogDensity: pal.fogDensity,
+      sunColor: pal.sunColor,
+      sunInt: pal.sunInt,
+      sunDir: pal.sunDir,
+      hemiSky: pal.hemiSky,
+      hemiGround: pal.hemiGround,
+      hemiInt: pal.hemiInt,
+      exposure: pal.exposure,
+    };
+  }
+
   function applyTimeOfDayPalette(todKey) {
-    const pal = HIGHWAY_TOD_PALETTES[todKey] || HIGHWAY_TOD_PALETTES.day;
+    const pal = getBiomeTodPalette(biomeKey, todKey);
     skyUniforms.uZenithColor.value.setHex(pal.zenith);
     skyUniforms.uMidColor.value.setHex(pal.mid);
     skyUniforms.uHorizonColor.value.setHex(pal.horizon);
@@ -2073,16 +3173,16 @@ export function buildStraightHighwayWorld(
     skyUniforms.uCloudColor.value.setHex(pal.cloudCol);
     skyUniforms.uSunDir.value.set(...pal.sunDir).normalize();
     skyUniforms.uStarStrength.value = todKey === 'night' ? 1.0 : 0.0;
-    skyUniforms.uMistStrength.value = todKey === 'dawn' ? 0.55 : 0.15;
+    skyUniforms.uMistStrength.value = pal.mistStrength ?? 0.28;
+    skyUniforms.uCloudCover.value = pal.cloudCover ?? 0.52;
 
     if (lampFixtureMat) {
       lampFixtureMat.emissiveIntensity = pal.lampIntensity;
     }
     if (lampPoolMat) {
-      lampPoolMat.opacity = pal.lightsActive ? 0.52 : 0.0;
-    }
-    if (tunnelCeilingPoolMat) {
-      tunnelCeilingPoolMat.opacity = pal.lightsActive ? 0.56 : 0.28;
+      const showNightPool = todKey === 'night';
+      lampPoolMat.opacity = showNightPool ? 0.13 : 0.0;
+      lampPoolMat.visible = showNightPool;
     }
     for (let i = 0; i < reactiveEmissiveMaterials.length; i++) {
       const item = reactiveEmissiveMaterials[i];
@@ -2092,6 +3192,7 @@ export function buildStraightHighwayWorld(
           : item.dayIntensity;
       }
     }
+    syncSceneAtmosphereUserData(pal, todKey);
   }
 
   applyTimeOfDayPalette(currentTimeOfDay);
@@ -2109,14 +3210,11 @@ export function buildStraightHighwayWorld(
 
   function setWetness(wet01 = 0) {
     currentWetness = THREE.MathUtils.clamp(Number(wet01) || 0, 0, 1);
-    roadMat.roughness = THREE.MathUtils.lerp(biome.asphaltRoughness + 0.22, 0.24, currentWetness);
-    roadMat.metalness = THREE.MathUtils.lerp(biome.asphaltMetalness, 0.38, currentWetness);
+    roadMat.roughness = THREE.MathUtils.lerp(biome.asphaltRoughness, 0.34, currentWetness);
+    roadMat.metalness = THREE.MathUtils.lerp(biome.asphaltMetalness, 0.18, currentWetness);
   }
 
   function setDetailLevel(lowPower = false) {
-    // CRITICAL: NEVER hide `landmarksGroup` — keep all 6 GLB packs, bridges, tunnels,
-    // buildings, trees, streetlights, and gantries 100% visible on every GPU tier!
-    // Only adjust shadow casting cost when low-power mode is active.
     isLowPower = Boolean(lowPower);
     landmarksGroup.visible = true;
     for (let i = 0; i < wrappedInstancedEntries.length; i++) {
@@ -2133,8 +3231,13 @@ export function buildStraightHighwayWorld(
     // Handled cleanly by overhead highway sign gantries
   }
 
+  let prevUpdateTime = 0;
+
   function update(elapsedTime, playerWorldPos = null, playerState = null) {
     const t = Number(elapsedTime) || 0;
+    const dt = prevUpdateTime > 0 ? Math.min(0.05, Math.max(0.001, t - prevUpdateTime)) : 0.016;
+    prevUpdateTime = t;
+
     skyUniforms.uTime.value = t;
     waterUniforms.uTime.value = t;
 
@@ -2144,10 +3247,46 @@ export function buildStraightHighwayWorld(
 
     skyDome.position.set(anchorX, BASE_GROUND_Y, anchorZ);
     syncRecycledChunksAndInstances(anchorZ, t);
+
+    // Update lightweight pooled falling snow particles around player camera on `hw-snow`
+    if (snowPoints && snowVelocities) {
+      const posAttr = snowPoints.geometry.attributes.position;
+      const arr = posAttr.array;
+      const minZ = anchorZ - SNOW_BOX_Z + 18.0 * WU;
+      const maxZ = anchorZ + 18.0 * WU;
+      const minX = anchorX - SNOW_BOX_X * 0.5;
+      const maxX = anchorX + SNOW_BOX_X * 0.5;
+      const topY = BASE_GROUND_Y + SNOW_BOX_Y;
+      for (let i = 0; i < SNOW_COUNT; i++) {
+        const i3 = i * 3;
+        const fallSpeed = snowVelocities[i * 2 + 0];
+        const phase = snowVelocities[i * 2 + 1];
+        let sx = arr[i3 + 0] + Math.sin(t * 1.4 + phase) * 0.45 * WU * dt;
+        let sy = arr[i3 + 1] - fallSpeed * dt;
+        let sz = arr[i3 + 2];
+
+        if (sy < BASE_GROUND_Y) sy += SNOW_BOX_Y;
+        if (sy > topY) sy -= SNOW_BOX_Y;
+        if (sx < minX) sx += SNOW_BOX_X;
+        else if (sx > maxX) sx -= SNOW_BOX_X;
+        if (sz < minZ) sz += SNOW_BOX_Z;
+        else if (sz > maxZ) sz -= SNOW_BOX_Z;
+
+        arr[i3 + 0] = sx;
+        arr[i3 + 1] = sy;
+        arr[i3 + 2] = sz;
+      }
+      posAttr.needsUpdate = true;
+    }
   }
 
   function dispose() {
     isDisposed = true;
+    if (scene && scene.userData) {
+      scene.userData.isStraightHighway = false;
+      scene.userData.straightHighwayBiome = null;
+      scene.userData.straightHighwayAtmosphere = null;
+    }
     for (const g of disposableGeos) {
       if (g && typeof g.dispose === 'function') g.dispose();
     }
@@ -2166,6 +3305,9 @@ export function buildStraightHighwayWorld(
   }
 
   if (scene) {
+    if (!scene.userData) scene.userData = {};
+    scene.userData.isStraightHighway = true;
+    syncSceneAtmosphereUserData(getBiomeTodPalette(biomeKey, currentTimeOfDay), currentTimeOfDay);
     scene.add(rootGroup);
   }
 

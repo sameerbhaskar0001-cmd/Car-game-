@@ -131,67 +131,99 @@ function createAmberSunMoteTexture() {
 function build3DCoastalPalmGeometries() {
   const trunkCurve = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0.0005, 0.0046, 0),
-    new THREE.Vector3(0.0014, 0.0090, 0)
+    new THREE.Vector3(0.00055, 0.0048, 0.00015),
+    new THREE.Vector3(0.00145, 0.0092, 0)
   );
-  const trunkGeo = new THREE.TubeGeometry(trunkCurve, 7, 0.00026, 5, false);
+  const trunkGeo = new THREE.TubeGeometry(trunkCurve, 14, 0.00028, 7, false);
   const posAttr = trunkGeo.attributes.position;
+  const trunkColors = new Float32Array(posAttr.count * 3);
   for (let i = 0; i < posAttr.count; i++) {
     const vy = posAttr.getY(i);
-    const t = Math.min(1, Math.max(0, vy / 0.0090));
-    const scale = 1.25 - t * 0.72;
-    const cx = 0.0014 * t * t + 0.0010 * (1 - t) * t;
+    const t = Math.min(1, Math.max(0, vy / 0.0092));
+    // Natural palm bark ring ridges + taper toward the crown
+    const ringSwell = 1.0 + Math.sin(t * Math.PI * 16.0) * 0.055;
+    const scale = (1.30 - t * 0.74) * ringSwell;
+    const cx = 0.00145 * t * t + 0.0011 * (1 - t) * t;
     posAttr.setX(i, cx + (posAttr.getX(i) - cx) * scale);
     posAttr.setZ(i, posAttr.getZ(i) * scale);
+
+    // Subtle bark ring shading & vertical gradient
+    const ringShade = 0.86 + 0.14 * Math.cos(t * Math.PI * 16.0);
+    const heightShade = 0.82 + 0.22 * t;
+    const c = ringShade * heightShade;
+    trunkColors[i * 3] = c;
+    trunkColors[i * 3 + 1] = c * 0.96;
+    trunkColors[i * 3 + 2] = c * 0.90;
   }
+  trunkGeo.setAttribute('color', new THREE.BufferAttribute(trunkColors, 3));
   trunkGeo.computeVertexNormals();
 
-  const frondAngles = 7;
-  const segsPerFrond = 4;
+  // 2-tier 12-frond tropical palm canopy (8 lower sweeping fronds + 4 upper youthful fronds) with V-rib & leaflet serration
   const positions = [];
+  const colors = [];
   const indices = [];
-  const crownOrigin = new THREE.Vector3(0.0014, 0.0090, 0);
+  const crownOrigin = new THREE.Vector3(0.00145, 0.0091, 0);
 
-  for (let f = 0; f < frondAngles; f++) {
-    const yaw = (f / frondAngles) * Math.PI * 2 + (f % 2 === 0 ? 0.12 : -0.08);
-    const cosY = Math.cos(yaw);
-    const sinY = Math.sin(yaw);
-    const frondLen = 0.0040 + (f % 3) * 0.00045;
-    const droopDrop = 0.0020 + (f % 2) * 0.00035;
-    const archPeak = 0.0012;
-    const maxHalfW = 0.00066;
+  const tiers = [
+    { count: 8, yawOffset: 0.0, lenBase: 0.0044, droopBase: 0.0023, archBase: 0.00125, widthBase: 0.00082, shade: 0.92 },
+    { count: 5, yawOffset: 0.39, lenBase: 0.0033, droopBase: 0.0011, archBase: 0.00165, widthBase: 0.00068, shade: 1.08 },
+  ];
 
-    const baseVertexIndex = positions.length / 3;
-    for (let s = 0; s <= segsPerFrond; s++) {
-      const t = s / segsPerFrond;
-      const r = t * frondLen;
-      const yOff = Math.sin(t * Math.PI) * archPeak - t * t * droopDrop;
-      const widthEnv = Math.sin(Math.pow(t, 0.65) * Math.PI);
-      const hw = maxHalfW * widthEnv;
+  const segsPerFrond = 7;
+  for (let tierIdx = 0; tierIdx < tiers.length; tierIdx++) {
+    const tier = tiers[tierIdx];
+    for (let f = 0; f < tier.count; f++) {
+      const yaw = (f / tier.count) * Math.PI * 2 + tier.yawOffset + (f % 2 === 0 ? 0.09 : -0.07);
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const frondLen = tier.lenBase + (f % 3) * 0.00038;
+      const droopDrop = tier.droopBase + (f % 2) * 0.00032;
+      const archPeak = tier.archBase;
+      const maxHalfW = tier.widthBase;
 
-      const lx = crownOrigin.x + cosY * r;
-      const ly = crownOrigin.y + yOff;
-      const lz = crownOrigin.z + sinY * r;
+      const baseVertexIndex = positions.length / 3;
+      for (let s = 0; s <= segsPerFrond; s++) {
+        const t = s / segsPerFrond;
+        const r = t * frondLen;
+        const yOff = Math.sin(t * Math.PI * 0.92) * archPeak - t * t * droopDrop;
+        // Pinnate leaflet serration envelope along the frond
+        const serration = s === 0 || s === segsPerFrond ? 1.0 : (s % 2 === 1 ? 1.12 : 0.84);
+        const widthEnv = Math.sin(Math.pow(t, 0.62) * Math.PI) * serration;
+        const hw = maxHalfW * widthEnv;
 
-      const px = -sinY;
-      const pz = cosY;
-      positions.push(lx - px * hw, ly - hw * 0.18, lz - pz * hw);
-      positions.push(lx, ly + hw * 0.14, lz);
-      positions.push(lx + px * hw, ly - hw * 0.18, lz + pz * hw);
-    }
+        const lx = crownOrigin.x + cosY * r;
+        const ly = crownOrigin.y + yOff;
+        const lz = crownOrigin.z + sinY * r;
 
-    for (let s = 0; s < segsPerFrond; s++) {
-      const r0 = baseVertexIndex + s * 3;
-      const r1 = baseVertexIndex + (s + 1) * 3;
-      indices.push(r0, r1, r0 + 1);
-      indices.push(r0 + 1, r1, r1 + 1);
-      indices.push(r0 + 1, r1 + 1, r0 + 2);
-      indices.push(r0 + 2, r1 + 1, r1 + 2);
+        const px = -sinY;
+        const pz = cosY;
+
+        // Left leaflet edge, raised central rachis stem, right leaflet edge
+        positions.push(lx - px * hw, ly - hw * 0.30, lz - pz * hw);
+        positions.push(lx, ly + hw * 0.16, lz);
+        positions.push(lx + px * hw, ly - hw * 0.30, lz + pz * hw);
+
+        // Sunlit warm-emerald center spine + deeper tropical shadow toward tips & edges
+        const tipSun = (0.78 + 0.28 * Math.sin(t * Math.PI)) * tier.shade;
+        colors.push(tipSun * 0.82, tipSun * 0.95, tipSun * 0.78);
+        colors.push(tipSun * 1.18, tipSun * 1.24, tipSun * 0.92);
+        colors.push(tipSun * 0.82, tipSun * 0.95, tipSun * 0.78);
+      }
+
+      for (let s = 0; s < segsPerFrond; s++) {
+        const r0 = baseVertexIndex + s * 3;
+        const r1 = baseVertexIndex + (s + 1) * 3;
+        indices.push(r0, r1, r0 + 1);
+        indices.push(r0 + 1, r1, r1 + 1);
+        indices.push(r0 + 1, r1 + 1, r0 + 2);
+        indices.push(r0 + 2, r1 + 1, r1 + 2);
+      }
     }
   }
 
   const crownGeo = new THREE.BufferGeometry();
   crownGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  crownGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   crownGeo.setIndex(indices);
   crownGeo.computeVertexNormals();
 
@@ -612,19 +644,21 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const planterCurbInst = new THREE.InstancedMesh(planterCurbGeo, planterCurbMat, palmPlacements.length);
   const planterSoilInst = new THREE.InstancedMesh(planterSoilGeo, planterSoilMat, palmPlacements.length);
 
-  // Warm brown bark trunks + rich deep tropical emerald green (#1E4D2B) fronds (zero sky-glare washout)
+  // Warm brown ringed bark trunks + rich sunlit tropical emerald green (#246334) fronds with vertex shading
   const palmTrunkMat = new THREE.MeshStandardMaterial({
-    color: 0x6b4426,
-    roughness: 0.90,
+    color: 0x7c502e,
+    roughness: 0.88,
     metalness: 0.02,
-    envMapIntensity: 0.10,
+    envMapIntensity: 0.14,
+    vertexColors: true,
     fog: false,
   });
   const palmCrownMat = new THREE.MeshStandardMaterial({
-    color: 0x1e4d2b,
-    roughness: 0.78,
+    color: 0x246334,
+    roughness: 0.72,
     metalness: 0.02,
-    envMapIntensity: 0.12,
+    envMapIntensity: 0.18,
+    vertexColors: true,
     side: THREE.DoubleSide,
     fog: false,
   });

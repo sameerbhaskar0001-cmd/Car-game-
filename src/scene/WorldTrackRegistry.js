@@ -63,7 +63,7 @@ export const TRACK_ID_TO_MAP_ID = {
   'hw-city': 'city',
   'hw-canyon': 'desert',
   'hw-pine': 'forest',
-  'hw-snow': 'canyon',
+  'hw-snow': 'forest',
   'hw-desert': 'desert',
   'hw-coastal': 'coast',
 };
@@ -1327,7 +1327,9 @@ function buildStraightHighwaySpline(trackId = 'hw-city') {
     };
   }
 
-  const startFinishIdx = 8;
+  // Place start/finish line at +72.0m (sample 18) so all 8 staggered grid slots (up to 37m behind)
+  // sit cleanly at +35m..+68m inside Chunk 0 with zero 2400m -> 0m loop-seam wrap-around!
+  const startFinishIdx = 18;
   const startFinishArc = samples[startFinishIdx].arc_length_m;
 
   // 8 sequential checkpoints along the 2400m straight highway

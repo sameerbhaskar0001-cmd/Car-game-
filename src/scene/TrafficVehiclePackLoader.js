@@ -862,6 +862,7 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
   shadowMesh.scale.set(width * 1.18, 1.0, length * 1.12);
   shadowMesh.position.set(0, 0.00018, 0);
   shadowMesh.renderOrder = 2;
+  shadowMesh.userData.isContactShadow = true;
   modelContainer.add(shadowMesh);
 
   let currentSteerY = 0;

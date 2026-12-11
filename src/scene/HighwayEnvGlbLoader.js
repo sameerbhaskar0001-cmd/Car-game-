@@ -1,31 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { WORLD_UNITS_PER_METER } from './WorldTrackRegistry.js';
+import { getSharedDracoLoader } from './PbrAssetManager.js';
 
 /**
- * STAGE 2B (Hardened): Auto-Normalizing Environment GLB Prop Extractor & Shared-Geometry Pool
+ * PHASE 2B (AAA Photogrammetry Pipeline): Auto-Normalizing Environment GLB/GLTF Prop Extractor
+ * & Shared-Geometry Pool for all 6 Straight 4-Lane Looping Highways.
  *
- * Inspects, filters, normalizes, and caches all 6 uploaded environment .glb packs
- * in `public/models/env/`:
- *   1. `city_buildings.glb` (Modern multi-story commercial building block, stripped of bottom plinth)
- *   2. `pine_tree.glb` (Lush alpine pine tree with BarkTree1 + LeafTree1 primitives)
- *   3. `snow_pine.glb` (Arctic snow-covered pine tree with Wood + Snow + Green primitives)
- *   4. `road_tunnel.glb` (Glowing-interior Highway Tunnel arch + ceiling light strips, cropped to
- *      its dead-straight central section with floor planes stripped)
- *   5. `bridge_road.glb` (Monumental arch bridge steel superstructure & concrete piers, aligned
- *      with its road deck at y = 0 so piers drop below grade and arches soar overhead)
- *   6. `california_highway.glb` / `california_highway_glb.glb.txt` (Isolated highway gantry pole/arm,
- *      overhead signage, and commercial roadside block with negative-determinant winding corrected)
- *
- * Guarantees:
- * - Resolves URLs cleanly against Vite's `import.meta.env.BASE_URL` with explicit failure logging.
- * - Fixes negative-determinant (`det < 0`) mesh transforms by flipping triangle winding on bake.
- * - Uses centroid-based world-box cropping so long structural wall/roof quads are never dropped.
- * - Recenter XZ to (0, 0), grounds base at y = 0 (or exact bridge deck y = 0), pre-scales to
- *   `WORLD_UNITS_PER_METER = 0.003388`, and logs verified post-normalization meter dimensions.
+ * Uses the shared DRACOLoader (`/draco/gltf/`) so ALL Draco-compressed photogrammetry packs
+ * (`canyon_cliff_01.glb`, `rock_face_01.glb`, `snowy_mountain_scene.glb`, `forest_tree_01.glb`,
+ * `forest_trees_scene.glb`, `desert_tree_01.glb`, `street_lamp_01.glb`) decode reliably at 60–120 FPS.
  */
 
 const sharedLoader = new GLTFLoader();
+sharedLoader.setDRACOLoader(getSharedDracoLoader());
 const propPackCache = new Map();
 
 function resolvePublicAssetUrl(relPath) {
@@ -124,12 +112,10 @@ function cloneAndBakeWorldMatrix(sourceGeo, worldMatrix) {
 }
 
 /**
- * Slices a BufferGeometry so triangles whose centroid falls inside `cropBox` are retained.
- * Using the triangle centroid prevents long structural walls/ceilings in `road_tunnel.glb`
- * and `california_highway.glb` from being dropped when one corner crosses the slice plane.
- * Also fixes inverted triangle winding whenever `worldMatrix.determinant() < 0`.
+ * Filters triangles of a BufferGeometry (after baking `worldMatrix` and fixing winding)
+ * using a centroid predicate `keepTriangle(cx, cy, cz)`.
  */
-function sliceGeometryByWorldBox(sourceGeo, worldMatrix, cropBox) {
+function filterGeometryTriangles(sourceGeo, worldMatrix, keepTriangle) {
   const geo = cloneAndBakeWorldMatrix(sourceGeo, worldMatrix);
 
   const posAttr = geo.attributes.position;
@@ -147,14 +133,6 @@ function sliceGeometryByWorldBox(sourceGeo, worldMatrix, cropBox) {
   const vB = new THREE.Vector3();
   const vC = new THREE.Vector3();
 
-  const inBox = (x, y, z) =>
-    x >= cropBox.min.x &&
-    x <= cropBox.max.x &&
-    y >= cropBox.min.y &&
-    y <= cropBox.max.y &&
-    z >= cropBox.min.z &&
-    z <= cropBox.max.z;
-
   const triCount = indexAttr ? Math.floor(indexAttr.count / 3) : Math.floor(posAttr.count / 3);
 
   for (let t = 0; t < triCount; t++) {
@@ -170,7 +148,7 @@ function sliceGeometryByWorldBox(sourceGeo, worldMatrix, cropBox) {
     const cy = (vA.y + vB.y + vC.y) / 3.0;
     const cz = (vA.z + vB.z + vC.z) / 3.0;
 
-    if (!inBox(cx, cy, cz)) continue;
+    if (!keepTriangle(cx, cy, cz)) continue;
 
     newPositions.push(vA.x, vA.y, vA.z, vB.x, vB.y, vB.z, vC.x, vC.y, vC.z);
 
@@ -217,12 +195,28 @@ function sliceGeometryByWorldBox(sourceGeo, worldMatrix, cropBox) {
 }
 
 /**
+ * Slices a BufferGeometry so triangles whose centroid falls inside `cropBox` are retained.
+ */
+function sliceGeometryByWorldBox(sourceGeo, worldMatrix, cropBox) {
+  return filterGeometryTriangles(
+    sourceGeo,
+    worldMatrix,
+    (cx, cy, cz) =>
+      cx >= cropBox.min.x &&
+      cx <= cropBox.max.x &&
+      cy >= cropBox.min.y &&
+      cy <= cropBox.max.y &&
+      cz >= cropBox.min.z &&
+      cz <= cropBox.max.z
+  );
+}
+
+/**
  * Normalizes a list of `{ geometry, material, isEmissive, partTag }` parts as a unified assembly:
- * - Computes the combined bounding box across all parts after optional `rotY`
- * - Translates XZ center to `(0, 0)` and grounds bottom base at `y = 0` (or preserves source Y=0
- *   deck height when `alignSourceYZeroToFloor: true`, with `postScaleYOffsetM` applied in meters)
+ * - Computes combined bounding box across all parts after optional `rotY`
+ * - Translates XZ center to `(0, 0)` (with optional `preCenterShiftX/Z`) and grounds base at `y = 0`
+ *   (or preserves source `Y = 0` deck height when `alignSourceYZeroToFloor: true`)
  * - Scales cleanly into World Units (`WORLD_UNITS_PER_METER = 0.003388`)
- * - Computes and returns verified meter-space bounding box telemetry (`boundsM`)
  */
 function normalizeMultiPartAssembly(parts, options = {}) {
   if (!parts || parts.length === 0) return { parts: [], boundsM: null };
@@ -235,6 +229,7 @@ function normalizeMultiPartAssembly(parts, options = {}) {
     uniformScaleM = null,
     alignSourceYZeroToFloor = false,
     postScaleYOffsetM = 0,
+    postScaleXOffsetM = 0,
   } = options;
 
   const rotMatrix = new THREE.Matrix4().makeRotationY(rotY);
@@ -295,7 +290,11 @@ function normalizeMultiPartAssembly(parts, options = {}) {
 
   const translateMat = new THREE.Matrix4().makeTranslation(tx, ty, tz);
   const scaleMat = new THREE.Matrix4().makeScale(sx, sy, sz);
-  const postShiftMat = new THREE.Matrix4().makeTranslation(0, postScaleYOffsetM * WU, 0);
+  const postShiftMat = new THREE.Matrix4().makeTranslation(
+    postScaleXOffsetM * WU,
+    postScaleYOffsetM * WU,
+    0
+  );
   const finalMat = new THREE.Matrix4()
     .multiplyMatrices(scaleMat, translateMat)
     .premultiply(postShiftMat);
@@ -306,7 +305,9 @@ function normalizeMultiPartAssembly(parts, options = {}) {
   for (let i = 0; i < workingParts.length; i++) {
     const wp = workingParts[i];
     wp.geometry.applyMatrix4(finalMat);
-    wp.geometry.computeVertexNormals();
+    if (!wp.geometry.attributes.normal) {
+      wp.geometry.computeVertexNormals();
+    }
     wp.geometry.computeBoundingBox();
     wp.geometry.computeBoundingSphere();
     if (wp.geometry.boundingBox) {
@@ -337,14 +338,33 @@ function normalizeMultiPartAssembly(parts, options = {}) {
 }
 
 /**
- * Prepares a cloned GLTF material so its textures use SRGBColorSpace and crisp
- * anisotropic filtering, double-sided foliage/tunnel surfaces, and clean PBR reflectance.
+ * Prepares a cloned GLTF PBR material for crisp SRGB albedo, anisotropic filtering,
+ * balanced envMapIntensity (zero plastic washout), and double-sided foliage/tunnels.
  */
 function upgradeEnvMaterial(srcMat, options = {}) {
   if (!srcMat) {
-    return new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65 });
+    return new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.72 });
   }
-  const mat = srcMat.clone();
+  // Convert KHR_materials_unlit (MeshBasicMaterial, e.g. road_tunnel.glb) into MeshStandardMaterial
+  // whenever PBR/emissive lighting is requested so Three.js refreshUniformsCommon never crashes
+  // reading undefined `uniforms.emissive` on a MeshBasicMaterial!
+  let mat;
+  if (srcMat.isMeshBasicMaterial && (options.emissiveHex !== undefined || options.isTunnelInterior)) {
+    mat = new THREE.MeshStandardMaterial({
+      name: srcMat.name || '',
+      color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+      map: srcMat.map || null,
+      alphaMap: srcMat.alphaMap || null,
+      transparent: Boolean(srcMat.transparent),
+      opacity: typeof srcMat.opacity === 'number' ? srcMat.opacity : 1.0,
+      alphaTest: srcMat.alphaTest || 0,
+      roughness: 0.78,
+      metalness: 0.08,
+    });
+  } else {
+    mat = srcMat.clone();
+  }
+
   if (mat.map) {
     mat.map.colorSpace = THREE.SRGBColorSpace;
     mat.map.anisotropy = 4;
@@ -352,16 +372,46 @@ function upgradeEnvMaterial(srcMat, options = {}) {
   if (mat.emissiveMap) {
     mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
   }
+  const supportsPbrEmissive = Boolean(
+    mat.isMeshStandardMaterial ||
+      mat.isMeshPhysicalMaterial ||
+      mat.isMeshLambertMaterial ||
+      mat.isMeshPhongMaterial
+  );
+
   if (options.isFoliage) {
     mat.side = THREE.DoubleSide;
-    if (mat.transparent || mat.alphaMap || (mat.map && mat.alphaTest === 0)) {
-      mat.alphaTest = 0.35;
+    mat.transparent = false;
+    if (mat.alphaMap || mat.map) {
+      mat.alphaTest = options.alphaTest ?? 0.38;
     }
+    if (typeof mat.roughness === 'number') {
+      mat.roughness = Math.max(mat.roughness, 0.72);
+    }
+    if (supportsPbrEmissive) {
+      mat.envMapIntensity = options.envMapIntensity ?? 0.35;
+    }
+  } else if (options.isRock) {
+    if (typeof mat.roughness === 'number') {
+      mat.roughness = Math.max(mat.roughness, 0.82);
+    }
+    if (typeof mat.metalness === 'number') {
+      mat.metalness = Math.min(mat.metalness, 0.08);
+    }
+    if (supportsPbrEmissive) {
+      mat.envMapIntensity = options.envMapIntensity ?? 0.28;
+    }
+  } else if (supportsPbrEmissive) {
+    mat.envMapIntensity = options.envMapIntensity !== undefined ? options.envMapIntensity : 0.55;
   }
+
   if (options.isDoubleSided || options.isTunnelInterior) {
     mat.side = THREE.DoubleSide;
   }
-  if (options.emissiveHex !== undefined) {
+  if (options.tintHex !== undefined && mat.color) {
+    mat.color.multiply(new THREE.Color(options.tintHex));
+  }
+  if (options.emissiveHex !== undefined && supportsPbrEmissive) {
     mat.emissive = new THREE.Color(options.emissiveHex);
     mat.emissiveIntensity = options.emissiveIntensity ?? 1.0;
   }
@@ -393,7 +443,6 @@ export function loadNormalizedCityBuildingsPack() {
       const matName = String(child.material?.name || '').toLowerCase();
       const nodeName = String(child.name || '').toLowerCase();
 
-      // Strip the flat bottom plinth/ground plane (`Cube.004_bottom_0`, height 0.05m)
       if (matName.includes('bottom') || nodeName.includes('bottom')) {
         return;
       }
@@ -402,8 +451,9 @@ export function loadNormalizedCityBuildingsPack() {
       const isWindows = matName.includes('windows') && !matName.includes('frames');
       const mat = upgradeEnvMaterial(child.material, {
         isDoubleSided: true,
+        envMapIntensity: isWindows ? 0.95 : 0.42,
         emissiveHex: isWindows ? 0xffe4a0 : undefined,
-        emissiveIntensity: isWindows ? 0.65 : 0.0,
+        emissiveIntensity: isWindows ? 0.72 : 0.0,
       });
 
       rawParts.push({
@@ -414,12 +464,10 @@ export function loadNormalizedCityBuildingsPack() {
       });
     });
 
-    // Normalize with 40m street-facing facade aligned along Z (`rotY = Math.PI * 0.5`)
-    // Target height 24m -> ~6.5m deep x 24m tall x 65m long continuous modern urban block!
     const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
       packName: 'city_buildings.glb',
       rotY: Math.PI * 0.5,
-      targetHeightM: 24.0,
+      targetHeightM: 26.0,
     });
 
     return parts.length > 0 ? { parts, boundsM } : null;
@@ -453,16 +501,15 @@ export function loadNormalizedPineTreePack() {
 
       rawParts.push({
         geometry: g,
-        material: upgradeEnvMaterial(child.material, { isFoliage: isLeaf }),
+        material: upgradeEnvMaterial(child.material, { isFoliage: isLeaf, envMapIntensity: 0.30 }),
         isEmissive: false,
         partTag: isLeaf ? 'foliage' : 'trunk',
       });
     });
 
-    // Normalize to a 14.5m tall alpine pine sitting cleanly at y = 0
     const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
       packName: 'pine_tree.glb',
-      targetHeightM: 14.5,
+      targetHeightM: 15.5,
     });
 
     return parts.length > 0 ? { parts, boundsM } : null;
@@ -473,15 +520,48 @@ export function loadNormalizedPineTreePack() {
 }
 
 // ============================================================================
-// 3. `snow_pine.glb` — Arctic Snow-Dusted Pine Tree (Wood + Snow + Green)
+// 3. Realistic Snow-Dusted Conifer Packs (`pine_tree.glb` + `forest_tree_01.glb`)
+//    Replaces the crooked cartoon `snow_pine.glb` with authentic straight alpine
+//    conifers carrying upward-normal vertex-shaded snowpack over dark winter pine!
 // ============================================================================
-export function loadNormalizedSnowPinePack() {
-  const key = 'snow_pine';
+function applySnowDustedVertexColors(geo) {
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  geo.computeBoundingBox();
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const minY = geo.boundingBox ? geo.boundingBox.min.y : 0;
+  const spanY = Math.max(0.001, (geo.boundingBox ? geo.boundingBox.max.y : 1) - minY);
+  const colors = new Float32Array(pos.count * 3);
+
+  for (let i = 0; i < pos.count; i++) {
+    const ny = norm ? norm.getY(i) : 0.5;
+    const h01 = THREE.MathUtils.clamp((pos.getY(i) - minY) / spanY, 0, 1);
+    // Upward-facing needles & upper crown tips collect bright realistic snowpack
+    const snowMask = THREE.MathUtils.clamp(
+      THREE.MathUtils.smoothstep(ny, -0.05, 0.52) * 0.78 + h01 * 0.36,
+      0.0,
+      1.0
+    );
+    // Deep winter evergreen in shadowed underside -> crisp frosty snow white on top
+    const r = THREE.MathUtils.lerp(0.32, 0.96, snowMask);
+    const g = THREE.MathUtils.lerp(0.46, 0.98, snowMask);
+    const b = THREE.MathUtils.lerp(0.40, 1.0, snowMask);
+    colors[i * 3 + 0] = r;
+    colors[i * 3 + 1] = g;
+    colors[i * 3 + 2] = b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
+export function loadNormalizedSnowDustedPinePack() {
+  const key = 'snow_dusted_pine';
   if (propPackCache.has(key)) return propPackCache.get(key);
 
-  const p = loadRawGltfWithFallback('snow_pine.glb', [
-    'models/env/snow_pine.glb',
-    'snow_pine.glb',
+  const p = loadRawGltfWithFallback('pine_tree.glb#snow', [
+    'models/env/pine_tree.glb',
+    'pine_tree.glb',
   ]).then((loaded) => {
     if (!loaded || !loaded.gltf?.scene) return null;
     const { gltf } = loaded;
@@ -491,21 +571,45 @@ export function loadNormalizedSnowPinePack() {
     gltf.scene.traverse((child) => {
       if (!child.isMesh || !child.geometry) return;
       const matName = String(child.material?.name || '').toLowerCase();
-      const isFoliage = matName.includes('green') || matName.includes('snow');
+      const isLeaf = matName.includes('leaf') || matName.includes('foliage');
       const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+
+      let mat;
+      if (isLeaf) {
+        applySnowDustedVertexColors(g);
+        // Preserve alpha cutout from original pine needle texture while applying crisp frost/snow albedo
+        mat = upgradeEnvMaterial(child.material, {
+          isFoliage: true,
+          alphaTest: 0.36,
+          envMapIntensity: 0.32,
+        });
+        mat.vertexColors = true;
+        if (mat.color) {
+          mat.color.setHex(0xedf4fb);
+        }
+        if (typeof mat.roughness === 'number') {
+          mat.roughness = 0.76;
+        }
+      } else {
+        mat = upgradeEnvMaterial(child.material, {
+          isFoliage: false,
+          tintHex: 0x8b7e74,
+          envMapIntensity: 0.24,
+        });
+      }
 
       rawParts.push({
         geometry: g,
-        material: upgradeEnvMaterial(child.material, { isFoliage }),
+        material: mat,
         isEmissive: false,
-        partTag: matName,
+        partTag: isLeaf ? 'snow_foliage' : 'snow_trunk',
       });
     });
 
-    // Source snow_pine.glb is 3.34m tall; normalize to 13.5m tall sitting cleanly at y = 0
     const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
-      packName: 'snow_pine.glb',
-      targetHeightM: 13.5,
+      packName: 'pine_tree.glb#snow_dusted',
+      targetHeightM: 17.5,
+      postScaleYOffsetM: -0.35,
     });
 
     return parts.length > 0 ? { parts, boundsM } : null;
@@ -513,6 +617,71 @@ export function loadNormalizedSnowPinePack() {
 
   propPackCache.set(key, p);
   return p;
+}
+
+export function loadNormalizedSnowDustedForestTreePack() {
+  const key = 'snow_dusted_forest_tree';
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('forest_tree_01.glb#snow', [
+    'models/env/forest_tree_01.glb',
+    'forest_tree_01.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const rawParts = [];
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const matName = String(child.material?.name || '').toLowerCase();
+      const isLeaf = matName.includes('leaf') || matName.includes('leaves');
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+
+      let mat;
+      if (isLeaf) {
+        applySnowDustedVertexColors(g);
+        mat = upgradeEnvMaterial(child.material, {
+          isFoliage: true,
+          alphaTest: 0.42,
+          envMapIntensity: 0.30,
+        });
+        mat.vertexColors = true;
+        if (mat.color) {
+          mat.color.setHex(0xe2edf8);
+        }
+      } else {
+        mat = upgradeEnvMaterial(child.material, {
+          isFoliage: false,
+          tintHex: 0x9aa3ad,
+          envMapIntensity: 0.24,
+        });
+      }
+
+      rawParts.push({
+        geometry: g,
+        material: mat,
+        isEmissive: false,
+        partTag: isLeaf ? 'snow_foliage' : 'snow_trunk',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: 'forest_tree_01.glb#snow_dusted',
+      targetHeightM: 16.5,
+      postScaleYOffsetM: -0.35,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// Legacy alias kept for backwards compatibility (routes to realistic snow-dusted pine conifer!)
+export function loadNormalizedSnowPinePack() {
+  return loadNormalizedSnowDustedPinePack();
 }
 
 // ============================================================================
@@ -530,8 +699,6 @@ export function loadNormalizedRoadTunnelPack() {
     const { gltf } = loaded;
     gltf.scene.updateMatrixWorld(true);
 
-    // Strip the tunnel's internal curved road/sidewalk floors & center divider posts
-    // so our crisp 18m 4-lane highway asphalt shines cleanly right through the tunnel bore!
     const FLOOR_MAT_NAMES = new Set([
       'material_086',
       'material_088',
@@ -541,7 +708,6 @@ export function loadNormalizedRoadTunnelPack() {
       'material_032',
     ]);
 
-    // Crop to the dead-straight central 32m slice (`Z in [-36, -4]`, `cx` drift < 0.3m!)
     const cropBox = new THREE.Box3(
       new THREE.Vector3(-18.0, 3.2, -36.0),
       new THREE.Vector3(29.5, 10.5, -4.0)
@@ -564,8 +730,9 @@ export function loadNormalizedRoadTunnelPack() {
 
       const mat = upgradeEnvMaterial(child.material, {
         isTunnelInterior: true,
-        emissiveHex: isCeilingLight ? 0xffc864 : 0x263244,
-        emissiveIntensity: isCeilingLight ? 1.85 : 0.24,
+        envMapIntensity: 0.25,
+        emissiveHex: isCeilingLight ? 0xdbeafe : 0x1e2530,
+        emissiveIntensity: isCeilingLight ? 0.55 : 0.14,
       });
 
       rawParts.push({
@@ -576,14 +743,12 @@ export function loadNormalizedRoadTunnelPack() {
       });
     });
 
-    // Normalize the tunnel arch to tightly frame our 18m 4-lane road + raised sidewalks + guardrails:
-    // 26.0m outer width (~22.5m clear inner bore), 8.8m arch height, 48.0m modular segment length.
     const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
       packName: 'road_tunnel.glb',
-      targetWidthM: 26.0,
-      targetHeightM: 8.8,
+      targetWidthM: 26.5,
+      targetHeightM: 9.0,
       targetLengthM: 48.0,
-      postScaleYOffsetM: -0.35, // embed wall bases cleanly into the roadside curbs
+      postScaleYOffsetM: -0.35,
     });
 
     return parts.length > 0 ? { parts, boundsM } : null;
@@ -595,6 +760,9 @@ export function loadNormalizedRoadTunnelPack() {
 
 // ============================================================================
 // 5. `bridge_road.glb` — Monumental Arch Bridge Superstructure & Piers
+//    Widened to 44.0m outer width (~20.4m clear inner bore) + road clearance
+//    corridor filtered so suspension cables & masonry towers stay 100% OUTSIDE
+//    the 18m drivable highway lanes and guardrails!
 // ============================================================================
 export function loadNormalizedBridgeRoadPack() {
   const key = 'bridge_road';
@@ -614,7 +782,7 @@ export function loadNormalizedBridgeRoadPack() {
       const matName = String(child.material?.name || '').toLowerCase();
       const nodeName = String(child.name || '').toLowerCase();
 
-      // Strip internal Road & Sidewalk deck surfaces so they never z-fight with our 4-lane highway asphalt!
+      // Strip internal Road & Sidewalk deck surfaces so they never z-fight with our 4-lane asphalt
       if (
         matName === 'road' ||
         matName.includes('side_walk') ||
@@ -624,28 +792,41 @@ export function loadNormalizedBridgeRoadPack() {
         return;
       }
 
-      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+      // Strip any under-deck / low-crossbar girder triangles sitting inside the drivable road corridor
+      // (in raw bridge_road.glb coordinates, road runs along X and width is Z in [-1950..+2150],
+      // road deck surface is near Y=+870 so Y in [-250..+2800] inside |Z-104| < 1920 is the vehicle bore)
+      const filteredGeo = filterGeometryTriangles(
+        child.geometry,
+        child.matrixWorld,
+        (_cx, cy, cz) => {
+          const inRoadBoreWidth = Math.abs(cz - 104.0) < 1920.0;
+          const inRoadBoreHeight = cy > -250.0 && cy < 2850.0;
+          return !(inRoadBoreWidth && inRoadBoreHeight);
+        }
+      );
+      if (!filteredGeo) return;
 
       rawParts.push({
-        geometry: g,
-        material: upgradeEnvMaterial(child.material, { isDoubleSided: true }),
+        geometry: filteredGeo,
+        material: upgradeEnvMaterial(child.material, {
+          isDoubleSided: true,
+          envMapIntensity: 0.45,
+        }),
         isEmissive: false,
         partTag: matName,
       });
     });
 
-    // In `bridge_road.glb`, the road deck sits cleanly at source Y = 0 (piers extend down to -53.6m,
-    // monumental steel arches soar up to +126.36m). Keeping `alignSourceYZeroToFloor: true` places
-    // the bridge deck flush at y = 0 so concrete piers anchor beneath the highway/water while the
-    // giant steel truss arches tower +25m overhead spanning 27.5m across our 18m 4-lane road!
+    // Outer width = 44.5m -> clear inner masonry/cable span = ~20.6m (strictly outside 18m lanes + 20.1m guardrails)
     const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
       packName: 'bridge_road.glb',
       rotY: Math.PI * 0.5,
-      targetWidthM: 27.5,
-      targetHeightM: 36.0,
-      targetLengthM: 155.0,
+      targetWidthM: 44.5,
+      targetHeightM: 42.0,
+      targetLengthM: 175.0,
       alignSourceYZeroToFloor: true,
-      postScaleYOffsetM: -0.4,
+      postScaleYOffsetM: -2.2,
+      postScaleXOffsetM: 0.5,
     });
 
     return parts.length > 0 ? { parts, boundsM } : null;
@@ -656,8 +837,7 @@ export function loadNormalizedBridgeRoadPack() {
 }
 
 // ============================================================================
-// 6. `california_highway.glb` (`california_highway_glb.glb.txt`) —
-//    Isolated Highway Gantries/Signage & Roadside Commercial Building Block
+// 6. `california_highway.glb` — Highway Gantries/Signage & Roadside Plaza Block
 // ============================================================================
 export function loadNormalizedCaliforniaHighwayPack() {
   const key = 'california_highway';
@@ -672,13 +852,11 @@ export function loadNormalizedCaliforniaHighwayPack() {
     const { gltf } = loaded;
     gltf.scene.updateMatrixWorld(true);
 
-    // A) Isolated Highway Overhead Sign Gantry & Cantilever Pole
     const gantryCropBox = new THREE.Box3(
       new THREE.Vector3(-60.0, 1.3, 164.0),
       new THREE.Vector3(-39.0, 12.5, 172.0)
     );
 
-    // B) Isolated Roadside Commercial Store Building Block (7-Eleven / strip plaza)
     const GROUND_MAT_BLACKLIST = new Set([
       'street',
       'sidewalk.003',
@@ -712,7 +890,6 @@ export function loadNormalizedCaliforniaHighwayPack() {
       const matName = String(child.material?.name || '').toLowerCase();
       if (GROUND_MAT_BLACKLIST.has(matName)) return;
 
-      // 1. Gantry cluster
       if (
         matName.includes('galvanized_steel') ||
         matName.includes('prop_traffic_material') ||
@@ -731,6 +908,7 @@ export function loadNormalizedCaliforniaHighwayPack() {
             geometry: slicedGantry,
             material: upgradeEnvMaterial(child.material, {
               isDoubleSided: true,
+              envMapIntensity: 0.5,
               emissiveHex: isEmissive ? 0xfef08a : undefined,
               emissiveIntensity: isEmissive ? 1.05 : 0.0,
             }),
@@ -740,7 +918,6 @@ export function loadNormalizedCaliforniaHighwayPack() {
         }
       }
 
-      // 2. Commercial Roadside Building cluster
       if (
         matName.includes('bricks') ||
         matName.includes('concrete') ||
@@ -767,6 +944,7 @@ export function loadNormalizedCaliforniaHighwayPack() {
             geometry: slicedBldg,
             material: upgradeEnvMaterial(child.material, {
               isDoubleSided: true,
+              envMapIntensity: 0.45,
               emissiveHex: isEmissive ? 0xffedd5 : undefined,
               emissiveIntensity: isEmissive ? 0.95 : 0.0,
             }),
@@ -777,14 +955,12 @@ export function loadNormalizedCaliforniaHighwayPack() {
       }
     });
 
-    // Normalize CA Highway Gantry so it spans across the full outer shoulder & lanes (~15.5m wide, 8.6m tall)
     const gantryNorm = normalizeMultiPartAssembly(gantryRawParts, {
       packName: 'california_highway.glb#gantry',
       targetWidthM: 15.5,
       targetHeightM: 8.6,
     });
 
-    // Normalize CA Commercial Building (~19m wide, ~8.2m tall, ~22m long)
     const buildingNorm = normalizeMultiPartAssembly(buildingRawParts, {
       packName: 'california_highway.glb#building',
       targetWidthM: 19.0,
@@ -806,13 +982,447 @@ export function loadNormalizedCaliforniaHighwayPack() {
   return p;
 }
 
+// ============================================================================
+// 7. `street_lamp_01.glb` — Real Photogrammetry Roadside Lamppost + Glass Lantern
+// ============================================================================
+export function loadNormalizedStreetLampPack() {
+  const key = 'street_lamp_01';
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('street_lamp_01.glb', [
+    'models/env/street_lamp_01.glb',
+    'street_lamp_01.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const rawParts = [];
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const matName = String(child.material?.name || '').toLowerCase();
+      const isGlass = matName.includes('glass');
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+
+      const mat = upgradeEnvMaterial(child.material, {
+        envMapIntensity: isGlass ? 0.9 : 0.5,
+        emissiveHex: isGlass ? 0xffd580 : undefined,
+        emissiveIntensity: isGlass ? 1.45 : 0.0,
+      });
+      if (isGlass) {
+        mat.transparent = true;
+        mat.opacity = 0.88;
+      }
+
+      rawParts.push({
+        geometry: g,
+        material: mat,
+        isEmissive: isGlass,
+        partTag: isGlass ? 'street_lamp_glass' : 'street_lamp_post',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: 'street_lamp_01.glb',
+      targetHeightM: 7.4,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// ============================================================================
+// 8. `canyon_cliff_01.glb` — Stratified Photogrammetry Canyon Cliff / Desert Mesa
+// ============================================================================
+export function loadNormalizedCanyonCliffPack(tintHex = 0xd98a62, targetHeightM = 28.0) {
+  const key = `canyon_cliff_${tintHex}_${targetHeightM}`;
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('canyon_cliff_01.glb', [
+    'models/env/canyon_cliff_01.glb',
+    'canyon_cliff_01.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const rawParts = [];
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+      rawParts.push({
+        geometry: g,
+        material: upgradeEnvMaterial(child.material, {
+          isRock: true,
+          isDoubleSided: true,
+          tintHex,
+        }),
+        isEmissive: false,
+        partTag: 'canyon_cliff',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: `canyon_cliff_01.glb(${targetHeightM}m)`,
+      targetHeightM,
+      postScaleYOffsetM: -1.6,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// ============================================================================
+// 9. `rock_face_01.glb` — Stratified Photogrammetry Rock Face / Granite Outcrop
+// ============================================================================
+export function loadNormalizedRockFacePack(tintHex = 0xffffff, targetHeightM = 17.5) {
+  const key = `rock_face_${tintHex}_${targetHeightM}`;
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('rock_face_01.glb', [
+    'models/env/rock_face_01.glb',
+    'rock_face_01.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const rawParts = [];
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+      rawParts.push({
+        geometry: g,
+        material: upgradeEnvMaterial(child.material, {
+          isRock: true,
+          isDoubleSided: true,
+          tintHex,
+        }),
+        isEmissive: false,
+        partTag: 'rock_face',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: `rock_face_01.glb(${targetHeightM}m)`,
+      targetHeightM,
+      postScaleYOffsetM: -1.1,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// ============================================================================
+// 10. `boulder_01/boulder_01.gltf` — High-Detail Photogrammetry Boulder
+// ============================================================================
+export function loadNormalizedBoulderPack(tintHex = 0xffffff, targetHeightM = 3.6) {
+  const key = `boulder_01_${tintHex}_${targetHeightM}`;
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('boulder_01.gltf', [
+    'models/env/boulder_01/boulder_01.gltf',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const rawParts = [];
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+      rawParts.push({
+        geometry: g,
+        material: upgradeEnvMaterial(child.material, {
+          isRock: true,
+          tintHex,
+        }),
+        isEmissive: false,
+        partTag: 'boulder',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: `boulder_01.gltf(${targetHeightM}m)`,
+      targetHeightM,
+      postScaleYOffsetM: -0.35,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// ============================================================================
+// 11. `forest_tree_01.glb` — Photogrammetry Forest Tree (Bark + Leaves)
+// ============================================================================
+export function loadNormalizedForestTreePack() {
+  const key = 'forest_tree_01';
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('forest_tree_01.glb', [
+    'models/env/forest_tree_01.glb',
+    'forest_tree_01.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const rawParts = [];
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const matName = String(child.material?.name || '').toLowerCase();
+      const isLeaf = matName.includes('leaf') || matName.includes('leaves');
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+
+      rawParts.push({
+        geometry: g,
+        material: upgradeEnvMaterial(child.material, {
+          isFoliage: isLeaf,
+          alphaTest: 0.42,
+          envMapIntensity: 0.30,
+        }),
+        isEmissive: false,
+        partTag: isLeaf ? 'foliage' : 'trunk',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: 'forest_tree_01.glb',
+      targetHeightM: 16.0,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// ============================================================================
+// 12. `forest_trees_scene.glb` — Secondary Forest Tree Variant (Ground Stripped)
+// ============================================================================
+export function loadNormalizedForestTreesScenePack() {
+  const key = 'forest_trees_scene';
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('forest_trees_scene.glb', [
+    'models/env/forest_trees_scene.glb',
+    'forest_trees_scene.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    // Isolate the secondary forest tree species (`Bark_2671` + child `Leaves.001_2670`),
+    // skipping `Ground_2666` completely so no ground slab ever floats or clips the road!
+    const targetNode =
+      gltf.scene.getObjectByName('Bark_2671') ||
+      gltf.scene.getObjectByName('Bark.001_2669') ||
+      gltf.scene;
+
+    const rawParts = [];
+    targetNode.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const matName = String(child.material?.name || '').toLowerCase();
+      const nodeName = String(child.name || '').toLowerCase();
+      if (nodeName.includes('ground') || matName === 'material') return;
+
+      const isLeaf = matName.includes('leaf') || matName.includes('leaves');
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+      rawParts.push({
+        geometry: g,
+        material: upgradeEnvMaterial(child.material, {
+          isFoliage: isLeaf,
+          alphaTest: 0.42,
+          envMapIntensity: 0.30,
+        }),
+        isEmissive: false,
+        partTag: isLeaf ? 'foliage' : 'trunk',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: 'forest_trees_scene.glb#variant',
+      targetHeightM: 17.5,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// ============================================================================
+// 13. `snowy_mountain_scene.glb` — Towering Snow Peaks (`MOUNTAIN`) +
+//     Frosted Roadside Cliffs (`CLIFF`), stripping road/decals/poles
+// ============================================================================
+export function loadNormalizedSnowyMountainPack() {
+  const key = 'snowy_mountain_scene';
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('snowy_mountain_scene.glb', [
+    'models/env/snowy_mountain_scene.glb',
+    'snowy_mountain_scene.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const mountainRawParts = [];
+    const cliffRawParts = [];
+
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const matName = String(child.material?.name || '').toUpperCase();
+      const nodeName = String(child.name || '').toUpperCase();
+
+      if (matName === 'MOUNTAIN' || nodeName.includes('MOUNTAIN_MOUNTAIN')) {
+        const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+        mountainRawParts.push({
+          geometry: g,
+          material: upgradeEnvMaterial(child.material, {
+            isRock: true,
+            isDoubleSided: true,
+            envMapIntensity: 0.32,
+          }),
+          isEmissive: false,
+          partTag: 'snow_mountain',
+        });
+      } else if (matName === 'CLIFF' || nodeName.includes('CLIFF_CLIFF')) {
+        const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+        cliffRawParts.push({
+          geometry: g,
+          material: upgradeEnvMaterial(child.material, {
+            isRock: true,
+            isDoubleSided: true,
+            envMapIntensity: 0.34,
+          }),
+          isEmissive: false,
+          partTag: 'snow_cliff',
+        });
+      }
+    });
+
+    const mountainNorm = normalizeMultiPartAssembly(mountainRawParts, {
+      packName: 'snowy_mountain_scene.glb#mountain',
+      targetWidthM: 165.0,
+      targetHeightM: 118.0,
+      targetLengthM: 265.0,
+      postScaleYOffsetM: -5.5,
+    });
+
+    const cliffNorm = normalizeMultiPartAssembly(cliffRawParts, {
+      packName: 'snowy_mountain_scene.glb#cliff',
+      targetHeightM: 17.5,
+      postScaleYOffsetM: -1.6,
+    });
+
+    return {
+      mountainParts: mountainNorm.parts,
+      cliffParts: cliffNorm.parts,
+      boundsM: {
+        mountain: mountainNorm.boundsM,
+        cliff: cliffNorm.boundsM,
+      },
+    };
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
+// ============================================================================
+// 14. `desert_tree_01.glb` — Photogrammetry Mojave Quiver Tree
+// ============================================================================
+export function loadNormalizedDesertTreePack() {
+  const key = 'desert_tree_01';
+  if (propPackCache.has(key)) return propPackCache.get(key);
+
+  const p = loadRawGltfWithFallback('desert_tree_01.glb', [
+    'models/env/desert_tree_01.glb',
+    'desert_tree_01.glb',
+  ]).then((loaded) => {
+    if (!loaded || !loaded.gltf?.scene) return null;
+    const { gltf } = loaded;
+    gltf.scene.updateMatrixWorld(true);
+
+    const rawParts = [];
+    gltf.scene.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      const g = cloneAndBakeWorldMatrix(child.geometry, child.matrixWorld);
+      rawParts.push({
+        geometry: g,
+        material: upgradeEnvMaterial(child.material, {
+          isFoliage: true,
+          alphaTest: 0.35,
+          envMapIntensity: 0.30,
+        }),
+        isEmissive: false,
+        partTag: 'desert_tree',
+      });
+    });
+
+    const { parts, boundsM } = normalizeMultiPartAssembly(rawParts, {
+      packName: 'desert_tree_01.glb',
+      targetHeightM: 6.2,
+      postScaleYOffsetM: -0.18,
+    });
+
+    return parts.length > 0 ? { parts, boundsM } : null;
+  });
+
+  propPackCache.set(key, p);
+  return p;
+}
+
 /**
- * Eagerly preloads lightweight GLB packs in the background so switching Straight Highways
- * renders normalized 3D architecture on frame 1 with zero pop-in delay.
+ * Eagerly preloads lightweight core GLB packs in the background for instant frame-1 rendering.
  */
-export function preloadHighwayEnvironmentPacks() {
-  loadNormalizedCityBuildingsPack();
-  loadNormalizedPineTreePack();
-  loadNormalizedSnowPinePack();
-  loadNormalizedBridgeRoadPack();
+export function preloadHighwayEnvironmentPacks(biomeId = null) {
+  loadNormalizedStreetLampPack();
+  if (!biomeId || biomeId === 'hw-city') {
+    loadNormalizedCityBuildingsPack();
+    loadNormalizedCaliforniaHighwayPack();
+  }
+  if (!biomeId || biomeId === 'hw-pine') {
+    loadNormalizedPineTreePack();
+    loadNormalizedForestTreePack();
+    loadNormalizedForestTreesScenePack();
+    loadNormalizedRockFacePack(0x9ca899, 17.0);
+  }
+  if (!biomeId || biomeId === 'hw-snow') {
+    loadNormalizedSnowDustedPinePack();
+    loadNormalizedSnowDustedForestTreePack();
+    loadNormalizedSnowyMountainPack();
+    loadNormalizedRockFacePack(0xcad6e2, 18.0);
+  }
+  if (!biomeId || biomeId === 'hw-canyon') {
+    loadNormalizedCanyonCliffPack(0xcf784f, 38.0);
+    loadNormalizedRockFacePack(0xd2865d, 20.0);
+    loadNormalizedBoulderPack(0xd4916c, 4.0);
+    loadNormalizedBridgeRoadPack();
+  }
+  if (!biomeId || biomeId === 'hw-desert') {
+    loadNormalizedDesertTreePack();
+    loadNormalizedCanyonCliffPack(0xd6a46c, 34.0);
+    loadNormalizedRockFacePack(0xd4a36a, 18.0);
+    loadNormalizedBoulderPack(0xd8b07e, 3.8);
+  }
+  if (!biomeId || biomeId === 'hw-coastal') {
+    loadNormalizedBridgeRoadPack();
+    loadNormalizedRockFacePack(0x7c8a86, 22.0);
+  }
 }

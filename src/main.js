@@ -3797,6 +3797,9 @@ async function initApp() {
     }
 
     startF1StartCountdown();
+    if (activeWorldMap && activeWorldMap.update) {
+      activeWorldMap.update(performance.now() * 0.001, physics.state.position, physics.state, audioSynth);
+    }
     // Hard-snap chase camera & damping directly onto the start grid so it never interpolates across empty space
     snapChaseCameraToStartGrid();
   }
@@ -4257,6 +4260,11 @@ async function initApp() {
     }
     rebuildMinimapForSpline(splineData);
     buildHudMinimapData(splineData);
+
+    // Sync world chunks & sky immediately to the new start grid position before first frame
+    if (activeWorldMap && activeWorldMap.update) {
+      activeWorldMap.update(performance.now() * 0.001, physics.state.position, physics.state, audioSynth);
+    }
 
     // Pre-warm shaders for the newly built map + race entities so pressing START RACE never stalls or flashes black
     try {
@@ -5084,11 +5092,30 @@ async function initApp() {
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(true, true);
       microKart.setCockpitRoadOnly(false);
       microKart.kartRoot.scale.setScalar(0.98);
-      // Center the 3D car cleanly on the elevated rotating circular turntable platform (top surface +0.00110)
+
+      // Measure active vehicle's 3D bounding box so Supercars, SUVs, and the 6.8m Cargo Box Truck all frame cleanly
+      const carBounds = microKart.getActiveCarBounds
+        ? microKart.getActiveCarBounds()
+        : { width: 0.0094, height: 0.0062, length: 0.0212, minY: 0.0 };
+      const heightRatio = Math.max(1.0, carBounds.height / 0.0062);
+      const lengthRatio = Math.max(1.0, carBounds.length / 0.0212);
+      const widthRatio = Math.max(1.0, carBounds.width / 0.0094);
+      const spanScale = isGarageMode
+        ? Math.max(heightRatio * 1.15, lengthRatio * 1.08, widthRatio * 1.05)
+        : Math.max(heightRatio * 1.08, lengthRatio * 1.04);
+      const heightLift = Math.max(0.0, carBounds.height - 0.0062);
+
+      // Center the 3D car flush on the elevated rotating circular turntable platform (top surface +0.08910)
       const carOffsetX = 0.0;
       showroomPlatform.position.x = carOffsetX;
       showroomCarShadowDisc.position.set(carOffsetX, 0.00114, 0.0);
-      microKart.kartRoot.position.set(carOffsetX, 0.08912 + bounceOffset, 0.22);
+      showroomCarShadowDisc.scale.set(
+        THREE.MathUtils.clamp(widthRatio * 1.02, 0.92, 1.38),
+        1.0,
+        THREE.MathUtils.clamp(lengthRatio * 1.02, 0.92, 1.42)
+      );
+      const groundClampOffset = THREE.MathUtils.clamp(-(carBounds.minY || 0.0) * 0.98, -0.0004, 0.0006);
+      microKart.kartRoot.position.set(carOffsetX, 0.08910 + groundClampOffset + bounceOffset, 0.22);
       microKart.kartRoot.rotation.set(0, turntableAngle + Math.PI * 0.22, 0);
       microKart.chassisGroup.rotation.set(0, 0, 0);
       microKart.chassisGroup.position.y = 0.0;
@@ -5108,33 +5135,35 @@ async function initApp() {
         if (isGarageMode) {
           const isSpoilerFocus = garageFocusPart === 'spoiler';
           const drawerPullZ = garageDrawerOpen ? (isSpoilerFocus ? 0.0135 : 0.009) : 0.0;
-          const drawerLookY = garageDrawerOpen ? (isSpoilerFocus ? 0.0868 : 0.0856) : 0.0884;
-          const camY = garageDrawerOpen ? (isSpoilerFocus ? 0.0948 : 0.0924) : 0.0916;
-          _showroomCamTarget.set(0.0, camY, 0.258 + portraitPull * 0.016 + drawerPullZ);
+          const drawerLookY = (garageDrawerOpen ? (isSpoilerFocus ? 0.0868 : 0.0856) : 0.0884) + heightLift * 0.42;
+          const camY = (garageDrawerOpen ? (isSpoilerFocus ? 0.0948 : 0.0924) : 0.0916) + heightLift * 0.48;
+          const baseDistZ = (0.038 + portraitPull * 0.016) * spanScale + drawerPullZ;
+          _showroomCamTarget.set(0.0, camY, 0.220 + baseDistZ);
           _showroomLookTarget.set(0.0, drawerLookY, 0.220);
         } else {
           // Closer portrait hero framing showcasing bold 38-deg side profile, wheels & coastal terrace
-          _showroomCamTarget.set(0.0, 0.0942, 0.2565 + portraitPull * 0.015);
-          _showroomLookTarget.set(0.0, 0.0899, 0.220);
+          const baseDistZ = (0.0365 + portraitPull * 0.015) * spanScale;
+          _showroomCamTarget.set(0.0, 0.0942 + heightLift * 0.45, 0.220 + baseDistZ);
+          _showroomLookTarget.set(0.0, 0.0899 + heightLift * 0.40, 0.220);
         }
       } else if (isHomeOutdoorMode) {
         // Closer 38-deg coastal hero camera: bold side body, wheels & stance with parapet + sea horizon behind
         const breatheX = Math.sin(elapsedTime * 0.45) * 0.00012;
-        _showroomCamTarget.set(-0.0004 + breatheX, 0.0940, 0.2545);
-        _showroomLookTarget.set(0.0, 0.0898, 0.220);
+        _showroomCamTarget.set(-0.0004 + breatheX, 0.0940 + heightLift * 0.45, 0.220 + 0.0345 * spanScale);
+        _showroomLookTarget.set(0.0, 0.0898 + heightLift * 0.40, 0.220);
       } else {
-        // Garage landscape framing: lifts car cleanly above open Upgrades/Customize strip
+        // Garage landscape framing: dynamically pulls back & lifts look target for tall SUVs & Box Trucks
         if (garageDrawerOpen) {
           if (garageFocusPart === 'spoiler') {
-            _showroomCamTarget.set(0.0008, 0.0956, 0.2715);
-            _showroomLookTarget.set(0.0, 0.0854, 0.220);
+            _showroomCamTarget.set(0.0008, 0.0956 + heightLift * 0.48, 0.220 + 0.0515 * spanScale);
+            _showroomLookTarget.set(0.0, 0.0854 + heightLift * 0.42, 0.220);
           } else {
-            _showroomCamTarget.set(0.0004, 0.0926, 0.2665);
-            _showroomLookTarget.set(0.0, 0.0842, 0.220);
+            _showroomCamTarget.set(0.0004, 0.0926 + heightLift * 0.48, 0.220 + 0.0465 * spanScale);
+            _showroomLookTarget.set(0.0, 0.0842 + heightLift * 0.42, 0.220);
           }
         } else {
-          _showroomCamTarget.set(0.0, 0.0918, 0.2555);
-          _showroomLookTarget.set(0.0, 0.0884, 0.220);
+          _showroomCamTarget.set(0.0, 0.0918 + heightLift * 0.48, 0.220 + 0.0365 * spanScale);
+          _showroomLookTarget.set(0.0, 0.0884 + heightLift * 0.44, 0.220);
         }
       }
 
