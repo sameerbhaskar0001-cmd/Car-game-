@@ -2000,6 +2000,7 @@ export interface TheRaceEngineBridge {
   ) => void;
   triggerCarUnlockCeremony?: (kitId: BodyKitId) => void;
   prefetchCar?: (kitId: BodyKitId) => void;
+  prewarmGarageCars?: (kitIds?: BodyKitId[]) => void;
   onCarLoadStateChange?: (cb: (state: { loading: boolean; carId: string | null }) => void) => () => void;
   playVictoryVoice?: () => void;
   playGameOverVoice?: () => void;

@@ -962,6 +962,9 @@ export function buildGoldenHourAtmosphere(scene) {
       if (typeof hwAtmo.hemiInt === 'number') {
         baseHemiInt = hwAtmo.hemiInt;
       }
+      if (typeof hwAtmo.envInt === 'number') {
+        baseEnvInt = hwAtmo.envInt;
+      }
       if (typeof hwAtmo.exposure === 'number') {
         baseExposure = hwAtmo.exposure;
       }
@@ -991,8 +994,8 @@ export function buildGoldenHourAtmosphere(scene) {
                 : 0.24;
       targetFogDensity = THREE.MathUtils.clamp(
         straightBaseFog + wMod.fogDensityAdd * 0.16,
-        0.18,
-        safeTod === 'dawn' ? 0.52 : 0.42
+        0.12,
+        safeTod === 'dawn' ? 2.15 : 0.72
       );
     } else {
       targetFogDensity = THREE.MathUtils.clamp(

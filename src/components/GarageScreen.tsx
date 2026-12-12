@@ -267,17 +267,23 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     };
   }, []);
 
-  // Prefetch the immediate next car (+1) after 140ms so tapping '>' switches instantaneously
-  // while strictly staying inside MicroKartBuilder's 3-car LRU VRAM cap!
+  // Immediately prefetch adjacent neighbors (+1, -1, +2, -2) so tapping '<' or '>' switches in 0ms!
   useEffect(() => {
-    const nextIdx = (currentIndex + 1) % BODY_KITS.length;
-    const nextKit = BODY_KITS[nextIdx];
-    if (!nextKit || nextKit.id === activeKit.id) return;
-    const timer = window.setTimeout(() => {
-      window.__theRaceEngine?.prefetchCar?.(nextKit.id);
-    }, 140);
-    return () => window.clearTimeout(timer);
+    const offsets = [1, -1, 2, -2];
+    for (const off of offsets) {
+      const idx = (currentIndex + off + BODY_KITS.length) % BODY_KITS.length;
+      const neighborKit = BODY_KITS[idx];
+      if (neighborKit && neighborKit.id !== activeKit.id) {
+        window.__theRaceEngine?.prefetchCar?.(neighborKit.id);
+      }
+    }
   }, [currentIndex, activeKit.id]);
+
+  // Quietly warm the rest of the Garage car catalog in the background so every car switch is instant
+  useEffect(() => {
+    const orderedIds = BODY_KITS.map((k) => k.id);
+    window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
+  }, []);
 
   const showToast = (text: string, tone: 'error' | 'success' = 'error') => {
     setToastMsg({ text, tone });

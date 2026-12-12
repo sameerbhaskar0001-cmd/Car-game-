@@ -238,6 +238,37 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         ))}
       </div>
 
+      {/* Top Vignette for Crisp Creator Credit Readability */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-28 z-10"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(3, 6, 14, 0.86) 0%, rgba(3, 6, 14, 0.45) 55%, transparent 100%)',
+        }}
+      />
+
+      {/* Visible Top Creator Credit: A GAME BY SAMEER */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center justify-center px-4"
+        style={{
+          paddingTop: 'max(0.85rem, env(safe-area-inset-top))',
+        }}
+      >
+        <div className="flex items-center gap-3">
+          <span className="h-[1.5px] w-7 sm:w-12 bg-gradient-to-r from-transparent via-amber-400 to-amber-200 opacity-90" />
+          <span
+            className="font-['Orbitron'] font-black text-xs sm:text-sm md:text-base tracking-[0.28em] uppercase text-[#fff7e6]"
+            style={{
+              textShadow:
+                '0 2px 10px rgba(0, 0, 0, 0.95), 0 0 18px rgba(245, 184, 46, 0.85), 0 0 32px rgba(245, 158, 11, 0.45)',
+            }}
+          >
+            A GAME BY SAMEER
+          </span>
+          <span className="h-[1.5px] w-7 sm:w-12 bg-gradient-to-l from-transparent via-amber-400 to-amber-200 opacity-90" />
+        </div>
+      </div>
+
       {/* Bottom Vignette for Crisp Bar Contrast */}
       <div
         className="pointer-events-none absolute inset-x-0 bottom-0 h-44"

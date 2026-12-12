@@ -25,6 +25,18 @@ import {
   Shuffle,
   Check,
 } from 'lucide-react';
+import modeHighwayRushImg from '../assets/images/mode_highway_rush_1797065192974.jpg';
+import modeRivalShowdownImg from '../assets/images/mode_rival_showdown_1797065192530.jpg';
+import modeChaosGauntletImg from '../assets/images/mode_chaos_gauntlet_1797065195564.jpg';
+import previewSkyDayImg from '../assets/images/preview_sky_day_1797065192816.jpg';
+import previewSkySunsetImg from '../assets/images/preview_sky_sunset_1797065194054.jpg';
+import previewSkyNightImg from '../assets/images/preview_sky_night_1797065194734.jpg';
+import previewSkyFogImg from '../assets/images/sky_morning_fog_1796873473222.jpg';
+import trackSnowImg from '../assets/images/circuit_alpine_snow_1795180030553.jpg';
+import trackCityImg from '../assets/images/circuit_neon_city_1795180030711.jpg';
+import trackCoastImg from '../assets/images/circuit_sunset_coast_1795180167058.jpg';
+import trackCanyonDayImg from '../assets/images/canyon_sky_day_1797050197035.jpg';
+import trackCanyonSunsetImg from '../assets/images/canyon_sky_sunset_1797050197503.jpg';
 
 export interface SlowRoadsTrackVariant {
   id: string;
@@ -212,14 +224,14 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
   {
     id: 'hw-canyon',
     name: 'CANYON BRIDGE · 4-LANE',
-    regionLabel: 'RED CANYON HWY',
+    regionLabel: 'RED CANYON VIADUCT',
     season: 'autumn',
-    timeOfDay: 'sunset',
+    timeOfDay: 'day',
     mapId: 'desert',
     accentHex: '#ea580c',
     secondaryHex: '#f59e0b',
     badgeLabel: '4-LANE HWY',
-    terrainSummary: 'Straight 4-lane terracotta canyon highway with consecutive overhead steel truss bridges',
+    terrainSummary: 'Elevated 4-lane steel-truss viaduct suspended high over a deep rocky canyon gorge',
   },
   {
     id: 'hw-pine',
@@ -301,10 +313,10 @@ interface EventsScreenProps {
 type ModeCardId = 'highway_rush' | 'rival_showdown' | 'chaos_gauntlet';
 
 const SKY_PREVIEW_IMAGES: Record<TimeOfDayMode, string> = {
-  day: '/assets/modes/sky_day.jpg',
-  sunset: '/assets/modes/sky_sunset.jpg',
-  night: '/assets/modes/sky_night.jpg',
-  dawn: '/assets/modes/sky_fog.jpg',
+  day: previewSkyDayImg,
+  sunset: previewSkySunsetImg,
+  night: previewSkyNightImg,
+  dawn: previewSkyFogImg,
 };
 
 const SKY_CIRCLES: {
@@ -312,10 +324,10 @@ const SKY_CIRCLES: {
   label: string;
   imageUrl: string;
 }[] = [
-  { tod: 'day', label: 'Bright Sky', imageUrl: '/assets/modes/sky_day.jpg' },
-  { tod: 'sunset', label: 'Sunset', imageUrl: '/assets/modes/sky_sunset.jpg' },
-  { tod: 'night', label: 'Night', imageUrl: '/assets/modes/sky_night.jpg' },
-  { tod: 'dawn', label: 'Fog', imageUrl: '/assets/modes/sky_fog.jpg' },
+  { tod: 'day', label: 'Bright Sky', imageUrl: previewSkyDayImg },
+  { tod: 'sunset', label: 'Sunset', imageUrl: previewSkySunsetImg },
+  { tod: 'night', label: 'Night', imageUrl: previewSkyNightImg },
+  { tod: 'dawn', label: 'Fog', imageUrl: previewSkyFogImg },
 ];
 
 const THREE_MODE_CARDS: {
@@ -328,21 +340,40 @@ const THREE_MODE_CARDS: {
     id: 'highway_rush',
     title: 'Highway Rush',
     bottomStrip: 'Solo Traffic',
-    imageUrl: '/assets/modes/traffic.jpg',
+    imageUrl: modeHighwayRushImg,
   },
   {
     id: 'rival_showdown',
     title: 'Rival Showdown',
     bottomStrip: '5 Rivals · 1v1',
-    imageUrl: '/assets/modes/rival.jpg',
+    imageUrl: modeRivalShowdownImg,
   },
   {
     id: 'chaos_gauntlet',
     title: 'Chaos Gauntlet',
     bottomStrip: 'Obstacle Sprint',
-    imageUrl: '/assets/modes/gauntlet.jpg',
+    imageUrl: modeChaosGauntletImg,
   },
 ];
+
+function getCrispTrackPreview(track: SlowRoadsTrackVariant): string {
+  if (track.id === 'hw-city' || track.mapId === 'city') {
+    return track.timeOfDay === 'night' ? trackCityImg : previewSkyNightImg;
+  }
+  if (track.id === 'hw-snow' || track.season === 'winter') {
+    return trackSnowImg;
+  }
+  if (track.id === 'hw-canyon' || track.season === 'autumn') {
+    return track.timeOfDay === 'sunset' ? trackCanyonSunsetImg : trackCanyonDayImg;
+  }
+  if (track.id === 'hw-coastal') {
+    return trackCoastImg;
+  }
+  if (track.id === 'glb-drift-circuit') {
+    return modeRivalShowdownImg;
+  }
+  return SKY_PREVIEW_IMAGES[track.timeOfDay] || modeRivalShowdownImg;
+}
 
 export const EventsScreen: React.FC<EventsScreenProps> = ({
   selectedTrackId,
@@ -464,40 +495,41 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       </button>
 
       {/* ===================================================================== */}
-      {/* SCREEN 1: SELECT MODE (Strictly 3 Mode Cards using uploaded photos)  */}
+      {/* SCREEN 1: COMPACT SELECT MODE (Zero Scrolling, Crisp 4:3 Artwork)     */}
       {/* ===================================================================== */}
       {screenStep === 'select_mode' && (
-        <div className="flex-1 flex flex-col items-center justify-center px-10 py-4 overflow-y-auto">
-          <h1 className="font-['Orbitron'] font-black text-xl sm:text-3xl tracking-[0.12em] uppercase text-[#F5B800] mb-5 sm:mb-8 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+        <div className="flex-1 flex flex-col items-center justify-center px-12 sm:px-14 py-2 overflow-hidden">
+          <h1 className="font-['Orbitron'] font-black text-base sm:text-2xl tracking-[0.14em] uppercase text-[#F5B800] mb-3 sm:mb-5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
             SELECT MODE
           </h1>
 
-          <div className="flex items-center justify-center gap-5 sm:gap-8 flex-wrap">
+          <div className="grid grid-cols-3 gap-3 sm:gap-5 w-full max-w-[520px] sm:max-w-[650px]">
             {THREE_MODE_CARDS.map((card) => (
               <button
                 key={card.id}
                 type="button"
                 onClick={() => handlePickModeCard(card.id)}
-                className="group flex flex-col items-center shrink-0 focus:outline-none cursor-pointer"
+                className="group flex flex-col items-center focus:outline-none cursor-pointer"
               >
-                {/* Tall Portrait Card with User's Uploaded Image */}
-                <div className="relative w-[150px] sm:w-[192px] h-[220px] sm:h-[282px] rounded-xl overflow-hidden border-2 border-white/90 group-hover:border-[#F5B800] group-hover:scale-[1.03] transition-all duration-150 shadow-[0_16px_38px_rgba(0,0,0,0.8)] bg-slate-950">
+                {/* Compact Crisp 4:3 Mode Card — fits comfortably without scrolling */}
+                <div className="relative w-full aspect-[4/3] max-h-[126px] sm:max-h-[168px] rounded-xl overflow-hidden border-2 border-white/85 group-hover:border-[#F5B800] group-hover:scale-[1.03] transition-all duration-150 shadow-[0_12px_28px_rgba(0,0,0,0.75)] bg-slate-950">
                   <img
                     src={card.imageUrl}
                     alt={card.title}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                     draggable={false}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent pointer-events-none" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent pointer-events-none" />
 
-                  {/* Bottom Strip Inside Portrait Card */}
-                  <div className="absolute inset-x-2 bottom-2 py-1 px-2 rounded-md bg-slate-900/85 border border-white/25 backdrop-blur-sm text-center font-semibold text-xs text-sky-100 tracking-wide">
+                  {/* Compact Bottom Strip Inside Card */}
+                  <div className="absolute inset-x-1.5 bottom-1.5 py-0.5 px-1.5 rounded bg-slate-950/85 border border-white/20 backdrop-blur-sm text-center font-semibold text-[10px] sm:text-xs text-sky-100 tracking-wide truncate">
                     {card.bottomStrip}
                   </div>
                 </div>
 
-                {/* Clean Title Below Card */}
-                <span className="mt-3 text-slate-300 group-hover:text-white font-semibold text-base sm:text-lg tracking-wide transition-colors">
+                {/* Crisp Title Below Card */}
+                <span className="mt-1.5 sm:mt-2 text-slate-200 group-hover:text-white font-['Orbitron'] font-bold text-[11px] sm:text-sm tracking-wide transition-colors text-center leading-tight">
                   {card.title}
                 </span>
               </button>
@@ -507,13 +539,13 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SCREEN 2: CLEAN, SPACIOUS HIGHWAY MATCH SETUP (Zero Crowding!)        */}
+      {/* SCREEN 2: COMPACT HIGHWAY MATCH SETUP (Zero Scrolling!)               */}
       {/* ===================================================================== */}
       {screenStep === 'highway_setup' && (
-        <div className="flex-1 flex flex-col items-center justify-center px-12 sm:px-14 py-2 overflow-y-auto">
-          <div className="w-full max-w-3xl flex flex-col items-center gap-3 sm:gap-4">
+        <div className="flex-1 flex flex-col items-center justify-center px-12 sm:px-14 py-1.5 overflow-hidden">
+          <div className="w-full max-w-3xl flex flex-col items-center gap-2 sm:gap-3">
             {/* Compact Header + Single-Row Highway Biome Strip */}
-            <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-2 pb-2 border-b border-white/10">
+            <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-1.5 pb-1.5 border-b border-white/10">
               <div className="flex items-center gap-2 shrink-0">
                 <span className="font-['Orbitron'] font-black text-xs sm:text-sm tracking-[0.12em] uppercase text-[#F5B800]">
                   {activeCardId === 'chaos_gauntlet' ? 'CHAOS GAUNTLET' : 'HIGHWAY RUSH'}
@@ -528,7 +560,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                       key={env.id}
                       type="button"
                       onClick={() => setHighwayEnvSelection(env.id)}
-                      className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md border font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider uppercase transition cursor-pointer ${
+                      className={`flex items-center gap-1 px-2 py-0.5 sm:py-1 rounded-md border font-['Orbitron'] font-bold text-[9px] sm:text-[10px] tracking-wider uppercase transition cursor-pointer ${
                         active
                           ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.5)]'
                           : 'bg-slate-900/75 border-white/15 text-slate-300 hover:border-white/45 hover:text-white'
@@ -542,8 +574,8 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               </div>
             </div>
 
-            {/* Weather / Time-of-Day Selector: 4 Circular Previews with Bold Moving Green Active Ring */}
-            <div className="flex items-center justify-center gap-4 sm:gap-8 flex-wrap py-1">
+            {/* Weather / Time-of-Day Selector: 4 Sharp Circular Previews */}
+            <div className="flex items-center justify-center gap-4 sm:gap-7 py-0.5">
               {SKY_CIRCLES.map((sky) => {
                 const isSelected = selectedSkyTod === sky.tod;
                 return (
@@ -554,18 +586,18 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                     onClick={() => setSelectedSkyTod(sky.tod)}
                     className="group flex flex-col items-center focus:outline-none cursor-pointer"
                   >
-                    {/* Non-clipped outer emerald ring wrapper so active green highlight moves unmistakably */}
                     <div
-                      className={`relative rounded-full p-[3px] transition-all duration-150 ${
+                      className={`relative rounded-full p-[2.5px] transition-all duration-150 ${
                         isSelected
-                          ? 'bg-[#22c55e] ring-[3px] ring-[#4ade80] ring-offset-2 ring-offset-slate-950 shadow-[0_0_24px_rgba(34,197,94,0.9)] scale-[1.06]'
-                          : 'bg-white/40 ring-1 ring-white/30 group-hover:bg-white/75 opacity-80 group-hover:opacity-100'
+                          ? 'bg-[#22c55e] ring-[2.5px] ring-[#4ade80] ring-offset-2 ring-offset-slate-950 shadow-[0_0_20px_rgba(34,197,94,0.85)] scale-[1.05]'
+                          : 'bg-white/40 ring-1 ring-white/30 group-hover:bg-white/75 opacity-85 group-hover:opacity-100'
                       }`}
                     >
-                      <div className="w-[70px] h-[70px] sm:w-[92px] sm:h-[92px] rounded-full overflow-hidden bg-slate-900">
+                      <div className="w-[52px] h-[52px] sm:w-[70px] sm:h-[70px] rounded-full overflow-hidden bg-slate-900">
                         <img
                           src={sky.imageUrl}
                           alt={sky.label}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover object-center"
                           draggable={false}
                         />
@@ -573,14 +605,14 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                       {isSelected && (
                         <span
                           aria-hidden="true"
-                          className="absolute -bottom-0.5 -right-0.5 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#22c55e] border-2 border-slate-950 text-slate-950 flex items-center justify-center shadow-md"
+                          className="absolute -bottom-0.5 -right-0.5 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-[#22c55e] border-2 border-slate-950 text-slate-950 flex items-center justify-center shadow-md"
                         >
-                          <Check size={12} strokeWidth={3.2} />
+                          <Check size={10} strokeWidth={3.2} />
                         </span>
                       )}
                     </div>
                     <span
-                      className={`mt-1.5 text-[11px] sm:text-xs font-semibold tracking-wide transition-colors ${
+                      className={`mt-1 text-[10px] sm:text-xs font-semibold tracking-wide transition-colors ${
                         isSelected ? 'text-[#4ade80]' : 'text-slate-300 group-hover:text-white'
                       }`}
                     >
@@ -592,24 +624,24 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
             </div>
 
             {/* Bottom Action Bar: Run Format Toggle + ONE WAY / TWO WAY Launch Road Signs */}
-            <div className="w-full flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-10 pt-2 border-t border-white/10">
+            <div className="w-full flex flex-row items-center justify-center gap-4 sm:gap-9 pt-1.5 border-t border-white/10">
               {/* Segmented Run Format Capsule */}
-              <div className="flex flex-col items-center gap-1.5">
-                <span className="text-[9px] font-['Orbitron'] font-bold tracking-[0.16em] text-slate-400 uppercase">
+              <div className="flex flex-col items-center gap-1">
+                <span className="text-[8px] sm:text-[9px] font-['Orbitron'] font-bold tracking-[0.16em] text-slate-400 uppercase">
                   RUN FORMAT
                 </span>
-                <div className="flex items-center p-1 rounded-xl bg-slate-950/85 border border-white/15 gap-1.5">
+                <div className="flex items-center p-0.5 sm:p-1 rounded-lg bg-slate-950/85 border border-white/15 gap-1">
                   <button
                     type="button"
                     onClick={() => setRunFormat('endless')}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border font-['Orbitron'] font-bold text-[11px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
+                    className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md border font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
                       runFormat === 'endless'
-                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_12px_rgba(34,197,94,0.45)]'
+                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_10px_rgba(34,197,94,0.45)]'
                         : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                     }`}
                   >
                     <InfinityIcon
-                      size={14}
+                      size={13}
                       className={runFormat === 'endless' ? 'text-[#4ade80]' : 'text-slate-400'}
                     />
                     <span>ENDLESS</span>
@@ -618,14 +650,14 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setRunFormat('time_attack')}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border font-['Orbitron'] font-bold text-[11px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
+                    className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md border font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
                       runFormat === 'time_attack'
-                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_12px_rgba(34,197,94,0.45)]'
+                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_10px_rgba(34,197,94,0.45)]'
                         : 'bg-transparent border-transparent text-slate-400 hover:text-white'
                     }`}
                   >
                     <Clock
-                      size={13}
+                      size={12}
                       className={runFormat === 'time_attack' ? 'text-[#4ade80]' : 'text-slate-400'}
                     />
                     <span>TIME</span>
@@ -633,19 +665,19 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 </div>
               </div>
 
-              {/* Authentic ONE WAY & TWO WAY Road Sign Launchers */}
-              <div className="flex items-center justify-center gap-5 sm:gap-7">
+              {/* Compact Authentic ONE WAY & TWO WAY Road Sign Launchers */}
+              <div className="flex items-center justify-center gap-3.5 sm:gap-6">
                 {/* ONE WAY Road Sign */}
                 <button
                   type="button"
                   onClick={() => handleLaunchFromRoadSign('one_way')}
-                  className="group relative w-[84px] sm:w-[96px] h-[100px] sm:h-[114px] rounded-lg bg-[#1d6fa5] p-1 border-2 border-white shadow-[0_10px_24px_rgba(0,0,0,0.7)] hover:scale-105 hover:border-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
+                  className="group relative w-[68px] sm:w-[82px] h-[78px] sm:h-[94px] rounded-lg bg-[#1d6fa5] p-1 border-2 border-white shadow-[0_8px_20px_rgba(0,0,0,0.7)] hover:scale-105 hover:border-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
                 >
-                  <div className="w-full h-full rounded bg-white flex flex-col items-center justify-between py-1.5 px-1">
-                    <svg viewBox="0 0 40 60" className="w-7 h-11 sm:w-8 sm:h-12">
+                  <div className="w-full h-full rounded bg-white flex flex-col items-center justify-between py-1 px-1">
+                    <svg viewBox="0 0 40 60" className="w-6 h-9 sm:w-7 sm:h-10">
                       <polygon points="20,4 34,24 25,24 25,56 15,56 15,24 6,24" fill="#1d6fa5" />
                     </svg>
-                    <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-tight text-[#1d6fa5] uppercase leading-none">
+                    <span className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-tight text-[#1d6fa5] uppercase leading-none">
                       ONE WAY
                     </span>
                   </div>
@@ -655,15 +687,15 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => handleLaunchFromRoadSign('two_way')}
-                  className="group relative w-[84px] sm:w-[96px] h-[100px] sm:h-[114px] rounded-lg bg-white p-1 border-2 border-slate-900 ring-2 ring-white shadow-[0_10px_24px_rgba(0,0,0,0.7)] hover:scale-105 hover:ring-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
+                  className="group relative w-[68px] sm:w-[82px] h-[78px] sm:h-[94px] rounded-lg bg-white p-1 border-2 border-slate-900 ring-2 ring-white shadow-[0_8px_20px_rgba(0,0,0,0.7)] hover:scale-105 hover:ring-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
                 >
-                  <div className="w-full h-full rounded border border-slate-900 flex flex-col items-center justify-between py-1.5 px-1">
-                    <svg viewBox="0 0 60 60" className="w-10 h-11 sm:w-11 sm:h-12">
+                  <div className="w-full h-full rounded border border-slate-900 flex flex-col items-center justify-between py-1 px-1">
+                    <svg viewBox="0 0 60 60" className="w-8 h-9 sm:w-10 sm:h-10">
                       <polygon points="16,5 26,21 20,21 20,55 12,55 12,21 6,21" fill="#0f172a" />
                       <line x1="30" y1="6" x2="30" y2="54" stroke="#0f172a" strokeWidth="2.2" strokeDasharray="5 4" />
                       <polygon points="44,55 34,39 40,39 40,5 48,5 48,39 54,39" fill="#0f172a" />
                     </svg>
-                    <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-tight text-slate-950 uppercase leading-none">
+                    <span className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-tight text-slate-950 uppercase leading-none">
                       TWO WAY
                     </span>
                   </div>
@@ -675,16 +707,16 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SCREEN 3: RIVAL SHOWDOWN (Photorealistic Track Previews)             */}
+      {/* SCREEN 3: COMPACT RIVAL SHOWDOWN (Crisp Track Previews)               */}
       {/* ===================================================================== */}
       {screenStep === 'rival_tracks' && (
-        <div className="flex-1 flex flex-col items-center justify-center px-10 py-4 overflow-y-auto">
-          <div className="w-full max-w-5xl flex items-center justify-between gap-3 mb-4 flex-wrap">
-            <h2 className="font-['Orbitron'] font-black text-lg sm:text-2xl tracking-[0.1em] uppercase text-[#F5B800]">
+        <div className="flex-1 flex flex-col items-center justify-center px-12 py-2 overflow-hidden">
+          <div className="w-full max-w-5xl flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+            <h2 className="font-['Orbitron'] font-black text-base sm:text-xl tracking-[0.1em] uppercase text-[#F5B800]">
               RIVAL SHOWDOWN
             </h2>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {(['circuit', 'elimination', 'drift'] as RaceModeId[]).map((mId) => {
                 const active = rivalSubMode === mId;
                 return (
@@ -692,7 +724,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                     key={mId}
                     type="button"
                     onClick={() => setRivalSubMode(mId)}
-                    className={`px-3.5 py-1.5 rounded-lg border font-['Orbitron'] font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md border font-['Orbitron'] font-bold text-[10px] sm:text-xs uppercase tracking-wider transition cursor-pointer ${
                       active
                         ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-md'
                         : 'bg-slate-900/80 text-slate-300 border-white/20 hover:text-white'
@@ -707,50 +739,51 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 <button
                   type="button"
                   onClick={onOpenInbox}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-amber-400/50 text-amber-300 font-['Orbitron'] font-bold text-xs uppercase tracking-wider transition cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900/90 hover:bg-slate-800 border border-amber-400/50 text-amber-300 font-['Orbitron'] font-bold text-[10px] sm:text-xs uppercase tracking-wider transition cursor-pointer"
                 >
-                  <Mail size={14} />
+                  <Mail size={12} />
                   <span>1v1 Duels ({RIVAL_PROFILES.length})</span>
                 </button>
               )}
             </div>
           </div>
 
-          <div className="w-full max-w-5xl grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 overflow-y-auto max-h-[72vh] pr-1">
+          <div className="w-full max-w-5xl grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5 overflow-y-auto max-h-[76vh] pr-1">
             {EIGHTEEN_TRACKS.map((track) => {
               const compositeKey = getCompositeRecordKey('rival_showdown', rivalSubMode, track.mapId);
               const rec = trackRecords?.[compositeKey] || trackRecords?.[track.mapId];
               const isSelected = track.id === activeTrack.id;
-              const previewImg = SKY_PREVIEW_IMAGES[track.timeOfDay] || '/assets/modes/rival.jpg';
+              const previewImg = getCrispTrackPreview(track);
 
               return (
                 <button
                   key={track.id}
                   type="button"
                   onClick={() => handleLaunchRivalTrack(track)}
-                  className={`group relative rounded-xl overflow-hidden border-2 transition-all cursor-pointer flex flex-col bg-slate-900 ${
+                  className={`group relative rounded-lg overflow-hidden border-2 transition-all cursor-pointer flex flex-col bg-slate-900 ${
                     isSelected
-                      ? 'border-[#22c55e] shadow-[0_0_18px_rgba(34,197,94,0.5)]'
+                      ? 'border-[#22c55e] shadow-[0_0_14px_rgba(34,197,94,0.5)]'
                       : 'border-white/70 hover:border-[#F5B800]'
                   }`}
                 >
-                  <div className="relative w-full h-24 sm:h-28 overflow-hidden bg-slate-950">
+                  <div className="relative w-full h-16 sm:h-20 overflow-hidden bg-slate-950">
                     <img
                       src={previewImg}
                       alt={track.name}
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                       draggable={false}
                     />
                     {rec?.bestTotalTime && (
-                      <div className="absolute top-1.5 right-1.5 flex items-center gap-1 px-2 py-0.5 rounded bg-black/75 border border-white/20 text-[10px] font-mono font-bold text-amber-300">
-                        <Trophy size={10} />
+                      <div className="absolute top-1 right-1 flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-black/75 border border-white/20 text-[9px] font-mono font-bold text-amber-300">
+                        <Trophy size={9} />
                         <span>{formatRaceTime(rec.bestTotalTime)}</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="w-full px-2.5 py-2 bg-slate-950/90 border-t border-white/15 flex items-center justify-between">
-                    <span className="font-['Orbitron'] font-bold text-[11px] sm:text-xs text-white truncate">
+                  <div className="w-full px-2 py-1 bg-slate-950/90 border-t border-white/15 flex items-center justify-between">
+                    <span className="font-['Orbitron'] font-bold text-[9px] sm:text-[10px] text-white truncate">
                       {track.name}
                     </span>
                   </div>

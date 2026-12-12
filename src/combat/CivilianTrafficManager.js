@@ -699,6 +699,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     setVisible,
     reset,
     update,
+    prewarmPool: ensurePoolLoaded,
     isEnabled: () => isEnabled,
     getNearMissStreak: () => nearMissStreak,
   };

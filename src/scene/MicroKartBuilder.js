@@ -1492,7 +1492,7 @@ export function buildMicroKart() {
     }
   }
 
-  const MAX_CACHED_GARAGE_CARS = 3;
+  const MAX_CACHED_GARAGE_CARS = 16;
 
   function touchGarageCarLru(carId, instance) {
     // Re-insert so Map iteration order tracks least-recently-used -> most-recently-used
@@ -1610,14 +1610,51 @@ export function buildMicroKart() {
     if (cachedCosmoCars.has(normId) || inflightCosmoLoads.has(normId)) {
       return Promise.resolve(cachedCosmoCars.get(normId) || null);
     }
-    // Warm strictly 1 adjacent neighbor while respecting the 3-car LRU VRAM cap
     return getOrCreateCachedCosmoCar(normId, null).catch(() => null);
   }
 
-  async function prewarmAllGarageCars() {
-    // Intentionally disabled: eager prewarming of all 14 vehicles caused >1.15GB VRAM OOM crashes on mobile.
-    // Vehicles now load lazily on-demand with a 3-car LRU cache + single-neighbor Garage prefetch.
-    return [];
+  let backgroundPrewarmPromise = null;
+  const DEFAULT_PREWARM_CAR_IDS = [
+    'scion_gt',
+    'lemans_proto',
+    'razor_f82',
+    'solstice_ie',
+    'apex_g82',
+    'ferrari',
+    'silver_arrow',
+    'valkyr_aero',
+    'v12_goblin',
+    'street_hatchback',
+    'street_sedan',
+    'street_suv',
+    'street_wagon',
+    'street_box_truck',
+  ];
+
+  function prewarmAllGarageCars(carIds = DEFAULT_PREWARM_CAR_IDS) {
+    if (backgroundPrewarmPromise) return backgroundPrewarmPromise;
+    const queue = Array.isArray(carIds) && carIds.length > 0 ? carIds : DEFAULT_PREWARM_CAR_IDS;
+    backgroundPrewarmPromise = (async () => {
+      // Load 2 cars per batch with brief animation-frame yields so UI & 3D render stay buttery smooth
+      const BATCH_SIZE = 2;
+      for (let i = 0; i < queue.length; i += BATCH_SIZE) {
+        const batch = queue.slice(i, i + BATCH_SIZE);
+        await Promise.allSettled(
+          batch.map((id) => {
+            const normId = normalizeCarId(id);
+            if (!normId || normId === 's64' || cachedCosmoCars.has(normId)) {
+              return Promise.resolve(null);
+            }
+            return getOrCreateCachedCosmoCar(normId, null).catch(() => null);
+          })
+        );
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      return Array.from(cachedCosmoCars.keys());
+    })().finally(() => {
+      backgroundPrewarmPromise = null;
+    });
+    return backgroundPrewarmPromise;
   }
 
   function setAllCachedCarsVisibleForCompile(visible) {
@@ -1684,6 +1721,7 @@ export function buildMicroKart() {
     // Instant synchronous O(1) visibility switch when car model is already pre-instantiated & cached!
     const cached = cachedCosmoCars.get(targetCarId);
     if (cached) {
+      touchGarageCarLru(targetCarId, cached);
       if (attachedCosmoCar && attachedCosmoCar !== cached) {
         attachedCosmoCar.assemblyRoot.visible = false;
       }

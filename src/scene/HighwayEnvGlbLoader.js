@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { WORLD_UNITS_PER_METER } from './WorldTrackRegistry.js';
 import { getSharedDracoLoader } from './PbrAssetManager.js';
+import cityFacadeLimestoneUrl from '../assets/images/city_facade_limestone_1797004075052.jpg';
+import cityFacadeGlassUrl from '../assets/images/city_facade_glass_1797004074383.jpg';
 
 /**
  * PHASE 2B (AAA Photogrammetry Pipeline): Auto-Normalizing Environment GLB/GLTF Prop Extractor
@@ -139,12 +141,25 @@ function disposeResolvedPack(pack) {
 }
 
 const BIOME_PACK_KEYS = {
-  'hw-city': [],
-  'hw-pine': ['street_lamp_01', 'pine_tree', 'forest_tree_01', 'forest_trees_scene', 'rock_face_10266777_17'],
-  'hw-snow': ['street_lamp_01', 'snow_dusted_pine', 'snow_dusted_forest_tree', 'snowy_mountain_scene', 'rock_face_13293282_18'],
-  'hw-canyon': ['street_lamp_01', 'canyon_cliff_13596751_38', 'rock_face_13796957_20', 'boulder_01_13930860_4', 'bridge_road'],
-  'hw-desert': ['street_lamp_01', 'desert_tree_01', 'canyon_cliff_14066796_34', 'rock_face_13935466_18', 'boulder_01_14200958_3.8'],
-  'hw-coastal': ['street_lamp_01', 'bridge_road', 'rock_face_8161926_22'],
+  'hw-city': [
+    'street_lamp_01',
+    'city_buildings',
+    'bridge_road',
+    'forest_tree_01',
+    'forest_trees_scene',
+  ],
+  'hw-pine': ['street_lamp_01', 'pine_tree', 'forest_tree_01', 'forest_trees_scene'],
+  'hw-snow': ['street_lamp_01', 'snow_dusted_pine', 'snow_dusted_forest_tree'],
+  'hw-canyon': [
+    'street_lamp_01',
+    `canyon_cliff_${0xd6bead}_54`,
+    `rock_face_${0xcbb29e}_26`,
+    `boulder_01_${0xc6ae9a}_4.5`,
+    'pine_tree',
+    'forest_tree_01',
+  ],
+  'hw-desert': ['street_lamp_01', 'desert_tree_01', `canyon_cliff_${0xd8a86e}_34`],
+  'hw-coastal': ['street_lamp_01', 'bridge_road'],
 };
 
 /**
@@ -502,7 +517,10 @@ function upgradeEnvMaterial(srcMat, options = {}) {
   // whenever PBR/emissive lighting is requested so Three.js refreshUniformsCommon never crashes
   // reading undefined `uniforms.emissive` on a MeshBasicMaterial!
   let mat;
-  if (srcMat.isMeshBasicMaterial && (options.emissiveHex !== undefined || options.isTunnelInterior)) {
+  if (
+    srcMat.isMeshBasicMaterial &&
+    (options.emissiveHex !== undefined || options.isTunnelInterior || options.isFoliage)
+  ) {
     mat = new THREE.MeshStandardMaterial({
       name: srcMat.name || '',
       color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
@@ -511,8 +529,8 @@ function upgradeEnvMaterial(srcMat, options = {}) {
       transparent: Boolean(srcMat.transparent),
       opacity: typeof srcMat.opacity === 'number' ? srcMat.opacity : 1.0,
       alphaTest: srcMat.alphaTest || 0,
-      roughness: 0.78,
-      metalness: 0.08,
+      roughness: options.isFoliage ? 0.84 : 0.78,
+      metalness: options.isFoliage ? 0.02 : 0.08,
     });
   } else {
     mat = srcMat.clone();
@@ -539,20 +557,35 @@ function upgradeEnvMaterial(srcMat, options = {}) {
       mat.alphaTest = options.alphaTest ?? 0.38;
     }
     if (typeof mat.roughness === 'number') {
-      mat.roughness = Math.max(mat.roughness, 0.72);
+      mat.roughness = Math.max(mat.roughness, 0.80);
+    }
+    if (typeof mat.metalness === 'number') {
+      mat.metalness = Math.min(mat.metalness, 0.04);
     }
     if (supportsPbrEmissive) {
-      mat.envMapIntensity = options.envMapIntensity ?? 0.35;
+      mat.envMapIntensity = options.envMapIntensity ?? 0.24;
+      if (mat.emissive) {
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0.0;
+      }
+      mat.emissiveMap = null;
     }
   } else if (options.isRock) {
     if (typeof mat.roughness === 'number') {
-      mat.roughness = Math.max(mat.roughness, 0.82);
+      mat.roughness = Math.max(mat.roughness, 0.92);
     }
     if (typeof mat.metalness === 'number') {
-      mat.metalness = Math.min(mat.metalness, 0.08);
+      mat.metalness = Math.min(mat.metalness, 0.03);
     }
     if (supportsPbrEmissive) {
-      mat.envMapIntensity = options.envMapIntensity ?? 0.28;
+      mat.envMapIntensity = options.envMapIntensity ?? 0.16;
+      if (mat.emissive) {
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0.0;
+      }
+    }
+    if (mat.map) {
+      mat.map.anisotropy = 8;
     }
   } else if (supportsPbrEmissive) {
     mat.envMapIntensity = options.envMapIntensity !== undefined ? options.envMapIntensity : 0.55;
@@ -801,6 +834,18 @@ function createCityArchitecturalTextureSet() {
   const windowEmissiveMap = makeTex(winEmissiveCanvas, true);
   const roofMap = makeTex(roofCanvas, true);
 
+  const texLoader = new THREE.TextureLoader();
+  const loadAiCityTex = (url) => {
+    const t = texLoader.load(url);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const aiLimestoneMap = loadAiCityTex(cityFacadeLimestoneUrl);
+  const aiGlassMap = loadAiCityTex(cityFacadeGlassUrl);
+
   return {
     facadeMap,
     facadeRoughMap,
@@ -808,6 +853,8 @@ function createCityArchitecturalTextureSet() {
     windowRoughMap,
     windowEmissiveMap,
     roofMap,
+    aiLimestoneMap,
+    aiGlassMap,
     allTextures: [
       facadeMap,
       facadeRoughMap,
@@ -815,6 +862,8 @@ function createCityArchitecturalTextureSet() {
       windowRoughMap,
       windowEmissiveMap,
       roofMap,
+      aiLimestoneMap,
+      aiGlassMap,
     ],
   };
 }
@@ -831,49 +880,108 @@ export function loadNormalizedCityBuildingsPack() {
     const { gltf } = loaded;
     gltf.scene.updateMatrixWorld(true);
 
-    // `city_buildings.glb` merges 7 distinct buildings along world X ([-26.04..+14.41]).
-    // Split 4 distinct individual skyscraper silhouettes so each has a compact footprint (~14-17m)
-    // instead of a 71m merged slab, eliminating overlapping Z-fighting & cutting tris by ~5x!
+    // `city_buildings.glb` contains 7 architecturally sculpted 3D skyscrapers along world X
+    // ([-26.02..+14.48]) with real 3D recessed windowFrames, Borders, glass panes & sculpted roofs!
+    // Extract ALL 7 distinct silhouettes (octagonal spire, twin faceted/diamond towers, rounded-bevel
+    // tower, chamfered corporate highrise, stepped midrises) with rich photorealistic PBR materials!
     const TOWER_SLICES = [
       {
-        name: 'city_tower_highrise',
+        name: 'city_tower_octagon',
         xMin: -20.8,
         xMax: -15.1,
-        targetWidthM: 14.5,
-        targetHeightM: 38.0,
-        targetLengthM: 15.5,
-        facadeTint: 0xd6dfe8,
-        glassTint: 0xc2d8f0,
+        targetWidthM: 15.8,
+        targetHeightM: 48.0,
+        targetLengthM: 16.5,
+        useGlassFacade: true,
+        facadeTint: 0x9aa8b8,
+        glassTint: 0xd0e4f8,
+        glassRoughness: 0.16,
+        glassMetalness: 0.44,
+        glassEnvInt: 1.35,
       },
       {
-        name: 'city_tower_corporate',
-        xMin: -3.0,
-        xMax: 3.0,
-        targetWidthM: 15.5,
-        targetHeightM: 33.0,
-        targetLengthM: 16.5,
-        facadeTint: 0xc2ccd8,
-        glassTint: 0xb4cde6,
+        name: 'city_tower_diamond_a',
+        xMin: -14.8,
+        xMax: -9.2,
+        targetWidthM: 15.4,
+        targetHeightM: 40.0,
+        targetLengthM: 16.0,
+        useGlassFacade: true,
+        facadeTint: 0x7b8898,
+        glassTint: 0xbfd6ee,
+        glassRoughness: 0.15,
+        glassMetalness: 0.48,
+        glassEnvInt: 1.42,
+      },
+      {
+        name: 'city_tower_diamond_b',
+        xMin: -8.8,
+        xMax: -3.2,
+        targetWidthM: 15.6,
+        targetHeightM: 44.0,
+        targetLengthM: 16.2,
+        useGlassFacade: false,
+        facadeTint: 0xd8cfc2,
+        glassTint: 0xc2d4e8,
+        glassRoughness: 0.18,
+        glassMetalness: 0.38,
+        glassEnvInt: 1.25,
+      },
+      {
+        name: 'city_tower_chamfer',
+        xMin: -2.8,
+        xMax: 2.8,
+        targetWidthM: 16.4,
+        targetHeightM: 46.0,
+        targetLengthM: 17.2,
+        useGlassFacade: true,
+        facadeTint: 0xbac5d2,
+        glassTint: 0xd6e6f6,
+        glassRoughness: 0.16,
+        glassMetalness: 0.42,
+        glassEnvInt: 1.38,
+      },
+      {
+        name: 'city_tower_rounded',
+        xMin: -26.8,
+        xMax: -21.2,
+        targetWidthM: 15.2,
+        targetHeightM: 32.0,
+        targetLengthM: 16.0,
+        useGlassFacade: false,
+        facadeTint: 0xdfd5c6,
+        glassTint: 0xc8daec,
+        glassRoughness: 0.20,
+        glassMetalness: 0.34,
+        glassEnvInt: 1.20,
       },
       {
         name: 'city_tower_midrise',
-        xMin: -9.1,
-        xMax: -3.1,
-        targetWidthM: 15.0,
-        targetHeightM: 28.0,
-        targetLengthM: 16.0,
-        facadeTint: 0xd8d2c8,
-        glassTint: 0xc4d6e8,
+        xMin: 3.6,
+        xMax: 9.2,
+        targetWidthM: 16.0,
+        targetHeightM: 36.0,
+        targetLengthM: 16.8,
+        useGlassFacade: false,
+        facadeTint: 0xcbc6be,
+        glassTint: 0xbcd0e4,
+        glassRoughness: 0.18,
+        glassMetalness: 0.36,
+        glassEnvInt: 1.28,
       },
       {
-        name: 'city_tower_commercial',
-        xMin: -26.8,
-        xMax: -21.2,
-        targetWidthM: 14.0,
-        targetHeightM: 23.0,
-        targetLengthM: 15.0,
-        facadeTint: 0xb6c1ce,
-        glassTint: 0xb8d0e8,
+        name: 'city_tower_plaza',
+        xMin: 9.6,
+        xMax: 15.2,
+        targetWidthM: 16.8,
+        targetHeightM: 29.0,
+        targetLengthM: 17.5,
+        useGlassFacade: false,
+        facadeTint: 0xd6cbb8,
+        glassTint: 0xcad9e8,
+        glassRoughness: 0.20,
+        glassMetalness: 0.32,
+        glassEnvInt: 1.18,
       },
     ];
 
@@ -892,33 +1000,33 @@ export function loadNormalizedCityBuildingsPack() {
       const facadeMat = new THREE.MeshStandardMaterial({
         name: `${slice.name}_facade`,
         color: new THREE.Color(slice.facadeTint),
-        map: texSet.facadeMap,
+        map: slice.useGlassFacade ? texSet.facadeMap : texSet.aiLimestoneMap,
         roughnessMap: texSet.facadeRoughMap,
-        roughness: 0.82,
-        metalness: 0.14,
-        envMapIntensity: 0.52,
+        roughness: slice.useGlassFacade ? 0.56 : 0.78,
+        metalness: slice.useGlassFacade ? 0.34 : 0.10,
+        envMapIntensity: slice.useGlassFacade ? 0.72 : 0.42,
         side: THREE.DoubleSide,
       });
       const windowMat = new THREE.MeshStandardMaterial({
         name: `${slice.name}_windows`,
         color: new THREE.Color(slice.glassTint),
-        map: texSet.windowMap,
+        map: slice.useGlassFacade ? texSet.aiGlassMap : texSet.windowMap,
         roughnessMap: texSet.windowRoughMap,
-        roughness: 0.22,
-        metalness: 0.28,
-        envMapIntensity: 1.05,
+        roughness: slice.glassRoughness ?? 0.18,
+        metalness: slice.glassMetalness ?? 0.40,
+        envMapIntensity: slice.glassEnvInt ?? 1.32,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: texSet.windowEmissiveMap,
-        emissiveIntensity: 0.95,
+        emissiveIntensity: 1.15,
         side: THREE.DoubleSide,
       });
       const roofMat = new THREE.MeshStandardMaterial({
         name: `${slice.name}_roof`,
-        color: new THREE.Color(0x6c7786),
+        color: new THREE.Color(0x525c6a),
         map: texSet.roofMap,
-        roughness: 0.88,
-        metalness: 0.08,
-        envMapIntensity: 0.30,
+        roughness: 0.86,
+        metalness: 0.12,
+        envMapIntensity: 0.34,
         side: THREE.DoubleSide,
       });
 
@@ -952,13 +1060,20 @@ export function loadNormalizedCityBuildingsPack() {
         targetWidthM: slice.targetWidthM,
         targetHeightM: slice.targetHeightM,
         targetLengthM: slice.targetLengthM,
-        postScaleYOffsetM: -0.05,
+        postScaleYOffsetM: -0.08,
       });
 
       if (normalized.parts.length > 0) {
         for (let i = 0; i < normalized.parts.length; i++) {
           const part = normalized.parts[i];
-          const metersPerTile = part.partTag === 'city_windows' ? 10.5 : 8.5;
+          const metersPerTile =
+            part.partTag === 'city_windows'
+              ? slice.useGlassFacade
+                ? 14.0
+                : 9.5
+              : slice.useGlassFacade
+                ? 8.5
+                : 11.0;
           applyBoxArchitecturalUvs(part.geometry, metersPerTile);
         }
         variants.push({
@@ -1787,6 +1902,9 @@ export function preloadHighwayEnvironmentPacks(biomeId = null) {
   loadNormalizedStreetLampPack();
   if (!biomeId || biomeId === 'hw-city') {
     loadNormalizedCityBuildingsPack();
+    loadNormalizedBridgeRoadPack();
+    loadNormalizedForestTreePack();
+    loadNormalizedForestTreesScenePack();
   }
   if (!biomeId || biomeId === 'hw-pine') {
     loadNormalizedPineTreePack();
@@ -1801,10 +1919,11 @@ export function preloadHighwayEnvironmentPacks(biomeId = null) {
     loadNormalizedRockFacePack(0xcad6e2, 18.0);
   }
   if (!biomeId || biomeId === 'hw-canyon') {
-    loadNormalizedCanyonCliffPack(0xcf784f, 38.0);
-    loadNormalizedRockFacePack(0xd2865d, 20.0);
-    loadNormalizedBoulderPack(0xd4916c, 4.0);
-    loadNormalizedBridgeRoadPack();
+    loadNormalizedCanyonCliffPack(0xd6bead, 54.0);
+    loadNormalizedRockFacePack(0xcbb29e, 26.0);
+    loadNormalizedBoulderPack(0xc6ae9a, 4.5);
+    loadNormalizedPineTreePack();
+    loadNormalizedForestTreePack();
   }
   if (!biomeId || biomeId === 'hw-desert') {
     loadNormalizedDesertTreePack();

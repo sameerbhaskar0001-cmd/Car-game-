@@ -55,8 +55,8 @@ export const TRACK_ENVIRONMENT_BY_ID = {
   'sr-winter-night': { season: 'summer', timeOfDay: 'night' },
   // Stage 2A: 6 Straight 4-Lane Highway Environments
   'hw-city': { season: 'summer', timeOfDay: 'night' },
-  'hw-canyon': { season: 'autumn', timeOfDay: 'sunset' },
-  'hw-pine': { season: 'spring', timeOfDay: 'dawn' },
+  'hw-canyon': { season: 'autumn', timeOfDay: 'day' },
+  'hw-pine': { season: 'spring', timeOfDay: 'day' },
   'hw-snow': { season: 'winter', timeOfDay: 'day' },
   'hw-desert': { season: 'summer', timeOfDay: 'day' },
   'hw-coastal': { season: 'summer', timeOfDay: 'day' },

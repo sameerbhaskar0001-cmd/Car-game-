@@ -230,18 +230,171 @@ async function initApp() {
     return envScene;
   }
 
+  function createMidnightOutdoorEnv() {
+    const nightScene = new THREE.Scene();
+    nightScene.background = new THREE.Color(0x050a18);
+    const domeGeo = new THREE.SphereGeometry(28, 16, 10);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0x0b1730,
+      side: THREE.BackSide,
+    });
+    nightScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+    const stripGeo = new THREE.BoxGeometry(1, 1, 1);
+    // Cool moonlit zenith ribbon for glossy midnight car roofs & glass curtain walls
+    const moonStrip = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 0.68, 1.15) })
+    );
+    moonStrip.position.set(0, 14, -4);
+    moonStrip.scale.set(5.2, 0.25, 14.0);
+    nightScene.add(moonStrip);
+
+    // Metropolitan warm sodium-amber streetlamp reflection ribbons on left & right flanks
+    const cityStripL = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.72, 0.34) })
+    );
+    cityStripL.position.set(-14, 3.0, 0);
+    cityStripL.scale.set(0.35, 1.8, 18.0);
+    nightScene.add(cityStripL);
+
+    const cityStripR = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.66, 0.32) })
+    );
+    cityStripR.position.set(14, 3.0, 0);
+    cityStripR.scale.set(0.35, 1.8, 18.0);
+    nightScene.add(cityStripR);
+
+    // Distant cool-blue & amber downtown horizon skyline bounce ahead (-Z)
+    const horizonStrip = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.78, 1.25) })
+    );
+    horizonStrip.position.set(0, 2.6, -15);
+    horizonStrip.scale.set(14.0, 1.6, 0.35);
+    nightScene.add(horizonStrip);
+
+    return nightScene;
+  }
+
+  function createSunsetOutdoorEnv() {
+    const sunsetScene = new THREE.Scene();
+    sunsetScene.background = new THREE.Color(0x1f2544);
+    const domeGeo = new THREE.SphereGeometry(28, 16, 10);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0x3b3556,
+      side: THREE.BackSide,
+    });
+    sunsetScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+    const stripGeo = new THREE.BoxGeometry(1, 1, 1);
+    // Blazing molten orange-gold low sun glow band ahead (-Z)
+    const sunBand = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.18, 0.52) })
+    );
+    sunBand.position.set(-4.5, 3.4, -14.5);
+    sunBand.scale.set(18.0, 4.2, 0.4);
+    sunsetScene.add(sunBand);
+
+    // Warm rose-coral cloud canopy reflection overhead
+    const cloudCanopy = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.72, 0.56) })
+    );
+    cloudCanopy.position.set(0, 12.5, -2);
+    cloudCanopy.scale.set(16.0, 0.35, 16.0);
+    sunsetScene.add(cloudCanopy);
+
+    // Warm sunset lateral reflections along left/right skyscraper canyons
+    const sideGlowL = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.35, 0.76, 0.46) })
+    );
+    sideGlowL.position.set(-14, 4.0, 0);
+    sideGlowL.scale.set(0.35, 3.2, 18.0);
+    sunsetScene.add(sideGlowL);
+
+    const sideGlowR = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.58, 0.52) })
+    );
+    sideGlowR.position.set(14, 4.0, 0);
+    sideGlowR.scale.set(0.35, 3.2, 18.0);
+    sunsetScene.add(sideGlowR);
+
+    return sunsetScene;
+  }
+
+  function createFogOutdoorEnv() {
+    const fogScene = new THREE.Scene();
+    fogScene.background = new THREE.Color(0xb6c3d0);
+    const domeGeo = new THREE.SphereGeometry(28, 16, 10);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0xc2ceda,
+      side: THREE.BackSide,
+    });
+    fogScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+    const stripGeo = new THREE.BoxGeometry(1, 1, 1);
+    // Diffused bright overcast silver cloud zenith
+    const overcastTop = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.18, 1.24, 1.30) })
+    );
+    overcastTop.position.set(0, 13.5, 0);
+    overcastTop.scale.set(18.0, 0.35, 18.0);
+    fogScene.add(overcastTop);
+
+    // Subtle warm-amber diffused streetlamp bounce in the mist
+    const mistBounceL = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.86, 0.76) })
+    );
+    mistBounceL.position.set(-14, 2.8, 0);
+    mistBounceL.scale.set(0.35, 2.2, 16.0);
+    fogScene.add(mistBounceL);
+
+    const mistBounceR = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.86, 0.76) })
+    );
+    mistBounceR.position.set(14, 2.8, 0);
+    mistBounceR.scale.set(0.35, 2.2, 16.0);
+    fogScene.add(mistBounceR);
+
+    return fogScene;
+  }
+
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const studioEnvScene = createAutomotiveStudioEnv();
   const fallbackStudioEnvTex = pmremGenerator.fromScene(studioEnvScene, 0.03).texture;
+  const nightEnvScene = createMidnightOutdoorEnv();
+  const fallbackNightEnvTex = pmremGenerator.fromScene(nightEnvScene, 0.04).texture;
+  const sunsetEnvScene = createSunsetOutdoorEnv();
+  const fallbackSunsetEnvTex = pmremGenerator.fromScene(sunsetEnvScene, 0.04).texture;
+  const fogEnvScene = createFogOutdoorEnv();
+  const fallbackFogEnvTex = pmremGenerator.fromScene(fogEnvScene, 0.04).texture;
   scene.environment = fallbackStudioEnvTex;
-  studioEnvScene.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.geometry?.dispose();
-      obj.material?.dispose();
-    }
+  [studioEnvScene, nightEnvScene, sunsetEnvScene, fogEnvScene].forEach((envS) => {
+    envS.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.geometry?.dispose();
+        obj.material?.dispose();
+      }
+    });
   });
   pmremGenerator.dispose();
   scene.environmentIntensity = 0.65;
+
+  function getCustomOutdoorEnvTexForTod(todMode) {
+    if (todMode === 'night') return fallbackNightEnvTex;
+    if (todMode === 'sunset') return fallbackSunsetEnvTex;
+    if (todMode === 'dawn') return fallbackFogEnvTex;
+    return null;
+  }
 
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
   hdriManager = createHdriEnvironmentManager(renderer, scene, fallbackStudioEnvTex);
@@ -3760,6 +3913,18 @@ async function initApp() {
         rivalsController.setEnabled(true);
       }
     }
+    if (
+      (currentModeConfig.hasRivals || activeDuelRivalId) &&
+      rivalsController &&
+      rivalsController.attachCosmoRivalModels
+    ) {
+      rivalsController
+        .attachCosmoRivalModels({
+          playerCarId: currentPlayerCarId,
+          playerPaintHex: currentPlayerPaintHex,
+        })
+        .catch(() => {});
+    }
     if (currentModeConfig.timeOfDayOverride) {
       setActiveTimeOfDay(currentModeConfig.timeOfDayOverride);
     }
@@ -4271,8 +4436,9 @@ async function initApp() {
     if (hdriManager) {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
       hdriManager.setShowroomBoost(isGarage);
-      if (currentTimeOfDay === 'night') {
-        scene.environment = fallbackStudioEnvTex;
+      const customTodEnv = !isGarage ? getCustomOutdoorEnvTexForTod(currentTimeOfDay) : null;
+      if (customTodEnv) {
+        scene.environment = customTodEnv;
       }
     }
 
@@ -4392,9 +4558,15 @@ async function initApp() {
     if (activeWorldMap && activeWorldMap.setTimeOfDay) {
       activeWorldMap.setTimeOfDay(currentTimeOfDay, true);
     }
-    // In Night mode, use the neutral cool midnight studio environment map instead of warm sunset/day HDRIs
-    if (currentTimeOfDay === 'night') {
-      scene.environment = fallbackStudioEnvTex;
+    // Match outdoor PMREM reflections to Day (HDRI), Sunset (molten amber), Night (midnight city), and Fog (overcast silver)
+    const inShowroomScreen =
+      currentAppScreen === 'GARAGE' ||
+      currentAppScreen === 'MENU' ||
+      currentAppScreen === 'SPLASH' ||
+      currentAppScreen === 'MISSIONS';
+    const customTodEnv = !inShowroomScreen ? getCustomOutdoorEnvTexForTod(currentTimeOfDay) : null;
+    if (customTodEnv) {
+      scene.environment = customTodEnv;
     } else if (hdriManager) {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
     }
@@ -4722,6 +4894,11 @@ async function initApp() {
     prefetchCar(kitId) {
       if (kitId && microKart.prefetchGarageCar) {
         microKart.prefetchGarageCar(kitId);
+      }
+    },
+    prewarmGarageCars(kitIds) {
+      if (microKart.prewarmAllGarageCars) {
+        microKart.prewarmAllGarageCars(kitIds);
       }
     },
     onCarLoadStateChange(cb) {
@@ -5119,6 +5296,9 @@ async function initApp() {
         currentPixelRatio = qualityMaxDpr;
         renderer.setPixelRatio(currentPixelRatio);
       }
+      if (scene.environment === fallbackNightEnvTex) {
+        scene.environment = fallbackStudioEnvTex;
+      }
       if (hdriManager) hdriManager.setShowroomBoost(true);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.95;
@@ -5307,6 +5487,10 @@ async function initApp() {
     } else {
       lastStageMode = 'RACE';
       if (hdriManager) hdriManager.setShowroomBoost(false);
+      const customTodEnv = getCustomOutdoorEnvTexForTod(currentTimeOfDay);
+      if (customTodEnv && scene.environment !== customTodEnv) {
+        scene.environment = customTodEnv;
+      }
       postPassState.bloomThreshold = 1.05;
       postPassState.bloomStrength = Math.min(settings.bloomStrength ?? 0.045, 0.05);
       if (bloomPass) {
@@ -6519,6 +6703,32 @@ async function initApp() {
     if (!window.__theRaceFirstFrameRendered) {
       window.__theRaceFirstFrameRendered = true;
       window.dispatchEvent(new CustomEvent('the-race-first-frame-ready'));
+
+      // Staggered background vehicle prewarm so both Garage switching and Match launches are 0ms instant!
+      if (!isScreenshotMode) {
+        window.setTimeout(() => {
+          if (rivalsController && rivalsController.attachCosmoRivalModels) {
+            rivalsController
+              .attachCosmoRivalModels({
+                playerCarId: currentPlayerCarId,
+                playerPaintHex: currentPlayerPaintHex,
+              })
+              .catch(() => {});
+          }
+        }, 300);
+
+        window.setTimeout(() => {
+          if (microKart && microKart.prewarmAllGarageCars) {
+            microKart.prewarmAllGarageCars();
+          }
+        }, 650);
+
+        window.setTimeout(() => {
+          if (civilianTrafficManager && civilianTrafficManager.prewarmPool) {
+            civilianTrafficManager.prewarmPool();
+          }
+        }, 1600);
+      }
     }
 
     scheduleNextFrame();
