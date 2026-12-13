@@ -3549,13 +3549,15 @@ export function buildStraightHighwayWorld(
     instMesh.castShadow = false;
     instMesh.receiveShadow = false;
     landmarksGroup.add(instMesh);
-    wrappedInstancedEntries.push({ instMesh, placements, defaultCastShadow: false });
+    const lastZs = new Float32Array(placements.length);
+    wrappedInstancedEntries.push({ instMesh, placements, lastZs, defaultCastShadow: false });
 
     // Immediately populate matrix positions wrapped around current `lastAnchorZ`
     // (critical for async GLBs resolving mid-race!)
     for (let i = 0; i < placements.length; i++) {
       const p = placements[i];
       const wz = wrapZAroundAnchor(p.z, lastAnchorZ);
+      lastZs[i] = wz;
       dummy.position.set(p.x, p.y, wz);
       dummy.rotation.set(p.rx || 0, p.ry || 0, p.rz || 0);
       dummy.scale.set(p.sx || 1, p.sy || 1, p.sz || 1);
@@ -5852,20 +5854,27 @@ export function buildStraightHighwayWorld(
       chunkGroups[c].position.set(0, 0, chunkCenterZ);
     }
 
-    // 2. Wrap all instanced roadside landmarks seamlessly into the active window
+    // 2. Wrap all instanced roadside landmarks seamlessly (only upload matrices when instances actually wrap!)
     for (let e = 0; e < wrappedInstancedEntries.length; e++) {
-      const { instMesh, placements } = wrappedInstancedEntries[e];
+      const { instMesh, placements, lastZs } = wrappedInstancedEntries[e];
       if (!instMesh.visible) continue;
+      let dirty = false;
       for (let i = 0; i < placements.length; i++) {
         const p = placements[i];
         const wz = wrapZAroundAnchor(p.z, anchorZ);
-        dummy.position.set(p.x, p.y, wz);
-        dummy.rotation.set(p.rx || 0, p.ry || 0, p.rz || 0);
-        dummy.scale.set(p.sx || 1, p.sy || 1, p.sz || 1);
-        dummy.updateMatrix();
-        instMesh.setMatrixAt(i, dummy.matrix);
+        if (Math.abs(wz - lastZs[i]) > 0.0005) {
+          lastZs[i] = wz;
+          dummy.position.set(p.x, p.y, wz);
+          dummy.rotation.set(p.rx || 0, p.ry || 0, p.rz || 0);
+          dummy.scale.set(p.sx || 1, p.sy || 1, p.sz || 1);
+          dummy.updateMatrix();
+          instMesh.setMatrixAt(i, dummy.matrix);
+          dirty = true;
+        }
       }
-      instMesh.instanceMatrix.needsUpdate = true;
+      if (dirty) {
+        instMesh.instanceMatrix.needsUpdate = true;
+      }
     }
 
     // 3. Wrap & spin Mojave Desert wind turbines

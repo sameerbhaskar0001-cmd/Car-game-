@@ -11,6 +11,93 @@
   }
 }
 
+@keyframes nearMissComboSlam {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.68) skewX(-10deg);
+  }
+  38% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.12) skewX(-3deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-1px) scale(0.97) skewX(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) skewX(0deg);
+  }
+}
+
+@keyframes nearMissMultPunch {
+  0% {
+    transform: scale(0.55) rotate(-6deg);
+  }
+  42% {
+    transform: scale(1.32) rotate(2deg);
+  }
+  72% {
+    transform: scale(0.95) rotate(-1deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes nearMissStreakSweep {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(240%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes nearMissFuelRise {
+  0% {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.74);
+  }
+  24% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.12);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(6px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+}
+
+@keyframes fuelGaugeGainPop {
+  0% {
+    opacity: 0;
+    transform: translateX(4px) scale(0.75);
+  }
+  25% {
+    opacity: 1;
+    transform: translateX(-2px) translateY(-2px) scale(1.12);
+  }
+  75% {
+    opacity: 1;
+    transform: translateX(-4px) translateY(-6px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-6px) translateY(-10px) scale(0.9);
+  }
+}
+
+
 /* True Fullscreen Mobile Reset — Layered so Tailwind v4 padding/margin utilities are never overridden */
 @layer base {
   *,

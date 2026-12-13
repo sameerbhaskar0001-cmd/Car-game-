@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BodyKitSpec,
   DEFAULT_DRIVER_PROFILE,
@@ -47,6 +47,145 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
   onOpenGarage,
   onMainMenu,
 }) => {
+  const [cardVisible, setCardVisible] = useState(false);
+
+  useEffect(() => {
+    setCardVisible(false);
+    const rafId = window.requestAnimationFrame(() => {
+      setCardVisible(true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [result]);
+
+  const isTrafficCrashCard = Boolean(
+    result.modeId === 'highway_rush' && (result.trafficCrash || result.crashedOut)
+  );
+
+  if (isTrafficCrashCard) {
+    const distM = Math.max(0, Math.round(result.trafficDistanceM || 0));
+    const distLabel =
+      distM >= 1000 ? `${(distM / 1000).toFixed(2)} KM` : `${distM.toLocaleString()} M`;
+    const scoreVal = Math.max(0, Math.round(result.trafficScore || 0));
+    const creditsVal = Math.max(0, Math.round(result.trafficCredits ?? result.coinsEarned ?? 0));
+    const isFuelOut = Boolean(result.trafficFuelOut || result.crashReason === 'OUT OF FUEL');
+    const hookText =
+      result.trafficRetentionHook ||
+      (isFuelOut
+        ? 'OUT OF FUEL — Near-Miss to Refuel'
+        : result.trafficLostCombo && result.trafficLostCombo >= 2
+          ? `×${result.trafficLostCombo} Combo Lost`
+          : currentMap.shortName);
+    const isNewBestHook = hookText.toLowerCase().startsWith('new best');
+
+    return (
+      <div
+        className={`fixed inset-0 z-30 pointer-events-auto flex items-center justify-center p-4 select-none font-['Plus_Jakarta_Sans'] overflow-hidden transition-opacity duration-300 ease-out ${
+          cardVisible ? 'opacity-100' : 'opacity-0'
+        }`}
+        style={{
+          background:
+            'radial-gradient(circle at 50% 42%, rgba(9, 13, 24, 0.52) 0%, rgba(2, 5, 14, 0.84) 100%)',
+        }}
+      >
+        <div
+          className={`w-full max-w-[324px] rounded-2xl bg-[#090F1D]/96 border border-white/14 shadow-[0_24px_64px_rgba(0,0,0,0.78)] p-5 flex flex-col gap-4 transition-all duration-300 ease-out ${
+            cardVisible ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-2'
+          }`}
+        >
+          {/* Distance Hero Stat */}
+          <div className="flex flex-col items-center text-center">
+            <span
+              className={`font-['Orbitron'] font-bold text-[10px] tracking-[0.22em] uppercase ${
+                isFuelOut ? 'text-amber-400' : 'text-rose-400'
+              }`}
+            >
+              {isFuelOut ? 'OUT OF FUEL' : 'CRASHED'}
+            </span>
+            <div className="mt-1.5 font-['Orbitron'] italic font-black text-4xl text-white tabular-nums tracking-tight leading-none">
+              {distLabel}
+            </div>
+            <div
+              className={`mt-2 text-xs font-semibold tabular-nums tracking-wide ${
+                isNewBestHook ? 'text-emerald-300' : 'text-amber-300/95'
+              }`}
+            >
+              {hookText}
+            </div>
+          </div>
+
+          {/* Essential Stats Only: Score & Credits */}
+          <div className="grid grid-cols-2 gap-2.5 border-y border-white/10 py-3">
+            <div className="flex flex-col items-center">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                Score
+              </span>
+              <span className="mt-0.5 font-mono font-bold text-lg text-white tabular-nums leading-none">
+                {scoreVal.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex flex-col items-center border-l border-white/10">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+                Credits
+              </span>
+              <span className="mt-0.5 font-mono font-bold text-lg text-amber-300 tabular-nums leading-none">
+                +{creditsVal.toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+          {/* ONLY TWO Clean Icon/Symbol Buttons: Home & Instant Retry */}
+          <div className="grid grid-cols-2 gap-3 pt-0.5">
+            <button
+              type="button"
+              onClick={onMainMenu}
+              style={{ touchAction: 'manipulation' }}
+              aria-label="Home — Marina Lobby"
+              title="Marina Lobby"
+              className="h-12 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/15 text-slate-200 flex items-center justify-center transition active:scale-95 cursor-pointer"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-5 h-5"
+                aria-hidden="true"
+              >
+                <path d="M3 10.5L12 3l9 7.5" />
+                <path d="M5.5 9.5V20a1 1 0 0 0 1 1h4v-6h3v6h4a1 1 0 0 0 1-1V9.5" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRetryRace}
+              style={{ touchAction: 'manipulation' }}
+              aria-label="Retry Highway"
+              title="Instant Retry"
+              className="h-12 rounded-xl bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 flex items-center justify-center shadow-[0_8px_22px_rgba(56,189,248,0.32)] transition active:scale-95 cursor-pointer"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-5 h-5"
+                aria-hidden="true"
+              >
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const duelOutcome = result.duelOutcome || null;
   const hasRivals = result.modeConfig
     ? Boolean(result.modeConfig.hasRivals)

@@ -116,39 +116,39 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         aria-label="Drag horizontally to rotate showroom car"
       />
 
-      {/* SLEEK ~44PX COMPACT TOP BAR: Bold Metallic-Amber CHASE MASTER Emblem + Distinct #0F172A Player Pill */}
-      <header className="relative z-10 pointer-events-none w-full max-w-5xl mx-auto shrink-0">
+      {/* SLEEK SLIM DARK-GLASS TOP BAR (~36px) */}
+      <header className="relative z-10 pointer-events-none w-full max-w-4xl mx-auto shrink-0">
         <div
-          className="pointer-events-auto w-full h-11 rounded-xl px-2 sm:px-3 flex items-center justify-between gap-1.5 sm:gap-3"
+          className="pointer-events-auto w-full h-9 rounded-xl px-2 sm:px-2.5 flex items-center justify-between gap-1.5 sm:gap-2.5 backdrop-blur-md"
           style={{
             background:
-              'linear-gradient(180deg, rgba(242, 247, 253, 0.93) 0%, rgba(224, 235, 247, 0.89) 100%)',
-            border: '1px solid rgba(255, 255, 255, 0.92)',
+              'linear-gradient(180deg, rgba(10, 16, 30, 0.76) 0%, rgba(7, 11, 22, 0.84) 100%)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
             boxShadow:
-              '0 8px 22px rgba(15, 39, 68, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.98)',
+              '0 8px 22px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
           }}
         >
-          {/* Left: Far-Left Bold Angled Metallic-Amber Title Emblem + Clearly Separated #0F172A Player Pill */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          {/* Left: Angled Metallic-Amber CHASE MASTER Emblem + Driver Profile Chip */}
+          <div className="flex items-center gap-2 min-w-0">
             <div
               className="flex items-center gap-1 select-none pl-0.5 shrink-0"
               style={{ transform: 'skewX(-10deg)' }}
             >
-              <span className="w-1 h-3.5 sm:h-4 rounded-[1px] bg-gradient-to-b from-amber-300 via-amber-500 to-amber-700 shrink-0" />
+              <span className="w-[3px] h-3.5 rounded-[1px] bg-gradient-to-b from-amber-300 via-amber-500 to-amber-600 shrink-0" />
               <div className="flex items-baseline gap-1">
-                <span className="font-['Orbitron'] font-black text-[10px] min-[390px]:text-[11px] sm:text-[13px] tracking-[0.06em] uppercase text-slate-900 leading-none">
+                <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.08em] uppercase text-white leading-none">
                   CHASE
                 </span>
                 <span
-                  className="font-['Orbitron'] font-black text-[10px] min-[390px]:text-[11px] sm:text-[13px] tracking-[0.06em] uppercase bg-gradient-to-b from-[#FDE68A] via-[#F59E0B] to-[#B45309] bg-clip-text text-transparent leading-none"
-                  style={{ filter: 'drop-shadow(0 1px 0 rgba(120, 53, 15, 0.35))' }}
+                  className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.08em] uppercase bg-gradient-to-b from-[#FEF08A] via-[#F5B82E] to-[#D97706] bg-clip-text text-transparent leading-none"
+                  style={{ filter: 'drop-shadow(0 1px 4px rgba(245, 158, 11, 0.35))' }}
                 >
                   MASTER
                 </span>
               </div>
             </div>
 
-            <span className="w-px h-5 bg-slate-300/90 shrink-0" aria-hidden="true" />
+            <span className="w-px h-4 bg-white/15 shrink-0" aria-hidden="true" />
 
             <button
               type="button"
@@ -158,20 +158,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               }}
               aria-label="Open Driver Profile"
               title="Driver Profile"
-              style={{
-                touchAction: 'manipulation',
-                boxShadow: '0 2px 8px rgba(15, 23, 42, 0.22)',
-              }}
-              className="h-8 pl-1 pr-2 sm:pr-2.5 rounded-full bg-[#0F172A] hover:bg-[#1E293B] border border-slate-700/90 hover:border-amber-400/70 inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer min-w-0"
+              style={{ touchAction: 'manipulation' }}
+              className="h-7 pl-0.5 pr-2 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 hover:border-amber-400/60 inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer min-w-0"
             >
               <span
-                className="w-6 h-6 rounded-full flex items-center justify-center border border-slate-500/60 shrink-0"
+                className="w-5 h-5 rounded-full flex items-center justify-center border border-white/25 shrink-0"
                 style={{ backgroundColor: avatarSpec.bgHex }}
               >
-                <DriverAvatarIcon avatarId={driverProfile.avatarId} size={13} />
+                <DriverAvatarIcon avatarId={driverProfile.avatarId} size={11} />
               </span>
 
-              <span className="font-['Orbitron'] font-extrabold text-[10px] sm:text-[11px] uppercase tracking-[0.07em] text-white truncate max-w-[66px] sm:max-w-[120px] leading-none">
+              <span className="font-['Orbitron'] font-bold text-[10px] uppercase tracking-[0.06em] text-slate-100 truncate max-w-[70px] sm:max-w-[120px] leading-none">
                 {driverProfile.driverName || 'RACER'}
               </span>
 
@@ -179,56 +176,46 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <BossBadgeIcon
                   rivalId={equippedBossBadgeId}
                   state="unlocked"
-                  size={16}
+                  size={14}
                   className="shrink-0"
                 />
               )}
 
               {claimableAchievementsCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#F5B82E] text-slate-950 font-['Orbitron'] font-black text-[9px] tabular-nums leading-none shrink-0">
+                <span className="px-1 py-0.5 rounded-full bg-[#F5B82E] text-slate-950 font-['Orbitron'] font-black text-[8px] tabular-nums leading-none shrink-0">
                   {claimableAchievementsCount}
                 </span>
               )}
             </button>
           </div>
 
-          {/* Right: Coin Counter + Message Box / Inbox Icon + Settings Gear Icon */}
+          {/* Right: Coin Counter + Inbox + Settings */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Coin Counter Pill */}
             <div
-              className="h-8 px-2 sm:px-2.5 rounded-full flex items-center gap-1.5 border border-slate-300/85"
-              style={{
-                background: 'rgba(255, 255, 255, 0.90)',
-                boxShadow: '0 2px 6px rgba(15, 39, 68, 0.08)',
-              }}
+              className="h-7 px-2 rounded-full flex items-center gap-1.5 bg-white/[0.08] border border-amber-400/25"
               title="Coins Balance"
             >
               <span
-                className="w-3.5 h-3.5 rounded-full bg-gradient-to-b from-amber-300 via-[#F5B82E] to-amber-600 border border-amber-200 flex items-center justify-center shrink-0"
+                className="w-3 h-3 rounded-full bg-gradient-to-b from-amber-200 via-[#F5B82E] to-amber-600 border border-amber-200/80 flex items-center justify-center shrink-0"
                 aria-hidden="true"
               >
-                <span className="w-1 h-1 rounded-full bg-amber-900/50" />
+                <span className="w-1 h-1 rounded-full bg-amber-950/45" />
               </span>
-              <span className="font-['Orbitron'] font-extrabold text-[10px] sm:text-[11px] text-slate-900 tabular-nums whitespace-nowrap">
+              <span className="font-['Orbitron'] font-extrabold text-[10px] sm:text-[11px] text-amber-50 tabular-nums whitespace-nowrap">
                 {coins.toLocaleString()}
               </span>
             </div>
 
-            {/* Message Box / Inbox Icon Button */}
             <button
               type="button"
               onClick={() => {
                 window.__theRaceEngine?.playUiClick?.('click');
                 onOpenInbox();
               }}
-              style={{
-                touchAction: 'manipulation',
-                background: 'rgba(255, 255, 255, 0.90)',
-                boxShadow: '0 2px 6px rgba(15, 39, 68, 0.08)',
-              }}
+              style={{ touchAction: 'manipulation' }}
               aria-label="Open Rival Message Box"
               title="Message Box"
-              className="relative w-8 h-8 rounded-full border border-slate-300/85 hover:border-sky-500/75 text-slate-800 hover:text-sky-600 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+              className="relative w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 hover:border-amber-400/60 text-slate-200 hover:text-amber-300 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
             >
               <svg
                 className="w-3.5 h-3.5"
@@ -244,27 +231,22 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <polyline points="22,6 12,13 2,6" />
               </svg>
               {unreadInboxCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F5B82E] border border-white text-slate-950 font-['Orbitron'] font-black text-[9px] tabular-nums flex items-center justify-center leading-none shadow-sm">
+                <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-[#F5B82E] border border-[#0B111E] text-slate-950 font-['Orbitron'] font-black text-[8px] tabular-nums flex items-center justify-center leading-none">
                   {unreadInboxCount}
                 </span>
               )}
             </button>
 
-            {/* Settings Gear Icon Button */}
             <button
               type="button"
               onClick={() => {
                 window.__theRaceEngine?.playUiClick?.('click');
                 onOpenSettings();
               }}
-              style={{
-                touchAction: 'manipulation',
-                background: 'rgba(255, 255, 255, 0.90)',
-                boxShadow: '0 2px 6px rgba(15, 39, 68, 0.08)',
-              }}
+              style={{ touchAction: 'manipulation' }}
               aria-label="Settings"
               title="Settings"
-              className="w-8 h-8 rounded-full border border-slate-300/85 hover:border-sky-500/75 text-slate-800 hover:text-sky-600 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+              className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 hover:border-amber-400/60 text-slate-200 hover:text-amber-300 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
             >
               <svg
                 className="w-3.5 h-3.5"
@@ -287,10 +269,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* UNOBSTRUCTED CENTER STAGE FOR THE 3D CAR ON THE ROTATING TURNTABLE */}
       <div className="flex-1 min-h-0 pointer-events-none" />
 
-      {/* COMPACT 2-CARD LOBBY DOCK (ZERO SUBTEXT CLUTTER) */}
-      <footer className="relative z-10 pointer-events-none w-full max-w-xl mx-auto shrink-0">
-        <div className="pointer-events-auto grid grid-cols-2 gap-2.5 sm:gap-3.5 w-full">
-          {/* CARD 1: Primary PLAY / MODES Action Card (#F5B82E Bold Bright Amber) */}
+      {/* SLIM 2-BUTTON MOTORSPORT DOCK */}
+      <footer className="relative z-10 pointer-events-none w-full max-w-[430px] mx-auto shrink-0">
+        <div className="pointer-events-auto grid grid-cols-2 gap-2.5 w-full">
+          {/* Primary PLAY / MODES Action Button (Metallic Amber) */}
           <button
             type="button"
             onClick={() => {
@@ -300,16 +282,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             style={{
               touchAction: 'manipulation',
               background:
-                'linear-gradient(135deg, #FBD05B 0%, #F5B82E 52%, #E59D14 100%)',
-              border: '1.5px solid rgba(255, 248, 224, 0.92)',
+                'linear-gradient(135deg, #FBD05B 0%, #F5B82E 52%, #DE9210 100%)',
+              border: '1px solid rgba(254, 243, 199, 0.85)',
               boxShadow:
-                '0 10px 24px rgba(180, 110, 8, 0.26), inset 0 1.5px 0 rgba(255, 255, 255, 0.72)',
+                '0 8px 20px rgba(217, 119, 6, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.65)',
             }}
-            className="group h-12 sm:h-[58px] rounded-xl sm:rounded-2xl px-2.5 sm:px-5 flex items-center justify-center gap-2 sm:gap-2.5 text-slate-950 transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+            className="group h-10 sm:h-11 rounded-xl px-3 flex items-center justify-center gap-2 text-slate-950 transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
           >
-            <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-slate-950/12 border border-slate-950/15 flex items-center justify-center shrink-0">
+            <span className="w-6 h-6 rounded-lg bg-slate-950/15 border border-slate-950/15 flex items-center justify-center shrink-0">
               <svg
-                className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-950 translate-x-0.5 group-hover:translate-x-1 transition-transform"
+                className="w-3 h-3 text-slate-950 translate-x-0.5 group-hover:translate-x-1 transition-transform"
                 viewBox="0 0 24 24"
                 fill="currentColor"
                 aria-hidden="true"
@@ -317,12 +299,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <path d="M6 4.75a1.25 1.25 0 0 1 1.92-.1L18.5 11a1.25 1.25 0 0 1 0 2.08L7.92 19.45A1.25 1.25 0 0 1 6 18.4V4.75z" />
               </svg>
             </span>
-            <span className="font-['Orbitron'] italic font-black text-[11px] min-[400px]:text-xs sm:text-base tracking-wider uppercase whitespace-nowrap">
+            <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase whitespace-nowrap">
               PLAY / MODES
             </span>
           </button>
 
-          {/* CARD 2: Frosted-Light GARAGE Card */}
+          {/* Sleek Dark-Glass GARAGE Button */}
           <button
             type="button"
             onClick={() => {
@@ -332,16 +314,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             style={{
               touchAction: 'manipulation',
               background:
-                'linear-gradient(180deg, rgba(248, 251, 255, 0.92) 0%, rgba(229, 238, 248, 0.88) 100%)',
-              border: '1.5px solid rgba(255, 255, 255, 0.95)',
+                'linear-gradient(180deg, rgba(15, 23, 42, 0.82) 0%, rgba(8, 13, 25, 0.90) 100%)',
               boxShadow:
-                '0 10px 24px rgba(15, 39, 68, 0.14), inset 0 1.5px 0 rgba(255, 255, 255, 1)',
+                '0 8px 20px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
             }}
-            className="group h-12 sm:h-[58px] rounded-xl sm:rounded-2xl px-2.5 sm:px-5 flex items-center justify-center gap-2 sm:gap-2.5 text-slate-900 transition-all duration-150 hover:-translate-y-0.5 hover:border-sky-300 active:scale-[0.98] cursor-pointer"
+            className="group h-10 sm:h-11 rounded-xl px-3 flex items-center justify-center gap-2 text-white border border-white/22 hover:border-amber-400/75 backdrop-blur-md transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
           >
-            <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-sky-500/12 border border-sky-500/20 flex items-center justify-center shrink-0">
+            <span className="w-6 h-6 rounded-lg bg-amber-400/15 border border-amber-300/30 flex items-center justify-center shrink-0">
               <svg
-                className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-800 group-hover:text-sky-600 transition-colors"
+                className="w-3 h-3 text-amber-300 group-hover:text-amber-200 transition-colors"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -353,7 +334,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
               </svg>
             </span>
-            <span className="font-['Orbitron'] italic font-black text-[11px] min-[400px]:text-xs sm:text-base tracking-wider uppercase whitespace-nowrap">
+            <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase whitespace-nowrap">
               GARAGE
             </span>
           </button>

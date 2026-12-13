@@ -431,7 +431,7 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
         ? 0.44
         : 1.28;
     // Keep baked texture map by default so grilles, bumper trim & door seams remain razor-sharp!
-    const mat = new THREE.MeshPhysicalMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       name: `${mName}_polished`,
       color: new THREE.Color(resolvedColorHex),
       map: origMap,
@@ -440,13 +440,10 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
       normalMap: origNormal,
       metalness: isMatte
         ? (paintSpec?.metalness ?? 0.25)
-        : (paintSpec?.metalness ?? (isBoxTruck ? 0.16 : 0.46)),
+        : (paintSpec?.metalness ?? (isBoxTruck ? 0.16 : 0.48)),
       roughness: isMatte
         ? (paintSpec?.roughness ?? 0.65)
         : (paintSpec?.roughness ?? (isBoxTruck ? 0.48 : 0.20)),
-      clearcoat: isMatte ? 0.0 : (isBoxTruck ? 0.26 : 0.96),
-      clearcoatRoughness: isMatte ? 0.0 : (isBoxTruck ? 0.34 : (paintSpec?.clearcoatRoughness ?? 0.07)),
-      reflectivity: isBoxTruck ? 0.45 : 0.94,
       envMapIntensity: baseEnvInt,
       side,
     });
@@ -458,21 +455,18 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
   }
 
   if (role === 'glass') {
-    return new THREE.MeshPhysicalMaterial({
+    return new THREE.MeshStandardMaterial({
       name: `${mName}_glass`,
       color: new THREE.Color(0x050912),
-      metalness: 0.16,
-      roughness: 0.05,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      reflectivity: 1.0,
-      envMapIntensity: 1.9,
+      metalness: 0.22,
+      roughness: 0.08,
+      envMapIntensity: 1.85,
       side,
     });
   }
 
   if (role === 'optics') {
-    return new THREE.MeshPhysicalMaterial({
+    return new THREE.MeshStandardMaterial({
       name: `${mName}_optics`,
       color: new THREE.Color(0xffffff),
       map: origMap,
@@ -480,10 +474,8 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
       emissiveMap: origMap,
       emissiveIntensity: 0.72,
       metalness: 0.25,
-      roughness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      envMapIntensity: 1.45,
+      roughness: 0.10,
+      envMapIntensity: 1.4,
       side,
     });
   }
@@ -1061,8 +1053,10 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
       m.color.set(baseHex);
       m.userData.baseColor = m.color.clone();
       if (finishSpec && typeof finishSpec === 'object') {
-        m.clearcoat = isMatte ? 0.0 : (isBoxTruck ? 0.28 : 0.96);
-        m.clearcoatRoughness = isMatte ? 0.0 : (isBoxTruck ? 0.34 : Math.min(0.08, finishSpec.clearcoatRoughness ?? 0.06));
+        if ('clearcoat' in m) {
+          m.clearcoat = isMatte ? 0.0 : (isBoxTruck ? 0.28 : 0.96);
+          m.clearcoatRoughness = isMatte ? 0.0 : (isBoxTruck ? 0.34 : Math.min(0.08, finishSpec.clearcoatRoughness ?? 0.06));
+        }
         m.roughness = isMatte
           ? (finishSpec.roughness ?? 0.64)
           : isBoxTruck
@@ -1073,18 +1067,23 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
           : isBoxTruck
             ? Math.min(0.24, finishSpec.metalness ?? 0.16)
             : Math.max(0.42, finishSpec.metalness ?? 0.56);
-        m.iridescence = finishSpec.iridescence ?? 0.0;
+        if ('iridescence' in m) {
+          m.iridescence = finishSpec.iridescence ?? 0.0;
+        }
         m.userData.baseEnvMapIntensity = isMatte ? 0.48 : (isBoxTruck ? 0.44 : 1.32);
       } else {
-        m.clearcoat = isBoxTruck ? 0.26 : 0.96;
-        m.clearcoatRoughness = isBoxTruck ? 0.34 : 0.07;
-        m.metalness = isBoxTruck ? 0.16 : 0.46;
+        if ('clearcoat' in m) {
+          m.clearcoat = isBoxTruck ? 0.26 : 0.96;
+          m.clearcoatRoughness = isBoxTruck ? 0.34 : 0.07;
+        }
+        m.metalness = isBoxTruck ? 0.16 : 0.48;
         m.roughness = isBoxTruck ? 0.48 : 0.20;
-        m.iridescence = 0.0;
+        if ('iridescence' in m) {
+          m.iridescence = 0.0;
+        }
         m.userData.baseEnvMapIntensity = isBoxTruck ? 0.44 : 1.28;
       }
       applyNightShadingToBody(m, currentNightFactor);
-      m.needsUpdate = true;
     }
   }
 

@@ -1315,6 +1315,20 @@ export interface RaceTelemetry {
   };
   finishCelebrationActive?: boolean;
   finishCelebrationRank?: number;
+  trafficComboMult?: number;
+  trafficComboTimerFrac?: number;
+  trafficNearMissSeq?: number;
+  trafficLastFuelAddSec?: number;
+  trafficNearMissAnimFrac?: number;
+  trafficHeatTier?: number;
+  trafficDistanceM?: number;
+  trafficScore?: number;
+  trafficHornCooldownFrac?: number;
+  trafficFuelSec?: number;
+  trafficFuelMaxSec?: number;
+  trafficFuelFrac?: number;
+  trafficFuelRefillFlash?: number;
+  trafficFuelStalling?: boolean;
 }
 
 export type UpgradePartKey = 'engine' | 'turbo' | 'tires' | 'nitro';
@@ -1333,6 +1347,12 @@ export const DEFAULT_CAR_UPGRADES: CarUpgradeLevels = {
   nitro: 1,
 };
 
+export interface TrafficFuelSpec {
+  maxFuelSeconds: number;
+  nearMissRefillSeconds: number;
+  streak5BonusSeconds: number;
+}
+
 export interface CarPhysicsMultipliers {
   topSpeedMultiplier: number;
   accelMultiplier: number;
@@ -1341,6 +1361,7 @@ export interface CarPhysicsMultipliers {
   nitroPowerMultiplier?: number;
   nitroDurationMultiplier?: number;
   isMaxUpgraded?: boolean;
+  fuel?: TrafficFuelSpec;
 }
 
 export interface RealPhysicsValues {
@@ -1479,6 +1500,35 @@ export function computeRealPhysicsValues(
   };
 }
 
+export function getTrafficFuelSpec(
+  kit: Pick<BodyKitSpec, 'tier'>,
+  upgradeSteps: number
+): TrafficFuelSpec {
+  const tier = kit?.tier || 'D';
+  // Preserve exact Starter / Tier-1 baseline (18.0s max, +1.0s near-miss, +2.0s 5-streak)
+  // Scale Mid-Tier / Sports (C/B) to 20.5s (+1.15s / +2.3s) and Supercars / Hypercars (A/S) to 23.5s (+1.3s / +2.6s)
+  let baseMax = 18.0;
+  let baseRefill = 1.0;
+  if (tier === 'C' || tier === 'B') {
+    baseMax = 20.5;
+    baseRefill = 1.15;
+  } else if (tier === 'A' || tier === 'S') {
+    baseMax = 23.5;
+    baseRefill = 1.3;
+  }
+
+  const safeSteps = Math.max(0, Math.floor(upgradeSteps || 0));
+  const maxFuelSeconds = Number((baseMax + safeSteps * 0.6).toFixed(1));
+  const nearMissRefillSeconds = Number((baseRefill + safeSteps * 0.05).toFixed(2));
+  const streak5BonusSeconds = Number((nearMissRefillSeconds * 2.0).toFixed(2));
+
+  return {
+    maxFuelSeconds,
+    nearMissRefillSeconds,
+    streak5BonusSeconds,
+  };
+}
+
 export function getEffectiveCarPerformance(
   kit: BodyKitSpec,
   upgrades?: Partial<CarUpgradeLevels>
@@ -1525,6 +1575,7 @@ export function getEffectiveCarPerformance(
   const carClass: 'D' | 'C' | 'B' | 'A' | 'S' = kit.tier;
 
   const isMaxUpgraded = eng === 5 && trb === 5 && tir === 5;
+  const fuel = getTrafficFuelSpec(kit, engSteps + trbSteps + tirSteps + nitSteps);
 
   // Multiplicative compounding for Engine across all 4 stats (matching UI stat deltas +3 Spd, +1 Acc, +1 Grp, +1 Drf):
   // - Engine per level: Top Speed * 1.03 (Lv.5/5 on 1.04 base = 1.04 * 1.03^4 = 1.170529 -> 1.1705),
@@ -1557,6 +1608,7 @@ export function getEffectiveCarPerformance(
     nitroPowerMultiplier: Number((1 + nitSteps * 0.03).toFixed(4)),
     nitroDurationMultiplier: Number((1 + nitSteps * 0.035).toFixed(4)),
     isMaxUpgraded,
+    fuel,
   };
 
   const realPhysics = computeRealPhysicsValues(physics);
@@ -1567,6 +1619,7 @@ export function getEffectiveCarPerformance(
     stats: { speed, acceleration, handling, drift },
     pr,
     carClass,
+    fuel,
     physics,
     realPhysics,
   };
@@ -1578,6 +1631,8 @@ export interface TrackRecord {
   bestStars: number; // 0..3
   racesCompleted: number;
   wins: number;
+  bestTrafficDistanceM?: number;
+  bestTrafficScore?: number;
 }
 
 export interface PlayerCareerState {
@@ -1871,6 +1926,15 @@ export interface RaceFinishResult {
   telemetrySummary?: RaceTelemetrySummary;
   duelOutcome?: DuelFinishOutcome | null;
   totalLaps?: number;
+  trafficCrash?: boolean;
+  trafficFuelOut?: boolean;
+  trafficDistanceM?: number;
+  trafficScore?: number;
+  trafficCredits?: number;
+  trafficPreviousBestM?: number;
+  trafficLostCombo?: number;
+  trafficHeatTier?: number;
+  trafficRetentionHook?: string | null;
 }
 
 export type ControlMode = 'touch' | 'tilt';
@@ -1930,6 +1994,11 @@ export interface TheRaceEngineBridge {
   getMap?: () => MapId;
   getTrackId?: () => string;
   isStraightHighway?: () => boolean;
+  triggerHornFlash?: () => boolean;
+  setTrafficBestDistance?: (meters: number) => void;
+  setTrafficFuelSpec?: (spec: TrafficFuelSpec) => void;
+  unlockAudio?: () => boolean;
+  instantRetryHighway?: () => void;
   setWeather?: (mode: WeatherMode) => WeatherMode;
   getWeather?: () => WeatherMode;
   cycleWeather?: () => WeatherMode;
@@ -2036,6 +2105,15 @@ export interface TheRaceEngineBridge {
       crashReason?: string | null;
       nearMissCount?: number;
       nearMissBonusCoins?: number;
+      trafficCrash?: boolean;
+      trafficFuelOut?: boolean;
+      trafficDistanceM?: number;
+      trafficScore?: number;
+      trafficCredits?: number;
+      trafficPreviousBestM?: number;
+      trafficLostCombo?: number;
+      trafficHeatTier?: number;
+      trafficRetentionHook?: string | null;
       modeId?: RaceModeId;
       modeConfig?: RaceModeConfig;
       rivalStandings?: RivalStandingSnapshot[];

@@ -744,7 +744,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {/* Ultra-Compact Low-Profile Top-Left Stat Card: NEVER overlaps the 3D car or bottom upgrade strip */}
         <aside
           aria-label="Vehicle Performance Stats"
-          className="pointer-events-none absolute top-1 left-0 z-10 w-36 sm:w-44 px-2.5 py-2 rounded-xl bg-[#070b14]/80 border border-white/12 shadow-xl flex flex-col gap-1"
+          className="pointer-events-none absolute top-1 left-0 z-10 w-40 sm:w-48 px-2.5 py-2 rounded-xl bg-[#070b14]/80 border border-white/12 shadow-xl flex flex-col gap-1"
         >
           <div className="flex items-center justify-between gap-1.5 pb-1 border-b border-white/10">
             <span className="text-[9px] font-semibold tracking-wider uppercase text-slate-400">
@@ -845,6 +845,46 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 </div>
               );
             })}
+            {/* Highway Rush Fuel-Oxygen Stat Bar (scales with Car Tier + Upgrade Level) */}
+            {(() => {
+              const curFuelSec = perf.fuel.maxFuelSeconds;
+              const nextFuelSec = previewPerf.fuel.maxFuelSeconds;
+              const fuelDelta = Number((nextFuelSec - curFuelSec).toFixed(1));
+              const showFuelPlus = canPreviewUpgrade && fuelDelta > 0;
+              const fuelBasePct = Math.min(
+                showFuelPlus ? 84 : 100,
+                Math.max(18, Math.round((curFuelSec / 32.0) * 100))
+              );
+              const fuelPlusPct = showFuelPlus
+                ? Math.max(6, Math.min(100 - fuelBasePct, Math.round((fuelDelta / 32.0) * 100 * 3)))
+                : 0;
+
+              return (
+                <div className="flex items-center gap-1.5 pt-0.5 border-t border-white/10 mt-0.5">
+                  <span className="text-[9.5px] font-medium text-teal-300 w-8 shrink-0">
+                    FUEL
+                  </span>
+                  <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden flex items-center">
+                    <div
+                      className="h-full bg-gradient-to-r from-teal-400 to-emerald-400 transition-all duration-200"
+                      style={{ width: `${fuelBasePct}%` }}
+                    />
+                    {showFuelPlus && (
+                      <div
+                        className="h-full bg-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.9)] transition-all duration-200"
+                        style={{ width: `${fuelPlusPct}%` }}
+                      />
+                    )}
+                  </div>
+                  <span className="text-[9.5px] font-mono font-bold tabular-nums text-teal-200 min-w-[28px] text-right whitespace-nowrap">
+                    {curFuelSec.toFixed(1)}s
+                    {showFuelPlus && (
+                      <span className="text-emerald-400 ml-0.5">+{fuelDelta.toFixed(1)}s</span>
+                    )}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
         </aside>
 

@@ -1387,7 +1387,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         1.0 - Math.exp(-throttleRampRate * clampedDt)
       );
 
-      if (throttle < 0 || state.isBraking) {
+      if (state.fuelStallActive) {
+        // Highway Rush Out-of-Fuel 1.0s engine sputter/stall coast-down to a halt
+        state.boostActive = 0.0;
+        state.smoothThrottle = 0.0;
+        state.speed = Math.max(0.0, state.speed * Math.exp(-3.4 * clampedDt));
+      } else if (throttle < 0 || state.isBraking) {
         // Holding Brake Pedal: smoothly decelerates the car below cruise speed down toward 0 KM/H
         const gravitySlopeAccel = -frame.slope * 0.18;
         const brakeInput = Math.min(-0.78, throttle);

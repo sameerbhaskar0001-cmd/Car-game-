@@ -82,7 +82,9 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
     driverProfile.rivalBossBadges?.[driverProfile.equippedBossBadgeId] === 'unlocked'
       ? driverProfile.equippedBossBadgeId
       : null;
-  const isFinishCelebration = Boolean(telemetry.finishCelebrationActive);
+  const isFinishCelebration = Boolean(
+    telemetry.finishCelebrationActive && hasRivals && activeModeId !== 'highway_rush'
+  );
   const finishCelebrationRank = telemetry.finishCelebrationRank || telemetry.positionRank || 1;
   const [activeControls, setActiveControls] = useState<{
     left: boolean;
@@ -466,7 +468,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             style={{ touchAction: 'manipulation' }}
             title="Pause & Settings"
             aria-label="Pause and Open Settings"
-            className="w-9 h-9 rounded-xl bg-slate-950/75 border border-white/20 hover:border-cyan-400 text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors backdrop-blur-sm"
+            className="w-9 h-9 rounded-xl bg-slate-950/85 border border-white/20 hover:border-cyan-400 text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors"
           >
             <svg
               viewBox="0 0 24 24"
@@ -501,10 +503,10 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           <div className="fixed top-2 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center justify-center gap-0.5 min-w-0">
             {activeModeId === 'elimination' && (
               <div
-                className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-0.5 rounded-xl border shadow-lg backdrop-blur-sm transition-colors ${
+                className={`flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-0.5 rounded-xl border shadow-lg transition-colors ${
                   elimDanger
-                    ? 'bg-rose-950/90 border-rose-400 text-rose-100 animate-pulse shadow-[0_0_16px_rgba(244,63,94,0.65)]'
-                    : 'bg-slate-950/80 border-orange-400/60 text-orange-200'
+                    ? 'bg-rose-950/92 border-rose-400 text-rose-100 animate-pulse shadow-[0_0_16px_rgba(244,63,94,0.65)]'
+                    : 'bg-slate-950/88 border-orange-400/60 text-orange-200'
                 }`}
               >
                 <div className="flex flex-col leading-none">
@@ -522,7 +524,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             )}
 
             {activeModeId === 'drift' && (
-              <div className="flex flex-col items-center justify-center px-2 sm:px-3 py-0.5 rounded-xl bg-slate-950/85 border border-amber-400/60 shadow-lg backdrop-blur-sm min-w-[96px] sm:min-w-[168px]">
+              <div className="flex flex-col items-center justify-center px-2 sm:px-3 py-0.5 rounded-xl bg-slate-950/90 border border-amber-400/60 shadow-lg min-w-[96px] sm:min-w-[168px]">
                 <div className="w-full flex items-baseline justify-between gap-1.5 sm:gap-2 leading-none">
                   <span className="font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] text-amber-300 tracking-wider">
                     DRIFT
@@ -544,8 +546,131 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
-        {/* Top-Right: Clean Circular Analog + Digital KM/H Speedometer Dial ONLY */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* TOP-CENTER DOMINATING NEAR-MISS & COMBO CALLOUT (Highway Rush Only — starts at ×1, auto-hidden when inactive, ZERO backdrop-blur) */}
+        {activeModeId === 'highway_rush' && (telemetry.trafficComboMult || 0) >= 1 && (() => {
+          const comboMult = telemetry.trafficComboMult || 1;
+          const comboFrac = Math.max(0, Math.min(1, telemetry.trafficComboTimerFrac || 0));
+          const nearMissSeq = telemetry.trafficNearMissSeq || 0;
+          const addedFuelSec = telemetry.trafficLastFuelAddSec || 0;
+          const showFuelPop = (telemetry.trafficNearMissAnimFrac || 0) > 0.02 && addedFuelSec > 0;
+          const isHotStreak = comboMult >= 5;
+          const isMidStreak = comboMult >= 3 && comboMult < 5;
+
+          const cardBorderClass = isHotStreak
+            ? 'border-orange-400 shadow-[0_8px_28px_rgba(249,115,22,0.52)]'
+            : isMidStreak
+              ? 'border-amber-400 shadow-[0_8px_24px_rgba(251,191,36,0.42)]'
+              : 'border-cyan-400/90 shadow-[0_8px_24px_rgba(34,211,238,0.34)]';
+
+          const accentLineClass = isHotStreak
+            ? 'from-orange-500 via-amber-300 to-yellow-100'
+            : isMidStreak
+              ? 'from-amber-400 via-yellow-300 to-white'
+              : 'from-cyan-400 via-sky-300 to-emerald-300';
+
+          const labelColorClass = isHotStreak
+            ? 'text-orange-300'
+            : isMidStreak
+              ? 'text-amber-300'
+              : 'text-cyan-300';
+
+          const multColorClass = isHotStreak
+            ? 'text-orange-200'
+            : isMidStreak
+              ? 'text-amber-200'
+              : 'text-white';
+
+          return (
+            <div className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center">
+              <div
+                key={`nm-card-${nearMissSeq}`}
+                className={`relative overflow-hidden min-w-[168px] sm:min-w-[216px] rounded-xl bg-slate-950/92 border-2 px-3.5 sm:px-5 pt-1.5 pb-2 flex flex-col items-center gap-1 ${cardBorderClass}`}
+                style={{
+                  animation: 'nearMissComboSlam 0.34s cubic-bezier(0.22, 1, 0.36, 1) both',
+                }}
+              >
+                {/* Kinetic shimmer sweep across the badge on every near-miss */}
+                <div
+                  className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                  style={{
+                    animation: 'nearMissStreakSweep 0.55s ease-out both',
+                  }}
+                />
+
+                <div className="relative z-10 w-full flex items-baseline justify-between gap-3 leading-none">
+                  <div className="flex flex-col items-start">
+                    <span
+                      className={`font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-[0.16em] uppercase leading-none ${labelColorClass}`}
+                    >
+                      {isHotStreak ? 'HOT STREAK' : 'NEAR MISS'}
+                    </span>
+                    <span className="font-mono font-bold text-[8px] sm:text-[9px] tracking-[0.18em] text-slate-400 uppercase mt-0.5">
+                      COMBO
+                    </span>
+                  </div>
+
+                  <span
+                    key={`nm-mult-${nearMissSeq}`}
+                    className={`font-['Orbitron'] italic font-black text-2xl sm:text-3xl tabular-nums leading-none ${multColorClass}`}
+                    style={{
+                      textShadow: isHotStreak
+                        ? '0 0 18px rgba(251,146,60,0.85), 0 2px 6px rgba(0,0,0,0.95)'
+                        : '0 0 14px rgba(56,189,248,0.7), 0 2px 6px rgba(0,0,0,0.95)',
+                      animation: 'nearMissMultPunch 0.38s cubic-bezier(0.18, 0.89, 0.32, 1.28) both',
+                    }}
+                  >
+                    ×{comboMult}
+                  </span>
+                </div>
+
+                {/* Bold 3.5s combo decay bar */}
+                <div className="relative z-10 w-full h-1.5 sm:h-2 rounded-full bg-slate-800/95 overflow-hidden">
+                  <div
+                    className={`h-full bg-gradient-to-r ${accentLineClass} transition-[width] duration-75 ease-linear`}
+                    style={{ width: `${Math.round(comboFrac * 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Animated Floating +Fuel Time Bonus Pop cleanly positioned below the combo card */}
+              {showFuelPop && (() => {
+                const fuelAddLabel = Number(addedFuelSec.toFixed(2));
+                return (
+                <div
+                  key={`nm-fuel-${nearMissSeq}`}
+                  className={`mt-3 px-3 sm:px-3.5 py-0.5 sm:py-1 rounded-lg border-2 font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-wider tabular-nums flex items-center gap-1.5 ${
+                    addedFuelSec >= 2
+                      ? 'bg-emerald-950/95 border-amber-300 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.65)]'
+                      : 'bg-emerald-950/95 border-emerald-300 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.65)]'
+                  }`}
+                  style={{
+                    animation: 'nearMissFuelRise 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-3.5 h-3.5 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17" />
+                    <path d="M15 11h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V9.8a2 2 0 0 0-.6-1.4L19 5" />
+                    <path d="M6 7h6v4H6z" />
+                  </svg>
+                  <span>+{fuelAddLabel}s FUEL</span>
+                </div>
+                );
+              })()}
+            </div>
+          );
+        })()}
+
+        {/* Top-Right: Clean Circular Speedometer Dial + Single Auto-Hidden Combo Pill (Highway Rush Only) */}
+        <div className="flex flex-col items-end gap-1.5 shrink-0">
           {/* Circular Analog RPM/Needle Speedometer Dial with Crisp Digital KM/H Inside */}
           {(() => {
             const speedNormDial = Math.min(1, Math.max(0, (telemetry.speedKmh || 0) / 210));
@@ -615,6 +740,108 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                   </span>
                   <span className="font-['Orbitron'] font-extrabold text-[6px] sm:text-[7px] text-cyan-300 tracking-wider mt-0.5">
                     KM/H
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Larger Vertical Survival Fuel Column (Highway Rush Only — fills bottom-to-top, ZERO backdrop-blur) */}
+          {activeModeId === 'highway_rush' && (() => {
+            const fuelMaxSec =
+              typeof telemetry.trafficFuelMaxSec === 'number' && telemetry.trafficFuelMaxSec > 0
+                ? telemetry.trafficFuelMaxSec
+                : 18.0;
+            const fuelSec =
+              typeof telemetry.trafficFuelSec === 'number' ? telemetry.trafficFuelSec : fuelMaxSec;
+            const fuelFrac =
+              typeof telemetry.trafficFuelFrac === 'number'
+                ? Math.max(0, Math.min(1, telemetry.trafficFuelFrac))
+                : 1.0;
+            const refillFlash = (telemetry.trafficFuelRefillFlash || 0) > 0.05;
+            const nearMissSeq = telemetry.trafficNearMissSeq || 0;
+            const addedFuelSec = telemetry.trafficLastFuelAddSec || 0;
+            const fuelAddLabel = Number(addedFuelSec.toFixed(2));
+            const showGaugeGain = (telemetry.trafficNearMissAnimFrac || 0) > 0.08 && addedFuelSec > 0;
+            const isCritical = fuelSec < 3.0;
+            const isWarn = !isCritical && fuelSec < 5.0;
+
+            const borderClass = refillFlash
+              ? 'border-emerald-300 shadow-[0_0_20px_rgba(52,211,153,0.8)]'
+              : isCritical
+                ? 'border-rose-500 shadow-[0_0_18px_rgba(244,63,94,0.8)] animate-pulse'
+                : isWarn
+                  ? 'border-amber-400/90 shadow-[0_6px_16px_rgba(0,0,0,0.75)]'
+                  : 'border-cyan-400/55 shadow-[0_6px_16px_rgba(0,0,0,0.72)]';
+
+            const fillClass = refillFlash
+              ? 'bg-gradient-to-t from-emerald-500 via-cyan-300 to-white'
+              : isCritical
+                ? 'bg-gradient-to-t from-rose-700 via-red-500 to-rose-300'
+                : isWarn
+                  ? 'bg-gradient-to-t from-amber-600 via-amber-400 to-yellow-200'
+                  : 'bg-gradient-to-t from-cyan-500 via-teal-400 to-emerald-300';
+
+            const textClass = refillFlash
+              ? 'text-emerald-200'
+              : isCritical
+                ? 'text-rose-300'
+                : isWarn
+                  ? 'text-amber-300'
+                  : 'text-cyan-200';
+
+            return (
+              <div className="relative flex items-center gap-2 mt-0.5">
+                {showGaugeGain && (
+                  <span
+                    key={`gauge-gain-${nearMissSeq}`}
+                    className={`font-['Orbitron'] italic font-black text-[11px] sm:text-xs tabular-nums px-1.5 py-0.5 rounded bg-slate-950/92 border ${
+                      addedFuelSec >= 2
+                        ? 'border-amber-300 text-amber-200'
+                        : 'border-emerald-300 text-emerald-200'
+                    }`}
+                    style={{
+                      animation: 'fuelGaugeGainPop 0.95s ease-out forwards',
+                    }}
+                  >
+                    +{fuelAddLabel}s
+                  </span>
+                )}
+                <div
+                  className={`w-12 sm:w-14 rounded-xl bg-slate-950/92 border-2 px-1.5 py-2 flex flex-col items-center gap-1.5 transition-colors duration-150 ${borderClass}`}
+                  aria-label="Fuel"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={`w-4 h-4 shrink-0 ${textClass}`}
+                    aria-hidden="true"
+                  >
+                    <path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17" />
+                    <path d="M15 11h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V9.8a2 2 0 0 0-.6-1.4L19 5" />
+                    <path d="M6 7h6v4H6z" />
+                  </svg>
+
+                  {/* Tall Vertical Fuel Tank Column (fills bottom-to-top) */}
+                  <div className="relative w-4 sm:w-5 h-24 sm:h-28 rounded-full bg-slate-800/95 border border-white/10 overflow-hidden flex items-end p-[1px]">
+                    <div
+                      className={`w-full rounded-full transition-[height] duration-75 ease-linear ${fillClass}`}
+                      style={{ height: `${Math.round(fuelFrac * 100)}%` }}
+                    />
+                    {/* Crisp 25% / 50% / 75% gauge notch lines */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-1/4 h-[1px] bg-slate-950/70" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-1/2 h-[1px] bg-slate-950/70" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-3/4 h-[1px] bg-slate-950/70" />
+                  </div>
+
+                  <span
+                    className={`font-mono font-extrabold text-[10px] sm:text-[11px] tabular-nums leading-none ${textClass}`}
+                  >
+                    {fuelSec.toFixed(1)}s
                   </span>
                 </div>
               </div>
@@ -732,8 +959,9 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
-      {/* UNIFIED NON-OVERLAPPING TOP-CENTER CALLOUT STACK (WRECKED / CLOSE DODGE / STUNTS / NEAR MISS / ELIMINATION) */}
-      {telemetry.countdownStep === 0 &&
+      {/* UNIFIED NON-OVERLAPPING TOP-CENTER CALLOUT STACK (Strictly suppressed in Highway Rush to keep center lanes 100% unobstructed) */}
+      {activeModeId !== 'highway_rush' &&
+        telemetry.countdownStep === 0 &&
         (Boolean(telemetry.stuntCalloutText) ||
           Boolean(telemetry.closeDodgeActive) ||
           isNearMiss ||
@@ -881,7 +1109,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
 
       {/* PAUSE-RESUME COUNTDOWN OVERLAY (Ready -> 3 -> 2 -> 1) */}
       {resumeCountdownLabel && (
-        <div className="fixed inset-0 pointer-events-none flex flex-col items-center justify-center gap-2 z-50 bg-slate-950/35 backdrop-blur-[2px]">
+        <div className="fixed inset-0 pointer-events-none flex flex-col items-center justify-center gap-2 z-50 bg-slate-950/55">
           <div
             className="font-['Orbitron'] italic font-black text-6xl sm:text-7xl tracking-wider uppercase text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)] animate-pulse"
             style={{
@@ -945,7 +1173,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
         {/* BOTTOM-LEFT: Calibrated Tilt Steering Gauge + Center Button | Touch Arrow Buttons */}
         {appSettings.controlMode === 'tilt' ? (
           <div
-            className="pointer-events-auto flex flex-col items-start gap-1.5 px-3 py-2 rounded-2xl bg-slate-950/70 border border-cyan-400/40 backdrop-blur-sm shadow-lg select-none"
+            className="pointer-events-auto flex flex-col items-start gap-1.5 px-3 py-2 rounded-2xl bg-slate-950/85 border border-cyan-400/40 shadow-lg select-none"
             role="status"
             aria-label="Tilt Steering Active"
           >
@@ -990,11 +1218,13 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               onTouchStart={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
                 setDirectionState('left', true);
               }}
               onTouchEnd={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
                 setDirectionState('left', false);
               }}
               onTouchCancel={(e) => {
@@ -1004,15 +1234,16 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               }}
               onMouseDown={(e) => {
                 e.preventDefault();
+                window.__theRaceEngine?.unlockAudio?.();
                 setDirectionState('left', true);
               }}
               onMouseUp={() => setDirectionState('left', false)}
               onMouseLeave={() => setDirectionState('left', false)}
               aria-label="Steer Left"
-              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
+              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
                 activeControls.left
-                  ? 'bg-cyan-400/50 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
-                  : 'bg-slate-950/45 border-white/25 text-white/95 shadow-lg'
+                  ? 'bg-cyan-400/65 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
+                  : 'bg-slate-950/75 border-white/25 text-white/95 shadow-lg'
               }`}
             >
               <svg
@@ -1033,11 +1264,13 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               onTouchStart={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
                 setDirectionState('right', true);
               }}
               onTouchEnd={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
                 setDirectionState('right', false);
               }}
               onTouchCancel={(e) => {
@@ -1047,15 +1280,16 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               }}
               onMouseDown={(e) => {
                 e.preventDefault();
+                window.__theRaceEngine?.unlockAudio?.();
                 setDirectionState('right', true);
               }}
               onMouseUp={() => setDirectionState('right', false)}
               onMouseLeave={() => setDirectionState('right', false)}
               aria-label="Steer Right"
-              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer backdrop-blur-sm ${
+              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
                 activeControls.right
-                  ? 'bg-cyan-400/50 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
-                  : 'bg-slate-950/45 border-white/25 text-white/95 shadow-lg'
+                  ? 'bg-cyan-400/65 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
+                  : 'bg-slate-950/75 border-white/25 text-white/95 shadow-lg'
               }`}
             >
               <svg
@@ -1093,24 +1327,63 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           )}
         </div>
 
-        {/* BOTTOM-RIGHT: REALISTIC METALLIC BRAKE & ACCELERATOR (GAS) PEDALS (ZERO NITRO BUTTON) */}
+        {/* BOTTOM-RIGHT: COMPACT HORN/HIGH-BEAM BUTTON (HIGHWAY RUSH) + METALLIC BRAKE & GAS PEDALS */}
         <div
           className="pointer-events-auto flex items-end gap-3 sm:gap-4 pb-0.5 pr-0.5"
           role="group"
           aria-label="Driving Pedals"
         >
-          {/* WIDE METALLIC BRAKE PEDAL (LEFT) */}
+          {/* LEFT PEDAL COLUMN: Compact Circular Horn Button cleanly spaced above Brake */}
+          <div className="flex flex-col items-center gap-4 sm:gap-5">
+            {activeModeId === 'highway_rush' && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  window.__theRaceEngine?.unlockAudio?.();
+                  window.__theRaceEngine?.triggerHornFlash?.();
+                }}
+                aria-label="Horn"
+                title="Horn (H)"
+                className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border-2 transition-transform duration-75 select-none touch-none cursor-pointer active:scale-90 ${
+                  (telemetry.trafficHornCooldownFrac || 0) > 0.25
+                    ? 'bg-amber-400 border-yellow-100 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.8)] scale-95'
+                    : 'bg-slate-950/90 border-amber-300/70 text-amber-300 shadow-[0_6px_16px_rgba(0,0,0,0.72)]'
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-5 h-5 sm:w-5.5 sm:h-5.5"
+                  aria-hidden="true"
+                >
+                  {/* Classic Automotive Horn + Sound Waves */}
+                  <path d="M4 10.5v3a1.5 1.5 0 0 0 1.5 1.5H8l6.2 3.4a.8.8 0 0 0 1.2-.7V6.3a.8.8 0 0 0-1.2-.7L8 9H5.5A1.5 1.5 0 0 0 4 10.5z" />
+                  <path d="M18.2 9.2a4 4 0 0 1 0 5.6" />
+                  <path d="M20.4 7a7 7 0 0 1 0 10" />
+                </svg>
+              </button>
+            )}
+
+            {/* WIDE METALLIC BRAKE PEDAL (LEFT) */}
           <button
             type="button"
             onTouchStart={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
               setDirectionState('drift', true);
               setDirectionState('backward', true);
             }}
             onTouchEnd={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
               setDirectionState('drift', false);
               setDirectionState('backward', false);
             }}
@@ -1122,22 +1395,20 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             }}
             onMouseDown={(e) => {
               e.preventDefault();
+              window.__theRaceEngine?.unlockAudio?.();
               setDirectionState('drift', true);
               setDirectionState('backward', true);
             }}
-            onMouseUp={() => {
-              setDirectionState('drift', false);
-              setDirectionState('backward', false);
-            }}
+            onMouseUp={() => setDirectionState('drift', false)}
             onMouseLeave={() => {
               setDirectionState('drift', false);
               setDirectionState('backward', false);
             }}
             aria-label="Brake Pedal"
-            className={`relative w-[68px] h-[54px] sm:w-[82px] sm:h-[64px] rounded-xl flex flex-col items-center justify-between py-2 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer backdrop-blur-sm ${
+            className={`relative w-[68px] h-[54px] sm:w-[82px] sm:h-[64px] rounded-xl flex flex-col items-center justify-between py-2 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
               activeControls.drift || activeControls.backward
-                ? 'bg-gradient-to-b from-rose-500/80 via-rose-700/85 to-slate-900/95 border-rose-300 text-white scale-95 translate-y-0.5 shadow-[0_0_22px_rgba(244,63,94,0.85),inset_0_2px_6px_rgba(255,255,255,0.35)]'
-                : 'bg-gradient-to-b from-slate-300/85 via-slate-400/80 to-slate-700/90 border-slate-200/90 text-slate-900 shadow-[0_6px_16px_rgba(0,0,0,0.65),inset_0_2px_4px_rgba(255,255,255,0.65)]'
+                ? 'bg-gradient-to-b from-rose-500/90 via-rose-700/92 to-slate-900/98 border-rose-300 text-white scale-95 translate-y-0.5 shadow-[0_0_22px_rgba(244,63,94,0.85),inset_0_2px_6px_rgba(255,255,255,0.35)]'
+                : 'bg-gradient-to-b from-slate-300/92 via-slate-400/90 to-slate-700/95 border-slate-200/90 text-slate-900 shadow-[0_6px_16px_rgba(0,0,0,0.65),inset_0_2px_4px_rgba(255,255,255,0.65)]'
             }`}
           >
             {/* Horizontal Metallic Grip Slots */}
@@ -1172,6 +1443,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               BRAKE
             </span>
           </button>
+          </div>
 
           {/* TALL METALLIC ACCELERATOR / GAS PEDAL (RIGHT) */}
           <button
@@ -1179,11 +1451,13 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             onTouchStart={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
               setDirectionState('forward', true);
             }}
             onTouchEnd={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
               setDirectionState('forward', false);
             }}
             onTouchCancel={(e) => {
@@ -1193,15 +1467,16 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             }}
             onMouseDown={(e) => {
               e.preventDefault();
+              window.__theRaceEngine?.unlockAudio?.();
               setDirectionState('forward', true);
             }}
             onMouseUp={() => setDirectionState('forward', false)}
             onMouseLeave={() => setDirectionState('forward', false)}
             aria-label="Accelerator Gas Pedal"
-            className={`relative w-[56px] h-[94px] sm:w-[68px] sm:h-[112px] rounded-xl flex flex-col items-center justify-between py-2.5 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer backdrop-blur-sm ${
+            className={`relative w-[56px] h-[94px] sm:w-[68px] sm:h-[112px] rounded-xl flex flex-col items-center justify-between py-2.5 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
               activeControls.forward
-                ? 'bg-gradient-to-b from-sky-400/85 via-blue-600/85 to-slate-900/95 border-cyan-200 text-white scale-95 translate-y-0.5 shadow-[0_0_24px_rgba(56,189,248,0.88),inset_0_2px_6px_rgba(255,255,255,0.45)]'
-                : 'bg-gradient-to-b from-slate-200/90 via-slate-400/85 to-slate-700/95 border-white/90 text-slate-900 shadow-[0_8px_20px_rgba(0,0,0,0.7),inset_0_2px_5px_rgba(255,255,255,0.75)]'
+                ? 'bg-gradient-to-b from-sky-400/92 via-blue-600/92 to-slate-900/98 border-cyan-200 text-white scale-95 translate-y-0.5 shadow-[0_0_24px_rgba(56,189,248,0.88),inset_0_2px_6px_rgba(255,255,255,0.45)]'
+                : 'bg-gradient-to-b from-slate-200/95 via-slate-400/90 to-slate-700/95 border-white/90 text-slate-900 shadow-[0_8px_20px_rgba(0,0,0,0.7),inset_0_2px_5px_rgba(255,255,255,0.75)]'
             }`}
           >
             {/* Tall Metallic Accelerator Grip Slots */}

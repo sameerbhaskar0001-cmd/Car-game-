@@ -4,7 +4,6 @@ import {
   RaceModeId,
   RaceModeConfig,
   HighwayTrafficMode,
-  HighwayRunFormat,
   HighwayEnvSelection,
   RIVAL_PROFILES,
   TrackRecord,
@@ -18,8 +17,6 @@ import {
 import {
   ChevronLeft,
   X,
-  Infinity as InfinityIcon,
-  Clock,
   Mail,
   Trophy,
   Shuffle,
@@ -394,7 +391,6 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
 
   const [activeCardId, setActiveCardId] = useState<ModeCardId>('highway_rush');
   const [selectedSkyTod, setSelectedSkyTod] = useState<TimeOfDayMode>('day');
-  const [runFormat, setRunFormat] = useState<HighwayRunFormat>('endless');
   const [highwayEnvSelection, setHighwayEnvSelection] = useState<HighwayEnvSelection>('random');
   const [rivalSubMode, setRivalSubMode] = useState<RaceModeId>(
     selectedMode === 'elimination' || selectedMode === 'drift' ? selectedMode : 'circuit'
@@ -415,10 +411,10 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
   const handleLaunchFromRoadSign = (trafficMode: HighwayTrafficMode) => {
     const isChaos = activeCardId === 'chaos_gauntlet';
     const modeId: RaceModeId = isChaos ? 'chaos_gauntlet' : 'highway_rush';
-    const isEndless = runFormat === 'endless';
+    const isEndless = !isChaos;
     const subMode = isChaos
       ? `sprint_${trafficMode}_${selectedSkyTod}`
-      : `${trafficMode}_${runFormat}`;
+      : `${trafficMode}_endless`;
 
     // Resolve Straight 4-Lane Highway track (rotates automatically when RANDOM is selected)
     const targetHighwayTrackId =
@@ -623,80 +619,39 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               })}
             </div>
 
-            {/* Bottom Action Bar: Run Format Toggle + ONE WAY / TWO WAY Launch Road Signs */}
-            <div className="w-full flex flex-row items-center justify-center gap-4 sm:gap-9 pt-1.5 border-t border-white/10">
-              {/* Segmented Run Format Capsule */}
-              <div className="flex flex-col items-center gap-1">
-                <span className="text-[8px] sm:text-[9px] font-['Orbitron'] font-bold tracking-[0.16em] text-slate-400 uppercase">
-                  RUN FORMAT
-                </span>
-                <div className="flex items-center p-0.5 sm:p-1 rounded-lg bg-slate-950/85 border border-white/15 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setRunFormat('endless')}
-                    className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md border font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
-                      runFormat === 'endless'
-                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_10px_rgba(34,197,94,0.45)]'
-                        : 'bg-transparent border-transparent text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <InfinityIcon
-                      size={13}
-                      className={runFormat === 'endless' ? 'text-[#4ade80]' : 'text-slate-400'}
-                    />
-                    <span>ENDLESS</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setRunFormat('time_attack')}
-                    className={`flex items-center gap-1 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md border font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-wider uppercase transition cursor-pointer ${
-                      runFormat === 'time_attack'
-                        ? 'bg-emerald-500/20 border-[#22c55e] text-white shadow-[0_0_10px_rgba(34,197,94,0.45)]'
-                        : 'bg-transparent border-transparent text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Clock
-                      size={12}
-                      className={runFormat === 'time_attack' ? 'text-[#4ade80]' : 'text-slate-400'}
-                    />
-                    <span>TIME</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Compact Authentic ONE WAY & TWO WAY Road Sign Launchers */}
-              <div className="flex items-center justify-center gap-3.5 sm:gap-6">
-                {/* ONE WAY Road Sign */}
+            {/* Bottom Action Bar: Clean 1-WAY RUSH & 2-WAY RUSH Launch Road Signs */}
+            <div className="w-full flex flex-row items-center justify-center pt-2 border-t border-white/10">
+              <div className="flex items-center justify-center gap-5 sm:gap-8">
+                {/* 1-WAY RUSH Road Sign */}
                 <button
                   type="button"
                   onClick={() => handleLaunchFromRoadSign('one_way')}
-                  className="group relative w-[68px] sm:w-[82px] h-[78px] sm:h-[94px] rounded-lg bg-[#1d6fa5] p-1 border-2 border-white shadow-[0_8px_20px_rgba(0,0,0,0.7)] hover:scale-105 hover:border-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
+                  className="group relative w-[82px] sm:w-[98px] h-[84px] sm:h-[98px] rounded-lg bg-[#1d6fa5] p-1 border-2 border-white shadow-[0_8px_20px_rgba(0,0,0,0.7)] hover:scale-105 hover:border-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
                 >
-                  <div className="w-full h-full rounded bg-white flex flex-col items-center justify-between py-1 px-1">
+                  <div className="w-full h-full rounded bg-white flex flex-col items-center justify-between py-1.5 px-1">
                     <svg viewBox="0 0 40 60" className="w-6 h-9 sm:w-7 sm:h-10">
                       <polygon points="20,4 34,24 25,24 25,56 15,56 15,24 6,24" fill="#1d6fa5" />
                     </svg>
-                    <span className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-tight text-[#1d6fa5] uppercase leading-none">
-                      ONE WAY
+                    <span className="font-['Orbitron'] font-black text-[8.5px] sm:text-[9.5px] tracking-tight text-[#1d6fa5] uppercase leading-none whitespace-nowrap">
+                      1-WAY RUSH
                     </span>
                   </div>
                 </button>
 
-                {/* TWO WAY Road Sign */}
+                {/* 2-WAY RUSH Road Sign */}
                 <button
                   type="button"
                   onClick={() => handleLaunchFromRoadSign('two_way')}
-                  className="group relative w-[68px] sm:w-[82px] h-[78px] sm:h-[94px] rounded-lg bg-white p-1 border-2 border-slate-900 ring-2 ring-white shadow-[0_8px_20px_rgba(0,0,0,0.7)] hover:scale-105 hover:ring-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
+                  className="group relative w-[82px] sm:w-[98px] h-[84px] sm:h-[98px] rounded-lg bg-white p-1 border-2 border-slate-900 ring-2 ring-white shadow-[0_8px_20px_rgba(0,0,0,0.7)] hover:scale-105 hover:ring-[#4ade80] active:scale-95 transition-all cursor-pointer flex flex-col justify-between"
                 >
-                  <div className="w-full h-full rounded border border-slate-900 flex flex-col items-center justify-between py-1 px-1">
+                  <div className="w-full h-full rounded border border-slate-900 flex flex-col items-center justify-between py-1.5 px-1">
                     <svg viewBox="0 0 60 60" className="w-8 h-9 sm:w-10 sm:h-10">
                       <polygon points="16,5 26,21 20,21 20,55 12,55 12,21 6,21" fill="#0f172a" />
                       <line x1="30" y1="6" x2="30" y2="54" stroke="#0f172a" strokeWidth="2.2" strokeDasharray="5 4" />
                       <polygon points="44,55 34,39 40,39 40,5 48,5 48,39 54,39" fill="#0f172a" />
                     </svg>
-                    <span className="font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-tight text-slate-950 uppercase leading-none">
-                      TWO WAY
+                    <span className="font-['Orbitron'] font-black text-[8.5px] sm:text-[9.5px] tracking-tight text-slate-950 uppercase leading-none whitespace-nowrap">
+                      2-WAY RUSH
                     </span>
                   </div>
                 </button>

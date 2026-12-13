@@ -238,34 +238,34 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         ))}
       </div>
 
-      {/* Top Vignette for Crisp Creator Credit Readability */}
+      {/* Subtle Top-Left Vignette for Crisp Creator Credit Readability */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 z-10"
+        className="pointer-events-none absolute top-0 left-0 w-72 h-24 z-10"
         style={{
           background:
-            'linear-gradient(180deg, rgba(3, 6, 14, 0.86) 0%, rgba(3, 6, 14, 0.45) 55%, transparent 100%)',
+            'radial-gradient(ellipse at 0% 0%, rgba(3, 6, 14, 0.85) 0%, rgba(3, 6, 14, 0.42) 55%, transparent 100%)',
         }}
       />
 
-      {/* Visible Top Creator Credit: A GAME BY SAMEER */}
+      {/* Visible Top-Left Creator Credit: A GAME BY SAMEER (clear of CHASE MASTER logo) */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center justify-center px-4"
+        className="pointer-events-none absolute top-0 left-0 z-20 flex items-center"
         style={{
-          paddingTop: 'max(0.85rem, env(safe-area-inset-top))',
+          paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+          paddingLeft: 'max(1rem, env(safe-area-inset-left))',
         }}
       >
-        <div className="flex items-center gap-3">
-          <span className="h-[1.5px] w-7 sm:w-12 bg-gradient-to-r from-transparent via-amber-400 to-amber-200 opacity-90" />
+        <div className="flex items-center gap-2">
+          <span className="w-[3px] h-3.5 sm:h-4 rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-[0_0_10px_rgba(245,184,46,0.85)] shrink-0" />
           <span
-            className="font-['Orbitron'] font-black text-xs sm:text-sm md:text-base tracking-[0.28em] uppercase text-[#fff7e6]"
+            className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.22em] uppercase text-[#fff7e6]"
             style={{
               textShadow:
-                '0 2px 10px rgba(0, 0, 0, 0.95), 0 0 18px rgba(245, 184, 46, 0.85), 0 0 32px rgba(245, 158, 11, 0.45)',
+                '0 2px 8px rgba(0, 0, 0, 0.96), 0 0 14px rgba(245, 184, 46, 0.72)',
             }}
           >
             A GAME BY SAMEER
           </span>
-          <span className="h-[1.5px] w-7 sm:w-12 bg-gradient-to-l from-transparent via-amber-400 to-amber-200 opacity-90" />
         </div>
       </div>
 

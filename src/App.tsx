@@ -736,11 +736,13 @@ export default function App() {
   const selectedModeIdRef = useRef<RaceModeId>(selectedModeId);
   const selectedModeConfigRef = useRef<RaceModeConfig>(selectedModeConfig);
   const autoRotateMapsRef = useRef<boolean>(autoRotateMaps);
+  const careerRef = useRef<PlayerCareerState>(career);
   selectedMapIdRef.current = selectedMapId;
   selectedTrackIdRef.current = selectedTrackId;
   selectedModeIdRef.current = selectedModeId;
   selectedModeConfigRef.current = selectedModeConfig;
   autoRotateMapsRef.current = autoRotateMaps;
+  careerRef.current = career;
 
   const activeMapSpec: MapSpec =
     MAP_SPECS.find((m) => m.id === selectedMapId) || MAP_SPECS[0];
@@ -1555,7 +1557,12 @@ export default function App() {
           isDuelRace && currentDuel && duelWon
             ? currentDuel.wager * 2 + (currentDuel.stakeEquippedBadge ? 500 : 0)
             : 0;
-        const finalCoinsEarned = isDuelRace ? duelPayoutCoins : totalReward;
+        const isTrafficCrash = Boolean(activeMode.id === 'highway_rush' && finishData.trafficCrash);
+        const finalCoinsEarned = isDuelRace
+          ? duelPayoutCoins
+          : isTrafficCrash
+            ? Math.max(50, Math.round(finishData.trafficCredits || totalReward))
+            : totalReward;
 
         const validRaceLaps = Array.isArray(finishData.lapTimes)
           ? finishData.lapTimes.filter((t) => typeof t === 'number' && Number.isFinite(t) && t > 3.0)
@@ -1742,6 +1749,19 @@ export default function App() {
             },
           };
 
+          if (activeMode.id === 'highway_rush') {
+            const trafficBestKey = `traffic_best:${selectedTrackIdRef.current}:${activeModeConfig.trafficMode || 'one_way'}`;
+            const prevTrafficRec = prev.trackRecords[trafficBestKey] || defaultRec;
+            const runDistM = Math.max(0, Math.round(finishData.trafficDistanceM || 0));
+            const runScore = Math.max(0, Math.round(finishData.trafficScore || 0));
+            nextTrackRecords[trafficBestKey] = {
+              ...prevTrafficRec,
+              racesCompleted: prevTrafficRec.racesCompleted + 1,
+              bestTrafficDistanceM: Math.max(prevTrafficRec.bestTrafficDistanceM || 0, runDistM),
+              bestTrafficScore: Math.max(prevTrafficRec.bestTrafficScore || 0, runScore),
+            };
+          }
+
           // Only update the base mapId record for Rival Showdown races so solo runs stay isolated
           if (hasRivals) {
             const prevBaseRec = prev.trackRecords[completedMapId] || defaultRec;
@@ -1894,13 +1914,24 @@ export default function App() {
           modeConfig: activeModeConfig,
           driftScore,
           eliminated: isEliminated,
+          crashedOut: isCrashedOut,
+          crashReason: finishData.crashReason || null,
+          trafficCrash: isTrafficCrash,
+          trafficFuelOut: Boolean(finishData.trafficFuelOut),
+          trafficDistanceM: finishData.trafficDistanceM,
+          trafficScore: finishData.trafficScore,
+          trafficCredits: finishData.trafficCredits ?? finalCoinsEarned,
+          trafficPreviousBestM: finishData.trafficPreviousBestM,
+          trafficLostCombo: finishData.trafficLostCombo,
+          trafficHeatTier: finishData.trafficHeatTier,
+          trafficRetentionHook: finishData.trafficRetentionHook || null,
           rivalStandings: finishData.rivalStandings,
           telemetrySummary,
           duelOutcome,
           totalLaps: isDuelRace ? 2 : 3,
         });
 
-        if (!isDuelRace && autoRotateMapsRef.current) {
+        if (!isDuelRace && !isTrafficCrash && autoRotateMapsRef.current) {
           const curIdx = EIGHTEEN_TRACKS.findIndex((t) => t.id === selectedTrackIdRef.current);
           const nextTrack =
             curIdx >= 0
@@ -2256,6 +2287,12 @@ export default function App() {
         modeConfig: resolvedModeConfig,
         duelRivalId: null,
         actionBanner: null,
+        trafficFuelSec: equippedPerformance.fuel.maxFuelSeconds,
+        trafficFuelMaxSec: equippedPerformance.fuel.maxFuelSeconds,
+        trafficFuelFrac: 1.0,
+        trafficNearMissSeq: 0,
+        trafficLastFuelAddSec: 0,
+        trafficComboMult: 0,
         finishCelebrationActive: false,
         finishCelebrationRank: 0,
       };
@@ -2264,6 +2301,14 @@ export default function App() {
       if (engine) {
         engine.setWeather?.(autoWeather);
         engine.setRaceMode?.(targetModeId, resolvedModeConfig);
+        if (targetModeId === 'highway_rush') {
+          const hwTrackId = targetEntry?.id || selectedTrackId;
+          const trafficBestKey = `traffic_best:${hwTrackId}:${resolvedModeConfig.trafficMode || 'one_way'}`;
+          const savedBestM =
+            careerRef.current.trackRecords[trafficBestKey]?.bestTrafficDistanceM || 0;
+          engine.setTrafficBestDistance?.(savedBestM);
+          engine.setTrafficFuelSpec?.(equippedPerformance.fuel);
+        }
         engine.startRace(targetModeId, {
           duelRivalId: null,
           holdForPreRaceIntel: false,
@@ -2272,7 +2317,14 @@ export default function App() {
       }
       setGameState('RACE');
     },
-    [getEngine, selectedMapId, selectedTrackId, activeTrackEntry, requestLandscapeMode]
+    [
+      getEngine,
+      selectedMapId,
+      selectedTrackId,
+      activeTrackEntry,
+      requestLandscapeMode,
+      equippedPerformance.fuel,
+    ]
   );
 
   const handleMarkThreadRead = useCallback((rivalId: RivalId) => {
@@ -2860,6 +2912,42 @@ export default function App() {
           unreadInboxCount={unreadInboxCount}
           onRetryRace={() => {
             const activeCfg = selectedModeConfigRef.current;
+            const engine = getEngine();
+            if (
+              selectedModeIdRef.current === 'highway_rush' &&
+              engine?.instantRetryHighway
+            ) {
+              const trafficBestKey = `traffic_best:${selectedTrackIdRef.current}:${activeCfg?.trafficMode || 'one_way'}`;
+              const savedBestM =
+                careerRef.current.trackRecords[trafficBestKey]?.bestTrafficDistanceM || 0;
+              engine.setTrafficBestDistance?.(savedBestM);
+              engine.setTrafficFuelSpec?.(equippedPerformance.fuel);
+              const resetTelemetry: RaceTelemetry = {
+                ...latestTelemetryRef.current,
+                speedKmh: 48,
+                countdownStep: 0,
+                trafficComboMult: 0,
+                trafficComboTimerFrac: 0,
+                trafficNearMissSeq: 0,
+                trafficLastFuelAddSec: 0,
+                trafficNearMissAnimFrac: 0,
+                trafficHeatTier: 1,
+                trafficDistanceM: 0,
+                trafficScore: 0,
+                trafficHornCooldownFrac: 0,
+                trafficFuelSec: equippedPerformance.fuel.maxFuelSeconds,
+                trafficFuelMaxSec: equippedPerformance.fuel.maxFuelSeconds,
+                trafficFuelFrac: 1.0,
+                trafficFuelRefillFlash: 0,
+                trafficFuelStalling: false,
+                finishCelebrationActive: false,
+              };
+              latestTelemetryRef.current = resetTelemetry;
+              setRaceInitialTelemetry(resetTelemetry);
+              engine.instantRetryHighway();
+              setGameState('RACE');
+              return;
+            }
             if (activeCfg?.highwayEnvSelection === 'random') {
               const nextHwId = pickNextStraightHighwayTrack(selectedTrackId);
               const nextHwEntry =

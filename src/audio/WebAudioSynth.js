@@ -78,7 +78,7 @@ function computeCrispRegimeWeights(f0) {
  */
 export function createDeskRacerHybridAudio(options = {}) {
   const wavBaseUrl = (options.baseUrl || '/assets/audio').replace(/\/$/, '');
-  const masterVolume = options.masterVolume ?? 0.62;
+  const masterVolume = options.masterVolume ?? 0.85;
   const cacheBust = options.cacheBust || 'v=12';
 
   let ctx = null;
@@ -281,7 +281,8 @@ export function createDeskRacerHybridAudio(options = {}) {
 
   function getScreenBgmTarget() {
     if (!enabled || userMuted) return 0.0;
-    if (activeScreen === 'RACE') return 0.30;
+    // Strictly keep Lobby BGM silent during RACE so engine roar, horn, and traffic SFX are 100% clear
+    if (activeScreen === 'RACE') return 0.0;
     if (
       activeScreen === 'MENU' ||
       activeScreen === 'EVENTS' ||
@@ -349,6 +350,14 @@ export function createDeskRacerHybridAudio(options = {}) {
   }
 
   function tickAmbientStreams(dtSec = 0.05) {
+    if (
+      activeScreen === 'RACE' &&
+      rainTargetVol <= 0.001 &&
+      (!bgmAudio || (bgmAudio.paused && bgmCurrentVol <= 0.001)) &&
+      (!rainAudio || (rainAudio.paused && rainCurrentVol <= 0.001))
+    ) {
+      return;
+    }
     const nowMs = performance.now();
     if (nowMs >= bgmDuckUntilMs) {
       bgmDuckFactor = 1.0;
@@ -409,23 +418,23 @@ export function createDeskRacerHybridAudio(options = {}) {
     synthMasterGain.gain.value = 0.0001;
     synthMasterGain.connect(destination);
 
-    // Exhaust Manifold Lowpass Filter (sculpts raw sawtooth into deep, warm, smooth V8/V10 rumble)
+    // Exhaust Manifold Lowpass Filter (sculpts raw sawtooth into rich, clear V8/V10 roar audible on phone speakers)
     const manifoldFilter = ctx.createBiquadFilter();
     manifoldFilter.type = 'lowpass';
-    manifoldFilter.frequency.value = 310;
+    manifoldFilter.frequency.value = 740;
     manifoldFilter.Q.value = 0.85;
 
-    // Warm Lower-Mid Exhaust Header Formant Peak (rich body around 200-440Hz, zero nasal buzz)
+    // Warm Mid-Range Exhaust Header Formant Peak (rich body around 420-900Hz — unmistakable on mobile speakers)
     const headerFormant = ctx.createBiquadFilter();
     headerFormant.type = 'peaking';
-    headerFormant.frequency.value = 260;
-    headerFormant.Q.value = 1.0;
-    headerFormant.gain.value = 3.2;
+    headerFormant.frequency.value = 460;
+    headerFormant.Q.value = 0.95;
+    headerFormant.gain.value = 7.5;
 
-    // Warm Asymmetric Saturation Shaper (gentler drive for smoother high-speed tone)
+    // Warm Asymmetric Saturation Shaper ('none' oversampling avoids unnecessary audio-thread CPU load on mobile)
     const exhaustShaper = ctx.createWaveShaper();
-    exhaustShaper.curve = buildWarmExhaustCurve(1.85);
-    exhaustShaper.oversample = '2x';
+    exhaustShaper.curve = buildWarmExhaustCurve(2.25);
+    exhaustShaper.oversample = 'none';
 
     exhaustShaper.connect(headerFormant);
     headerFormant.connect(manifoldFilter);
@@ -434,43 +443,43 @@ export function createDeskRacerHybridAudio(options = {}) {
     // 1. Sub-Octave Crankshaft Torque Growl (0.5 * f0, Sine)
     const oscSub = ctx.createOscillator();
     oscSub.type = 'sine';
-    oscSub.frequency.value = 20.0;
+    oscSub.frequency.value = 24.0;
     const subGain = ctx.createGain();
-    subGain.gain.value = 0.52;
+    subGain.gain.value = 0.48;
     oscSub.connect(subGain);
     subGain.connect(synthMasterGain);
 
     // 2. Cylinder Bank 1 & Detuned Bank 2 (1.0 * f0 & 1.007 * f0, Sawtooth)
     const oscCyl1 = ctx.createOscillator();
     oscCyl1.type = 'sawtooth';
-    oscCyl1.frequency.value = 40.0;
+    oscCyl1.frequency.value = 48.0;
     const cyl1Gain = ctx.createGain();
-    cyl1Gain.gain.value = 0.34;
+    cyl1Gain.gain.value = 0.54;
     oscCyl1.connect(cyl1Gain);
     cyl1Gain.connect(exhaustShaper);
 
     const oscCyl2 = ctx.createOscillator();
     oscCyl2.type = 'sawtooth';
-    oscCyl2.frequency.value = 40.3;
+    oscCyl2.frequency.value = 48.35;
     const cyl2Gain = ctx.createGain();
-    cyl2Gain.gain.value = 0.32;
+    cyl2Gain.gain.value = 0.52;
     oscCyl2.connect(cyl2Gain);
     cyl2Gain.connect(exhaustShaper);
 
-    // 3. Cross-Plane 1.5x V8 Growl & Soft 2.0x Harmonic (Triangle for smooth warmth without high whine)
+    // 3. Cross-Plane 1.5x V8 Growl & Warm 2.0x Harmonic
     const oscFifth = ctx.createOscillator();
     oscFifth.type = 'triangle';
-    oscFifth.frequency.value = 60.0;
+    oscFifth.frequency.value = 72.0;
     const fifthGain = ctx.createGain();
-    fifthGain.gain.value = 0.24;
+    fifthGain.gain.value = 0.34;
     oscFifth.connect(fifthGain);
     fifthGain.connect(exhaustShaper);
 
     const oscOctave = ctx.createOscillator();
     oscOctave.type = 'triangle';
-    oscOctave.frequency.value = 80.0;
+    oscOctave.frequency.value = 96.0;
     const octaveGain = ctx.createGain();
-    octaveGain.gain.value = 0.11;
+    octaveGain.gain.value = 0.22;
     oscOctave.connect(octaveGain);
     octaveGain.connect(exhaustShaper);
 
@@ -670,7 +679,11 @@ export function createDeskRacerHybridAudio(options = {}) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
-    ctx = new AudioCtx();
+    try {
+      ctx = new AudioCtx({ latencyHint: 'interactive' });
+    } catch (_err) {
+      ctx = new AudioCtx();
+    }
 
     // Master Gain (100% controlled by HUD Mute toggle)
     masterGain = ctx.createGain();
@@ -698,14 +711,14 @@ export function createDeskRacerHybridAudio(options = {}) {
     voiceBus.gain.value = 1.15 * engineRaceSfxScalar;
     voiceBus.connect(limiter);
 
-    // Engine EQ Bus: warm low-shelf + smooth non-resonant lowpass (zero harsh buzzing!)
+    // Engine EQ Bus: warm low-shelf + smooth non-resonant lowpass (rich & clear on mobile speakers)
     engineBus = ctx.createGain();
-    engineBus.gain.value = 0.94 * engineRaceSfxScalar;
+    engineBus.gain.value = 1.25 * engineRaceSfxScalar;
     engineBus.connect(limiter);
 
     engineBusFilter = ctx.createBiquadFilter();
     engineBusFilter.type = 'lowpass';
-    engineBusFilter.frequency.value = 1250;
+    engineBusFilter.frequency.value = 2200;
     engineBusFilter.Q.value = 0.65;
     engineBusFilter.connect(engineBus);
 
@@ -755,6 +768,48 @@ export function createDeskRacerHybridAudio(options = {}) {
     }
 
     loadAllDecodedBuffers().catch(() => {});
+  }
+
+  let silentUnlocked = false;
+  function playSilentUnlockBuffer() {
+    if (silentUnlocked || !ctx || ctx.state !== 'running') return;
+    try {
+      const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+      const src = ctx.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(ctx.destination);
+      src.start(0);
+      silentUnlocked = true;
+    } catch (_e) {
+      // retry on next running gesture
+    }
+  }
+
+  function unlock() {
+    if (!userMuted && !enabled) {
+      enabled = true;
+    }
+    initAudio();
+    if (!ctx) return false;
+    const applyMasterGain = () => {
+      if (!ctx || !masterGain || userMuted || !enabled) return;
+      const now = ctx.currentTime;
+      masterGain.gain.cancelScheduledValues(now);
+      masterGain.gain.setValueAtTime(masterVolume, now);
+    };
+    if (ctx.state !== 'running') {
+      ctx
+        .resume()
+        .then(() => {
+          applyMasterGain();
+          playSilentUnlockBuffer();
+        })
+        .catch(() => {});
+    } else {
+      applyMasterGain();
+      playSilentUnlockBuffer();
+    }
+    return ctx.state === 'running';
   }
 
   function ensureRunningForPlayback() {
@@ -859,6 +914,20 @@ export function createDeskRacerHybridAudio(options = {}) {
 
   function setScreenContext(screen) {
     activeScreen = screen || 'MENU';
+    if (activeScreen === 'RACE' && bgmAudio) {
+      // Hard-cut & pause Lobby BGM immediately upon entering RACE (zero bleed, zero mobile audio contention)
+      bgmTargetVol = 0.0;
+      bgmCurrentVol = 0.0;
+      bgmAudio.volume = 0.0;
+      bgmAudio.muted = true;
+      if (!bgmAudio.paused) {
+        try {
+          bgmAudio.pause();
+        } catch (_e) {
+          // ignore
+        }
+      }
+    }
     tickAmbientStreams(0.05);
   }
 
@@ -958,7 +1027,17 @@ export function createDeskRacerHybridAudio(options = {}) {
    * - Clean immediate stop when exiting drift onto straights
    */
   function update(state) {
-    if (!enabled || userMuted || !ctx || ctx.state !== 'running') return;
+    if (!enabled || userMuted) return;
+    if (!ctx) initAudio();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+      return;
+    }
+    if (ctx.state !== 'running') return;
+    if (masterGain && masterGain.gain.value < masterVolume * 0.5) {
+      masterGain.gain.setTargetAtTime(masterVolume, ctx.currentTime, 0.03);
+    }
 
     const nowMs = performance.now();
     const dt = Math.min(0.1, Math.max(0.004, (nowMs - prevTimeMs) * 0.001));
@@ -1047,12 +1126,12 @@ export function createDeskRacerHybridAudio(options = {}) {
     const carPitchBias = 0.88 + ((carProfile.stemPitchMult || 1.0) - 1.0) * 0.25;
     // Controlled Nitro / SHOCK engine pitch lift (+14% Nitro, +5% SHOCK) — deep surge, never shrill
     const nitroPitchLift = 1.0 + 0.14 * smoothBoostBlend + 0.05 * smoothShockBlend;
-    // Lowered fundamental cylinder firing frequency: 34 Hz idle rumble -> 118 Hz redline -> ~145 Hz Nitro/SHOCK
+    // Cylinder firing frequency: 44 Hz idle rumble -> 136 Hz redline -> ~162 Hz Nitro/SHOCK
     const f0 = Math.max(
-      32.0,
+      40.0,
       Math.min(
-        152.0,
-        (34.0 + 84.0 * Math.pow(Math.max(0.0, smoothRpmNorm), 0.92) - smoothHillLoad * 10.0) *
+        166.0,
+        (44.0 + 92.0 * Math.pow(Math.max(0.0, smoothRpmNorm), 0.92) - smoothHillLoad * 10.0) *
           carPitchBias *
           nitroPitchLift
       )
@@ -1072,24 +1151,24 @@ export function createDeskRacerHybridAudio(options = {}) {
       engineSynth.lfoLope.frequency.setTargetAtTime(lopeFreq, now, 0.05);
       engineSynth.lfoDepth.gain.setTargetAtTime(lopeDepth, now, 0.05);
 
-      // Dynamic harmonic balance: rich deep sub + warm 1.5x V8 growl, restrained 2x upper harmonic
-      const subLevel = 0.54 - 0.10 * Math.min(1.0, smoothRpmNorm);
-      const fifthLevel = 0.22 + 0.10 * Math.sin(Math.min(1.0, smoothRpmNorm) * Math.PI);
-      const octaveLevel = 0.07 + 0.12 * Math.pow(Math.min(1.0, smoothRpmNorm), 1.2) + 0.03 * smoothBoostBlend;
+      // Dynamic harmonic balance: clear midrange harmonic richness so small phone/laptop speakers project the engine clearly
+      const subLevel = 0.48 - 0.10 * Math.min(1.0, smoothRpmNorm);
+      const fifthLevel = 0.30 + 0.14 * Math.sin(Math.min(1.0, smoothRpmNorm) * Math.PI);
+      const octaveLevel = 0.14 + 0.18 * Math.pow(Math.min(1.0, smoothRpmNorm), 1.15) + 0.04 * smoothBoostBlend;
       engineSynth.subGain.gain.setTargetAtTime(subLevel, now, 0.04);
       engineSynth.fifthGain.gain.setTargetAtTime(fifthLevel, now, 0.04);
       engineSynth.octaveGain.gain.setTargetAtTime(octaveLevel, now, 0.04);
 
-      // Smooth warm exhaust manifold lowpass & lower-mid formant as throttle, RPM & Nitro climb
-      const loadBoost = throttleActive ? 1.0 : 0.72;
+      // Smooth rich exhaust manifold lowpass & mid-range formant (audible on phone speakers & headphones)
+      const loadBoost = throttleActive ? 1.0 : 0.84;
       const manifoldCutoff = Math.min(
-        1380,
-        (220 + 760 * Math.pow(Math.min(1.1, smoothRpmNorm), 1.08) + 260 * smoothBoostBlend) *
+        2800,
+        (680 + 1650 * Math.pow(Math.min(1.1, smoothRpmNorm), 0.96) + 420 * smoothBoostBlend) *
           loadBoost
       );
       engineSynth.manifoldFilter.frequency.setTargetAtTime(manifoldCutoff, now, 0.04);
       engineSynth.headerFormant.frequency.setTargetAtTime(
-        210 + 210 * Math.min(1.0, smoothRpmNorm) + 85 * smoothBoostBlend,
+        420 + 480 * Math.min(1.0, smoothRpmNorm) + 140 * smoothBoostBlend,
         now,
         0.05
       );
@@ -1137,16 +1216,16 @@ export function createDeskRacerHybridAudio(options = {}) {
         );
       }
 
-      // Overall engine volume envelope (with brief clutch dip on upshift & subtle mid-air vacuum soften)
-      const idleVol = state.countdownLocked ? 0.17 : 0.19;
+      // Overall engine volume envelope (crisp, clear supercar exhaust presence without BGM masking)
+      const idleVol = state.countdownLocked ? 0.28 : 0.34;
       const driveVol =
         idleVol +
-        0.34 * Math.min(1.0, smoothRpmNorm) +
-        (throttleActive ? 0.08 : 0.0) +
-        0.11 * smoothBoostBlend;
+        0.44 * Math.min(1.0, smoothRpmNorm) +
+        (throttleActive ? 0.12 : 0.0) +
+        0.14 * smoothBoostBlend;
       const airVacuumVolMult = 1.0 - 0.18 * airHeightNorm;
       const finalEngineVol =
-        Math.min(0.72, driveVol) * (gearShiftDipTimer > 0 ? 0.52 : 1.0) * airVacuumVolMult;
+        Math.min(0.94, driveVol) * (gearShiftDipTimer > 0 ? 0.58 : 1.0) * airVacuumVolMult;
       engineSynth.masterGain.gain.setTargetAtTime(finalEngineVol, now, timeConst);
     }
 
@@ -1160,8 +1239,8 @@ export function createDeskRacerHybridAudio(options = {}) {
     if (engineBusFilter) {
       const targetCutoff =
         Math.max(
-          880,
-          Math.min(1720, 940 + 620 * Math.min(1.0, smoothRpmNorm) + 180 * smoothBoostBlend)
+          1650,
+          Math.min(3000, 1720 + 960 * Math.min(1.0, smoothRpmNorm) + 280 * smoothBoostBlend)
         ) * airCutoffDrop;
       engineBusFilter.frequency.setTargetAtTime(targetCutoff, now, 0.05);
     }
@@ -2445,8 +2524,359 @@ export function createDeskRacerHybridAudio(options = {}) {
     });
   }
 
+  /**
+   * Traffic Mode: Rising-pitch harmonic chime for 3.5s Near-Miss Combo Chain (x2 -> x10).
+   */
+  function playNearMissChainChime(multiplier = 1) {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+    const clampedMult = Math.max(1, Math.min(10, Math.round(multiplier || 1)));
+    // Subtle clean ascending musical steps across x1..x10 (C5 up to E6)
+    const semitoneSteps = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16];
+    const semi = semitoneSteps[Math.min(semitoneSteps.length - 1, clampedMult - 1)];
+    const baseFreq = 523.25 * Math.pow(2, semi / 12);
+
+    const partials = [
+      { mult: 1.0, type: 'sine', peak: 0.16, dur: 0.22, delay: 0.0 },
+      { mult: 1.5, type: 'triangle', peak: 0.085, dur: 0.19, delay: 0.018 },
+      { mult: 2.0, type: 'sine', peak: 0.06, dur: 0.16, delay: 0.032 },
+    ];
+    for (const p of partials) {
+      const t0 = now + p.delay;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(baseFreq * p.mult, t0);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * p.mult * 1.015, t0 + p.dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(p.peak, t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + p.dur);
+      osc.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + p.dur + 0.02);
+    }
+  }
+
+  /**
+   * Traffic Mode: Clean banking confirmation chime when the 3.5s combo chain banks.
+   */
+  function playComboBankChime(multiplier = 2) {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+    const pitchBoost = 1 + Math.min(0.24, Math.max(0, (multiplier - 2) * 0.025));
+    const notes = [523.25 * pitchBoost, 783.99 * pitchBoost];
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+      osc.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
+  /**
+   * Traffic Mode: Instant, loud dual-tone automotive horn (~420 Hz + 528 Hz sawtooth/triangle blend).
+   * Fires at 0ms latency when AudioContext is running, and safely resumes first if mobile suspended it.
+   */
+  function playCarHorn() {
+    if (userMuted) return;
+    if (!enabled) enabled = true;
+    initAudio();
+    if (!ctx) return;
+
+    const emitHorn = () => {
+      if (!ctx || userMuted) return;
+      const now = ctx.currentTime;
+      if (masterGain) {
+        masterGain.gain.cancelScheduledValues(now);
+        masterGain.gain.setValueAtTime(Math.max(masterVolume, 0.90), now);
+      }
+      if (sfxBus) {
+        sfxBus.gain.cancelScheduledValues(now);
+        sfxBus.gain.setValueAtTime(Math.max(1.0, engineRaceSfxScalar), now);
+      }
+
+      const targetBus = sfxBus || masterGain || ctx.destination;
+
+      const hornFilter = ctx.createBiquadFilter();
+      hornFilter.type = 'bandpass';
+      hornFilter.frequency.setValueAtTime(1060, now);
+      hornFilter.Q.value = 0.68;
+
+      const presence = ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.setValueAtTime(1750, now);
+      presence.gain.setValueAtTime(7.0, now);
+      presence.Q.value = 1.0;
+
+      const hornMaster = ctx.createGain();
+      hornMaster.gain.setValueAtTime(0.0001, now);
+      hornMaster.gain.linearRampToValueAtTime(1.0, now + 0.005);
+      hornMaster.gain.setValueAtTime(0.95, now + 0.19);
+      hornMaster.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+
+      hornFilter.connect(presence);
+      presence.connect(hornMaster);
+      hornMaster.connect(targetBus);
+
+      // Crisp dual-tone automotive horn (440 Hz + 554.37 Hz) audible cleanly on all speakers
+      const tones = [440.0, 554.37];
+      for (let i = 0; i < tones.length; i++) {
+        const freq = tones[i];
+
+        const sawOsc = ctx.createOscillator();
+        const sawGain = ctx.createGain();
+        sawOsc.type = 'sawtooth';
+        sawOsc.frequency.setValueAtTime(freq, now);
+        sawGain.gain.setValueAtTime(0.72, now);
+        sawOsc.connect(sawGain);
+        sawGain.connect(hornFilter);
+        sawOsc.start(now);
+        sawOsc.stop(now + 0.26);
+
+        const triOsc = ctx.createOscillator();
+        const triGain = ctx.createGain();
+        triOsc.type = 'triangle';
+        triOsc.frequency.setValueAtTime(freq, now);
+        triGain.gain.setValueAtTime(0.48, now);
+        triOsc.connect(triGain);
+        triGain.connect(hornMaster);
+        triOsc.start(now);
+        triOsc.stop(now + 0.26);
+      }
+    };
+
+    if (ctx.state === 'running') {
+      playSilentUnlockBuffer();
+      emitHorn();
+    } else {
+      ctx
+        .resume()
+        .then(() => {
+          playSilentUnlockBuffer();
+          emitHorn();
+        })
+        .catch(() => {});
+    }
+  }
+
+  /**
+   * Traffic Mode: Visceral high-speed crash — crystalline glass shatter + heavy metal crunch + sub thump.
+   */
+  function playGlassShatterCrash() {
+    if (userMuted) return;
+    initAudio();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+
+    // 1. Deep sub-bass impact thump
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(136, now);
+    subOsc.frequency.exponentialRampToValueAtTime(26, now + 0.42);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.66, now + 0.008);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+    subOsc.connect(subGain);
+    subGain.connect(targetBus);
+    subOsc.start(now);
+    subOsc.stop(now + 0.50);
+
+    // 2. Heavy metal crunch & chassis crumple burst
+    const crunchLen = Math.floor(ctx.sampleRate * 0.58);
+    const crunchBuf = ctx.createBuffer(1, crunchLen, ctx.sampleRate);
+    const cData = crunchBuf.getChannelData(0);
+    for (let i = 0; i < crunchLen; i++) {
+      const env = Math.exp(-i / (crunchLen * 0.36));
+      cData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const crunchSrc = ctx.createBufferSource();
+    crunchSrc.buffer = crunchBuf;
+    const crunchBp = ctx.createBiquadFilter();
+    crunchBp.type = 'bandpass';
+    crunchBp.frequency.setValueAtTime(560, now);
+    crunchBp.frequency.exponentialRampToValueAtTime(130, now + 0.52);
+    crunchBp.Q.value = 0.85;
+    const crunchGain = ctx.createGain();
+    crunchGain.gain.setValueAtTime(0.001, now);
+    crunchGain.gain.linearRampToValueAtTime(0.62, now + 0.006);
+    crunchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+    crunchSrc.connect(crunchBp);
+    crunchBp.connect(crunchGain);
+    crunchGain.connect(targetBus);
+    crunchSrc.start(now);
+    crunchSrc.stop(now + 0.58);
+
+    // 3. Crystalline glass shatter spray + 16 staggered sparkling shard tinks across slow-mo beat
+    const glassLen = Math.floor(ctx.sampleRate * 0.72);
+    const glassBuf = ctx.createBuffer(1, glassLen, ctx.sampleRate);
+    const gData = glassBuf.getChannelData(0);
+    for (let i = 0; i < glassLen; i++) {
+      const env = Math.exp(-i / (glassLen * 0.34));
+      gData[i] = (Math.random() * 2 - 1) * env;
+    }
+    const glassSrc = ctx.createBufferSource();
+    glassSrc.buffer = glassBuf;
+    const glassHp = ctx.createBiquadFilter();
+    glassHp.type = 'highpass';
+    glassHp.frequency.setValueAtTime(3200, now);
+    const glassGain = ctx.createGain();
+    glassGain.gain.setValueAtTime(0.001, now);
+    glassGain.gain.linearRampToValueAtTime(0.46, now + 0.008);
+    glassGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.70);
+    glassSrc.connect(glassHp);
+    glassHp.connect(glassGain);
+    glassGain.connect(targetBus);
+    glassSrc.start(now);
+    glassSrc.stop(now + 0.72);
+
+    const shardFreqs = [
+      2780, 3420, 4190, 4860, 5610, 6240, 3110, 4520,
+      5940, 6920, 3870, 5120, 6480, 3690, 4740, 5820,
+    ];
+    for (let i = 0; i < shardFreqs.length; i++) {
+      const t0 = now + 0.01 + i * 0.036 + (i % 3) * 0.011;
+      const dur = 0.065 + (i % 4) * 0.026;
+      const osc = ctx.createOscillator();
+      const sg = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(shardFreqs[i], t0);
+      osc.frequency.exponentialRampToValueAtTime(shardFreqs[i] * 0.86, t0 + dur);
+      sg.gain.setValueAtTime(0.0001, t0);
+      sg.gain.linearRampToValueAtTime(0.13 * (1 - i * 0.035), t0 + 0.003);
+      sg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(sg);
+      sg.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.015);
+    }
+  }
+
+  /**
+   * Traffic Mode: Subtle ascending crystalline shimmer when crossing the painted Best Distance line.
+   */
+  function playBestLineChime() {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+    const notes = [659.25, 880.0, 1318.51];
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.009);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.30);
+      osc.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.32);
+    });
+  }
+
+  /**
+   * Traffic Mode: Crisp upward emerald fuel-charge audio blip on high-speed near-miss refill (+2.8s).
+   */
+  function playFuelRefillBlip() {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(1040, now + 0.085);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(g);
+    g.connect(targetBus);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
+
+  /**
+   * Traffic Mode: Subtle crisp low-fuel warning tick (< 3.0s remaining).
+   */
+  function playLowFuelTick() {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.055);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    osc.connect(g);
+    g.connect(targetBus);
+    osc.start(now);
+    osc.stop(now + 0.085);
+  }
+
+  /**
+   * Traffic Mode: Smooth 1.0s engine cough/sputter down to a halt when Fuel hits 0.0s.
+   */
+  function playEngineStallSputter() {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+
+    // 4 staggered dying exhaust coughs descending in pitch over ~0.9s
+    const coughTimes = [0.0, 0.21, 0.44, 0.68];
+    const startFreqs = [132, 108, 84, 62];
+    for (let i = 0; i < coughTimes.length; i++) {
+      const t0 = now + coughTimes[i];
+      const dur = 0.16 + i * 0.025;
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(startFreqs[i], t0);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, startFreqs[i] * 0.48), t0 + dur);
+
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(340 - i * 45, t0);
+      lp.Q.value = 1.2;
+
+      const peak = 0.28 * (1.0 - i * 0.16);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    }
+  }
+
   return {
     preload,
+    unlock,
     toggle,
     setEnabled,
     setScreenContext,
@@ -2458,6 +2888,14 @@ export function createDeskRacerHybridAudio(options = {}) {
     playFlybyWhoosh,
     playNearMissWhoosh,
     playNearMissPing,
+    playNearMissChainChime,
+    playComboBankChime,
+    playCarHorn,
+    playGlassShatterCrash,
+    playBestLineChime,
+    playFuelRefillBlip,
+    playLowFuelTick,
+    playEngineStallSputter,
     playNitroBottlePickup,
     playStuntLandingChime,
     playVictoryVoice,
@@ -2495,7 +2933,7 @@ export function createDeskRacerHybridAudio(options = {}) {
           const nowT = ctx.currentTime;
           if (sfxBus) sfxBus.gain.setTargetAtTime(1.0 * engineRaceSfxScalar, nowT, 0.03);
           if (voiceBus) voiceBus.gain.setTargetAtTime(1.15 * engineRaceSfxScalar, nowT, 0.03);
-          if (engineBus) engineBus.gain.setTargetAtTime(0.94 * engineRaceSfxScalar, nowT, 0.03);
+          if (engineBus) engineBus.gain.setTargetAtTime(1.25 * engineRaceSfxScalar, nowT, 0.03);
         }
         tickAmbientStreams(0.08);
       }
@@ -2513,6 +2951,7 @@ export function createDeskRacerHybridAudio(options = {}) {
       userSputterAmount = Math.max(0.0, Math.min(2.5, Number(v)));
     },
     isEnabled: () => enabled && !userMuted,
+    isRunning: () => Boolean(ctx && ctx.state === 'running'),
     getDiagnostics: () => lastDiag,
   };
 }

@@ -1447,24 +1447,30 @@ async function initApp() {
       });
   }
 
-  // Always-on automatic audio unlock on first user gesture (no manual toggle button needed)
-  let audioAutoUnlocked = false;
-  const unlockAudioOnce = () => {
-    if (audioAutoUnlocked) return;
-    audioAutoUnlocked = true;
+  // Bulletproof WebAudio unlock: stays active across pointer, touch, and keyboard gestures until AudioContext is genuinely running!
+  const unlockAudioOnGesture = () => {
     if (audioSynth.setEnabled && !audioSynth.isEnabled?.()) {
       audioSynth.setEnabled(true, { userInitiated: false });
     }
+    const isRunning = audioSynth.unlock ? audioSynth.unlock() : false;
     if (audioSynth.setScreenContext) {
       audioSynth.setScreenContext(currentAppScreen);
     }
-    window.removeEventListener('pointerdown', unlockAudioOnce, true);
-    window.removeEventListener('touchstart', unlockAudioOnce, true);
-    window.removeEventListener('keydown', unlockAudioOnce, true);
+    if (isRunning && audioSynth.isRunning?.()) {
+      window.removeEventListener('pointerdown', unlockAudioOnGesture, true);
+      window.removeEventListener('pointerup', unlockAudioOnGesture, true);
+      window.removeEventListener('touchstart', unlockAudioOnGesture, true);
+      window.removeEventListener('touchend', unlockAudioOnGesture, true);
+      window.removeEventListener('click', unlockAudioOnGesture, true);
+      window.removeEventListener('keydown', unlockAudioOnGesture, true);
+    }
   };
-  window.addEventListener('pointerdown', unlockAudioOnce, { capture: true, passive: true });
-  window.addEventListener('touchstart', unlockAudioOnce, { capture: true, passive: true });
-  window.addEventListener('keydown', unlockAudioOnce, { capture: true, passive: true });
+  window.addEventListener('pointerdown', unlockAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('pointerup', unlockAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', unlockAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('touchend', unlockAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('click', unlockAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', unlockAudioOnGesture, { capture: true, passive: true });
 
   checkAndLoadGlbModels();
 
@@ -1576,11 +1582,22 @@ async function initApp() {
     payload: null,
   };
 
+  const trafficCrashRecoilState = {
+    active: false,
+    elapsed: 0.0,
+    duration: 1.2,
+    impactSide: 1,
+  };
+  const _crashRecoilQuat = new THREE.Quaternion();
+  const _crashRecoilEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
   function cancelCinematicFinish() {
     cinematicFinishState.active = false;
     cinematicFinishState.elapsed = 0.0;
     cinematicFinishState.timeScale = 1.0;
     cinematicFinishState.payload = null;
+    trafficCrashRecoilState.active = false;
+    trafficCrashRecoilState.elapsed = 0.0;
     if (microKart && microKart.setCockpitRoadOnly) {
       microKart.setCockpitRoadOnly(activeCameraMode === 2);
     }
@@ -1981,6 +1998,7 @@ async function initApp() {
 
     const isVictoryCameraActive =
       cinematicFinishState.active &&
+      !cinematicFinishState.payload?.trafficCrash &&
       (activeCameraMode === 1 || activeCameraMode === 2 || activeCameraMode === 4 || activeCameraMode === 6);
 
     if (isVictoryCameraActive) {
@@ -2453,15 +2471,21 @@ async function initApp() {
       const airFovBonus = airFactor * 0.45;
       const turnFocusTrim = -turnIntensity * 0.12;
       const brakeFovTrim = isBrakingNow && !isBoostingNow ? -0.35 : 0.0;
+      const trafficFovWarp =
+        currentRaceMode === 'highway_rush'
+          ? (st.trafficFovPulse || 0.0) * 1.45 +
+            Math.min(1.5, Math.max(0, (st.nearMissStreak || 0) - 1) * 0.16)
+          : 0.0;
       const targetArcadeFov = THREE.MathUtils.clamp(
         baseModeFov +
           speedFovGain +
           boostFovBonus +
           airFovBonus +
           turnFocusTrim +
-          brakeFovTrim,
+          brakeFovTrim +
+          trafficFovWarp,
         baseModeFov - 0.5,
-        baseModeFov + 2.8
+        baseModeFov + (currentRaceMode === 'highway_rush' ? 4.4 : 2.8)
       );
       if (Math.abs(camera.fov - targetArcadeFov) > 0.03) {
         const fovRate = targetArcadeFov >= camera.fov ? 7.2 : 4.2;
@@ -2524,7 +2548,16 @@ async function initApp() {
       // Low Hood/Bumper POV Cam (48° base FOV + dynamic speed FOV scaling, positioned at the front hood/bumper):
       const maxRefSpeed = 0.184 * (st.topSpeedMultiplier || 1.0);
       const speedNorm = THREE.MathUtils.clamp(Math.abs(st.speed) / maxRefSpeed, 0.0, 1.35);
-      const targetHoodFov = THREE.MathUtils.clamp(48.0 + Math.pow(speedNorm, 1.12) * 5.2, 47.0, 56.0);
+      const hoodTrafficWarp =
+        currentRaceMode === 'highway_rush'
+          ? (st.trafficFovPulse || 0.0) * 1.65 +
+            Math.min(1.6, Math.max(0, (st.nearMissStreak || 0) - 1) * 0.18)
+          : 0.0;
+      const targetHoodFov = THREE.MathUtils.clamp(
+        48.0 + Math.pow(speedNorm, 1.12) * 5.2 + hoodTrafficWarp,
+        47.0,
+        58.5
+      );
       if (Math.abs(camera.fov - targetHoodFov) > 0.03) {
         camera.fov = THREE.MathUtils.lerp(camera.fov, targetHoodFov, 1.0 - Math.exp(-dt * 6.5));
         camera.updateProjectionMatrix();
@@ -3185,11 +3218,21 @@ async function initApp() {
     const p = cinematicFinishState.payload;
     const totalVal = cinematicFinishState.finalTotal;
     const bestVal = cinematicFinishState.bestLap;
+    const isTrafficCrash = Boolean(p?.trafficCrash);
     cancelCinematicFinish();
 
-    // Engage smooth AI highway cruise after crossing the finish line (Asphalt / NFS post-race rolling cruise)
-    physics.state.raceFinished = false;
-    physics.state.autopilot = true;
+    if (isTrafficCrash) {
+      // Keep car settled in its wrecked crash recoil pose behind the fading-in 2-icon stats card
+      trafficCrashRecoilState.active = true;
+      trafficCrashRecoilState.elapsed = trafficCrashRecoilState.duration;
+      physics.state.crashFrozen = true;
+      physics.state.speed = 0.0;
+      physics.state.autopilot = false;
+    } else {
+      // Engage smooth AI highway cruise after crossing the finish line (Asphalt / NFS post-race rolling cruise)
+      physics.state.raceFinished = false;
+      physics.state.autopilot = true;
+    }
 
     if (raceFinishListeners.size === 0 || isScreenshotMode) {
       showFinishOverlay(totalVal, bestVal, false);
@@ -3304,9 +3347,21 @@ async function initApp() {
     if (physics.state.raceFinished) return;
     const st = physics.state;
     const totalTime = Math.max(0.1, st.totalRaceTime || st.currentLapTime || 0.1);
-    camShakeTimer = Math.max(camShakeTimer, 0.48);
-    camShakeIntensity = Math.max(camShakeIntensity, 1.0);
-    triggerHaptic([55, 25, 65]);
+    const isFuelOut = Boolean(crashInfo?.trafficFuelOut);
+    if (!isFuelOut) {
+      camShakeTimer = Math.max(camShakeTimer, 0.92);
+      camShakeIntensity = Math.max(camShakeIntensity, 1.75);
+      trafficCrashRecoilState.active = true;
+      trafficCrashRecoilState.elapsed = 0.0;
+      trafficCrashRecoilState.duration = 1.2;
+      trafficCrashRecoilState.impactSide =
+        crashInfo?.impactSide || (st.lateralOffset >= 0 ? -1 : 1);
+      triggerHaptic([65, 25, 85]);
+    } else {
+      trafficCrashRecoilState.active = false;
+      trafficCrashRecoilState.elapsed = 0.0;
+      triggerHaptic(22);
+    }
     const payload = {
       totalTime,
       bestLap: st.bestLapTime ?? totalTime,
@@ -3315,9 +3370,18 @@ async function initApp() {
       driftScore: Math.round(st.driftScore || 0),
       eliminated: true,
       crashedOut: true,
-      crashReason: crashInfo?.reason || 'TRAFFIC COLLISION',
-      nearMissCount: st.nearMissCount || 0,
-      nearMissBonusCoins: st.nearMissBonusCoins || 0,
+      trafficCrash: true,
+      trafficFuelOut: isFuelOut,
+      crashReason: crashInfo?.reason || (isFuelOut ? 'OUT OF FUEL' : 'HIGH-SPEED CRASH'),
+      nearMissCount: crashInfo?.nearMissCount ?? st.nearMissCount ?? 0,
+      nearMissBonusCoins: crashInfo?.credits ?? st.nearMissBonusCoins ?? 0,
+      trafficDistanceM: crashInfo?.distanceM ?? 0,
+      trafficScore: crashInfo?.score ?? 0,
+      trafficCredits: crashInfo?.credits ?? 50,
+      trafficPreviousBestM: crashInfo?.previousBestM ?? 0,
+      trafficLostCombo: crashInfo?.lostComboMultiplier ?? 0,
+      trafficHeatTier: crashInfo?.heatTier ?? 1,
+      trafficRetentionHook: crashInfo?.retentionHook ?? null,
       modeId: currentRaceMode,
       modeConfig: { ...currentModeConfig },
       rivalStandings: [],
@@ -3343,12 +3407,23 @@ async function initApp() {
         audioSynth.playLapChime();
       }
     }
+    const isTrafficCrash = Boolean(payload?.trafficCrash);
     physics.state.raceFinished = true;
     physics.state.raceClockActive = false;
-    physics.state.victoryCruise = true;
     physics.state.finishTotalTime = payload.totalTime;
-    if (!payload.eliminated) {
-      physics.state.boostActive = Math.max(physics.state.boostActive || 0.0, 2.5);
+
+    if (isTrafficCrash) {
+      // Immediately halt forward zombie cruising on high-speed Traffic crash
+      physics.state.victoryCruise = false;
+      physics.state.crashFrozen = true;
+      physics.state.speed = 0.0;
+      physics.state.lateralVel = 0.0;
+      physics.state.boostActive = 0.0;
+    } else {
+      physics.state.victoryCruise = true;
+      if (!payload.eliminated) {
+        physics.state.boostActive = Math.max(physics.state.boostActive || 0.0, 2.5);
+      }
     }
 
     if (isScreenshotMode) {
@@ -3363,8 +3438,16 @@ async function initApp() {
       const isP1Victory = (payload.finishRank || 1) === 1 && !payload.eliminated;
       cinematicFinishState.active = true;
       cinematicFinishState.elapsed = 0.0;
-      cinematicFinishState.duration = payload.eliminated ? 1.35 : isP1Victory ? 2.55 : 1.75;
-      cinematicFinishState.timeScale = 1.0;
+      cinematicFinishState.duration = isTrafficCrash
+        ? payload.trafficFuelOut
+          ? 0.25
+          : 1.2
+        : payload.eliminated
+          ? 1.35
+          : isP1Victory
+            ? 2.55
+            : 1.75;
+      cinematicFinishState.timeScale = isTrafficCrash ? (payload.trafficFuelOut ? 1.0 : 0.25) : 1.0;
       cinematicFinishState.sweepSide = physics.state.lateralOffset >= 0 ? -1 : 1;
       cinematicFinishState.finalTotal = payload.totalTime;
       cinematicFinishState.bestLap = payload.bestLap;
@@ -3971,9 +4054,13 @@ async function initApp() {
       civilianTrafficManager.setTimeOfDay(currentTimeOfDay);
       civilianTrafficManager.reset();
     }
+    physics.state.crashFrozen = false;
+    physics.state.fuelStallActive = false;
     physics.state.nearMissStreak = 0;
     physics.state.nearMissBonusCoins = 0;
     physics.state.nearMissLastBonus = 0;
+    physics.state.trafficFovPulse = 0;
+    physics.state.trafficBestCrossedFlash = 0;
     if (rivalsController) {
       rivalsController.reset({
         playerCarId: currentPlayerCarId,
@@ -4067,6 +4154,8 @@ async function initApp() {
       hideLapSplit();
       cancelF1StartCountdown();
       if (vfxManager) vfxManager.reset();
+    } else if (e.code === 'KeyH' && currentRaceMode === 'highway_rush') {
+      window.__theRaceEngine?.triggerHornFlash?.();
     }
   });
 
@@ -4847,6 +4936,9 @@ async function initApp() {
       }
       currentAppScreen = 'RACE';
       resumeRenderLoop();
+      if (audioSynth.unlock) {
+        audioSynth.unlock();
+      }
       if (audioSynth.setScreenContext) {
         audioSynth.setScreenContext('RACE');
       }
@@ -4870,6 +4962,87 @@ async function initApp() {
       startF1StartCountdown();
       snapChaseCameraToStartGrid();
     },
+    triggerHornFlash() {
+      if (currentAppScreen !== 'RACE' || currentRaceMode !== 'highway_rush') return false;
+      if (physics.state.raceFinished || physics.state.countdownLocked) return false;
+      if (audioSynth.unlock) audioSynth.unlock();
+      if (!civilianTrafficManager || !civilianTrafficManager.triggerHornFlash) {
+        if (audioSynth.playCarHorn) audioSynth.playCarHorn();
+        triggerHaptic(10);
+        return true;
+      }
+      const fired = civilianTrafficManager.triggerHornFlash(physics.state, audioSynth);
+      if (fired) {
+        triggerHaptic(10);
+      }
+      return fired;
+    },
+    setTrafficBestDistance(meters) {
+      if (civilianTrafficManager && civilianTrafficManager.setBestDistanceM) {
+        civilianTrafficManager.setBestDistanceM(meters);
+      }
+    },
+    setTrafficFuelSpec(spec) {
+      if (civilianTrafficManager && civilianTrafficManager.setVehicleFuelSpec) {
+        civilianTrafficManager.setVehicleFuelSpec(spec);
+      }
+    },
+    instantRetryHighway() {
+      currentAppScreen = 'RACE';
+      resumeRenderLoop();
+      cancelCinematicFinish();
+      cancelF1StartCountdown();
+      hideWelcomeDialog();
+      hideFinishOverlay();
+      hideLapSplit();
+      camShakeTimer = 0.0;
+      camShakeIntensity = 0.0;
+      stuntCamState.active = false;
+      stuntCamState.elapsed = 0.0;
+      stuntCamState.cooldown = 0.0;
+      knockdownCamState.active = false;
+      knockdownCamState.elapsed = 0.0;
+      knockdownCamState.cooldown = 0.0;
+      knockdownCamState.targetRival = null;
+      showroomGroup.visible = false;
+      pitGarage.rootGroup.visible = false;
+      if (activeWorldMap) activeWorldMap.rootGroup.visible = true;
+      if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(false);
+      if (audioSynth.setEnabled && !audioSynth.isEnabled?.()) {
+        audioSynth.setEnabled(true, { userInitiated: false });
+      }
+      if (audioSynth.unlock) audioSynth.unlock();
+      if (audioSynth.setScreenContext) audioSynth.setScreenContext('RACE');
+      if (vfxManager) vfxManager.reset();
+      if (powerupManager) powerupManager.reset();
+      physics.setAutopilot(false);
+      physics.resetToStart();
+      physics.state.crashFrozen = false;
+      physics.state.fuelStallActive = false;
+      physics.state.victoryCruise = false;
+      physics.state.raceFinished = false;
+      physics.state.countdownLocked = false;
+      physics.state.raceClockActive = true;
+      physics.state.speed = 0.055; // Snappy rolling launch right onto the highway (< 0.5s reset!)
+      physics.state.lateralVel = 0.0;
+      physics.state.nearMissStreak = 0;
+      physics.state.nearMissCount = 0;
+      physics.state.nearMissBonusCoins = 0;
+      physics.state.nearMissLastBonus = 0;
+      physics.state.trafficFovPulse = 0;
+      physics.state.trafficBestCrossedFlash = 0;
+      if (civilianTrafficManager) {
+        civilianTrafficManager.configureMode(currentModeConfig);
+        civilianTrafficManager.setTimeOfDay(currentTimeOfDay);
+        civilianTrafficManager.reset();
+      }
+      lastTelemetryEmitMs = 0;
+      lastEmittedCountdownStep = 0;
+      const raceCam = activeCameraMode === 2 || activeCameraMode === 4 ? activeCameraMode : 1;
+      setCameraMode(raceCam);
+      syncKartScaleForCamera(raceCam);
+      snapChaseCameraToStartGrid();
+    },
     setBodyKit(kitId, stats, customOverrides) {
       if (kitId) {
         currentPlayerCarId = String(kitId).trim().toLowerCase();
@@ -4888,6 +5061,12 @@ async function initApp() {
       }
       if (stats && physics.setVehicleStats) {
         physics.setVehicleStats(stats);
+      }
+      if (civilianTrafficManager && civilianTrafficManager.setVehicleFuelSpec) {
+        const fuelSpec = stats?.fuel || customOverrides?.fuelSpec || null;
+        if (fuelSpec) {
+          civilianTrafficManager.setVehicleFuelSpec(fuelSpec);
+        }
       }
       showroomPreviewBounce = 1.0;
     },
@@ -5020,6 +5199,16 @@ async function initApp() {
     },
     isAudioEnabled() {
       return audioSynth.isEnabled ? audioSynth.isEnabled() : false;
+    },
+    unlockAudio() {
+      if (audioSynth.setEnabled && !audioSynth.isEnabled?.()) {
+        audioSynth.setEnabled(true, { userInitiated: false });
+      }
+      const running = audioSynth.unlock ? audioSynth.unlock() : false;
+      if (audioSynth.setScreenContext) {
+        audioSynth.setScreenContext(currentAppScreen);
+      }
+      return running;
     },
     setAudioVolumes(opts = {}) {
       if (typeof opts.muted === 'boolean') {
@@ -5587,23 +5776,35 @@ async function initApp() {
       }
 
       let simTimeScale = 1.0;
-      if ((physics.state.hitStopTimer || 0.0) > 0.0) {
+      if (physics.state.crashFrozen) {
+        simTimeScale = 0.0;
+        physics.state.speed = 0.0;
+        physics.state.lateralVel = 0.0;
+        if (cinematicFinishState.active) {
+          cinematicFinishState.elapsed += dt;
+          cinematicFinishState.timeScale = 0.25;
+        }
+      } else if ((physics.state.hitStopTimer || 0.0) > 0.0) {
         physics.state.hitStopTimer = Math.max(0.0, physics.state.hitStopTimer - dt);
         simTimeScale = 0.06;
       } else if (cinematicFinishState.active) {
         stuntCamState.active = false;
         knockdownCamState.active = false;
         cinematicFinishState.elapsed += dt;
+        const isTrafficCrashFinish = Boolean(cinematicFinishState.payload?.trafficCrash);
         const finishProgress = THREE.MathUtils.clamp(
           cinematicFinishState.elapsed / Math.max(0.1, cinematicFinishState.duration),
           0.0,
           1.0
         );
         const isP1Win =
+          !isTrafficCrashFinish &&
           (cinematicFinishState.payload?.finishRank || 1) === 1 &&
           !cinematicFinishState.payload?.eliminated;
         const slowT = THREE.MathUtils.smoothstep(finishProgress, 0.0, 0.30);
-        simTimeScale = THREE.MathUtils.lerp(1.0, isP1Win ? 0.34 : 0.42, slowT);
+        simTimeScale = isTrafficCrashFinish
+          ? 0.0
+          : THREE.MathUtils.lerp(1.0, isP1Win ? 0.34 : 0.42, slowT);
         cinematicFinishState.timeScale = simTimeScale;
 
         // Fire 3 staggered celebratory twin-side golden & electric-cyan firework spark fountains on P1 Victory!
@@ -5705,8 +5906,12 @@ async function initApp() {
         );
       }
       if (civilianTrafficManager) {
+        const trafficDt =
+          physics.state.crashFrozen || cinematicFinishState.payload?.trafficCrash
+            ? dt * 0.25
+            : simDt;
         civilianTrafficManager.update(
-          simDt,
+          trafficDt,
           st,
           physics,
           audioSynth,
@@ -6116,11 +6321,34 @@ async function initApp() {
       }
 
       // 2. Sync Micro-Kart Transform, Wheels, Exhaust Flames & Pooled Drift/Skid/Spark/RainSpray VFX
-      if (cinematicFinishState.active) {
+      if (cinematicFinishState.active && !cinematicFinishState.payload?.trafficCrash) {
         st.boostActive = Math.max(st.boostActive || 0.0, 0.85);
       }
       microKart.kartRoot.position.copy(st.position);
       microKart.kartRoot.quaternion.copy(st.quaternion);
+      if (trafficCrashRecoilState.active) {
+        trafficCrashRecoilState.elapsed = Math.min(
+          trafficCrashRecoilState.duration,
+          trafficCrashRecoilState.elapsed + dt
+        );
+        const u = trafficCrashRecoilState.elapsed / Math.max(0.1, trafficCrashRecoilState.duration);
+        const recoilCurve = 1.0 - Math.pow(1.0 - u, 2.4);
+        const hopArc = Math.sin(Math.min(1.0, u * 1.45) * Math.PI) * 0.0019;
+        const backPush = recoilCurve * 0.0038;
+        const sidePush = recoilCurve * trafficCrashRecoilState.impactSide * 0.0028;
+        microKart.kartRoot.position
+          .addScaledVector(st.tangent, -backPush)
+          .addScaledVector(st.right, sidePush)
+          .addScaledVector(st.normal, hopArc);
+
+        const spinYaw = recoilCurve * trafficCrashRecoilState.impactSide * 1.15;
+        const impactPitch = Math.sin(Math.min(1.0, u * 1.6) * Math.PI) * 0.14;
+        const impactRoll =
+          Math.sin(Math.min(1.0, u * 1.35) * Math.PI) * -trafficCrashRecoilState.impactSide * 0.20;
+        _crashRecoilEuler.set(impactPitch, spinYaw, impactRoll, 'YXZ');
+        _crashRecoilQuat.setFromEuler(_crashRecoilEuler);
+        microKart.kartRoot.quaternion.multiply(_crashRecoilQuat);
+      }
       // Keep player's car 100% VISIBLE during center-road auto-respawn with a flashing cyan holographic effect!
       if (!microKart.kartRoot.visible) {
         microKart.kartRoot.visible = true;
@@ -6171,7 +6399,12 @@ async function initApp() {
       }
 
       if (vfxManager) {
-        const vfxDt = currentAppScreen === 'GAMEOVER' ? dt : simDt;
+        const vfxDt =
+          cinematicFinishState.payload?.trafficCrash || physics.state.crashFrozen
+            ? dt * 0.25
+            : currentAppScreen === 'GAMEOVER'
+              ? dt
+              : simDt;
         if (rainWeight > 0.16 && vfxManager.emitRainSpray && currentAppScreen === 'RACE') {
           vfxManager.emitRainSpray(
             vfxDt,
@@ -6412,44 +6645,47 @@ async function initApp() {
           const absSpeed = isGridLocked ? 0.0 : Math.abs(st.speed);
           const speedKmh = isGridLocked ? 0 : Math.round(absSpeed * 240.0 * 3.6);
 
-          // Project active rivals to screen-space floating tag coordinates + minimap dots
-          const rawRivals = !currentModeConfig.hasRivals ? [] : rivalsController.getRivalsData();
-          const projectedRivals = rawRivals.map((r) => {
-            const [mapX, mapY] = projectWorldToHudMap(r.position[0], r.position[2]);
-            let screenX = -50;
-            let screenY = -50;
-            let onScreen = false;
-            const rawGapMeters =
-              ((r.totalDistanceTraveled || 0) - (st.totalDistanceTraveled || 0)) * 220;
-            const distMeters = Math.round(rawGapMeters);
-            if (!r.eliminated && rawGapMeters >= -2.5 && rawGapMeters <= 40) {
-              const rPos = r.roofWorldPos || [r.position[0], r.position[1] + 0.0046, r.position[2]];
-              _rivalProjVec.set(rPos[0], rPos[1], rPos[2]);
-              const worldDist = camera.position.distanceTo(_rivalProjVec);
-              _rivalProjVec.project(camera);
-              const inFront = _rivalProjVec.z > -1.0 && _rivalProjVec.z < 1.0;
-              const sx = (_rivalProjVec.x * 0.5 + 0.5) * 100;
-              const sy = (-_rivalProjVec.y * 0.5 + 0.5) * 100;
-              if (inFront && worldDist <= 0.26 && sx >= 2 && sx <= 98 && sy >= 4 && sy <= 92) {
-                screenX = Number(sx.toFixed(1));
-                screenY = Number(sy.toFixed(1));
-                onScreen = true;
-              }
-            }
-            return {
-              ...r,
-              screenX,
-              screenY,
-              onScreen,
-              distMeters,
-              mapX,
-              mapY,
-            };
-          });
+          const isHighwayRushNow = currentRaceMode === 'highway_rush';
 
-          // Project player car roof to screen-space coordinates for NFS-style overhead title badge
+          // Project active rivals to screen-space floating tag coordinates + minimap dots (skip in solo/Highway Rush)
+          const projectedRivals = !currentModeConfig.hasRivals
+            ? []
+            : rivalsController.getRivalsData().map((r) => {
+                const [mapX, mapY] = projectWorldToHudMap(r.position[0], r.position[2]);
+                let screenX = -50;
+                let screenY = -50;
+                let onScreen = false;
+                const rawGapMeters =
+                  ((r.totalDistanceTraveled || 0) - (st.totalDistanceTraveled || 0)) * 220;
+                const distMeters = Math.round(rawGapMeters);
+                if (!r.eliminated && rawGapMeters >= -2.5 && rawGapMeters <= 40) {
+                  const rPos = r.roofWorldPos || [r.position[0], r.position[1] + 0.0046, r.position[2]];
+                  _rivalProjVec.set(rPos[0], rPos[1], rPos[2]);
+                  const worldDist = camera.position.distanceTo(_rivalProjVec);
+                  _rivalProjVec.project(camera);
+                  const inFront = _rivalProjVec.z > -1.0 && _rivalProjVec.z < 1.0;
+                  const sx = (_rivalProjVec.x * 0.5 + 0.5) * 100;
+                  const sy = (-_rivalProjVec.y * 0.5 + 0.5) * 100;
+                  if (inFront && worldDist <= 0.26 && sx >= 2 && sx <= 98 && sy >= 4 && sy <= 92) {
+                    screenX = Number(sx.toFixed(1));
+                    screenY = Number(sy.toFixed(1));
+                    onScreen = true;
+                  }
+                }
+                return {
+                  ...r,
+                  screenX,
+                  screenY,
+                  onScreen,
+                  distMeters,
+                  mapX,
+                  mapY,
+                };
+              });
+
+          // Project player car roof to screen-space coordinates for NFS-style overhead title badge (unused in Highway Rush)
           let playerRoofTag = { screenX: 50, screenY: 60, onScreen: false };
-          if (activeCameraMode !== 3) {
+          if (!isHighwayRushNow && activeCameraMode !== 3) {
             const roofLift = 0.0053 * (microKart.kartRoot.scale.y || 0.49);
             _rivalProjVec.copy(st.position).addScaledVector(st.normal, roofLift);
             _rivalProjVec.project(camera);
@@ -6465,9 +6701,11 @@ async function initApp() {
             }
           }
 
-          const playerMapPos = projectWorldToHudMap(st.position.x, st.position.z);
+          const playerMapPos = isHighwayRushNow
+            ? [50, 50]
+            : projectWorldToHudMap(st.position.x, st.position.z);
           const ghostMapPos =
-            ghostResult.active && ghostResult.position
+            !isHighwayRushNow && ghostResult.active && ghostResult.position
               ? projectWorldToHudMap(ghostResult.position.x, ghostResult.position.z)
               : null;
 
@@ -6530,7 +6768,7 @@ async function initApp() {
             positionRank: !currentModeConfig.hasRivals ? 1 : currentRank,
             rivals: projectedRivals,
             playerRoofTag,
-            minimapPath: hudMinimapPath,
+            minimapPath: isHighwayRushNow ? undefined : hudMinimapPath,
             playerMapPos,
             ghostMapPos,
             ghostEnabled: ghostManager ? ghostManager.isEnabled() : false,
@@ -6568,7 +6806,13 @@ async function initApp() {
             crashCinematicMode: knockdownCamState.active ? knockdownCamState.mode : null,
             actionBanner: st.actionBanner || null,
             actionBannerColor: st.actionBannerColor || '#00f0ff',
-            finishCelebrationActive: Boolean(cinematicFinishState.active),
+            finishCelebrationActive: Boolean(
+              cinematicFinishState.active &&
+                !cinematicFinishState.payload?.trafficCrash &&
+                !cinematicFinishState.payload?.crashedOut &&
+                !cinematicFinishState.payload?.eliminated &&
+                currentRaceMode !== 'highway_rush'
+            ),
             finishCelebrationRank: cinematicFinishState.payload?.finishRank || currentRank,
             raceNitroCount: st.raceNitroCount || 0,
             raceShockwaveCount: st.raceShockwaveCount || 0,
@@ -6576,6 +6820,9 @@ async function initApp() {
             raceLongestDriftSec: Number((st.raceLongestDriftSec || 0).toFixed(2)),
             raceTopSpeedKmh: st.raceTopSpeedKmh || 0,
             raceHeavyWallImpacts: st.raceHeavyWallImpacts || 0,
+            ...(civilianTrafficManager && civilianTrafficManager.isEnabled?.()
+              ? civilianTrafficManager.getTrafficHudState()
+              : {}),
           };
           for (const cb of telemetryListeners) {
             cb(payload);

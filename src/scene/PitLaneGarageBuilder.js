@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { loadSharedCloudGlbTemplate } from './AtmosphericSkyEngine.js';
 
 /**
- * Generates a rich matte warm sandstone & slate-stone rooftop terrace texture
- * (#7A6F66 sandstone centers -> #5C5550 weathered slate stone pavers)
- * with architectural tile lines and natural mineral grain for zero white washout.
+ * Generates a rich brushed dark charcoal-slate architectural showroom deck texture
+ * (#2F3643 center -> #242A35 mid -> #1B2029 outer pavers) with crisp recessed slate seams
+ * and fine mineral sheen so the showcase car, metallic turntable, and warm gold rim POP!
  */
 function createCoastalTerraceTextures() {
   const s = 1024;
@@ -14,16 +14,16 @@ function createCoastalTerraceTextures() {
   const ctx = colorCanvas.getContext('2d');
 
   if (ctx) {
-    // 1. Warm sandstone & slate-stone rooftop terrace gradient (#7A6F66 -> #6B625A -> #5C5550)
+    // 1. Rich brushed charcoal-slate showroom deck gradient (#2F3643 -> #252B36 -> #1B2029)
     const baseGrad = ctx.createRadialGradient(s * 0.5, s * 0.5, 24, s * 0.5, s * 0.5, s * 0.5);
-    baseGrad.addColorStop(0.0, '#7e7369');
-    baseGrad.addColorStop(0.42, '#7a6f66');
-    baseGrad.addColorStop(0.76, '#696059');
-    baseGrad.addColorStop(1.0, '#5c5550');
+    baseGrad.addColorStop(0.0, '#323946');
+    baseGrad.addColorStop(0.38, '#282E3A');
+    baseGrad.addColorStop(0.74, '#202530');
+    baseGrad.addColorStop(1.0, '#181C24');
     ctx.fillStyle = baseGrad;
     ctx.fillRect(0, 0, s, s);
 
-    // 2. Subtle alternating warm sandstone / slate-stone tile blocks
+    // 2. Subtle alternating brushed dark-slate architectural tiles
     const tileStep = s / 10;
     let tileSeed = 901;
     const tileRand = () => {
@@ -34,45 +34,46 @@ function createCoastalTerraceTextures() {
       for (let gy = 0; gy < 10; gy++) {
         const shade = tileRand();
         if (shade > 0.55) {
-          ctx.fillStyle = 'rgba(225, 200, 174, 0.05)';
+          ctx.fillStyle = 'rgba(180, 200, 225, 0.035)';
           ctx.fillRect(gx * tileStep, gy * tileStep, tileStep, tileStep);
         } else if (shade < 0.30) {
-          ctx.fillStyle = 'rgba(40, 36, 34, 0.07)';
+          ctx.fillStyle = 'rgba(8, 10, 16, 0.08)';
           ctx.fillRect(gx * tileStep, gy * tileStep, tileStep, tileStep);
         }
       }
     }
 
-    // 3. Crisp stone slab grout lines & concentric rooftop deck rings
+    // 3. Crisp dark recessed grout lines & subtle satin bevel highlight
     ctx.lineWidth = 1.4;
     for (let x = tileStep; x < s; x += tileStep) {
-      ctx.strokeStyle = 'rgba(32, 28, 25, 0.30)';
+      ctx.strokeStyle = 'rgba(8, 11, 18, 0.55)';
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, s);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(235, 212, 185, 0.07)';
+      ctx.strokeStyle = 'rgba(200, 218, 242, 0.06)';
       ctx.beginPath();
       ctx.moveTo(x + 1.3, 0);
       ctx.lineTo(x + 1.3, s);
       ctx.stroke();
     }
     for (let y = tileStep; y < s; y += tileStep) {
-      ctx.strokeStyle = 'rgba(32, 28, 25, 0.30)';
+      ctx.strokeStyle = 'rgba(8, 11, 18, 0.55)';
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(s, y);
       ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(235, 212, 185, 0.07)';
+      ctx.strokeStyle = 'rgba(200, 218, 242, 0.06)';
       ctx.beginPath();
       ctx.moveTo(0, y + 1.3);
       ctx.lineTo(s, y + 1.3);
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(30, 26, 24, 0.32)';
+    // Architectural concentric showroom rings around turntable
+    ctx.strokeStyle = 'rgba(245, 200, 96, 0.14)';
     ctx.lineWidth = 1.8;
     for (const rFrac of [0.22, 0.36, 0.465]) {
       ctx.beginPath();
@@ -80,7 +81,7 @@ function createCoastalTerraceTextures() {
       ctx.stroke();
     }
 
-    // 4. Organic sandstone & slate mineral grain
+    // 4. Fine dark basalt & slate mineral micro-grain
     let seed = 1337;
     const rand = () => {
       seed = (seed * 16807) % 2147483647;
@@ -89,9 +90,9 @@ function createCoastalTerraceTextures() {
     for (let i = 0; i < 7500; i++) {
       const px = rand() * s;
       const py = rand() * s;
-      const sz = 1 + rand() * 2.0;
+      const sz = 1 + rand() * 1.8;
       ctx.fillStyle =
-        rand() > 0.5 ? 'rgba(220, 198, 175, 0.08)' : 'rgba(34, 30, 28, 0.11)';
+        rand() > 0.5 ? 'rgba(185, 200, 224, 0.045)' : 'rgba(6, 9, 14, 0.12)';
       ctx.fillRect(px, py, sz, sz);
     }
   }
@@ -104,12 +105,12 @@ function createCoastalTerraceTextures() {
 }
 
 /**
- * Builds the Luxury Coastal Marina Penthouse Showroom:
- *  - Rich sapphire-to-warm-horizon coastal sky dome paired with real 3D volumetric `cloud.glb` clouds
- *  - Warm sandstone & slate-stone rooftop terrace with recessed champagne-gold showcase ring
- *  - Sleek dark architectural parapet, tinted glass balustrade & brushed-bronze pavilion light fins
- *  - Distant scenic coastal headland silhouette & gliding white sailboats across a Fresnel turquoise ocean
- *  - 110 luminous twinkling champagne-gold & pearl-white 4-point star sparkles drifting around the car
+ * Builds the AAA Luxury Riviera Marina Penthouse Showroom:
+ *  - Rich late-afternoon coastal sapphire-to-golden-horizon sky dome + real 3D volumetric `cloud.glb`
+ *  - Brushed dark charcoal-slate architectural showroom deck + dual recessed champagne-gold turntable ring
+ *  - Sleek dark graphite parapet, frameless infinity glass balustrade & brushed-champagne handrail
+ *  - Smooth continuous distant coastal mountain ridge (zero cones/pyramids) & gliding sailboats
+ *  - 80 pure warm golden sunlight sparkles (NormalBlending so gold stays gold over bright blue sky)
  */
 export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.088, 0.22)) {
   const rootGroup = new THREE.Group();
@@ -120,7 +121,7 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const { colorTex } = createCoastalTerraceTextures();
 
   // ---------------------------------------------------------------------------
-  // 1. TEXTURED WARM SANDSTONE & SLATE-STONE ROOFTOP TERRACE (#7A6F66 / #5C5550)
+  // 1. BRUSHED DARK CHARCOAL-SLATE ARCHITECTURAL SHOWROOM DECK
   // ---------------------------------------------------------------------------
   const TERRACE_RADIUS = 0.048;
   const WALKWAY_OUTER_RADIUS = 0.059;
@@ -129,9 +130,9 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const floorMat = new THREE.MeshStandardMaterial({
     map: colorTex,
     color: 0xffffff,
-    roughness: 0.90,
-    metalness: 0.02,
-    envMapIntensity: 0.08,
+    roughness: 0.58,
+    metalness: 0.15,
+    envMapIntensity: 0.42,
     fog: false,
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
@@ -140,12 +141,12 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   floorMesh.receiveShadow = true;
   rootGroup.add(floorMesh);
 
-  // Outer slate-stone marina walkway ring (#5C5550)
+  // Outer dark basalt marina walkway ring
   const walkwayMat = new THREE.MeshStandardMaterial({
-    color: 0x5c5550,
-    roughness: 0.90,
-    metalness: 0.02,
-    envMapIntensity: 0.08,
+    color: 0x1e232d,
+    roughness: 0.64,
+    metalness: 0.12,
+    envMapIntensity: 0.34,
     fog: false,
   });
   const walkwayMesh = new THREE.Mesh(
@@ -157,16 +158,16 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   walkwayMesh.receiveShadow = true;
   rootGroup.add(walkwayMesh);
 
-  // Clean recessed dark sandstone curb seam between inner deck and outer walkway
+  // Recessed dark-titanium seam between inner showroom deck and outer walkway
   const deckSeamMat = new THREE.MeshStandardMaterial({
-    color: 0x423c38,
-    roughness: 0.84,
-    metalness: 0.04,
-    envMapIntensity: 0.10,
+    color: 0x3b4454,
+    roughness: 0.42,
+    metalness: 0.55,
+    envMapIntensity: 0.50,
     fog: false,
   });
   const deckSeamRing = new THREE.Mesh(
-    new THREE.TorusGeometry(TERRACE_RADIUS, 0.00035, 8, 84),
+    new THREE.TorusGeometry(TERRACE_RADIUS, 0.00032, 8, 84),
     deckSeamMat
   );
   deckSeamRing.rotation.x = Math.PI / 2;
@@ -174,16 +175,16 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   rootGroup.add(deckSeamRing);
 
   // ---------------------------------------------------------------------------
-  // 2. SLEEK DARK ARCHITECTURAL PARAPET WALL & BRONZE-GRAPHITE MARINA RAILING
+  // 2. SLEEK DARK GRAPHITE ARCHITECTURAL PARAPET WALL & MARINA RAILING
   // ---------------------------------------------------------------------------
   const PARAPET_RADIUS = WALKWAY_OUTER_RADIUS - 0.0006;
   const PARAPET_WALL_H = 0.00125;
 
   const parapetWallMat = new THREE.MeshStandardMaterial({
-    color: 0x3b3633,
-    roughness: 0.84,
-    metalness: 0.04,
-    envMapIntensity: 0.10,
+    color: 0x171c24,
+    roughness: 0.68,
+    metalness: 0.14,
+    envMapIntensity: 0.24,
     fog: false,
   });
   const parapetOuterWall = new THREE.Mesh(
@@ -196,11 +197,11 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const parapetInnerWall = new THREE.Mesh(
     new THREE.CylinderGeometry(PARAPET_RADIUS - 0.00055, PARAPET_RADIUS - 0.00055, PARAPET_WALL_H, 84, 1, true),
     new THREE.MeshStandardMaterial({
-      color: 0x4a433f,
-      roughness: 0.86,
-      metalness: 0.03,
+      color: 0x202632,
+      roughness: 0.68,
+      metalness: 0.14,
       side: THREE.BackSide,
-      envMapIntensity: 0.09,
+      envMapIntensity: 0.24,
       fog: false,
     })
   );
@@ -208,10 +209,10 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   rootGroup.add(parapetInnerWall);
 
   const parapetCapMat = new THREE.MeshStandardMaterial({
-    color: 0x544d48,
-    roughness: 0.72,
-    metalness: 0.08,
-    envMapIntensity: 0.14,
+    color: 0x2a3140,
+    roughness: 0.48,
+    metalness: 0.32,
+    envMapIntensity: 0.36,
     fog: false,
   });
   const parapetCopingCap = new THREE.Mesh(
@@ -223,9 +224,9 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   parapetCopingCap.position.set(0.0, PARAPET_WALL_H + 0.00008, 0.0);
   rootGroup.add(parapetCopingCap);
 
-  // Sleek dark brushed-bronze/graphite marina handrail
+  // Sleek brushed-titanium marina handrail
   const railMetalMat = new THREE.MeshStandardMaterial({
-    color: 0x827b74,
+    color: 0x9aa4b4,
     roughness: 0.34,
     metalness: 0.78,
     envMapIntensity: 0.45,
@@ -291,11 +292,11 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     fog: false,
     uniforms: {
       uTime: { value: 0.0 },
-      uNearSeaColor: { value: new THREE.Color('#0A8EA6') },
-      uMidSeaColor: { value: new THREE.Color('#0A6F94') },
-      uFarSeaColor: { value: new THREE.Color('#0C5482') },
-      uHorizonHazeColor: { value: new THREE.Color('#CFE8FA') },
-      uSunSparkleColor: { value: new THREE.Color('#FFF8E2') },
+      uNearSeaColor: { value: new THREE.Color('#097B9A') },
+      uMidSeaColor: { value: new THREE.Color('#085D88') },
+      uFarSeaColor: { value: new THREE.Color('#094270') },
+      uHorizonHazeColor: { value: new THREE.Color('#F0D9BE') },
+      uSunSparkleColor: { value: new THREE.Color('#FFE8B0') },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldLocal;
@@ -321,16 +322,16 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
         vec3 seaCol = mix(uNearSeaColor, uMidSeaColor, tMid);
         seaCol = mix(seaCol, uFarSeaColor, tFar);
 
-        // Crisp bright daytime sun sparkles across deep turquoise swells
+        // Warm late-afternoon golden sun sparkles across deep Riviera ocean swells
         float rippleA = sin(vWorldLocal.x * 380.0 + uTime * 1.05 + sin(vWorldLocal.y * 220.0) * 1.4);
         float rippleB = sin(vWorldLocal.y * 540.0 - uTime * 0.82 + vWorldLocal.x * 160.0);
-        float spec = smoothstep(0.64, 0.98, rippleA * 0.5 + rippleB * 0.5);
+        float spec = smoothstep(0.60, 0.96, rippleA * 0.5 + rippleB * 0.5);
         float sunCorridor = smoothstep(-0.04, 0.14, vWorldLocal.x) * smoothstep(0.24, 0.04, vWorldLocal.x);
-        seaCol = mix(seaCol, uSunSparkleColor, spec * (0.05 + 0.16 * sunCorridor) * (1.0 - tFar * 0.55));
+        seaCol = mix(seaCol, uSunSparkleColor, spec * (0.06 + 0.22 * sunCorridor) * (1.0 - tFar * 0.50));
 
-        // Clean airy coastal daylight horizon haze
+        // Soft warm sunlit Riviera horizon mist
         float horizonKiss = smoothstep(0.240, 0.305, dist);
-        seaCol = mix(seaCol, uHorizonHazeColor, horizonKiss * 0.58);
+        seaCol = mix(seaCol, uHorizonHazeColor, horizonKiss * 0.52);
 
         gl_FragColor = vec4(seaCol, 1.0);
       }
@@ -346,9 +347,9 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   rootGroup.add(oceanMesh);
 
   // ---------------------------------------------------------------------------
-  // 4. CRISP MEDITERRANEAN COASTAL SKY DOME + REAL 3D VOLUMETRIC `cloud.glb` CLOUDS
+  // 4. RICH LATE-AFTERNOON RIVIERA SKY DOME + REAL 3D VOLUMETRIC `cloud.glb` CLOUDS
   // ---------------------------------------------------------------------------
-  const lobbySunDir = new THREE.Vector3(0.42, 0.36, -0.83).normalize();
+  const lobbySunDir = new THREE.Vector3(0.42, 0.28, -0.86).normalize();
 
   const skyDomeMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -356,11 +357,11 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     fog: false,
     uniforms: {
       uTime: { value: 0.0 },
-      uZenithColor: { value: new THREE.Color('#1458C4') },
-      uMidSkyColor: { value: new THREE.Color('#4A9BF0') },
-      uLowerSkyColor: { value: new THREE.Color('#9ED4FB') },
-      uHorizonColor: { value: new THREE.Color('#E3F1FC') },
-      uSunColor: { value: new THREE.Color('#FFF8E1') },
+      uZenithColor: { value: new THREE.Color('#0E3B8C') },
+      uMidSkyColor: { value: new THREE.Color('#3076CC') },
+      uLowerSkyColor: { value: new THREE.Color('#86BEEB') },
+      uHorizonColor: { value: new THREE.Color('#F3DEC4') },
+      uSunColor: { value: new THREE.Color('#FFE8B5') },
       uSunDir: { value: lobbySunDir.clone() },
     },
     vertexShader: /* glsl */ `
@@ -498,11 +499,11 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
         uNormalMap: { value: tpl.normalMap },
         uHasNormalMap: { value: tpl.normalMap ? 1.0 : 0.0 },
         uSunDir: { value: lobbySunDir.clone() },
-        uSunLightColor: { value: new THREE.Color('#FFF7E2') },
-        uCloudTopColor: { value: new THREE.Color('#FFFFFF') },
-        uCloudShadowColor: { value: new THREE.Color('#9EB9D8') },
-        uHorizonColor: { value: new THREE.Color('#D4EAFA') },
-        uOpacity: { value: 0.48 },
+        uSunLightColor: { value: new THREE.Color('#FFE8BA') },
+        uCloudTopColor: { value: new THREE.Color('#FFFBF2') },
+        uCloudShadowColor: { value: new THREE.Color('#8BA6C9') },
+        uHorizonColor: { value: new THREE.Color('#E8DEC8') },
+        uOpacity: { value: 0.46 },
       },
       transparent: true,
       depthWrite: false,
@@ -605,32 +606,46 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   });
 
   // ---------------------------------------------------------------------------
-  // 6. LUXURY COASTAL MARINA PAVILION OVERLOOK (ZERO UGLY TREES!)
-  //    - Recessed warm champagne-gold showcase turntable accent ring
-  //    - Frameless tinted architectural glass marina balustrade around the parapet
-  //    - Sleek brushed-bronze & dark-titanium showroom pavilion fins with warm LED strips
-  //    - Distant scenic coastal headland silhouette & gliding white sailboats on the bay
+  // 6. LUXURY RIVIERA INFINITY OVERLOOK (ZERO PYRAMIDS, ZERO BLOCKY PILLARS!)
+  //    - Dual recessed champagne-gold showcase turntable rim glow
+  //    - Frameless tinted architectural glass balustrade & brushed-champagne top rail
+  //    - Smooth continuous organic distant coastal mountain ridge silhouette
+  //    - 4 gliding white sailboats across the late-afternoon bay
   // ---------------------------------------------------------------------------
-  // 6A. Subtle Recessed Champagne-Gold Showcase Accent Ring around the turntable
+  // 6A. Recessed Dual Champagne-Gold Showcase Accent Ring around the turntable
   const goldAccentRingMat = new THREE.MeshBasicMaterial({
-    color: 0xf6d27a,
+    color: 0xf7cf6b,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.78,
     fog: false,
   });
   const goldAccentRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.0150, 0.0155, 72),
+    new THREE.RingGeometry(0.0149, 0.0155, 72),
     goldAccentRingMat
   );
   goldAccentRing.rotation.x = -Math.PI / 2;
   goldAccentRing.position.set(0.0, 0.00018, 0.0);
   rootGroup.add(goldAccentRing);
 
+  const goldHaloRingMat = new THREE.MeshBasicMaterial({
+    color: 0xf5b82e,
+    transparent: true,
+    opacity: 0.20,
+    fog: false,
+  });
+  const goldHaloRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.0155, 0.0182, 72),
+    goldHaloRingMat
+  );
+  goldHaloRing.rotation.x = -Math.PI / 2;
+  goldHaloRing.position.set(0.0, 0.00015, 0.0);
+  rootGroup.add(goldHaloRing);
+
   // 6B. Frameless Tinted Glass Balustrade along the marina parapet overlook
   const glassBalustradeMat = new THREE.MeshPhysicalMaterial({
-    color: 0xbde4ff,
+    color: 0xaad8f5,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.22,
     roughness: 0.08,
     metalness: 0.12,
     envMapIntensity: 1.15,
@@ -645,10 +660,10 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   glassBalustrade.position.set(0.0, PARAPET_WALL_H + 0.00095, 0.0);
   rootGroup.add(glassBalustrade);
 
-  // Brushed Champagne-Silver top handrail capping the glass balustrade
+  // Brushed Champagne-Gold top handrail capping the glass balustrade
   const champagneMetalMat = new THREE.MeshStandardMaterial({
-    color: 0xd6c3a1,
-    roughness: 0.26,
+    color: 0xdcc59a,
+    roughness: 0.24,
     metalness: 0.88,
     envMapIntensity: 0.95,
     fog: false,
@@ -661,102 +676,62 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   glassTopRail.position.set(0.0, PARAPET_WALL_H + 0.00182, 0.0);
   rootGroup.add(glassTopRail);
 
-  // 6C. Sculptural Modern Architectural Pavilion Pillars + Warm LED Light Strips (Flanking Left & Right Arcs — Center Vista 100% Open!)
-  const pillarDarkSlateMat = new THREE.MeshStandardMaterial({
-    color: 0x262a31,
-    roughness: 0.42,
-    metalness: 0.58,
-    envMapIntensity: 0.65,
-    fog: false,
-  });
-  const pillarLedMat = new THREE.MeshBasicMaterial({
-    color: 0xffdf9a,
-    fog: false,
-  });
+  // 6C. Smooth Continuous Distant Riviera Coastal Mountain Ridge Silhouette (ZERO Cones/Pyramids!)
+  const RIDGE_SEGMENTS = 160;
+  const RIDGE_RADIUS = 0.278;
+  const ridgePositions = new Float32Array((RIDGE_SEGMENTS + 1) * 2 * 3);
+  const ridgeIndices = [];
 
-  const pillarAngles = [
-    // Far-left architectural colonnade arc
-    -Math.PI * 0.72,
-    -Math.PI * 0.79,
-    -Math.PI * 0.86,
-    // Far-right architectural colonnade arc
-    -Math.PI * 0.28,
-    -Math.PI * 0.21,
-    -Math.PI * 0.14,
-    // Rear showroom accents (visible when orbiting in Garage)
-    Math.PI * 0.20,
-    Math.PI * 0.80,
-  ];
+  for (let i = 0; i <= RIDGE_SEGMENTS; i++) {
+    const t = i / RIDGE_SEGMENTS;
+    const ang = t * Math.PI * 2;
+    const cx = Math.cos(ang) * RIDGE_RADIUS;
+    const cz = Math.sin(ang) * RIDGE_RADIUS;
 
-  const pillarBaseGeo = new THREE.BoxGeometry(0.0015, 0.0005, 0.0022);
-  const pillarBodyGeo = new THREE.BoxGeometry(0.00085, 0.0112, 0.00165);
-  const pillarCapGeo = new THREE.BoxGeometry(0.0011, 0.00045, 0.0038);
-  const pillarLedGeo = new THREE.BoxGeometry(0.00018, 0.0094, 0.00018);
+    // Smooth rolling multi-harmonic coastal headland profile (low & natural, zero pointy pyramids!)
+    const rolling =
+      0.0042 +
+      Math.sin(ang * 3.0 + 0.7) * 0.0026 +
+      Math.sin(ang * 7.0 - 1.2) * 0.0015 +
+      Math.sin(ang * 13.0 + 2.4) * 0.0007 +
+      Math.cos(ang * 5.0 + 0.3) * 0.0018;
+    // Gently dip down right in the open center sea vista (-PI/2) so the golden horizon breathes
+    const openBayDip = 1.0 - 0.55 * Math.exp(-Math.pow(Math.sin((ang + Math.PI * 0.5) * 0.5), 2) * 14.0);
+    const topY = -0.0026 + Math.max(0.0012, rolling * openBayDip);
 
-  const pillarBaseInst = new THREE.InstancedMesh(pillarBaseGeo, pillarDarkSlateMat, pillarAngles.length);
-  const pillarBodyInst = new THREE.InstancedMesh(pillarBodyGeo, pillarDarkSlateMat, pillarAngles.length);
-  const pillarCapInst = new THREE.InstancedMesh(pillarCapGeo, champagneMetalMat, pillarAngles.length);
-  const pillarLedInst = new THREE.InstancedMesh(pillarLedGeo, pillarLedMat, pillarAngles.length);
+    // Bottom vertex anchored below ocean surface
+    ridgePositions[i * 6 + 0] = cx;
+    ridgePositions[i * 6 + 1] = -0.0038;
+    ridgePositions[i * 6 + 2] = cz;
+    // Top organic ridgeline vertex
+    ridgePositions[i * 6 + 3] = cx;
+    ridgePositions[i * 6 + 4] = topY;
+    ridgePositions[i * 6 + 5] = cz;
 
-  pillarAngles.forEach((ang, idx) => {
-    const dist = 0.0538;
-    const px = Math.cos(ang) * dist;
-    const pz = Math.sin(ang) * dist;
-    const yaw = -ang + Math.PI * 0.5;
+    if (i < RIDGE_SEGMENTS) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      ridgeIndices.push(a, c, b, b, c, d);
+    }
+  }
+  const coastalRidgeGeo = new THREE.BufferGeometry();
+  coastalRidgeGeo.setAttribute('position', new THREE.BufferAttribute(ridgePositions, 3));
+  coastalRidgeGeo.setIndex(ridgeIndices);
+  coastalRidgeGeo.computeVertexNormals();
 
-    dummyObj.position.set(px, 0.00028, pz);
-    dummyObj.rotation.set(0, yaw, 0);
-    dummyObj.scale.setScalar(1.0);
-    dummyObj.updateMatrix();
-    pillarBaseInst.setMatrixAt(idx, dummyObj.matrix);
-
-    dummyObj.position.set(px, 0.00585, pz);
-    dummyObj.updateMatrix();
-    pillarBodyInst.setMatrixAt(idx, dummyObj.matrix);
-
-    // Cantilevered bronze cornice fin angled gently inward toward the showroom
-    const capInX = px - Math.cos(ang) * 0.0008;
-    const capInZ = pz - Math.sin(ang) * 0.0008;
-    dummyObj.position.set(capInX, 0.01165, capInZ);
-    dummyObj.updateMatrix();
-    pillarCapInst.setMatrixAt(idx, dummyObj.matrix);
-
-    // Inner-facing slender warm champagne-gold LED light accent strip
-    const ledInX = px - Math.cos(ang) * 0.00086;
-    const ledInZ = pz - Math.sin(ang) * 0.00086;
-    dummyObj.position.set(ledInX, 0.00585, ledInZ);
-    dummyObj.updateMatrix();
-    pillarLedInst.setMatrixAt(idx, dummyObj.matrix);
-  });
-
-  [pillarBaseInst, pillarBodyInst, pillarCapInst, pillarLedInst].forEach((inst) => {
-    inst.instanceMatrix.needsUpdate = true;
-    inst.frustumCulled = false;
-    rootGroup.add(inst);
-  });
-
-  // 6D. Distant Scenic Coastal Headland Ridge Silhouette across the Far Bay Horizon
-  const headlandMat = new THREE.MeshStandardMaterial({
-    color: 0x6285a8,
-    roughness: 0.92,
-    metalness: 0.02,
+  const coastalRidgeMat = new THREE.MeshBasicMaterial({
+    color: 0x5c7ca0,
     transparent: true,
-    opacity: 0.58,
+    opacity: 0.44,
+    side: THREE.DoubleSide,
+    depthWrite: false,
     fog: false,
   });
-  const headlandConfigs = [
-    { angle: -Math.PI * 0.69, dist: 0.235, rx: 0.068, ry: 0.020, rz: 0.032 },
-    { angle: -Math.PI * 0.58, dist: 0.248, rx: 0.056, ry: 0.014, rz: 0.028 },
-    { angle: -Math.PI * 0.31, dist: 0.242, rx: 0.072, ry: 0.018, rz: 0.032 },
-  ];
-  const headlandGeo = new THREE.ConeGeometry(1.0, 1.0, 9);
-  headlandConfigs.forEach((h) => {
-    const m = new THREE.Mesh(headlandGeo, headlandMat);
-    m.scale.set(h.rx, h.ry, h.rz);
-    m.position.set(Math.cos(h.angle) * h.dist, -0.0032 + h.ry * 0.35, Math.sin(h.angle) * h.dist);
-    m.rotation.y = -h.angle;
-    rootGroup.add(m);
-  });
+  const coastalRidgeMesh = new THREE.Mesh(coastalRidgeGeo, coastalRidgeMat);
+  coastalRidgeMesh.renderOrder = -8;
+  rootGroup.add(coastalRidgeMesh);
 
   // 6E. 4 Sleek White Coastal Sailboats Gliding Gently on the Sparkling Ocean Horizon
   const sailboatHullGeo = new THREE.BoxGeometry(0.0014, 0.00055, 0.0044);
@@ -854,7 +829,7 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
     },
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     fog: false,
     vertexShader: /* glsl */ `
       attribute vec3 aColor;
@@ -867,9 +842,9 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
       void main() {
         vColor = aColor;
         float tw = 0.5 + 0.5 * sin(uTime * 2.4 + aPhase * 3.7);
-        vTwinkle = 0.26 + 0.74 * pow(tw, 2.6);
+        vTwinkle = 0.28 + 0.72 * pow(tw, 2.4);
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(aSize * (0.65 + 0.45 * vTwinkle) * (0.042 / max(0.014, -mvPosition.z)), 3.0, 16.0);
+        gl_PointSize = clamp(aSize * (0.68 + 0.45 * vTwinkle) * (0.042 / max(0.014, -mvPosition.z)), 3.2, 16.5);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -882,18 +857,18 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
         float dist = length(p);
         if (dist > 0.5) discard;
 
-        // Warm golden sun-mote halo + delicate 4-point sunlight glint (never snowy white blobs!)
-        float halo = exp(-dist * dist * 16.0) * 0.58;
-        float core = exp(-dist * dist * 46.0) * 0.85;
-        float glintH = exp(-abs(p.y) * 34.0) * exp(-abs(p.x) * 6.5);
-        float glintV = exp(-abs(p.x) * 34.0) * exp(-abs(p.y) * 6.5);
-        float glint = clamp((glintH + glintV) * 0.65 + halo + core, 0.0, 1.0);
+        // Warm golden sun-mote halo + delicate 4-point sunlight glint (NormalBlending keeps rich gold over blue sky!)
+        float halo = exp(-dist * dist * 16.0) * 0.62;
+        float core = exp(-dist * dist * 46.0) * 0.90;
+        float glintH = exp(-abs(p.y) * 32.0) * exp(-abs(p.x) * 6.0);
+        float glintV = exp(-abs(p.x) * 32.0) * exp(-abs(p.y) * 6.0);
+        float glint = clamp((glintH + glintV) * 0.72 + halo + core, 0.0, 1.0);
         float edgeFade = smoothstep(0.5, 0.14, dist);
-        float alpha = glint * edgeFade * vTwinkle * 0.82;
+        float alpha = glint * edgeFade * vTwinkle * 0.88;
         if (alpha < 0.01) discard;
 
-        // Keep center warm golden-cream (never cold pure white)
-        vec3 finalCol = mix(vColor, vec3(1.0, 0.93, 0.62), core * 0.48);
+        // Rich golden core (stays warm amber-gold over both sky and dark floor, never bleaches white!)
+        vec3 finalCol = mix(vColor, vec3(1.0, 0.90, 0.46), core * 0.42);
         gl_FragColor = vec4(finalCol, alpha);
       }
     `,
