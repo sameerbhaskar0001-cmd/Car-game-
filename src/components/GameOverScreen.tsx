@@ -66,6 +66,10 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
     const distLabel =
       distM >= 1000 ? `${(distM / 1000).toFixed(2)} KM` : `${distM.toLocaleString()} M`;
     const scoreVal = Math.max(0, Math.round(result.trafficScore || 0));
+    const bestScoreVal = Math.max(scoreVal, Math.round(result.trafficBestScore || 0));
+    const isNewBestScore = Boolean(result.trafficIsNewBestScore);
+    const trafficModeKey = result.trafficMode || result.modeConfig?.trafficMode || 'one_way';
+    const trafficModeBadge = trafficModeKey === 'two_way' ? '2-WAY RUSH' : '1-WAY RUSH';
     const creditsVal = Math.max(0, Math.round(result.trafficCredits ?? result.coinsEarned ?? 0));
     const isFuelOut = Boolean(result.trafficFuelOut || result.crashReason === 'OUT OF FUEL');
     const hookText =
@@ -75,7 +79,7 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
         : result.trafficLostCombo && result.trafficLostCombo >= 2
           ? `×${result.trafficLostCombo} Combo Lost`
           : currentMap.shortName);
-    const isNewBestHook = hookText.toLowerCase().startsWith('new best');
+    const isNewBestHook = isNewBestScore || hookText.toLowerCase().startsWith('new best');
 
     return (
       <div
@@ -88,19 +92,27 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
         }}
       >
         <div
-          className={`w-full max-w-[324px] rounded-2xl bg-[#090F1D]/96 border border-white/14 shadow-[0_24px_64px_rgba(0,0,0,0.78)] p-5 flex flex-col gap-4 transition-all duration-300 ease-out ${
+          className={`w-full max-w-[336px] rounded-2xl bg-[#090F1D]/96 border border-white/14 shadow-[0_24px_64px_rgba(0,0,0,0.78)] p-5 flex flex-col gap-4 transition-all duration-300 ease-out ${
             cardVisible ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-2'
           }`}
         >
-          {/* Distance Hero Stat */}
+          {/* Distance Hero Stat + Mode Tag */}
           <div className="flex flex-col items-center text-center">
-            <span
-              className={`font-['Orbitron'] font-bold text-[10px] tracking-[0.22em] uppercase ${
-                isFuelOut ? 'text-amber-400' : 'text-rose-400'
-              }`}
-            >
-              {isFuelOut ? 'OUT OF FUEL' : 'CRASHED'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`font-['Orbitron'] font-bold text-[10px] tracking-[0.22em] uppercase ${
+                  isFuelOut ? 'text-amber-400' : 'text-rose-400'
+                }`}
+              >
+                {isFuelOut ? 'OUT OF FUEL' : 'CRASHED'}
+              </span>
+              <span className="text-slate-600 text-[10px]" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.16em] uppercase text-cyan-300">
+                {trafficModeBadge}
+              </span>
+            </div>
             <div className="mt-1.5 font-['Orbitron'] italic font-black text-4xl text-white tabular-nums tracking-tight leading-none">
               {distLabel}
             </div>
@@ -109,25 +121,41 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
                 isNewBestHook ? 'text-emerald-300' : 'text-amber-300/95'
               }`}
             >
-              {hookText}
+              {isNewBestScore ? `NEW ${trafficModeBadge} BEST SCORE!` : hookText}
             </div>
           </div>
 
-          {/* Essential Stats Only: Score & Credits */}
-          <div className="grid grid-cols-2 gap-2.5 border-y border-white/10 py-3">
+          {/* Essential Stats Only: Score, Mode High Score & Credits */}
+          <div className="grid grid-cols-3 gap-2 border-y border-white/10 py-3">
             <div className="flex flex-col items-center">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+              <span className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                 Score
               </span>
-              <span className="mt-0.5 font-mono font-bold text-lg text-white tabular-nums leading-none">
+              <span className="mt-0.5 font-mono font-bold text-base text-white tabular-nums leading-none">
                 {scoreVal.toLocaleString()}
               </span>
             </div>
-            <div className="flex flex-col items-center border-l border-white/10">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                Credits
+            <div className="flex flex-col items-center border-x border-white/10 px-1">
+              <span
+                className={`text-[9px] font-semibold uppercase tracking-[0.12em] ${
+                  isNewBestScore ? 'text-emerald-300' : 'text-cyan-300/90'
+                }`}
+              >
+                Best
               </span>
-              <span className="mt-0.5 font-mono font-bold text-lg text-amber-300 tabular-nums leading-none">
+              <span
+                className={`mt-0.5 font-mono font-bold text-base tabular-nums leading-none ${
+                  isNewBestScore ? 'text-emerald-300' : 'text-cyan-200'
+                }`}
+              >
+                {bestScoreVal.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex flex-col items-center">
+              <span className="text-[9px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                Coins
+              </span>
+              <span className="mt-0.5 font-mono font-bold text-base text-amber-300 tabular-nums leading-none">
                 +{creditsVal.toLocaleString()}
               </span>
             </div>

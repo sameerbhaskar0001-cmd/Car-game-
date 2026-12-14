@@ -1714,6 +1714,18 @@ export default function App() {
           completedMapId
         );
 
+        const trafficModeKey: 'one_way' | 'two_way' =
+          activeModeConfig.trafficMode === 'two_way' ? 'two_way' : 'one_way';
+        const trafficModeBestKey = `traffic_mode_best:${trafficModeKey}`;
+        const prevModeBestScore =
+          careerRef.current.trackRecords[trafficModeBestKey]?.bestTrafficScore || 0;
+        const currentRunTrafficScore = Math.max(0, Math.round(finishData.trafficScore || 0));
+        const nextModeBestScore = Math.max(prevModeBestScore, currentRunTrafficScore);
+        const isNewTrafficBestScore =
+          activeMode.id === 'highway_rush' &&
+          currentRunTrafficScore > 0 &&
+          currentRunTrafficScore > prevModeBestScore;
+
         setCareer((prev) => {
           const defaultRec = DEFAULT_CAREER_STATE.trackRecords[completedMapId] || {
             bestLap: null,
@@ -1748,15 +1760,22 @@ export default function App() {
           };
 
           if (activeMode.id === 'highway_rush') {
-            const trafficBestKey = `traffic_best:${selectedTrackIdRef.current}:${activeModeConfig.trafficMode || 'one_way'}`;
+            const trafficBestKey = `traffic_best:${selectedTrackIdRef.current}:${trafficModeKey}`;
             const prevTrafficRec = prev.trackRecords[trafficBestKey] || defaultRec;
+            const prevModeRec = prev.trackRecords[trafficModeBestKey] || defaultRec;
             const runDistM = Math.max(0, Math.round(finishData.trafficDistanceM || 0));
-            const runScore = Math.max(0, Math.round(finishData.trafficScore || 0));
+            const runScore = currentRunTrafficScore;
             nextTrackRecords[trafficBestKey] = {
               ...prevTrafficRec,
               racesCompleted: prevTrafficRec.racesCompleted + 1,
               bestTrafficDistanceM: Math.max(prevTrafficRec.bestTrafficDistanceM || 0, runDistM),
               bestTrafficScore: Math.max(prevTrafficRec.bestTrafficScore || 0, runScore),
+            };
+            nextTrackRecords[trafficModeBestKey] = {
+              ...prevModeRec,
+              racesCompleted: prevModeRec.racesCompleted + 1,
+              bestTrafficDistanceM: Math.max(prevModeRec.bestTrafficDistanceM || 0, runDistM),
+              bestTrafficScore: Math.max(prevModeRec.bestTrafficScore || 0, runScore),
             };
           }
 
@@ -1923,6 +1942,9 @@ export default function App() {
           trafficLostCombo: finishData.trafficLostCombo,
           trafficHeatTier: finishData.trafficHeatTier,
           trafficRetentionHook: finishData.trafficRetentionHook || null,
+          trafficMode: activeMode.id === 'highway_rush' ? trafficModeKey : undefined,
+          trafficBestScore: activeMode.id === 'highway_rush' ? nextModeBestScore : undefined,
+          trafficIsNewBestScore: activeMode.id === 'highway_rush' ? isNewTrafficBestScore : undefined,
           rivalStandings: finishData.rivalStandings,
           telemetrySummary,
           duelOutcome,

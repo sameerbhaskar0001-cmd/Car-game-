@@ -443,6 +443,148 @@ function getRichContactShadowTexture() {
   return tex;
 }
 
+let sharedAccessoryGeos = null;
+
+function getSharedAccessoryGeos() {
+  if (sharedAccessoryGeos) return sharedAccessoryGeos;
+
+  const shadowQuad = new THREE.PlaneGeometry(1, 1);
+  shadowQuad.rotateX(-Math.PI / 2);
+
+  const caliperGeo = new THREE.TorusGeometry(0.66, 0.115, 8, 16, Math.PI * 0.42);
+  caliperGeo.rotateY(Math.PI / 2);
+
+  const wideTireGeo = new THREE.TorusGeometry(0.87, 0.145, 12, 28);
+  wideTireGeo.rotateY(Math.PI / 2);
+
+  const backDiscGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.07, 24);
+  backDiscGeo.rotateZ(Math.PI / 2);
+
+  const r1LipGeo = new THREE.TorusGeometry(0.95, 0.075, 10, 32);
+  r1LipGeo.rotateY(Math.PI / 2);
+  const r1BladeGeo = new THREE.BoxGeometry(0.085, 0.84, 0.21);
+  const r1EdgeGeo = new THREE.BoxGeometry(0.095, 0.78, 0.045);
+  const r1HubGeo = new THREE.CylinderGeometry(0.22, 0.24, 0.12, 16);
+  r1HubGeo.rotateZ(Math.PI / 2);
+
+  const r2LipGeo = new THREE.TorusGeometry(0.96, 0.088, 10, 32);
+  r2LipGeo.rotateY(Math.PI / 2);
+  const r2SpokeGeo = new THREE.BoxGeometry(0.075, 0.82, 0.078);
+  const r2NutGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.14, 6);
+  r2NutGeo.rotateZ(Math.PI / 2);
+
+  const r3LipGeo = new THREE.TorusGeometry(0.96, 0.082, 10, 32);
+  r3LipGeo.rotateY(Math.PI / 2);
+  const r3VaneGeo = new THREE.BoxGeometry(0.095, 0.82, 0.13);
+  const r3ConeGeo = new THREE.ConeGeometry(0.26, 0.16, 18);
+  r3ConeGeo.rotateZ(-Math.PI / 2); // canonical +X apex; mirror via scale.x = sideSign
+
+  sharedAccessoryGeos = {
+    shadowQuad,
+    caliperGeo,
+    wideTireGeo,
+    backDiscGeo,
+    r1LipGeo,
+    r1BladeGeo,
+    r1EdgeGeo,
+    r1HubGeo,
+    r2LipGeo,
+    r2SpokeGeo,
+    r2NutGeo,
+    r3LipGeo,
+    r3VaneGeo,
+    r3ConeGeo,
+  };
+  return sharedAccessoryGeos;
+}
+
+function bakeLemansProtoNormalsOnce(sceneRoot) {
+  if (!sceneRoot || sceneRoot.userData?.lemansNormalsBaked) return;
+  const smoothTargetMats = new Set([
+    'main_color',
+    'second_color',
+    'window',
+    'headlamp_glass',
+    'headlamp',
+    'headlamp_recessed_housing',
+  ]);
+  sceneRoot.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const matList = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const firstMatName = (matList[0]?.name || '').toLowerCase();
+    if (!smoothTargetMats.has(firstMatName)) return;
+    try {
+      const nodeScale = obj.scale.clone();
+      const hasAnisotropicScale =
+        Math.abs(nodeScale.x - 1) > 1e-3 ||
+        Math.abs(nodeScale.y - 1) > 1e-3 ||
+        Math.abs(nodeScale.z - 1) > 1e-3;
+      const workingGeo = obj.geometry.clone();
+      workingGeo.deleteAttribute('normal');
+      workingGeo.deleteAttribute('tangent');
+      if (hasAnisotropicScale) {
+        workingGeo.scale(nodeScale.x, nodeScale.y, nodeScale.z);
+        obj.scale.set(1, 1, 1);
+      }
+      const weldedGeo = mergeVertices(workingGeo, 3e-3);
+      workingGeo.dispose();
+      weldedGeo.computeVertexNormals();
+      const posAttr = weldedGeo.attributes.position;
+      const normAttr = weldedGeo.attributes.normal;
+      const idxAttr = weldedGeo.index;
+      if (posAttr && normAttr && idxAttr) {
+        const vCount = posAttr.count;
+        const neighbors = Array.from({ length: vCount }, () => []);
+        const indices = idxAttr.array;
+        for (let i = 0; i + 2 < indices.length; i += 3) {
+          const a = indices[i];
+          const b = indices[i + 1];
+          const c = indices[i + 2];
+          neighbors[a].push(b, c);
+          neighbors[b].push(a, c);
+          neighbors[c].push(a, b);
+        }
+        const tempNormals = new Float32Array(normAttr.array.length);
+        for (let pass = 0; pass < 4; pass++) {
+          tempNormals.set(normAttr.array);
+          for (let v = 0; v < vCount; v++) {
+            const nbs = neighbors[v];
+            if (nbs.length === 0) continue;
+            const baseNx = tempNormals[v * 3];
+            const baseNy = tempNormals[v * 3 + 1];
+            const baseNz = tempNormals[v * 3 + 2];
+            let nx = baseNx * 1.5;
+            let ny = baseNy * 1.5;
+            let nz = baseNz * 1.5;
+            for (let k = 0; k < nbs.length; k++) {
+              const nb = nbs[k];
+              const nbNx = tempNormals[nb * 3];
+              const nbNy = tempNormals[nb * 3 + 1];
+              const nbNz = tempNormals[nb * 3 + 2];
+              const dot = baseNx * nbNx + baseNy * nbNy + baseNz * nbNz;
+              if (dot > 0.50) {
+                nx += nbNx;
+                ny += nbNy;
+                nz += nbNz;
+              }
+            }
+            const len = Math.hypot(nx, ny, nz) || 1.0;
+            normAttr.setXYZ(v, nx / len, ny / len, nz / len);
+          }
+        }
+        normAttr.needsUpdate = true;
+      }
+      obj.geometry.dispose?.();
+      obj.geometry = weldedGeo;
+    } catch (err) {
+      console.warn('[SupercarLoader] Le Mans normal smoothing fallback:', err);
+      obj.geometry.computeVertexNormals();
+    }
+  });
+  if (!sceneRoot.userData) sceneRoot.userData = {};
+  sceneRoot.userData.lemansNormalsBaked = true;
+}
+
 export function loadSupercarGlb(carId) {
   const key = String(carId || '').trim().toLowerCase();
   const cfg = SUPERCAR_CATALOG[key];
@@ -467,6 +609,9 @@ export function loadSupercarGlb(carId) {
         const gltf = await new Promise((resolve, reject) => {
           loader.load(cfg.modelFile, resolve, undefined, reject);
         });
+        if (key === 'lemans_proto' && gltf?.scene) {
+          bakeLemansProtoNormalsOnce(gltf.scene);
+        }
         rawSupercarCache.set(key, gltf);
         return gltf;
       } catch (err) {
@@ -940,115 +1085,16 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
   });
 
   // ---------------------------------------------------------------------------
-  // LE MANS HYPER-X FRONT NOSE & SMOOTH NORMAL FIX:
-  //  lemans_proto.glb applies non-uniform node scale [5.6687, 0.8113, 2.8054]
-  //  and un-welded Draco triangles on Main_Color / Second_Color / Window /
-  //  Headlamp_Glass / Headlamp. We bake the anisotropic scale into a cloned
-  //  geometry, weld coincident vertices with mergeVertices, compute smooth
-  //  vertex normals via computeVertexNormals(), and apply 4 edge-preserving
-  //  Laplacian normal-smoothing passes (WITHOUT overwriting them via
-  //  toCreasedNormals!) so the nose & hood are glass-smooth with zero crinkles
-  //  and zero floating procedural white headlight/DRL box meshes.
+  // LE MANS HYPER-X SMOOTH NORMALS (already pre-baked once on raw GLTF load)
   // ---------------------------------------------------------------------------
-  if (key === 'lemans_proto') {
-    const smoothTargetMats = new Set([
-      'main_color',
-      'second_color',
-      'window',
-      'headlamp_glass',
-      'headlamp',
-      'headlamp_recessed_housing',
-    ]);
-
-    clonedScene.traverse((obj) => {
-      if (!obj.isMesh || !obj.geometry) return;
-      const matList = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const firstMatName = (matList[0]?.name || '').toLowerCase();
-
-      if (!smoothTargetMats.has(firstMatName)) return;
-
-      try {
-        const nodeScale = obj.scale.clone();
-        const hasAnisotropicScale =
-          Math.abs(nodeScale.x - 1) > 1e-3 ||
-          Math.abs(nodeScale.y - 1) > 1e-3 ||
-          Math.abs(nodeScale.z - 1) > 1e-3;
-
-        // Strip corrupt faceted normals before welding so mergeVertices welds all shared spatial vertices
-        const workingGeo = obj.geometry.clone();
-        workingGeo.deleteAttribute('normal');
-        workingGeo.deleteAttribute('tangent');
-        if (hasAnisotropicScale) {
-          workingGeo.scale(nodeScale.x, nodeScale.y, nodeScale.z);
-          obj.scale.set(1, 1, 1);
-        }
-
-        // Weld vertices cleanly in baked prototype space, then recompute smooth vertex normals
-        const weldedGeo = mergeVertices(workingGeo, 3e-3);
-        workingGeo.dispose();
-        weldedGeo.computeVertexNormals();
-
-        // 4 edge-preserving Laplacian normal-relaxation passes across the body & front hood/nose
-        const posAttr = weldedGeo.attributes.position;
-        const normAttr = weldedGeo.attributes.normal;
-        const idxAttr = weldedGeo.index;
-        if (posAttr && normAttr && idxAttr) {
-          const vCount = posAttr.count;
-          const neighbors = Array.from({ length: vCount }, () => []);
-          const indices = idxAttr.array;
-          for (let i = 0; i + 2 < indices.length; i += 3) {
-            const a = indices[i];
-            const b = indices[i + 1];
-            const c = indices[i + 2];
-            neighbors[a].push(b, c);
-            neighbors[b].push(a, c);
-            neighbors[c].push(a, b);
-          }
-
-          const tempNormals = new Float32Array(normAttr.array.length);
-          for (let pass = 0; pass < 4; pass++) {
-            tempNormals.set(normAttr.array);
-            for (let v = 0; v < vCount; v++) {
-              const nbs = neighbors[v];
-              if (nbs.length === 0) continue;
-              const baseNx = tempNormals[v * 3];
-              const baseNy = tempNormals[v * 3 + 1];
-              const baseNz = tempNormals[v * 3 + 2];
-              let nx = baseNx * 1.5;
-              let ny = baseNy * 1.5;
-              let nz = baseNz * 1.5;
-              for (let k = 0; k < nbs.length; k++) {
-                const nb = nbs[k];
-                const nbNx = tempNormals[nb * 3];
-                const nbNy = tempNormals[nb * 3 + 1];
-                const nbNz = tempNormals[nb * 3 + 2];
-                // Preserve hard panel creases (> 60 deg) while smoothing nose & hood curves completely
-                const dot = baseNx * nbNx + baseNy * nbNy + baseNz * nbNz;
-                if (dot > 0.50) {
-                  nx += nbNx;
-                  ny += nbNy;
-                  nz += nbNz;
-                }
-              }
-              const len = Math.hypot(nx, ny, nz) || 1.0;
-              normAttr.setXYZ(v, nx / len, ny / len, nz / len);
-            }
-          }
-          normAttr.needsUpdate = true;
-        }
-
-        obj.geometry = weldedGeo;
-        ownedGeometries.push(weldedGeo);
-      } catch (err) {
-        console.warn('[SupercarLoader] Le Mans normal smoothing fallback:', err);
-        obj.geometry.computeVertexNormals();
-      }
-    });
+  if (key === 'lemans_proto' && !gltf.scene?.userData?.lemansNormalsBaked) {
+    bakeLemansProtoNormalsOnce(clonedScene);
   }
 
   // ---------------------------------------------------------------------------
   // Realistic Under-Chassis + 4-Wheel Contact Shadows across all 9 cars
   // ---------------------------------------------------------------------------
+  const unitGeos = getSharedAccessoryGeos();
   const contactTex = getRichContactShadowTexture();
   const aoMat = new THREE.MeshBasicMaterial({
     map: contactTex,
@@ -1060,21 +1106,18 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -4,
   });
-  const aoGeo = new THREE.PlaneGeometry(carWidth * 1.18, carLen * 1.12);
-  const aoShadowMesh = new THREE.Mesh(aoGeo, aoMat);
+  const aoShadowMesh = new THREE.Mesh(unitGeos.shadowQuad, aoMat);
   aoShadowMesh.name = 'SupercarContactShadow';
   aoShadowMesh.userData.isContactShadow = true;
   aoShadowMesh.castShadow = false;
   aoShadowMesh.receiveShadow = false;
-  aoShadowMesh.rotation.x = -Math.PI / 2;
+  aoShadowMesh.scale.set(carWidth * 1.18, 1, carLen * 1.12);
   aoShadowMesh.position.set(0, 0.00005, 0);
   aoShadowMesh.renderOrder = 1;
   assemblyRoot.add(aoShadowMesh);
   ownedMaterials.push(aoMat);
-  ownedGeometries.push(aoGeo);
 
   // 4 dedicated tire-contact shadow pads directly beneath each wheel
-  const wheelPadGeo = new THREE.PlaneGeometry(carWidth * 0.36, carLen * 0.28);
   const wheelPadMat = new THREE.MeshBasicMaterial({
     map: contactTex,
     transparent: true,
@@ -1092,14 +1135,13 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     [carWidth * 0.43, -carLen * 0.30],
   ];
   for (let w = 0; w < wheelOffsets.length; w++) {
-    const pad = new THREE.Mesh(wheelPadGeo, wheelPadMat);
-    pad.rotation.x = -Math.PI / 2;
+    const pad = new THREE.Mesh(unitGeos.shadowQuad, wheelPadMat);
+    pad.scale.set(carWidth * 0.36, 1, carLen * 0.28);
     pad.position.set(wheelOffsets[w][0], 0.00006, wheelOffsets[w][1]);
     pad.renderOrder = 2;
     assemblyRoot.add(pad);
   }
   ownedMaterials.push(wheelPadMat);
-  ownedGeometries.push(wheelPadGeo);
 
   // ---------------------------------------------------------------------------
   // HERO 'KAIJU' EDITION SIGNATURE DETAILS (Reference 1:1 Match):
@@ -1398,140 +1440,111 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     steerGrp.add(spinGrp);
 
     // 3D Brake Caliper Arc (sits slightly inside wheel face; upgrades color/metallic with Tires Lv.1..5)
-    const caliperGeo = new THREE.TorusGeometry(rimRadius * 0.66, rimRadius * 0.115, 8, 16, Math.PI * 0.42);
-    caliperGeo.rotateY(Math.PI / 2);
-    const caliperMesh = new THREE.Mesh(caliperGeo, upgradeCaliperMat);
+    const caliperMesh = new THREE.Mesh(unitGeos.caliperGeo, upgradeCaliperMat);
+    caliperMesh.scale.setScalar(rimRadius);
     caliperMesh.position.set(-sideSign * rimRadius * 0.12, 0, 0);
     caliperMesh.rotation.x = isFront ? -0.45 : 2.35;
     steerGrp.add(caliperMesh);
-    ownedGeometries.push(caliperGeo);
 
     // Wide-Tire Outer Shoulder Ring (visibly widens tire profile on Tires Lv.2..5!)
-    const wideTireGeo = new THREE.TorusGeometry(tireRadius * 0.87, tireRadius * 0.145, 14, 32);
-    wideTireGeo.rotateY(Math.PI / 2);
-    const wideTireRing = new THREE.Mesh(wideTireGeo, wideTireSidewallMat);
+    const wideTireRing = new THREE.Mesh(unitGeos.wideTireGeo, wideTireSidewallMat);
+    wideTireRing.scale.setScalar(tireRadius);
     wideTireRing.position.set(-sideSign * rimRadius * 0.06, 0, 0);
     wideTireRing.visible = false;
     spinGrp.add(wideTireRing);
-    ownedGeometries.push(wideTireGeo);
 
-    // Shared dark backing disc for aftermarket rims so custom spoke geometry cleanly overrides stock spokes
-    const backDiscGeo = new THREE.CylinderGeometry(rimRadius * 0.92, rimRadius * 0.92, rimRadius * 0.07, 28);
-    backDiscGeo.rotateZ(Math.PI / 2);
-    ownedGeometries.push(backDiscGeo);
+    const rimUnitRoot = new THREE.Group();
+    rimUnitRoot.scale.setScalar(rimRadius);
+    spinGrp.add(rimUnitRoot);
 
     // --- RIM 1: NEON 5-BLADE (Glowing Electric Cyan Torus Lip + 5 Swept Directional Blades) ---
     const rim1Group = new THREE.Group();
     rim1Group.name = `Rim1_Neon5Blade_${qIdx}`;
-    const r1Back = new THREE.Mesh(backDiscGeo, rimBackingMat);
-    r1Back.position.x = -sideSign * rimRadius * 0.05;
+    const r1Back = new THREE.Mesh(unitGeos.backDiscGeo, rimBackingMat);
+    r1Back.position.x = -sideSign * 0.05;
     rim1Group.add(r1Back);
 
-    const r1LipGeo = new THREE.TorusGeometry(rimRadius * 0.95, rimRadius * 0.075, 12, 36);
-    r1LipGeo.rotateY(Math.PI / 2);
-    const r1Lip = new THREE.Mesh(r1LipGeo, rimNeonGlowMat);
-    r1Lip.position.x = sideSign * rimRadius * 0.03;
+    const r1Lip = new THREE.Mesh(unitGeos.r1LipGeo, rimNeonGlowMat);
+    r1Lip.position.x = sideSign * 0.03;
     rim1Group.add(r1Lip);
-    ownedGeometries.push(r1LipGeo);
 
-    const r1BladeGeo = new THREE.BoxGeometry(rimRadius * 0.085, rimRadius * 0.84, rimRadius * 0.21);
-    const r1EdgeGeo = new THREE.BoxGeometry(rimRadius * 0.095, rimRadius * 0.78, rimRadius * 0.045);
-    ownedGeometries.push(r1BladeGeo, r1EdgeGeo);
     for (let b = 0; b < 5; b++) {
       const ang = (b / 5) * Math.PI * 2;
       const bladePivot = new THREE.Group();
       bladePivot.rotation.x = ang;
-      const blade = new THREE.Mesh(r1BladeGeo, rimNeonBladeMat);
-      blade.position.set(sideSign * rimRadius * 0.015, rimRadius * 0.45, rimRadius * 0.05);
+      const blade = new THREE.Mesh(unitGeos.r1BladeGeo, rimNeonBladeMat);
+      blade.position.set(sideSign * 0.015, 0.45, 0.05);
       blade.rotation.x = 0.24;
       bladePivot.add(blade);
-      const cyanEdge = new THREE.Mesh(r1EdgeGeo, rimNeonGlowMat);
-      cyanEdge.position.set(sideSign * rimRadius * 0.032, rimRadius * 0.46, rimRadius * 0.14);
+      const cyanEdge = new THREE.Mesh(unitGeos.r1EdgeGeo, rimNeonGlowMat);
+      cyanEdge.position.set(sideSign * 0.032, 0.46, 0.14);
       cyanEdge.rotation.x = 0.24;
       bladePivot.add(cyanEdge);
       rim1Group.add(bladePivot);
     }
-    const r1HubGeo = new THREE.CylinderGeometry(rimRadius * 0.22, rimRadius * 0.24, rimRadius * 0.12, 16);
-    r1HubGeo.rotateZ(Math.PI / 2);
-    const r1Hub = new THREE.Mesh(r1HubGeo, rimNeonBladeMat);
-    r1Hub.position.x = sideSign * rimRadius * 0.025;
+    const r1Hub = new THREE.Mesh(unitGeos.r1HubGeo, rimNeonBladeMat);
+    r1Hub.position.x = sideSign * 0.025;
     rim1Group.add(r1Hub);
-    ownedGeometries.push(r1HubGeo);
     rim1Group.visible = false;
-    spinGrp.add(rim1Group);
+    rimUnitRoot.add(rim1Group);
 
     // --- RIM 2: 24K GOLD MESH (Deep-Dish Stepped Gold Lip + 10-Spoke Crossed Y-Mesh + Hex Center-Lock) ---
     const rim2Group = new THREE.Group();
     rim2Group.name = `Rim2_24KGoldMesh_${qIdx}`;
-    const r2Back = new THREE.Mesh(backDiscGeo, rimBackingMat);
-    r2Back.position.x = -sideSign * rimRadius * 0.05;
+    const r2Back = new THREE.Mesh(unitGeos.backDiscGeo, rimBackingMat);
+    r2Back.position.x = -sideSign * 0.05;
     rim2Group.add(r2Back);
 
-    const r2LipGeo = new THREE.TorusGeometry(rimRadius * 0.96, rimRadius * 0.088, 12, 36);
-    r2LipGeo.rotateY(Math.PI / 2);
-    const r2Lip = new THREE.Mesh(r2LipGeo, rimGoldBarrelMat);
-    r2Lip.position.x = sideSign * rimRadius * 0.04;
+    const r2Lip = new THREE.Mesh(unitGeos.r2LipGeo, rimGoldBarrelMat);
+    r2Lip.position.x = sideSign * 0.04;
     rim2Group.add(r2Lip);
-    ownedGeometries.push(r2LipGeo);
 
-    const r2SpokeGeo = new THREE.BoxGeometry(rimRadius * 0.075, rimRadius * 0.82, rimRadius * 0.078);
-    ownedGeometries.push(r2SpokeGeo);
     for (let s = 0; s < 10; s++) {
       const baseAng = (s / 10) * Math.PI * 2;
       for (const tilt of [-0.26, 0.26]) {
         const yPivot = new THREE.Group();
         yPivot.rotation.x = baseAng;
-        const spoke = new THREE.Mesh(r2SpokeGeo, rimGoldMeshMat);
-        spoke.position.set(sideSign * rimRadius * 0.012, rimRadius * 0.48, tilt * rimRadius * 0.28);
+        const spoke = new THREE.Mesh(unitGeos.r2SpokeGeo, rimGoldMeshMat);
+        spoke.position.set(sideSign * 0.012, 0.48, tilt * 0.28);
         spoke.rotation.x = tilt;
         yPivot.add(spoke);
         rim2Group.add(yPivot);
       }
     }
-    const r2NutGeo = new THREE.CylinderGeometry(rimRadius * 0.24, rimRadius * 0.28, rimRadius * 0.14, 6);
-    r2NutGeo.rotateZ(Math.PI / 2);
-    const r2Nut = new THREE.Mesh(r2NutGeo, rimGoldBarrelMat);
-    r2Nut.position.x = sideSign * rimRadius * 0.045;
+    const r2Nut = new THREE.Mesh(unitGeos.r2NutGeo, rimGoldBarrelMat);
+    r2Nut.position.x = sideSign * 0.045;
     rim2Group.add(r2Nut);
-    ownedGeometries.push(r2NutGeo);
     rim2Group.visible = false;
-    spinGrp.add(rim2Group);
+    rimUnitRoot.add(rim2Group);
 
     // --- RIM 3: TITANIUM TURBINE (Brushed Titanium Outer Aero Ring + 12 Angled Aero Fan Vanes + Turbofan Cone) ---
     const rim3Group = new THREE.Group();
     rim3Group.name = `Rim3_TitaniumTurbine_${qIdx}`;
-    const r3Back = new THREE.Mesh(backDiscGeo, rimBackingMat);
-    r3Back.position.x = -sideSign * rimRadius * 0.05;
+    const r3Back = new THREE.Mesh(unitGeos.backDiscGeo, rimBackingMat);
+    r3Back.position.x = -sideSign * 0.05;
     rim3Group.add(r3Back);
 
-    const r3LipGeo = new THREE.TorusGeometry(rimRadius * 0.96, rimRadius * 0.082, 12, 36);
-    r3LipGeo.rotateY(Math.PI / 2);
-    const r3Lip = new THREE.Mesh(r3LipGeo, rimTitaniumMat);
-    r3Lip.position.x = sideSign * rimRadius * 0.035;
+    const r3Lip = new THREE.Mesh(unitGeos.r3LipGeo, rimTitaniumMat);
+    r3Lip.position.x = sideSign * 0.035;
     rim3Group.add(r3Lip);
-    ownedGeometries.push(r3LipGeo);
 
-    const r3VaneGeo = new THREE.BoxGeometry(rimRadius * 0.095, rimRadius * 0.82, rimRadius * 0.13);
-    ownedGeometries.push(r3VaneGeo);
     for (let v = 0; v < 12; v++) {
       const ang = (v / 12) * Math.PI * 2;
       const vanePivot = new THREE.Group();
       vanePivot.rotation.x = ang;
-      const vane = new THREE.Mesh(r3VaneGeo, rimTitaniumMat);
-      vane.position.set(sideSign * rimRadius * 0.015, rimRadius * 0.46, 0);
+      const vane = new THREE.Mesh(unitGeos.r3VaneGeo, rimTitaniumMat);
+      vane.position.set(sideSign * 0.015, 0.46, 0);
       vane.rotation.y = sideSign * 0.42;
       vane.rotation.x = 0.22;
       vanePivot.add(vane);
       rim3Group.add(vanePivot);
     }
-    const r3ConeGeo = new THREE.ConeGeometry(rimRadius * 0.26, rimRadius * 0.16, 20);
-    r3ConeGeo.rotateZ(sideSign > 0 ? -Math.PI / 2 : Math.PI / 2);
-    const r3Cone = new THREE.Mesh(r3ConeGeo, rimTitaniumCenterMat);
-    r3Cone.position.x = sideSign * rimRadius * 0.06;
+    const r3Cone = new THREE.Mesh(unitGeos.r3ConeGeo, rimTitaniumCenterMat);
+    r3Cone.scale.set(sideSign, 1, 1);
+    r3Cone.position.x = sideSign * 0.06;
     rim3Group.add(r3Cone);
-    ownedGeometries.push(r3ConeGeo);
     rim3Group.visible = false;
-    spinGrp.add(rim3Group);
+    rimUnitRoot.add(rim3Group);
 
     if (isFront) rimSteerPivots.push(steerGrp);
     rimSpinPivots.push(spinGrp);
@@ -1541,6 +1554,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
       baseOuterX: outerX,
       sideSign,
       rimRadius,
+      tireRadius,
       wideTireRing,
       variants: {
         rim1: rim1Group,
@@ -2028,7 +2042,12 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
       slot.wideTireRing.visible = tir >= 2;
       if (tir >= 2) {
         const ringWidthScale = 0.85 + tireSteps * 0.24;
-        slot.wideTireRing.scale.set(ringWidthScale, 1.0 + tireSteps * 0.012, 1.0 + tireSteps * 0.012);
+        const tr = slot.tireRadius || 0.0022;
+        slot.wideTireRing.scale.set(
+          tr * ringWidthScale,
+          tr * (1.0 + tireSteps * 0.012),
+          tr * (1.0 + tireSteps * 0.012)
+        );
       }
     }
 

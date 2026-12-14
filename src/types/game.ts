@@ -1935,6 +1935,9 @@ export interface RaceFinishResult {
   trafficLostCombo?: number;
   trafficHeatTier?: number;
   trafficRetentionHook?: string | null;
+  trafficMode?: 'one_way' | 'two_way';
+  trafficBestScore?: number;
+  trafficIsNewBestScore?: boolean;
 }
 
 export type ControlMode = 'touch' | 'tilt';
@@ -1964,7 +1967,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   steeringSensitivity: 100,
   cameraMode: 1,
   showMinimap: false,
-  showOverheadTags: false,
+  showOverheadTags: true,
   frameRateLimit: 60,
   graphicsQuality: 'high',
   speedLinesAndShake: true,

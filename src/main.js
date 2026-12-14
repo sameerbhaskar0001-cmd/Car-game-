@@ -175,101 +175,101 @@ async function initApp() {
     false
   );
 
-  // Crisp Automotive Coastal Pavilion & Studio Softbox PMREM:
-  // Deep azure sky zenith + luminous warm golden-hour horizon + overhead white studio softboxes
-  // so metallic paint, windshields, and alloy rims display vivid automotive clearcoat reflections.
+  // Calibrated Dark-Modern Automotive Design Studio PMREM:
+  // Deep charcoal-obsidian studio shell + controlled overhead linear softboxes + sculpted cool/warm rim accents
+  // so metallic car paint gets crisp studio reflections WITHOUT harsh white specular blowout on the hood/roof.
   function createAutomotiveStudioEnv() {
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x233b64);
+    envScene.background = new THREE.Color(0x0c111b);
 
-    // Upper coastal sapphire sky dome
-    const skyDome = new THREE.Mesh(
+    // Enclosed charcoal studio cyclorama shell
+    const studioDome = new THREE.Mesh(
       new THREE.SphereGeometry(26, 24, 14),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0.32, 0.56, 0.92),
+        color: new THREE.Color(0.08, 0.11, 0.16),
         side: THREE.BackSide,
       })
     );
-    envScene.add(skyDome);
+    envScene.add(studioDome);
 
-    // Dark architectural slate floor bounce so lower car doors show realistic contrast reflection
+    // Dark matte slate floor bounce so lower car doors & rocker panels show rich studio contrast
     const floorBounce = new THREE.Mesh(
       new THREE.CircleGeometry(24, 24),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.11, 0.14, 0.19) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.05, 0.065, 0.09) })
     );
     floorBounce.rotation.x = -Math.PI / 2;
     floorBounce.position.y = -4.5;
     envScene.add(floorBounce);
 
-    // 360° bright coastal horizon ribbon (sharp crisp reflection line sweeping along side bodywork & fenders)
+    // Restrained 360° studio mid-wall reflection ribbon (clean horizontal bodyline highlight across doors/fenders)
     const horizonRing = new THREE.Mesh(
-      new THREE.CylinderGeometry(17, 17, 3.6, 32, 1, true),
+      new THREE.CylinderGeometry(17, 17, 2.8, 32, 1, true),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(1.45, 1.52, 1.65),
+        color: new THREE.Color(0.46, 0.52, 0.62),
         side: THREE.BackSide,
       })
     );
-    horizonRing.position.set(0, 1.4, 0);
+    horizonRing.position.set(0, 1.2, 0);
     envScene.add(horizonRing);
 
     const stripGeo = new THREE.BoxGeometry(1, 1, 1);
 
-    // 1. Primary overhead architectural softbox light bars (vivid clearcoat highlights across hood & roof)
+    // 1. Crisp overhead architectural diffuser bars (sculpts metallic roof, hood creases & fenders sharply)
     const topStripCenter = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.32, 2.45) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.86, 2.02) })
     );
-    topStripCenter.position.set(0, 12.5, 0);
-    topStripCenter.scale.set(3.2, 0.25, 18.0);
+    topStripCenter.position.set(0, 12.6, 0);
+    topStripCenter.scale.set(1.8, 0.22, 18.0);
     envScene.add(topStripCenter);
 
     const topStripSideA = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.95, 2.2) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.18, 1.28, 1.44) })
     );
-    topStripSideA.position.set(7.5, 10.5, 0);
-    topStripSideA.rotation.z = 0.25;
-    topStripSideA.scale.set(2.0, 0.25, 16.0);
+    topStripSideA.position.set(7.4, 10.4, 0);
+    topStripSideA.rotation.z = 0.28;
+    topStripSideA.scale.set(1.4, 0.22, 16.0);
     envScene.add(topStripSideA);
 
     const topStripSideB = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.95, 2.2) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.18, 1.28, 1.44) })
     );
-    topStripSideB.position.set(-7.5, 10.5, 0);
-    topStripSideB.rotation.z = -0.25;
-    topStripSideB.scale.set(2.0, 0.25, 16.0);
+    topStripSideB.position.set(-7.4, 10.4, 0);
+    topStripSideB.rotation.z = -0.28;
+    topStripSideB.scale.set(1.4, 0.22, 16.0);
     envScene.add(topStripSideB);
 
-    // 2. Front-right crisp cool-daylight studio key panel (sculpts front fenders, glass & rims)
+    // 2. Front-right soft cool-neutral studio key softbox (sculpts front fenders, glass & alloy spokes)
     const keyStrip = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 2.28, 2.55) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.96, 1.02, 1.12) })
     );
     keyStrip.position.set(12.5, 5.2, 10.5);
     keyStrip.lookAt(0, 0, 0);
-    keyStrip.scale.set(6.5, 2.2, 0.25);
+    keyStrip.scale.set(5.8, 2.0, 0.25);
     envScene.add(keyStrip);
 
-    // 3. Golden-hour coastal sun rim reflection bar (warm gold specular streak along rear haunches & glass)
-    const goldenRimStrip = new THREE.Mesh(
+    // 3. Subtle warm-champagne rear-right rim accent panel (sculpts rear haunches & roofline crease)
+    const warmRimStrip = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(3.1, 2.25, 1.25) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.24, 1.02, 0.74) })
     );
-    goldenRimStrip.position.set(11.5, 4.4, -11.5);
-    goldenRimStrip.lookAt(0, 0, 0);
-    goldenRimStrip.scale.set(8.0, 2.6, 0.25);
-    envScene.add(goldenRimStrip);
+    warmRimStrip.position.set(11.5, 4.4, -11.5);
+    warmRimStrip.lookAt(0, 0, 0);
+    warmRimStrip.scale.set(6.8, 2.2, 0.25);
+    envScene.add(warmRimStrip);
 
-    // 4. Opposite warm-champagne fill bar
-    const warmFillStrip = new THREE.Mesh(
+    // 4. Opposite cool-slate architectural fill bar
+    const coolFillStrip = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 1.55, 1.15) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.68, 0.78, 0.92) })
     );
-    warmFillStrip.position.set(-12.5, 5.8, -8.5);
-    warmFillStrip.lookAt(0, 0, 0);
-    warmFillStrip.scale.set(6.0, 1.8, 0.25);
-    envScene.add(warmFillStrip);
+    coolFillStrip.position.set(-12.5, 5.6, -8.5);
+    coolFillStrip.lookAt(0, 0, 0);
+    coolFillStrip.scale.set(5.5, 1.6, 0.25);
+    envScene.add(coolFillStrip);
 
     return envScene;
   }
@@ -688,31 +688,6 @@ async function initApp() {
     scene.add(microKart.driftSmokeMesh);
   }
 
-  // Pooled Wrecked-Car Hazard Blinkers (4 tiny amber glints on player corners — visible ONLY while wrecked on road)
-  const playerWreckHazards = new THREE.Group();
-  playerWreckHazards.name = 'PlayerWreckHazardLights';
-  playerWreckHazards.visible = false;
-  {
-    const hzGeo = new THREE.BoxGeometry(0.0014, 0.0009, 0.0008);
-    const hzMat = new THREE.MeshBasicMaterial({
-      color: 0xff8c00,
-      transparent: true,
-      opacity: 0.96,
-      toneMapped: false,
-    });
-    const corners = [
-      [0.0038, 0.0024, 0.0094],
-      [-0.0038, 0.0024, 0.0094],
-      [0.0038, 0.0026, -0.0096],
-      [-0.0038, 0.0026, -0.0096],
-    ];
-    for (let i = 0; i < corners.length; i++) {
-      const m = new THREE.Mesh(hzGeo, hzMat);
-      m.position.set(corners[i][0], corners[i][1], corners[i][2]);
-      playerWreckHazards.add(m);
-    }
-    microKart.kartRoot.add(playerWreckHazards);
-  }
   let wreckHoodSmokeAccum = 0.0;
   const _wreckHoodPos = new THREE.Vector3();
 
@@ -936,13 +911,13 @@ async function initApp() {
 
   const topPlateMat = new THREE.MeshPhysicalMaterial({
     map: ttTex,
-    color: 0xffffff,
-    roughness: 0.34,
-    metalness: 0.32,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.22,
-    reflectivity: 0.62,
-    envMapIntensity: 0.72,
+    color: 0xd8e0ec,
+    roughness: 0.38,
+    metalness: 0.28,
+    clearcoat: 0.30,
+    clearcoatRoughness: 0.28,
+    reflectivity: 0.52,
+    envMapIntensity: 0.52,
   });
   const topPlate = new THREE.Mesh(
     new THREE.CylinderGeometry(0.0155, 0.0157, 0.00036, 72),
@@ -953,7 +928,7 @@ async function initApp() {
   topPlate.receiveShadow = true;
   showroomPlatform.add(topPlate);
 
-  // Soft daylight contact-shadow disc beneath the car on the turntable (topPlate top = 0.00110)
+  // Grounded soft studio contact-shadow disc beneath the car on the turntable (topPlate top = 0.00110)
   const srShadowCanvas = document.createElement('canvas');
   srShadowCanvas.width = 256;
   srShadowCanvas.height = 256;
@@ -964,10 +939,10 @@ async function initApp() {
     srCtx.translate(128, 128);
     srCtx.scale(0.68, 1.04);
     const gOuter = srCtx.createRadialGradient(0, 0, 12, 0, 0, 110);
-    gOuter.addColorStop(0.0, 'rgba(3, 6, 12, 0.94)');
-    gOuter.addColorStop(0.45, 'rgba(6, 10, 18, 0.78)');
-    gOuter.addColorStop(0.76, 'rgba(10, 16, 28, 0.34)');
-    gOuter.addColorStop(1.0, 'rgba(10, 16, 28, 0.0)');
+    gOuter.addColorStop(0.0, 'rgba(2, 4, 8, 0.96)');
+    gOuter.addColorStop(0.46, 'rgba(4, 7, 14, 0.82)');
+    gOuter.addColorStop(0.76, 'rgba(7, 11, 20, 0.36)');
+    gOuter.addColorStop(1.0, 'rgba(7, 11, 20, 0.0)');
     srCtx.fillStyle = gOuter;
     srCtx.beginPath();
     srCtx.arc(0, 0, 110, 0, Math.PI * 2);
@@ -980,7 +955,7 @@ async function initApp() {
     new THREE.MeshBasicMaterial({
       map: srShadowTex,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.95,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -992,14 +967,14 @@ async function initApp() {
   showroomCarShadowDisc.renderOrder = 2;
   showroomGroup.add(showroomCarShadowDisc);
 
-  // Warm Natural Daylight Directional Sunlight + Bright Coastal Sky/Floor Bounce Lighting Rig
+  // Balanced Dark-Modern Automotive Studio Lighting Rig (sculpts curves without harsh white hood glare)
   const showroomLightTarget = new THREE.Object3D();
   showroomLightTarget.position.set(0.0, 0.0026, 0.0);
   showroomGroup.add(showroomLightTarget);
 
-  // 1. Primary Bright Daytime Coastal Sunlight + Crisp Contact Shadow Mapping
-  const showroomOverheadDirLight = new THREE.DirectionalLight(0xfff7e8, 1.56);
-  showroomOverheadDirLight.position.set(0.026, 0.082, 0.024);
+  // 1. Primary Soft Overhead Studio Diffuser Light + Crisp Contact Shadow Mapping
+  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf5f9ff, 1.08);
+  showroomOverheadDirLight.position.set(0.022, 0.084, 0.022);
   showroomOverheadDirLight.target = showroomLightTarget;
   showroomOverheadDirLight.castShadow = true;
   showroomOverheadDirLight.shadow.mapSize.set(1024, 1024);
@@ -1011,34 +986,44 @@ async function initApp() {
   showroomOverheadDirLight.shadow.camera.bottom = -0.024;
   showroomOverheadDirLight.shadow.bias = -0.00045;
   showroomOverheadDirLight.shadow.normalBias = 0.0008;
-  showroomOverheadDirLight.shadow.radius = 2.4;
+  showroomOverheadDirLight.shadow.radius = 2.6;
   showroomGroup.add(showroomOverheadDirLight);
 
-  // 2. Front-Left Crisp Daylight Specular Key Light
-  const showroomKeyLight = new THREE.DirectionalLight(0xfffaf0, 0.82);
-  showroomKeyLight.position.set(-0.028, 0.032, 0.032);
+  // 1b. Dedicated Overhead Metallic Sculpting SpotLight (sharp clearcoat highlight along roof, hood & fenders; no extra shadow map)
+  const showroomOverheadSculptSpot = new THREE.SpotLight(0xf6faff, 1.45, 0.14, Math.PI * 0.28, 0.62, 1.0);
+  showroomOverheadSculptSpot.position.set(0.002, 0.042, 0.006);
+  showroomOverheadSculptSpot.target = showroomLightTarget;
+  showroomOverheadSculptSpot.castShadow = false;
+  showroomGroup.add(showroomOverheadSculptSpot);
+
+  // 2. Front-Left Balanced Neutral Studio Key Light
+  const showroomKeyLight = new THREE.DirectionalLight(0xf0f6ff, 0.62);
+  showroomKeyLight.position.set(-0.028, 0.030, 0.034);
   showroomKeyLight.target = showroomLightTarget;
   showroomGroup.add(showroomKeyLight);
 
-  // 3. Left Crisp Azure Sky Bounce Fill (clean shadow contrast against warm golden-hour rim)
-  const showroomFillLight = new THREE.DirectionalLight(0x7cc8ff, 0.68);
-  showroomFillLight.position.set(-0.034, 0.022, 0.010);
+  // 3. Left Cool-Slate Architectural Fill Light
+  const showroomFillLight = new THREE.DirectionalLight(0x88b4e2, 0.42);
+  showroomFillLight.position.set(-0.036, 0.020, 0.010);
   showroomFillLight.target = showroomLightTarget;
   showroomGroup.add(showroomFillLight);
 
-  // 4. Right Warm Golden-Hour Rim Light (sculpts roofline, fender creases, spoiler & metallic clearcoat)
-  const showroomRimLight = new THREE.DirectionalLight(0xffcb78, 1.38);
+  // 4. Right Rear Warm-Champagne Studio Rim Light (sculpts roofline, fenders & spoiler cleanly)
+  const showroomRimLight = new THREE.DirectionalLight(0xffd49e, 1.02);
   showroomRimLight.position.set(0.032, 0.022, -0.028);
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
 
-  // 5. Warm Sandstone Terrace Ground Bounce
-  const showroomUnderFill = new THREE.PointLight(0x7a6f66, 0.018, 0.068, 1.35);
+  // 5. Subtle Dark-Slate Floor Bounce
+  const showroomUnderFill = new THREE.PointLight(0x455873, 0.014, 0.068, 1.35);
   showroomUnderFill.position.set(0.0, 0.0038, 0.022);
   showroomGroup.add(showroomUnderFill);
 
   const HERO_LOBBY_TURNTABLE_ANGLE = -1.60; // Exact 38-deg three-quarter side profile stance
   let currentAppScreen = 'SPLASH';
+  let backgroundPrewarmStarted = false;
+  let pendingTrafficPrewarm = false;
+  let trafficPrewarmTriggered = false;
   let turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
   let turntableDragVel = 0.0;
   let manualTurntableCooldown = 0.0;
@@ -1047,6 +1032,42 @@ async function initApp() {
   const raceFinishListeners = new Set();
   let currentPlayerCarId = 'scion_gt';
   let currentPlayerPaintHex = null;
+
+  function maybePrewarmTrafficPool() {
+    if (trafficPrewarmTriggered || !civilianTrafficManager || !civilianTrafficManager.prewarmPool) return;
+    if (currentAppScreen === 'GARAGE') {
+      pendingTrafficPrewarm = true;
+      return;
+    }
+    trafficPrewarmTriggered = true;
+    pendingTrafficPrewarm = false;
+    civilianTrafficManager.prewarmPool();
+  }
+
+  function startBackgroundPrewarmPipeline(delayMs = 220) {
+    if (backgroundPrewarmStarted || isScreenshotMode) return;
+    backgroundPrewarmStarted = true;
+    window.setTimeout(() => {
+      if (!microKart || !microKart.prewarmAllGarageCars) return;
+      microKart
+        .prewarmAllGarageCars()
+        .then(() => {
+          if (!isSoftwareGl && microKart.setAllCachedCarsVisibleForCompile && renderer.compile) {
+            try {
+              microKart.setAllCachedCarsVisibleForCompile(true);
+              renderer.compile(scene, camera);
+              microKart.setAllCachedCarsVisibleForCompile(false);
+            } catch (_err) {
+              microKart.setAllCachedCarsVisibleForCompile(false);
+            }
+          }
+          window.setTimeout(() => {
+            maybePrewarmTrafficPool();
+          }, 350);
+        })
+        .catch(() => {});
+    }, delayMs);
+  }
 
   // Dedicated post-Bokeh scene for 3D Drift & Boost Sparks so airborne sparks
   // flying off the edge of the track in front of distant background walls use
@@ -2084,44 +2105,67 @@ async function initApp() {
         0.0,
         1.0
       );
-      const easeU = 1.0 - Math.pow(1.0 - crashU, 2.2);
       const sideSign = trafficCrashRecoilState.impactSide || 1;
       const restingOrbit =
-        currentAppScreen === 'GAMEOVER' ? Math.sin(elapsedTime * 0.35) * 0.16 : 0.0;
-      const camAngle = THREE.MathUtils.lerp(0.76 * Math.PI, 0.34 * Math.PI, easeU) + restingOrbit;
-      const camRadius = THREE.MathUtils.lerp(0.0135, 0.0112, easeU);
-      const camHeight = THREE.MathUtils.lerp(0.0036, 0.0022, easeU);
+        currentAppScreen === 'GAMEOVER' ? Math.sin(elapsedTime * 0.36) * 0.14 : 0.0;
+
+      // Two-beat visceral forward-surge crash camera:
+      // Beat 1 (0 -> 0.44): Camera lunges FORWARD aggressively past the side toward the front hood/windshield with zoom punch & shake
+      // Beat 2 (0.44 -> 1.0): Settles into a crisp low-angle front-3/4 resting crash shot looking back at the wrecked smoking car
+      const surgeT = THREE.MathUtils.clamp(crashU / 0.44, 0.0, 1.0);
+      const surgeEase = 1.0 - Math.pow(1.0 - surgeT, 3.0);
+      const settleT = THREE.MathUtils.clamp((crashU - 0.44) / 0.56, 0.0, 1.0);
+      const settleEase = 1.0 - Math.pow(1.0 - settleT, 2.2);
+
+      const fwdOffset =
+        crashU < 0.44
+          ? THREE.MathUtils.lerp(-0.0095, 0.0086, surgeEase)
+          : THREE.MathUtils.lerp(0.0086, 0.0104, settleEase);
+      const sideOffset =
+        (crashU < 0.44
+          ? THREE.MathUtils.lerp(0.0036, 0.0046, surgeEase)
+          : THREE.MathUtils.lerp(0.0046, 0.0068, settleEase)) *
+          -sideSign +
+        restingOrbit * 0.0045;
+      const camHeight =
+        crashU < 0.44
+          ? THREE.MathUtils.lerp(0.0038, 0.0019, surgeEase)
+          : THREE.MathUtils.lerp(0.0019, 0.0024, settleEase);
 
       const crashOrigin = microKart.kartRoot.position;
       _camDesiredPos
         .copy(crashOrigin)
-        .addScaledVector(camForward, Math.cos(camAngle) * camRadius)
-        .addScaledVector(st.right, Math.sin(camAngle) * camRadius * -sideSign + shakeRight)
-        .addScaledVector(st.normal, camHeight + shakeUp);
+        .addScaledVector(camForward, fwdOffset)
+        .addScaledVector(st.right, sideOffset + shakeRight * 1.45)
+        .addScaledVector(st.normal, camHeight + shakeUp * 1.35);
 
       _camDesiredLook
         .copy(crashOrigin)
-        .addScaledVector(st.normal, 0.0014);
+        .addScaledVector(camForward, THREE.MathUtils.lerp(0.0028, 0.0004, settleEase))
+        .addScaledVector(st.normal, 0.0015);
 
-      const targetCrashFov = THREE.MathUtils.lerp(56.0, 46.5, easeU);
-      const crashFov = THREE.MathUtils.lerp(camera.fov, targetCrashFov, 1.0 - Math.exp(-dt * 6.5));
+      const targetCrashFov =
+        crashU < 0.44
+          ? THREE.MathUtils.lerp(62.0, 41.5, surgeEase)
+          : THREE.MathUtils.lerp(41.5, 46.5, settleEase);
+      const crashFov = THREE.MathUtils.lerp(camera.fov, targetCrashFov, 1.0 - Math.exp(-dt * 9.5));
       if (Math.abs(camera.fov - crashFov) > 0.05) {
         camera.fov = crashFov;
         camera.updateProjectionMatrix();
       }
 
-      const smoothPos = 1.0 - Math.exp(-dt * (currentAppScreen === 'GAMEOVER' ? 4.2 : 9.0));
-      const smoothLook = 1.0 - Math.exp(-dt * 12.0);
+      const smoothPos = 1.0 - Math.exp(-dt * (currentAppScreen === 'GAMEOVER' ? 4.5 : 12.5));
+      const smoothLook = 1.0 - Math.exp(-dt * 14.0);
       camCurrentPos.lerp(_camDesiredPos, smoothPos);
       camCurrentLookAt.lerp(_camDesiredLook, smoothLook);
 
-      const impactDutch = Math.sin(crashU * Math.PI) * 0.095 * sideSign;
+      const impactDutch = Math.sin(crashU * Math.PI) * 0.135 * sideSign;
       _camBlendedUp
         .set(0, 0.94, 0)
         .addScaledVector(st.normal, 0.06)
         .addScaledVector(st.right, impactDutch)
         .normalize();
-      camCurrentUp.lerp(_camBlendedUp, 1.0 - Math.exp(-dt * 8.0)).normalize();
+      camCurrentUp.lerp(_camBlendedUp, 1.0 - Math.exp(-dt * 9.0)).normalize();
 
       camera.up.copy(camCurrentUp);
       camera.position.copy(camCurrentPos);
@@ -3482,8 +3526,9 @@ async function initApp() {
     const totalTime = Math.max(0.1, st.totalRaceTime || st.currentLapTime || 0.1);
     const isFuelOut = Boolean(crashInfo?.trafficFuelOut);
     if (!isFuelOut) {
-      camShakeTimer = Math.max(camShakeTimer, 0.92);
-      camShakeIntensity = Math.max(camShakeIntensity, 1.75);
+      camShakeTimer = Math.max(camShakeTimer, 1.05);
+      camShakeIntensity = Math.max(camShakeIntensity, 2.05);
+      st.shatteredGlassTimer = Math.max(st.shatteredGlassTimer || 0.0, 1.25);
       trafficCrashRecoilState.active = true;
       trafficCrashRecoilState.elapsed = 0.0;
       trafficCrashRecoilState.duration = 1.2;
@@ -4910,6 +4955,12 @@ async function initApp() {
     setScreen(screen) {
       const prev = currentAppScreen;
       currentAppScreen = screen;
+      if (screen !== 'SPLASH' && !backgroundPrewarmStarted && window.__theRaceFirstFrameRendered) {
+        startBackgroundPrewarmPipeline(160);
+      }
+      if (pendingTrafficPrewarm && screen !== 'GARAGE' && screen !== 'SPLASH') {
+        window.setTimeout(maybePrewarmTrafficPool, 180);
+      }
       if (audioSynth.setScreenContext) {
         audioSynth.setScreenContext(screen);
       }
@@ -4974,7 +5025,7 @@ async function initApp() {
         physics.state.curbRumble = 0;
         physics.state.crashFrozen = false;
         physics.state.raceClockActive = false;
-        if (playerWreckHazards) playerWreckHazards.visible = false;
+        if (microKart.setWreckHazardBlink) microKart.setWreckHazardBlink(false, false);
         if (screen === 'EVENTS') {
           showroomGroup.visible = false;
           pitGarage.rootGroup.visible = false;
@@ -5647,8 +5698,8 @@ async function initApp() {
       if (hdriManager) hdriManager.setShowroomBoost(true);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.98;
-      scene.environmentIntensity = 1.25 * qualityEnvScale;
-      if (playerWreckHazards) playerWreckHazards.visible = false;
+      scene.environmentIntensity = 0.94 * qualityEnvScale;
+      if (microKart.setWreckHazardBlink) microKart.setWreckHazardBlink(false, false);
       postPassState.bloomThreshold = 1.35;
       postPassState.bloomStrength =
         currentGraphicsQuality === 'low' ? 0.0 : Math.min(settings.bloomStrength ?? 0.014, 0.016);
@@ -5735,7 +5786,7 @@ async function initApp() {
 
       orbitControls.enabled = false;
       const isPortraitScreen = camera.aspect < 0.95;
-      const targetShowroomFov = isPortraitScreen ? 38.0 : 34.0;
+      const targetShowroomFov = isPortraitScreen ? 42.5 : 34.0;
       if (Math.abs(camera.fov - targetShowroomFov) > 0.2) {
         camera.fov = targetShowroomFov;
         camera.updateProjectionMatrix();
@@ -5744,36 +5795,36 @@ async function initApp() {
         const portraitPull = THREE.MathUtils.clamp((0.95 - camera.aspect) / 0.55, 0.0, 1.0);
         if (isGarageMode) {
           const isSpoilerFocus = garageFocusPart === 'spoiler';
-          const drawerPullZ = garageDrawerOpen ? (isSpoilerFocus ? 0.0135 : 0.009) : 0.0;
-          const drawerLookY = (garageDrawerOpen ? (isSpoilerFocus ? 0.0868 : 0.0856) : 0.0884) + heightLift * 0.42;
-          const camY = (garageDrawerOpen ? (isSpoilerFocus ? 0.0948 : 0.0924) : 0.0916) + heightLift * 0.48;
-          const baseDistZ = (0.038 + portraitPull * 0.016) * spanScale + drawerPullZ;
+          const drawerPullZ = garageDrawerOpen ? (isSpoilerFocus ? 0.0125 : 0.0085) : 0.0;
+          const drawerLookY = (garageDrawerOpen ? (isSpoilerFocus ? 0.0872 : 0.0862) : 0.0890) + heightLift * 0.42;
+          const camY = (garageDrawerOpen ? (isSpoilerFocus ? 0.0992 : 0.0968) : 0.0966) + heightLift * 0.48;
+          const baseDistZ = (0.0410 + portraitPull * 0.0175) * spanScale + drawerPullZ;
           _showroomCamTarget.set(0.0, camY, 0.220 + baseDistZ);
           _showroomLookTarget.set(0.0, drawerLookY, 0.220);
         } else {
-          // Closer portrait hero framing showcasing bold 38-deg side profile, wheels & coastal terrace
-          const baseDistZ = (0.0365 + portraitPull * 0.015) * spanScale;
-          _showroomCamTarget.set(0.0, 0.0942 + heightLift * 0.45, 0.220 + baseDistZ);
-          _showroomLookTarget.set(0.0, 0.0899 + heightLift * 0.40, 0.220);
+          // Closer portrait hero framing showcasing bold 38-deg side profile, wheels & overhead metallic highlights
+          const baseDistZ = (0.0352 + portraitPull * 0.0155) * spanScale;
+          _showroomCamTarget.set(0.0, 0.0948 + heightLift * 0.44, 0.220 + baseDistZ);
+          _showroomLookTarget.set(0.0, 0.0898 + heightLift * 0.40, 0.220);
         }
       } else if (isHomeOutdoorMode) {
-        // Closer 38-deg coastal hero camera: bold side body, wheels & stance with parapet + sea horizon behind
-        const breatheX = Math.sin(elapsedTime * 0.45) * 0.00012;
-        _showroomCamTarget.set(-0.0004 + breatheX, 0.0940 + heightLift * 0.45, 0.220 + 0.0345 * spanScale);
-        _showroomLookTarget.set(0.0, 0.0898 + heightLift * 0.40, 0.220);
+        // Closer 38-deg hero lobby camera: car commands screen cleanly under overhead metallic spotlight
+        const breatheX = Math.sin(elapsedTime * 0.45) * 0.00010;
+        _showroomCamTarget.set(-0.0003 + breatheX, 0.0942 + heightLift * 0.44, 0.220 + 0.0274 * spanScale);
+        _showroomLookTarget.set(0.0, 0.0897 + heightLift * 0.40, 0.220);
       } else {
-        // Garage landscape framing: dynamically pulls back & lifts look target for tall SUVs & Box Trucks
+        // Elevated, tighter Garage landscape framing: clear elevated angle & closer stance above drawers
         if (garageDrawerOpen) {
           if (garageFocusPart === 'spoiler') {
-            _showroomCamTarget.set(0.0008, 0.0956 + heightLift * 0.48, 0.220 + 0.0515 * spanScale);
-            _showroomLookTarget.set(0.0, 0.0854 + heightLift * 0.42, 0.220);
+            _showroomCamTarget.set(0.0006, 0.0990 + heightLift * 0.48, 0.220 + 0.0420 * spanScale);
+            _showroomLookTarget.set(0.0, 0.0868 + heightLift * 0.42, 0.220);
           } else {
-            _showroomCamTarget.set(0.0004, 0.0926 + heightLift * 0.48, 0.220 + 0.0465 * spanScale);
-            _showroomLookTarget.set(0.0, 0.0842 + heightLift * 0.42, 0.220);
+            _showroomCamTarget.set(0.0003, 0.0974 + heightLift * 0.48, 0.220 + 0.0382 * spanScale);
+            _showroomLookTarget.set(0.0, 0.0856 + heightLift * 0.42, 0.220);
           }
         } else {
-          _showroomCamTarget.set(0.0, 0.0918 + heightLift * 0.48, 0.220 + 0.0365 * spanScale);
-          _showroomLookTarget.set(0.0, 0.0884 + heightLift * 0.44, 0.220);
+          _showroomCamTarget.set(0.0, 0.0968 + heightLift * 0.48, 0.220 + 0.0292 * spanScale);
+          _showroomLookTarget.set(0.0, 0.0890 + heightLift * 0.44, 0.220);
         }
       }
 
@@ -6512,9 +6563,9 @@ async function initApp() {
         _crashRecoilQuat.setFromEuler(_crashRecoilEuler);
         microKart.kartRoot.quaternion.multiply(_crashRecoilQuat);
 
-        // Blinking amber hazard lights + subtle rising hood smoke while wrecked on the road
-        if (playerWreckHazards) {
-          playerWreckHazards.visible = Math.floor(elapsedTime * 2.4) % 2 === 0;
+        // Flush built-in car hazard lights blinking + subtle rising hood smoke while wrecked on the road (ZERO extra boxes)
+        if (microKart.setWreckHazardBlink) {
+          microKart.setWreckHazardBlink(true, Math.floor(elapsedTime * 2.4) % 2 === 0);
         }
         if (vfxManager && vfxManager.spawnHoodSmokeWisp) {
           wreckHoodSmokeAccum += dt;
@@ -6526,8 +6577,8 @@ async function initApp() {
             vfxManager.spawnHoodSmokeWisp(_wreckHoodPos);
           }
         }
-      } else if (playerWreckHazards && playerWreckHazards.visible) {
-        playerWreckHazards.visible = false;
+      } else if (microKart.setWreckHazardBlink) {
+        microKart.setWreckHazardBlink(false, false);
       }
       // Keep player's car 100% VISIBLE during center-road auto-respawn with a flashing cyan holographic effect!
       if (!microKart.kartRoot.visible) {
@@ -7131,30 +7182,17 @@ async function initApp() {
       window.__theRaceFirstFrameRendered = true;
       window.dispatchEvent(new CustomEvent('the-race-first-frame-ready'));
 
-      // Staggered background vehicle prewarm so both Garage switching and Match launches are 0ms instant!
+      // Non-blocking Garage car prewarm starts cleanly right after Splash exits (or after fallback delay)
       if (!isScreenshotMode) {
-        window.setTimeout(() => {
-          if (rivalsController && rivalsController.attachCosmoRivalModels) {
-            rivalsController
-              .attachCosmoRivalModels({
-                playerCarId: currentPlayerCarId,
-                playerPaintHex: currentPlayerPaintHex,
-              })
-              .catch(() => {});
-          }
-        }, 300);
-
-        window.setTimeout(() => {
-          if (microKart && microKart.prewarmAllGarageCars) {
-            microKart.prewarmAllGarageCars();
-          }
-        }, 650);
-
-        window.setTimeout(() => {
-          if (civilianTrafficManager && civilianTrafficManager.prewarmPool) {
-            civilianTrafficManager.prewarmPool();
-          }
-        }, 1600);
+        if (currentAppScreen !== 'SPLASH') {
+          startBackgroundPrewarmPipeline(220);
+        } else {
+          window.setTimeout(() => {
+            if (!backgroundPrewarmStarted) {
+              startBackgroundPrewarmPipeline(0);
+            }
+          }, 3600);
+        }
       }
     }
 

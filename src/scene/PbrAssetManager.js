@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
+THREE.Cache.enabled = true;
+
 /**
  * Shared AAA Asset Manager:
  * - Single shared DRACOLoader + GLTFLoader instance (zero duplicate WASM memory)

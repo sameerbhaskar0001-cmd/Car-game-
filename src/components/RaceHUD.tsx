@@ -175,57 +175,100 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
   const rivalTagRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const rivalArrowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Subscribe to per-frame 60/120FPS 3D-to-2D roof anchor projection ONLY when Overhead Markers are enabled in Settings
+  // Track near-miss fuel refill popup next to the vertical fuel gauge
+  const lastFuelPopupSeqRef = useRef<number>(0);
+  const [fuelGainPopup, setFuelGainPopup] = useState<{
+    seq: number;
+    amountSec: number;
+    isBonusStreak: boolean;
+  } | null>(null);
+
   useEffect(() => {
-    if (!appSettings.showOverheadTags) return;
-    const engine = window.__theRaceEngine;
-    if (!engine?.onOverheadTagsFrame) return;
-
-    const unsubscribe = engine.onOverheadTagsFrame((frame) => {
-      const pEl = playerTagRef.current;
-      if (pEl) {
-        if (frame.player.visible) {
-          pEl.style.visibility = 'visible';
-          pEl.style.transform = `translate3d(${frame.player.xPx.toFixed(1)}px, ${frame.player.yPx.toFixed(1)}px, 0) translate(-50%, -132%)`;
-        } else {
-          pEl.style.visibility = 'hidden';
-        }
+    const seq = telemetry.trafficNearMissSeq || 0;
+    const addSec = telemetry.trafficLastFuelAddSec || 0;
+    if (activeModeId !== 'highway_rush' || seq <= 0) {
+      if (seq === 0 && lastFuelPopupSeqRef.current !== 0) {
+        lastFuelPopupSeqRef.current = 0;
+        setFuelGainPopup(null);
       }
+      return;
+    }
+    if (seq !== lastFuelPopupSeqRef.current && addSec > 0.05) {
+      lastFuelPopupSeqRef.current = seq;
+      const isBonusStreak = addSec >= 1.85;
+      setFuelGainPopup({ seq, amountSec: addSec, isBonusStreak });
+      const tid = window.setTimeout(() => {
+        setFuelGainPopup((curr) => (curr && curr.seq === seq ? null : curr));
+      }, 1180);
+      return () => window.clearTimeout(tid);
+    }
+  }, [activeModeId, telemetry.trafficNearMissSeq, telemetry.trafficLastFuelAddSec]);
 
-      const activeIds = new Set<string>();
-      for (let i = 0; i < frame.rivals.length; i++) {
-        const tag = frame.rivals[i];
-        activeIds.add(tag.id);
-        const el = rivalTagRefs.current[tag.id];
-        if (!el) continue;
-
-        if (!tag.visible) {
-          el.style.visibility = 'hidden';
-          continue;
+  // Always subscribe to per-frame 3D-to-2D roof anchor projection so the player's translucent car tag sticks to the car roof cleanly
+  useEffect(() => {
+    let unsub: (() => void) | null = null;
+    const attach = () => {
+      const engine = window.__theRaceEngine;
+      if (!engine?.onOverheadTagsFrame) return false;
+      unsub = engine.onOverheadTagsFrame((frame) => {
+        const pEl = playerTagRef.current;
+        if (pEl) {
+          if (frame.player.visible) {
+            pEl.style.visibility = 'visible';
+            pEl.style.transform = `translate3d(${frame.player.xPx.toFixed(1)}px, ${frame.player.yPx.toFixed(1)}px, 0) translate(-50%, -132%)`;
+          } else {
+            pEl.style.visibility = 'hidden';
+          }
         }
 
-        el.style.visibility = 'visible';
-        el.style.opacity = (tag.opacity ?? 0.94).toFixed(2);
-        el.style.transform = `translate3d(${tag.xPx.toFixed(1)}px, ${tag.yPx.toFixed(1)}px, 0) translate(-50%, -100%)`;
+        if (!appSettings.showOverheadTags) return;
 
-        const accent = tag.isLeader ? '#fb7185' : tag.color || '#38bdf8';
-        const arrowEl = rivalArrowRefs.current[tag.id];
-        if (arrowEl) {
-          arrowEl.style.borderTopColor = accent;
-        }
-      }
+        const activeIds = new Set<string>();
+        for (let i = 0; i < frame.rivals.length; i++) {
+          const tag = frame.rivals[i];
+          activeIds.add(tag.id);
+          const el = rivalTagRefs.current[tag.id];
+          if (!el) continue;
 
-      // Hide any stale rival tag elements not present in this frame (e.g. Time Attack)
-      for (const id of Object.keys(rivalTagRefs.current)) {
-        if (!activeIds.has(id)) {
-          const staleEl = rivalTagRefs.current[id];
-          if (staleEl) staleEl.style.visibility = 'hidden';
+          if (!tag.visible) {
+            el.style.visibility = 'hidden';
+            continue;
+          }
+
+          el.style.visibility = 'visible';
+          el.style.opacity = (tag.opacity ?? 0.94).toFixed(2);
+          el.style.transform = `translate3d(${tag.xPx.toFixed(1)}px, ${tag.yPx.toFixed(1)}px, 0) translate(-50%, -100%)`;
+
+          const accent = tag.isLeader ? '#fb7185' : tag.color || '#38bdf8';
+          const arrowEl = rivalArrowRefs.current[tag.id];
+          if (arrowEl) {
+            arrowEl.style.borderTopColor = accent;
+          }
         }
-      }
-    });
+
+        // Hide any stale rival tag elements not present in this frame
+        for (const id of Object.keys(rivalTagRefs.current)) {
+          if (!activeIds.has(id)) {
+            const staleEl = rivalTagRefs.current[id];
+            if (staleEl) staleEl.style.visibility = 'hidden';
+          }
+        }
+      });
+      return true;
+    };
+
+    if (!attach()) {
+      const id = window.setInterval(() => {
+        if (attach()) window.clearInterval(id);
+      }, 90);
+      return () => {
+        window.clearInterval(id);
+        if (unsub) unsub();
+      };
+    }
 
     return () => {
-      unsubscribe();
+      if (unsub) unsub();
     };
   }, [appSettings.showOverheadTags]);
 
@@ -309,7 +352,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ASPHALT 8 SHATTERED WINDSHIELD GLASS EDGE OVERLAY (0.95s on Player High-Speed Guardrail Wreck) */}
+      {/* ANIMATED SCREEN-EDGE SHATTERED GLASS + RED DANGER SIDE GLOW (High-Speed Crash Impact) */}
       {(telemetry.shatteredGlassIntensity ?? 0) > 0.01 && (
         <div
           className="fixed inset-0 pointer-events-none z-26 overflow-hidden"
@@ -317,53 +360,78 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             opacity: Math.min(1, telemetry.shatteredGlassIntensity ?? 0),
           }}
         >
-          {/* Subtle crimson impact edge vignette (center remains crystal-clear so tumbling car stays visible) */}
+          {/* Vivid Red Danger Glow Along Screen Sides & Corners (center stays crystal clear for wrecked car) */}
           <div
             className="absolute inset-0"
             style={{
               background:
-                'radial-gradient(ellipse 64% 60% at 50% 50%, transparent 52%, rgba(244, 63, 94, 0.22) 82%, rgba(225, 29, 72, 0.44) 100%)',
+                'radial-gradient(ellipse 58% 58% at 50% 50%, transparent 46%, rgba(220, 38, 38, 0.34) 76%, rgba(185, 28, 28, 0.72) 100%)',
+              animation: 'crashRedEdgePulse 0.48s ease-in-out infinite',
             }}
           />
+          <div
+            className="absolute inset-y-0 left-0 w-[18vw] max-w-[140px]"
+            style={{
+              background:
+                'linear-gradient(90deg, rgba(239, 68, 68, 0.72) 0%, rgba(220, 38, 38, 0.32) 45%, transparent 100%)',
+              animation: 'crashRedEdgePulse 0.42s ease-in-out infinite',
+            }}
+          />
+          <div
+            className="absolute inset-y-0 right-0 w-[18vw] max-w-[140px]"
+            style={{
+              background:
+                'linear-gradient(270deg, rgba(239, 68, 68, 0.72) 0%, rgba(220, 38, 38, 0.32) 45%, transparent 100%)',
+              animation: 'crashRedEdgePulse 0.42s ease-in-out infinite',
+            }}
+          />
+          {/* Animated Expanding Windshield Shatter Crack Webs Along All Four Edges */}
           <svg
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             className="absolute inset-0 w-full h-full"
+            style={{
+              animation: 'crashGlassBurst 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+              transformOrigin: '50% 50%',
+            }}
           >
             {/* Top-Left Shatter Spiderweb */}
-            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.82">
-              <path d="M0,0 L16,14 L26,27 M16,14 L24,9 M16,14 L11,28 M0,19 L14,22 L22,34 M9,0 L14,12 M0,35 L11,28 L18,41" strokeWidth="0.34" />
-              <path d="M4,8 L12,4 L20,12 L15,21 L6,24" strokeWidth="0.22" stroke="#bae6fd" />
-              <polygon points="0,0 13,5 7,15" fill="rgba(224,242,254,0.22)" stroke="rgba(255,255,255,0.6)" strokeWidth="0.16" />
-              <polygon points="13,5 21,11 15,17" fill="rgba(186,230,253,0.14)" stroke="rgba(255,255,255,0.45)" strokeWidth="0.14" />
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.9">
+              <path d="M0,0 L14,13 L25,25 L31,32 M14,13 L26,7 M14,13 L9,29 M0,17 L13,21 L23,35 M8,0 L13,11 M0,34 L10,27 L17,43 M0,48 L7,42" strokeWidth="0.38" />
+              <path d="M3,7 L11,3 L21,11 L15,22 L5,25 L2,36" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="0,0 13,5 7,15" fill="rgba(224,242,254,0.26)" stroke="rgba(255,255,255,0.72)" strokeWidth="0.16" />
+              <polygon points="13,5 22,11 15,18" fill="rgba(186,230,253,0.16)" stroke="rgba(255,255,255,0.52)" strokeWidth="0.14" />
+              <polygon points="0,17 9,20 5,28" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.48)" strokeWidth="0.13" />
             </g>
             {/* Top-Right Shatter Spiderweb */}
-            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.86">
-              <path d="M100,0 L83,15 L72,26 M83,15 L74,8 M83,15 L89,29 M100,21 L85,24 L76,36 M90,0 L85,12 M100,38 L88,30 L81,43" strokeWidth="0.36" />
-              <path d="M96,9 L87,5 L79,13 L85,23 L95,26" strokeWidth="0.22" stroke="#bae6fd" />
-              <polygon points="100,0 86,6 92,16" fill="rgba(224,242,254,0.24)" stroke="rgba(255,255,255,0.65)" strokeWidth="0.16" />
-              <polygon points="86,6 78,12 84,18" fill="rgba(186,230,253,0.15)" stroke="rgba(255,255,255,0.45)" strokeWidth="0.14" />
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.92">
+              <path d="M100,0 L84,14 L73,26 L68,33 M84,14 L73,7 M84,14 L90,30 M100,19 L86,23 L76,37 M91,0 L86,11 M100,37 L89,29 L81,44 M100,51 L93,44" strokeWidth="0.38" />
+              <path d="M97,8 L88,4 L78,12 L84,23 L95,27 L98,38" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="100,0 86,6 92,16" fill="rgba(224,242,254,0.28)" stroke="rgba(255,255,255,0.75)" strokeWidth="0.16" />
+              <polygon points="86,6 77,12 84,19" fill="rgba(186,230,253,0.16)" stroke="rgba(255,255,255,0.52)" strokeWidth="0.14" />
+              <polygon points="100,19 91,22 95,30" fill="rgba(255,255,255,0.14)" stroke="rgba(255,255,255,0.48)" strokeWidth="0.13" />
             </g>
             {/* Bottom-Left Shatter Spiderweb */}
-            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.84">
-              <path d="M0,100 L18,84 L30,73 M18,84 L28,91 M18,84 L12,69 M0,78 L15,75 L24,63 M11,100 L16,88 M0,62 L12,70" strokeWidth="0.35" />
-              <path d="M5,91 L14,95 L23,86 L17,76 L7,73" strokeWidth="0.22" stroke="#bae6fd" />
-              <polygon points="0,100 15,94 8,83" fill="rgba(224,242,254,0.22)" stroke="rgba(255,255,255,0.6)" strokeWidth="0.16" />
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.88">
+              <path d="M0,100 L17,84 L29,73 M17,84 L28,91 M17,84 L11,68 M0,78 L14,74 L24,62 M10,100 L15,87 M0,61 L11,69" strokeWidth="0.36" />
+              <path d="M4,91 L14,96 L23,86 L17,75 L6,72" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="0,100 15,94 8,82" fill="rgba(224,242,254,0.25)" stroke="rgba(255,255,255,0.68)" strokeWidth="0.16" />
+              <polygon points="15,94 23,87 16,81" fill="rgba(186,230,253,0.14)" stroke="rgba(255,255,255,0.45)" strokeWidth="0.13" />
             </g>
             {/* Bottom-Right Shatter Spiderweb */}
-            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.84">
-              <path d="M100,100 L82,83 L70,71 M82,83 L72,90 M82,83 L88,67 M100,77 L85,74 L76,61 M89,100 L84,87 M100,60 L88,69" strokeWidth="0.35" />
-              <path d="M95,91 L86,95 L77,85 L83,75 L94,72" strokeWidth="0.22" stroke="#bae6fd" />
-              <polygon points="100,100 85,93 92,82" fill="rgba(224,242,254,0.24)" stroke="rgba(255,255,255,0.6)" strokeWidth="0.16" />
+            <g stroke="#f8fafc" strokeLinecap="round" fill="none" opacity="0.88">
+              <path d="M100,100 L82,83 L70,71 M82,83 L72,91 M82,83 L89,67 M100,77 L85,73 L76,60 M89,100 L84,87 M100,60 L88,69" strokeWidth="0.36" />
+              <path d="M96,91 L86,96 L77,85 L83,74 L94,71" strokeWidth="0.22" stroke="#bae6fd" />
+              <polygon points="100,100 85,93 92,81" fill="rgba(224,242,254,0.26)" stroke="rgba(255,255,255,0.68)" strokeWidth="0.16" />
+              <polygon points="85,93 77,86 84,80" fill="rgba(186,230,253,0.14)" stroke="rgba(255,255,255,0.45)" strokeWidth="0.13" />
             </g>
           </svg>
         </div>
       )}
 
-      {/* OPTIONAL ROOF-LOCKED OVERHEAD MARKERS (Off by default for uncluttered screen; toggleable in Settings) */}
-      {appSettings.showOverheadTags && (
+      {/* ROOF-LOCKED OVERHEAD MARKERS (Player translucent title tag always stuck to car roof; rival chevrons optional) */}
       <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
-        {/* 1. Ultra-Transparent Subtle Equipped Profile Tag (+ Equipped Rival Boss Badge) */}
+        {/* 1. Translucent Yet Clearly Visible Equipped Profile Tag (e.g. STREET ROOKIE) Stuck Above Car Roof */}
         {telemetry.cameraMode !== 3 && !isFinishCelebration && (
           <div
             ref={playerTagRef}
@@ -372,47 +440,48 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               top: 0,
               visibility: 'hidden',
               willChange: 'transform',
-              opacity: telemetry.speedKmh > 135 ? 0.34 : 0.48,
+              opacity: telemetry.speedKmh > 135 ? 0.58 : 0.74,
             }}
             className="absolute flex flex-col items-center transition-opacity duration-300 ease-out"
           >
             <div
-              className="flex items-center gap-1 px-2 py-[2px] rounded-full bg-slate-950/25 border"
+              className="flex items-center gap-1 px-2.5 py-[3px] rounded-full bg-slate-950/42 border shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
               style={{
-                borderColor: `${equippedTitleSpec.accentHex}30`,
+                borderColor: `${equippedTitleSpec.accentHex}66`,
               }}
             >
               {equippedBossBadgeId ? (
-                <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={11} />
+                <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={12} />
               ) : (
                 <span
-                  className="w-1 h-1 rounded-full shrink-0 opacity-75"
+                  className="w-1.5 h-1.5 rounded-full shrink-0 opacity-90"
                   style={{
                     backgroundColor: equippedTitleSpec.accentHex,
                   }}
                 />
               )}
               <span
-                className="font-['Orbitron'] font-bold text-[6.5px] sm:text-[7.5px] tracking-[0.12em] uppercase whitespace-nowrap leading-none"
+                className="font-['Orbitron'] font-extrabold text-[7.5px] sm:text-[8.5px] tracking-[0.13em] uppercase whitespace-nowrap leading-none"
                 style={{
                   color: equippedTitleSpec.accentHex,
-                  textShadow: '0 1px 2px rgba(0, 0, 0, 0.7)',
+                  textShadow: '0 1px 3px rgba(0, 0, 0, 0.92)',
                 }}
               >
                 {equippedTitleSpec.label}
               </span>
             </div>
             <div
-              className="w-0 h-0 border-l-[2.5px] border-r-[2.5px] border-t-[3px] border-l-transparent border-r-transparent mt-[2px]"
+              className="w-0 h-0 border-l-[3px] border-r-[3px] border-t-[3.5px] border-l-transparent border-r-transparent mt-[2px]"
               style={{
-                borderTopColor: `${equippedTitleSpec.accentHex}55`,
+                borderTopColor: `${equippedTitleSpec.accentHex}88`,
               }}
             />
           </div>
         )}
 
-        {/* 2. Minimal Arrow-Only AI Rival Location Markers (No rival names — clean location chevron only) */}
-        {hasRivals &&
+        {/* 2. Minimal Arrow-Only AI Rival Location Markers (Gated by Overhead Markers setting) */}
+        {appSettings.showOverheadTags &&
+          hasRivals &&
           (Array.isArray(telemetry.rivals) && telemetry.rivals.length > 0
             ? telemetry.rivals
             : [
@@ -451,7 +520,6 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             );
           })}
       </div>
-      )}
 
       {/* TOP BAR: Ultra-Clean Minimal Driving HUD (Pause locked top-left + Speedometer top-right; 100% unobstructed center view) */}
       <header className="flex items-start justify-between gap-1 sm:gap-2 w-full min-w-0">
@@ -554,10 +622,65 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
-        {/* Center driving viewport kept 100% unobstructed during Highway Rush */}
+        {/* DOMINANT TOP-CENTER NEAR-MISS COMBO (Highway Rush Only — Crisp White & Black Glow, Zero Lane Blocking) */}
+        {activeModeId === 'highway_rush' &&
+          telemetry.countdownStep === 0 &&
+          (telemetry.trafficComboMult || 0) >= 1 && (() => {
+            const comboMult = telemetry.trafficComboMult || 1;
+            const comboFrac = Math.max(0, Math.min(1, telemetry.trafficComboTimerFrac || 0));
+            const seqKey = telemetry.trafficNearMissSeq || 0;
+            const barAccent =
+              comboMult >= 5
+                ? 'bg-white shadow-[0_0_12px_rgba(255,255,255,0.9)]'
+                : 'bg-white/95 shadow-[0_0_8px_rgba(255,255,255,0.7)]';
+            return (
+              <div
+                className="fixed left-1/2 -translate-x-1/2 z-35 pointer-events-none flex flex-col items-center"
+                style={{
+                  top: 'max(14px, env(safe-area-inset-top))',
+                }}
+              >
+                <div
+                  key={seqKey}
+                  style={{
+                    animation: 'nearMissComboSlam 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+                  }}
+                  className="flex flex-col items-center px-3.5 py-1 rounded-xl bg-black/70 border border-white/35 shadow-[0_0_20px_rgba(255,255,255,0.22),0_8px_22px_rgba(0,0,0,0.9)]"
+                >
+                  <div className="flex items-baseline gap-2 leading-none">
+                    <span
+                      className="font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-[0.2em] uppercase text-white/90"
+                      style={{
+                        textShadow: '0 0 10px rgba(255,255,255,0.55), 0 2px 6px rgba(0,0,0,0.98)',
+                      }}
+                    >
+                      COMBO
+                    </span>
+                    <span
+                      style={{
+                        animation: 'nearMissMultPunch 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+                        textShadow:
+                          '0 0 18px rgba(255,255,255,0.88), 0 0 6px rgba(255,255,255,0.95), 0 3px 10px rgba(0,0,0,0.98)',
+                      }}
+                      className="font-['Orbitron'] italic font-black text-xl sm:text-2xl text-white tabular-nums leading-none"
+                    >
+                      ×{comboMult}
+                    </span>
+                  </div>
+                  {/* 3.5s Crisp White-on-Black Combo Decay Bar */}
+                  <div className="w-28 sm:w-36 h-1.5 mt-1.5 rounded-full bg-black/90 border border-white/20 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-75 ease-linear ${barAccent}`}
+                      style={{ width: `${Math.round(comboFrac * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
-        {/* Top-Right: Clean Circular Speedometer Dial + Single Auto-Hidden Combo Pill (Highway Rush Only) */}
-        <div className="flex flex-col items-end gap-1.5 shrink-0">
+        {/* Top-Right: Clean Circular Speedometer Dial + Sleek Vertical Fuel Gauge (Highway Rush Only) */}
+        <div className="flex flex-col items-end gap-2 shrink-0">
           {/* Circular Analog RPM/Needle Speedometer Dial with Crisp Digital KM/H Inside */}
           {(() => {
             const speedNormDial = Math.min(1, Math.max(0, (telemetry.speedKmh || 0) / 210));
@@ -633,7 +756,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             );
           })()}
 
-          {/* ONE Ultra-Compact Slim Fuel + Combo Strip Docked Below Speedometer (Highway Rush Only, ZERO backdrop-blur) */}
+          {/* SLEEK VERTICAL FUEL GAUGE + ANIMATED +1.0s / +2.0s REFILL POPUP (Highway Rush Only, ZERO backdrop-blur) */}
           {activeModeId === 'highway_rush' && (() => {
             const fuelMaxSec =
               typeof telemetry.trafficFuelMaxSec === 'number' && telemetry.trafficFuelMaxSec > 0
@@ -646,26 +769,24 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                 ? Math.max(0, Math.min(1, telemetry.trafficFuelFrac))
                 : 1.0;
             const refillFlash = (telemetry.trafficFuelRefillFlash || 0) > 0.05;
-            const comboMult = telemetry.trafficComboMult || 0;
-            const comboFrac = Math.max(0, Math.min(1, telemetry.trafficComboTimerFrac || 0));
             const isCritical = fuelSec < 3.0;
             const isWarn = !isCritical && fuelSec < 5.0;
 
             const borderClass = refillFlash
-              ? 'border-emerald-400/90'
+              ? 'border-emerald-400 shadow-[0_0_16px_rgba(16,185,129,0.55)]'
               : isCritical
-                ? 'border-rose-500 animate-pulse'
+                ? 'border-rose-500 animate-pulse shadow-[0_0_14px_rgba(244,63,94,0.55)]'
                 : isWarn
-                  ? 'border-amber-400/80'
+                  ? 'border-amber-400/85'
                   : 'border-white/20';
 
             const fuelBarClass = refillFlash
-              ? 'bg-emerald-300'
+              ? 'bg-gradient-to-t from-emerald-500 to-emerald-300'
               : isCritical
-                ? 'bg-rose-500'
+                ? 'bg-gradient-to-t from-rose-600 to-rose-400'
                 : isWarn
-                  ? 'bg-amber-400'
-                  : 'bg-cyan-400';
+                  ? 'bg-gradient-to-t from-amber-500 to-amber-300'
+                  : 'bg-gradient-to-t from-cyan-500 to-emerald-300';
 
             const textClass = refillFlash
               ? 'text-emerald-300'
@@ -675,27 +796,37 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                   ? 'text-amber-300'
                   : 'text-cyan-200';
 
-            const comboColorClass =
-              comboMult >= 5
-                ? 'text-orange-300'
-                : comboMult >= 3
-                  ? 'text-amber-300'
-                  : 'text-cyan-300';
-
-            const comboBarClass =
-              comboMult >= 5
-                ? 'bg-orange-400'
-                : comboMult >= 3
-                  ? 'bg-amber-400'
-                  : 'bg-cyan-400';
-
             return (
-              <div
-                className={`w-[88px] sm:w-[102px] rounded-lg bg-slate-950/90 border px-2 py-1 flex flex-col gap-1 shadow-lg transition-colors duration-150 ${borderClass}`}
-                aria-label="Fuel and Combo"
-              >
-                {/* Slim Fuel Readout + Thin Bar */}
-                <div className="flex items-center justify-between gap-1 leading-none">
+              <div className="relative flex items-center">
+                {/* Animated Emerald +1.0s / +2.0s Refill Popup Right Next to Vertical Fuel Gauge */}
+                {fuelGainPopup && (
+                  <div
+                    key={fuelGainPopup.seq}
+                    style={{
+                      animation: 'fuelGaugeGainPop 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards',
+                    }}
+                    className={`absolute right-full mr-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2.5 py-1 rounded-lg border shadow-lg pointer-events-none flex items-center gap-1 ${
+                      fuelGainPopup.isBonusStreak
+                        ? 'bg-emerald-950/95 border-emerald-300 text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.75)]'
+                        : 'bg-slate-950/95 border-emerald-400/90 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.55)]'
+                    }`}
+                  >
+                    <span className="font-['Orbitron'] italic font-black text-xs sm:text-sm tabular-nums leading-none">
+                      +{fuelGainPopup.amountSec.toFixed(1)}s
+                    </span>
+                    {fuelGainPopup.isBonusStreak && (
+                      <span className="font-['Orbitron'] font-bold text-[8px] uppercase tracking-wider text-amber-300 leading-none">
+                        5×
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Vertical Fuel Tube Housing */}
+                <div
+                  className={`w-[42px] sm:w-[46px] rounded-xl bg-slate-950/90 border px-1.5 py-2 flex flex-col items-center gap-1.5 shadow-lg transition-colors duration-150 ${borderClass}`}
+                  aria-label="Vertical Fuel Gauge"
+                >
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -703,47 +834,29 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                     strokeWidth="2.4"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    className={`w-3 h-3 shrink-0 ${textClass}`}
+                    className={`w-3.5 h-3.5 shrink-0 ${textClass}`}
                     aria-hidden="true"
                   >
                     <path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17" />
                     <path d="M15 11h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V9.8a2 2 0 0 0-.6-1.4L19 5" />
                     <path d="M6 7h6v4H6z" />
                   </svg>
+
+                  {/* Vertical Bottom-to-Top Fill Tube */}
+                  <div className="relative w-3 sm:w-3.5 h-20 sm:h-24 rounded-full bg-slate-800/95 border border-white/10 overflow-hidden flex items-end p-[1px]">
+                    <div
+                      className={`w-full rounded-full transition-[height] duration-75 ease-linear ${fuelBarClass}`}
+                      style={{ height: `${Math.round(fuelFrac * 100)}%` }}
+                    />
+                  </div>
+
+                  {/* Live Tabular-Nums Seconds Readout */}
                   <span
-                    className={`font-mono font-extrabold text-[10px] sm:text-[11px] tabular-nums leading-none ${textClass}`}
+                    className={`font-mono font-extrabold text-[10px] sm:text-[11px] tabular-nums leading-none tracking-tight ${textClass}`}
                   >
                     {fuelSec.toFixed(1)}s
                   </span>
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-[width] duration-75 ease-linear ${fuelBarClass}`}
-                    style={{ width: `${Math.round(fuelFrac * 100)}%` }}
-                  />
-                </div>
-
-                {/* Auto-Hidden Slim Combo Row (only visible when active >= x1) */}
-                {comboMult >= 1 && (
-                  <div className="flex flex-col gap-0.5 pt-0.5 border-t border-white/10">
-                    <div className="flex items-center justify-between leading-none">
-                      <span className="font-['Orbitron'] font-bold text-[7px] tracking-wider uppercase text-slate-400">
-                        COMBO
-                      </span>
-                      <span
-                        className={`font-['Orbitron'] italic font-black text-[11px] sm:text-xs tabular-nums leading-none ${comboColorClass}`}
-                      >
-                        ×{comboMult}
-                      </span>
-                    </div>
-                    <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-[width] duration-75 ease-linear ${comboBarClass}`}
-                        style={{ width: `${Math.round(comboFrac * 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
             );
           })()}

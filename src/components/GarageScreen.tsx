@@ -267,23 +267,24 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     };
   }, []);
 
-  // Immediately prefetch adjacent neighbors (+1, -1, +2, -2) so tapping '<' or '>' switches in 0ms!
+  // Prioritize outward neighbors (+1, -1, +2, -2, ...) dynamically so switching '<' or '>' is 0ms instant!
   useEffect(() => {
-    const offsets = [1, -1, 2, -2];
-    for (const off of offsets) {
-      const idx = (currentIndex + off + BODY_KITS.length) % BODY_KITS.length;
-      const neighborKit = BODY_KITS[idx];
-      if (neighborKit && neighborKit.id !== activeKit.id) {
-        window.__theRaceEngine?.prefetchCar?.(neighborKit.id);
+    const orderedIds: BodyKitId[] = [];
+    const seen = new Set<BodyKitId>();
+    const pushIdx = (idx: number) => {
+      const k = BODY_KITS[(idx + BODY_KITS.length) % BODY_KITS.length];
+      if (k && !seen.has(k.id)) {
+        seen.add(k.id);
+        orderedIds.push(k.id);
       }
+    };
+    pushIdx(currentIndex);
+    for (let step = 1; step <= BODY_KITS.length; step++) {
+      pushIdx(currentIndex + step);
+      pushIdx(currentIndex - step);
     }
-  }, [currentIndex, activeKit.id]);
-
-  // Quietly warm the rest of the Garage car catalog in the background so every car switch is instant
-  useEffect(() => {
-    const orderedIds = BODY_KITS.map((k) => k.id);
     window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
-  }, []);
+  }, [currentIndex]);
 
   const showToast = (text: string, tone: 'error' | 'success' = 'error') => {
     setToastMsg({ text, tone });
@@ -342,9 +343,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     setPreviewPaintHex(nextPaintHex);
     setPreviewPaintId(nextPaintId);
 
-    onPreviewKit(kit, nextRim, nextSpoiler, nextPaintHex, nextPaintId);
     if (targetUnlocked) {
       onSelectKit(kit, nextRim, nextSpoiler, nextPaintHex, nextPaintId);
+    } else {
+      onPreviewKit(kit, nextRim, nextSpoiler, nextPaintHex, nextPaintId);
     }
   };
 

@@ -134,7 +134,7 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
       if (fallbackEnvTex) {
         scene.environment = fallbackEnvTex;
       }
-      scene.environmentIntensity = 1.25;
+      scene.environmentIntensity = 0.94;
       return;
     }
 
@@ -154,7 +154,7 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
         if (fallbackEnvTex && scene.environment !== fallbackEnvTex) {
           scene.environment = fallbackEnvTex;
         }
-        scene.environmentIntensity = 1.25;
+        scene.environmentIntensity = 0.94;
       }
       return;
     }
@@ -163,7 +163,7 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
       if (fallbackEnvTex) {
         scene.environment = fallbackEnvTex;
       }
-      scene.environmentIntensity = 1.25;
+      scene.environmentIntensity = 0.94;
       return;
     }
     const targetEnvId = activeMapId || 'coast';

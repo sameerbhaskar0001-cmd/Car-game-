@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCosmoCarInstance, evictCosmoGlbCache } from './CosmoCarLoader.js';
+import { createCosmoCarInstance, evictCosmoGlbCache, loadCosmoGlb } from './CosmoCarLoader.js';
 import { BODY_KITS, normalizeCarId } from '../types/game';
 import {
   createUnderbodyNeonController,
@@ -917,13 +917,15 @@ export function buildMicroKart() {
     );
     applyHeadlightVisualState();
 
-    // Dynamic Day vs Night Braking Taillight Emissive & Rear Asphalt Red Reflection:
-    const isBraking = Boolean(state.isBraking || state.isDrifting);
-    brakeVisualLerp = THREE.MathUtils.lerp(
-      brakeVisualLerp,
-      isBraking ? 1.0 : 0.0,
-      1.0 - Math.exp(-18.0 * dt)
-    );
+    // Dynamic Day vs Night Braking Taillight Emissive & Rear Asphalt Red Reflection (plus Flush Wreck Hazard Blink):
+    const isBraking = wreckHazardActive ? wreckHazardBlinkOn : Boolean(state.isBraking || state.isDrifting);
+    brakeVisualLerp = wreckHazardActive
+      ? (wreckHazardBlinkOn ? 1.0 : 0.0)
+      : THREE.MathUtils.lerp(
+          brakeVisualLerp,
+          isBraking ? 1.0 : 0.0,
+          1.0 - Math.exp(-18.0 * dt)
+        );
     const nightFactor = THREE.MathUtils.clamp(currentHeadlightLevel, 0.0, 1.0);
     const baseTailOpacity = nightFactor * 0.44;
     const activeBrakeOpacity = THREE.MathUtils.lerp(0.42, 0.86, nightFactor);
@@ -946,7 +948,7 @@ export function buildMicroKart() {
       ? 0.0
       : THREE.MathUtils.lerp(baseRoadRedLight, activeRoadRedLight, brakeVisualLerp);
     if (attachedCosmoCar && attachedCosmoCar.setBraking) {
-      attachedCosmoCar.setBraking(isBraking, nightFactor);
+      attachedCosmoCar.setBraking(isBraking, wreckHazardActive ? 0.9 : nightFactor);
     }
 
     // Subtle Inner Rear Brake-Rotor Heat Glow (strictly inside the rear wheel rims during active drifts):
@@ -1492,7 +1494,12 @@ export function buildMicroKart() {
     }
   }
 
-  const MAX_CACHED_GARAGE_CARS = 16;
+  const MAX_CACHED_GARAGE_CARS = 18;
+  let onCarCachedCallback = null;
+
+  function setOnCarCachedCallback(cb) {
+    onCarCachedCallback = typeof cb === 'function' ? cb : null;
+  }
 
   function touchGarageCarLru(carId, instance) {
     // Re-insert so Map iteration order tracks least-recently-used -> most-recently-used
@@ -1567,6 +1574,13 @@ export function buildMicroKart() {
         touchGarageCarLru(targetCarId, instance);
         chassisGroup.add(instance.assemblyRoot);
         evictExcessGarageCars(targetCarId);
+        if (onCarCachedCallback) {
+          try {
+            onCarCachedCallback(targetCarId, instance);
+          } catch (_err) {
+            // ignore hook error
+          }
+        }
         return instance;
       })
       .catch((err) => {
@@ -1608,12 +1622,13 @@ export function buildMicroKart() {
     const normId = normalizeCarId(carId);
     if (!normId || normId === 's64') return Promise.resolve(null);
     if (cachedCosmoCars.has(normId) || inflightCosmoLoads.has(normId)) {
-      return Promise.resolve(cachedCosmoCars.get(normId) || null);
+      return Promise.resolve(cachedCosmoCars.get(normId) || inflightCosmoLoads.get(normId) || null);
     }
     return getOrCreateCachedCosmoCar(normId, null).catch(() => null);
   }
 
   let backgroundPrewarmPromise = null;
+  let prewarmQueue = [];
   const DEFAULT_PREWARM_CAR_IDS = [
     'scion_gt',
     'lemans_proto',
@@ -1631,24 +1646,47 @@ export function buildMicroKart() {
     'street_box_truck',
   ];
 
+  function waitNextUiSlice(delayMs = 16) {
+    return new Promise((resolve) => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => setTimeout(resolve, delayMs));
+      } else {
+        setTimeout(resolve, delayMs);
+      }
+    });
+  }
+
+  function mergePrewarmQueue(carIds) {
+    const incoming = Array.isArray(carIds) && carIds.length > 0 ? carIds : DEFAULT_PREWARM_CAR_IDS;
+    const seen = new Set();
+    const merged = [];
+    for (const rawId of [...incoming, ...prewarmQueue, ...DEFAULT_PREWARM_CAR_IDS]) {
+      const normId = normalizeCarId(rawId);
+      if (!normId || normId === 's64' || seen.has(normId) || cachedCosmoCars.has(normId)) continue;
+      seen.add(normId);
+      merged.push(normId);
+    }
+    prewarmQueue = merged;
+  }
+
   function prewarmAllGarageCars(carIds = DEFAULT_PREWARM_CAR_IDS) {
+    mergePrewarmQueue(carIds);
     if (backgroundPrewarmPromise) return backgroundPrewarmPromise;
-    const queue = Array.isArray(carIds) && carIds.length > 0 ? carIds : DEFAULT_PREWARM_CAR_IDS;
+
     backgroundPrewarmPromise = (async () => {
-      // Load 2 cars per batch with brief animation-frame yields so UI & 3D render stay buttery smooth
-      const BATCH_SIZE = 2;
-      for (let i = 0; i < queue.length; i += BATCH_SIZE) {
-        const batch = queue.slice(i, i + BATCH_SIZE);
-        await Promise.allSettled(
-          batch.map((id) => {
-            const normId = normalizeCarId(id);
-            if (!normId || normId === 's64' || cachedCosmoCars.has(normId)) {
-              return Promise.resolve(null);
-            }
-            return getOrCreateCachedCosmoCar(normId, null).catch(() => null);
-          })
-        );
-        await new Promise((resolve) => setTimeout(resolve, 60));
+      while (prewarmQueue.length > 0) {
+        const nextId = prewarmQueue.shift();
+        if (!nextId || cachedCosmoCars.has(nextId)) continue;
+
+        // Overlap lightweight network/Draco decode for the next queued supercar so CPU wait stays near zero
+        const lookaheadId = prewarmQueue.find((id) => id && !cachedCosmoCars.has(id));
+        if (lookaheadId) {
+          loadCosmoGlb(lookaheadId).catch(() => null);
+        }
+
+        await getOrCreateCachedCosmoCar(nextId, null).catch(() => null);
+        // Yield cleanly 1 frame + 20ms between car builds so 60 FPS turntable & Garage clicks stay instant!
+        await waitNextUiSlice(20);
       }
       return Array.from(cachedCosmoCars.keys());
     })().finally(() => {
@@ -1694,9 +1732,11 @@ export function buildMicroKart() {
     }
   }
 
+  let pendingAttachCarId = null;
+  let pendingAttachPromise = null;
+
   async function attachCosmoCar(carId = 'coupe', paintHex = null) {
     const normId = normalizeCarId(carId);
-    const reqId = ++cosmoLoadReqId;
     const resolvedPaint = paintHex !== undefined ? paintHex : currentPaintHex;
 
     if (normId === 's64') {
@@ -1721,6 +1761,9 @@ export function buildMicroKart() {
     // Instant synchronous O(1) visibility switch when car model is already pre-instantiated & cached!
     const cached = cachedCosmoCars.get(targetCarId);
     if (cached) {
+      cosmoLoadReqId++;
+      pendingAttachCarId = null;
+      pendingAttachPromise = null;
       touchGarageCarLru(targetCarId, cached);
       if (attachedCosmoCar && attachedCosmoCar !== cached) {
         attachedCosmoCar.assemblyRoot.visible = false;
@@ -1739,35 +1782,52 @@ export function buildMicroKart() {
       return cached;
     }
 
-    emitCarLoadState(true, targetCarId);
-    try {
-      const cosmoInstance = await getOrCreateCachedCosmoCar(targetCarId, resolvedPaint);
-      if (reqId !== cosmoLoadReqId) {
-        // Keep the pre-instantiated model cached & hidden for instant future switches!
-        cosmoInstance.assemblyRoot.visible = false;
-        return cosmoInstance;
-      }
-      if (attachedCosmoCar && attachedCosmoCar !== cosmoInstance) {
-        attachedCosmoCar.assemblyRoot.visible = false;
-      }
-      attachedCosmoCar = cosmoInstance;
-      syncCosmoCustomVisuals(
-        cosmoInstance,
-        resolvedPaint,
-        currentPaintFinish,
-        currentRimId,
-        currentSpoilerId,
-        currentUpgradeLevels
-      );
-      syncActiveCarVisibility();
-      emitCarLoadState(false, targetCarId);
-      return cosmoInstance;
-    } catch (err) {
-      if (reqId === cosmoLoadReqId) {
-        emitCarLoadState(false, targetCarId);
-      }
-      console.warn('attachCosmoCar error:', err);
+    if (pendingAttachCarId === targetCarId && pendingAttachPromise) {
+      return pendingAttachPromise;
     }
+
+    const reqId = ++cosmoLoadReqId;
+    pendingAttachCarId = targetCarId;
+    emitCarLoadState(true, targetCarId);
+
+    const loadTask = (async () => {
+      try {
+        const cosmoInstance = await getOrCreateCachedCosmoCar(targetCarId, resolvedPaint);
+        if (reqId !== cosmoLoadReqId) {
+          // Keep the pre-instantiated model cached & hidden for instant future switches!
+          cosmoInstance.assemblyRoot.visible = false;
+          return cosmoInstance;
+        }
+        if (attachedCosmoCar && attachedCosmoCar !== cosmoInstance) {
+          attachedCosmoCar.assemblyRoot.visible = false;
+        }
+        attachedCosmoCar = cosmoInstance;
+        syncCosmoCustomVisuals(
+          cosmoInstance,
+          resolvedPaint,
+          currentPaintFinish,
+          currentRimId,
+          currentSpoilerId,
+          currentUpgradeLevels
+        );
+        syncActiveCarVisibility();
+        emitCarLoadState(false, targetCarId);
+        return cosmoInstance;
+      } catch (err) {
+        if (reqId === cosmoLoadReqId) {
+          emitCarLoadState(false, targetCarId);
+        }
+        console.warn('attachCosmoCar error:', err);
+      } finally {
+        if (pendingAttachCarId === targetCarId) {
+          pendingAttachCarId = null;
+          pendingAttachPromise = null;
+        }
+      }
+    })();
+
+    pendingAttachPromise = loadTask;
+    return loadTask;
   }
 
   function setCustomParts({ bodyId, rimId, spoilerId, paintHex, paintFinish, upgradeLevels } = {}) {
@@ -2068,6 +2128,26 @@ export function buildMicroKart() {
   }
 
   let sparkQualityScale = 1.0;
+  let wreckHazardActive = false;
+  let wreckHazardBlinkOn = false;
+
+  function setWreckHazardBlink(active, blinkOn = false) {
+    const nextActive = Boolean(active);
+    const nextBlink = nextActive && Boolean(blinkOn);
+    if (wreckHazardActive === nextActive && wreckHazardBlinkOn === nextBlink) return;
+    wreckHazardActive = nextActive;
+    wreckHazardBlinkOn = nextBlink;
+    if (attachedCosmoCar && attachedCosmoCar.setBraking) {
+      attachedCosmoCar.setBraking(nextBlink, nextActive ? 0.9 : currentHeadlightLevel);
+    }
+    tailLampMat.emissiveIntensity = nextActive ? (nextBlink ? 4.2 : 0.45) : 0.8 + currentHeadlightLevel * 1.8;
+    brakeTailLight.intensity = cockpitRoadOnly
+      ? 0.0
+      : nextActive
+        ? (nextBlink ? 0.09 : 0.0)
+        : currentHeadlightLevel * 0.036;
+  }
+
   function setParticleQuality(tier) {
     if (tier === 'low') sparkQualityScale = 0.3;
     else if (tier === 'medium') sparkQualityScale = 0.65;
@@ -2115,6 +2195,7 @@ export function buildMicroKart() {
     setParticleQuality,
     setFireLightMultiplier,
     setHeadlightIntensity,
+    setWreckHazardBlink,
     setCockpitRoadOnly,
     setIdleShowroomMode,
     setBodyKit,
@@ -2131,6 +2212,7 @@ export function buildMicroKart() {
     onCarLoadStateChange,
     prewarmAllGarageCars,
     setAllCachedCarsVisibleForCompile,
+    setOnCarCachedCallback,
     getActiveCarBounds,
   };
 }

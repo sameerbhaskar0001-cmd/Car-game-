@@ -621,41 +621,52 @@ function buildPassengerVehicleTemplate(gltf, spec) {
   const bodyWorldCenter = new THREE.Vector3();
   bodyWorldBox.getCenter(bodyWorldCenter);
 
-  // 2. Collect ALL wheel containers in the pack and pick the 4 closest in 3D world space!
-  const allWheelContainers = [];
-  root.traverse((obj) => {
-    if (!obj.name) return;
-    const norm = normalizeNodeName(obj.name);
-    if (norm.includes('cylinder001')) return;
-    if (!norm.startsWith('wheel')) return;
-    // Skip child meshes whose parent is already a Wheel_* container
-    if (obj.parent && normalizeNodeName(obj.parent.name).startsWith('wheel')) return;
+  // 2. Collect ALL wheel containers in the pack once per GLTF and pick the 4 closest in 3D world space!
+  if (!gltf.userData) gltf.userData = {};
+  let allWheelContainers = gltf.userData.cachedWheelContainers;
+  if (!allWheelContainers) {
+    allWheelContainers = [];
+    root.traverse((obj) => {
+      if (!obj.name) return;
+      const norm = normalizeNodeName(obj.name);
+      if (norm.includes('cylinder001')) return;
+      if (!norm.startsWith('wheel')) return;
+      // Skip child meshes whose parent is already a Wheel_* container
+      if (obj.parent && normalizeNodeName(obj.parent.name).startsWith('wheel')) return;
 
-    const childMeshes = [];
-    if (obj.isMesh && obj.geometry) {
-      childMeshes.push(obj);
-    } else {
-      obj.traverse((ch) => {
-        if (ch.isMesh && ch.geometry) childMeshes.push(ch);
-      });
-    }
-    if (childMeshes.length === 0) return;
+      const childMeshes = [];
+      if (obj.isMesh && obj.geometry) {
+        childMeshes.push(obj);
+      } else {
+        obj.traverse((ch) => {
+          if (ch.isMesh && ch.geometry) childMeshes.push(ch);
+        });
+      }
+      if (childMeshes.length === 0) return;
 
-    const wBox = new THREE.Box3();
-    for (let i = 0; i < childMeshes.length; i++) {
-      const m = childMeshes[i];
-      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-      tmpBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
-      wBox.union(tmpBox);
-    }
-    const wCenter = new THREE.Vector3();
-    wBox.getCenter(wCenter);
-    const distSq = wCenter.distanceToSquared(bodyWorldCenter);
-    allWheelContainers.push({ node: obj, meshes: childMeshes, worldCenter: wCenter, distSq });
-  });
+      const wBox = new THREE.Box3();
+      for (let i = 0; i < childMeshes.length; i++) {
+        const m = childMeshes[i];
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        tmpBox.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+        wBox.union(tmpBox);
+      }
+      const wCenter = new THREE.Vector3();
+      wBox.getCenter(wCenter);
+      allWheelContainers.push({ node: obj, meshes: childMeshes, worldCenter: wCenter });
+    });
+    gltf.userData.cachedWheelContainers = allWheelContainers;
+  }
 
-  allWheelContainers.sort((a, b) => a.distSq - b.distSq);
-  const matchedWheels = allWheelContainers.slice(0, 4);
+  const matchedWheels = allWheelContainers
+    .map((item) => ({
+      node: item.node,
+      meshes: item.meshes,
+      worldCenter: item.worldCenter,
+      distSq: item.worldCenter.distanceToSquared(bodyWorldCenter),
+    }))
+    .sort((a, b) => a.distSq - b.distSq)
+    .slice(0, 4);
 
   // 3. Build strictly right-handed world-to-car rigid transform (+Y up, +Z forward, det === +1.0)
   const worldFwd = computeCarForwardFrom4Wheels(
@@ -1008,6 +1019,7 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
   let currentNightFactor = 0;
   let currentBraking = false;
   let currentHardBraking = false;
+  let currentTurnBlink = false;
 
   function spinWheels(distanceWorld) {
     for (let i = 0; i < wheelRecords.length; i++) {
@@ -1095,6 +1107,9 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
       if (currentBraking) {
         m.emissive.setHex(0xff1a1a);
         m.emissiveIntensity = (currentHardBraking ? 3.85 : 3.5) + currentNightFactor * 0.55;
+      } else if (currentTurnBlink) {
+        m.emissive.setHex(0xffaa1a);
+        m.emissiveIntensity = 2.95 + currentNightFactor * 0.65;
       } else {
         m.emissive.setHex(0xffffff);
         m.emissiveIntensity = 0.65 + currentNightFactor * 1.95;
@@ -1108,6 +1123,19 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
     for (let i = 0; i < bodyMaterials.length; i++) {
       applyNightShadingToBody(bodyMaterials[i], currentNightFactor);
     }
+  }
+
+  function setLightState({
+    braking = currentBraking,
+    hardBrake = currentHardBraking,
+    turnBlink = currentTurnBlink,
+    nightFactor = currentNightFactor,
+  } = {}) {
+    currentNightFactor = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
+    currentBraking = Boolean(braking);
+    currentHardBraking = Boolean(hardBrake);
+    currentTurnBlink = Boolean(turnBlink);
+    applyOpticsEmissive();
   }
 
   function setBraking(isBraking, nightFactor = currentNightFactor, isHardBrake = false) {
@@ -1147,6 +1175,7 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
     setSpoiler() {},
     setUpgrades() {},
     setBraking,
+    setLightState,
     dispose() {
       for (let i = 0; i < ownedMaterials.length; i++) {
         ownedMaterials[i]?.dispose?.();
