@@ -1487,9 +1487,7 @@ export default function App() {
           isWin = effectiveRank === 1;
         }
 
-        if (isWin || (!hasRivals && !isCrashedOut && starsEarned >= 2)) {
-          engine.playVictoryVoice?.();
-        } else if (isCrashedOut || isEliminated || starsEarned === 0 || (hasRivals && effectiveRank >= 4)) {
+        if (isCrashedOut || isEliminated || (hasRivals && !isWin)) {
           engine.playGameOverVoice?.();
         }
 

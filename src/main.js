@@ -175,57 +175,101 @@ async function initApp() {
     false
   );
 
-  // Balanced Automotive Studio & Sky Horizon PMREM: luminous sky-slate dome + soft horizon ring
-  // + studio softbox strips so metallic bodywork catches rich sky/horizon highlights instead of crushing into black.
+  // Crisp Automotive Coastal Pavilion & Studio Softbox PMREM:
+  // Deep azure sky zenith + luminous warm golden-hour horizon + overhead white studio softboxes
+  // so metallic paint, windshields, and alloy rims display vivid automotive clearcoat reflections.
   function createAutomotiveStudioEnv() {
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x334b72);
+    envScene.background = new THREE.Color(0x233b64);
 
-    const studioAmbient = new THREE.HemisphereLight(0xdbeafe, 0x475569, 1.35);
-    envScene.add(studioAmbient);
-
-    // Subtle 360° luminous horizon band so side panels and rear fenders catch clean sky reflections
-    const horizonGeo = new THREE.CylinderGeometry(16, 16, 4.5, 24, 1, true);
-    const horizonRing = new THREE.Mesh(
-      horizonGeo,
+    // Upper coastal sapphire sky dome
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(26, 24, 14),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0.85, 0.95, 1.12),
+        color: new THREE.Color(0.32, 0.56, 0.92),
         side: THREE.BackSide,
       })
     );
-    horizonRing.position.set(0, 2.0, 0);
+    envScene.add(skyDome);
+
+    // Dark architectural slate floor bounce so lower car doors show realistic contrast reflection
+    const floorBounce = new THREE.Mesh(
+      new THREE.CircleGeometry(24, 24),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.11, 0.14, 0.19) })
+    );
+    floorBounce.rotation.x = -Math.PI / 2;
+    floorBounce.position.y = -4.5;
+    envScene.add(floorBounce);
+
+    // 360° bright coastal horizon ribbon (sharp crisp reflection line sweeping along side bodywork & fenders)
+    const horizonRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(17, 17, 3.6, 32, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.45, 1.52, 1.65),
+        side: THREE.BackSide,
+      })
+    );
+    horizonRing.position.set(0, 1.4, 0);
     envScene.add(horizonRing);
 
     const stripGeo = new THREE.BoxGeometry(1, 1, 1);
 
-    // 1. Overhead soft sky diffuser (sculpts car roofline and glass smoothly without casting a white glare blob on asphalt)
-    const topStrip = new THREE.Mesh(
+    // 1. Primary overhead architectural softbox light bars (vivid clearcoat highlights across hood & roof)
+    const topStripCenter = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.98, 1.08) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.32, 2.45) })
     );
-    topStrip.position.set(0, 12, 0);
-    topStrip.scale.set(4.2, 0.2, 16.0);
-    envScene.add(topStrip);
+    topStripCenter.position.set(0, 12.5, 0);
+    topStripCenter.scale.set(3.2, 0.25, 18.0);
+    envScene.add(topStripCenter);
 
-    // 2. Front-right cool ice-blue accent strip (sculpts fenders & wheel rims)
+    const topStripSideA = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.95, 2.2) })
+    );
+    topStripSideA.position.set(7.5, 10.5, 0);
+    topStripSideA.rotation.z = 0.25;
+    topStripSideA.scale.set(2.0, 0.25, 16.0);
+    envScene.add(topStripSideA);
+
+    const topStripSideB = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.75, 1.95, 2.2) })
+    );
+    topStripSideB.position.set(-7.5, 10.5, 0);
+    topStripSideB.rotation.z = -0.25;
+    topStripSideB.scale.set(2.0, 0.25, 16.0);
+    envScene.add(topStripSideB);
+
+    // 2. Front-right crisp cool-daylight studio key panel (sculpts front fenders, glass & rims)
     const keyStrip = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.35, 1.55, 1.75) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 2.28, 2.55) })
     );
-    keyStrip.position.set(12, 5.5, 10);
+    keyStrip.position.set(12.5, 5.2, 10.5);
     keyStrip.lookAt(0, 0, 0);
-    keyStrip.scale.set(5.0, 1.6, 0.2);
+    keyStrip.scale.set(6.5, 2.2, 0.25);
     envScene.add(keyStrip);
 
-    // 3. Rear-left warm golden rim strip (highlights rear haunches & spoiler silhouette)
-    const rimStrip = new THREE.Mesh(
+    // 3. Golden-hour coastal sun rim reflection bar (warm gold specular streak along rear haunches & glass)
+    const goldenRimStrip = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.25, 0.95) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(3.1, 2.25, 1.25) })
     );
-    rimStrip.position.set(-12, 6.0, -10);
-    rimStrip.lookAt(0, 0, 0);
-    rimStrip.scale.set(5.4, 1.4, 0.2);
-    envScene.add(rimStrip);
+    goldenRimStrip.position.set(11.5, 4.4, -11.5);
+    goldenRimStrip.lookAt(0, 0, 0);
+    goldenRimStrip.scale.set(8.0, 2.6, 0.25);
+    envScene.add(goldenRimStrip);
+
+    // 4. Opposite warm-champagne fill bar
+    const warmFillStrip = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 1.55, 1.15) })
+    );
+    warmFillStrip.position.set(-12.5, 5.8, -8.5);
+    warmFillStrip.lookAt(0, 0, 0);
+    warmFillStrip.scale.set(6.0, 1.8, 0.25);
+    envScene.add(warmFillStrip);
 
     return envScene;
   }
@@ -644,6 +688,34 @@ async function initApp() {
     scene.add(microKart.driftSmokeMesh);
   }
 
+  // Pooled Wrecked-Car Hazard Blinkers (4 tiny amber glints on player corners — visible ONLY while wrecked on road)
+  const playerWreckHazards = new THREE.Group();
+  playerWreckHazards.name = 'PlayerWreckHazardLights';
+  playerWreckHazards.visible = false;
+  {
+    const hzGeo = new THREE.BoxGeometry(0.0014, 0.0009, 0.0008);
+    const hzMat = new THREE.MeshBasicMaterial({
+      color: 0xff8c00,
+      transparent: true,
+      opacity: 0.96,
+      toneMapped: false,
+    });
+    const corners = [
+      [0.0038, 0.0024, 0.0094],
+      [-0.0038, 0.0024, 0.0094],
+      [0.0038, 0.0026, -0.0096],
+      [-0.0038, 0.0026, -0.0096],
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      const m = new THREE.Mesh(hzGeo, hzMat);
+      m.position.set(corners[i][0], corners[i][1], corners[i][2]);
+      playerWreckHazards.add(m);
+    }
+    microKart.kartRoot.add(playerWreckHazards);
+  }
+  let wreckHoodSmokeAccum = 0.0;
+  const _wreckHoodPos = new THREE.Vector3();
+
   // -------------------------------------------------------------------------
   // 3A. 3x AI OPPONENT CARS, BOOST PADS & STRAIGHTAWAY LAUNCH RAMPS
   // -------------------------------------------------------------------------
@@ -849,10 +921,10 @@ async function initApp() {
   showroomPlatform.add(pedestalBase);
 
   const turntableTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
-    roughness: 0.30,
-    metalness: 0.78,
-    envMapIntensity: 0.65,
+    color: 0xbac6d6,
+    roughness: 0.26,
+    metalness: 0.88,
+    envMapIntensity: 1.15,
   });
   const turntableTrimRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.0156, 0.00014, 12, 72),
@@ -865,12 +937,12 @@ async function initApp() {
   const topPlateMat = new THREE.MeshPhysicalMaterial({
     map: ttTex,
     color: 0xffffff,
-    roughness: 0.68,
-    metalness: 0.18,
-    clearcoat: 0.06,
-    clearcoatRoughness: 0.42,
-    reflectivity: 0.28,
-    envMapIntensity: 0.16,
+    roughness: 0.34,
+    metalness: 0.32,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.22,
+    reflectivity: 0.62,
+    envMapIntensity: 0.72,
   });
   const topPlate = new THREE.Mesh(
     new THREE.CylinderGeometry(0.0155, 0.0157, 0.00036, 72),
@@ -948,15 +1020,15 @@ async function initApp() {
   showroomKeyLight.target = showroomLightTarget;
   showroomGroup.add(showroomKeyLight);
 
-  // 3. Left Crisp Azure Sky Bounce Fill (clean shadow contrast against warm daylight)
-  const showroomFillLight = new THREE.DirectionalLight(0x7cc4ff, 0.62);
+  // 3. Left Crisp Azure Sky Bounce Fill (clean shadow contrast against warm golden-hour rim)
+  const showroomFillLight = new THREE.DirectionalLight(0x7cc8ff, 0.68);
   showroomFillLight.position.set(-0.034, 0.022, 0.010);
   showroomFillLight.target = showroomLightTarget;
   showroomGroup.add(showroomFillLight);
 
-  // 4. Right Bright Daylight Rim Light (crisp sky-white highlight tracing roofline, creases & wing)
-  const showroomRimLight = new THREE.DirectionalLight(0xeef6ff, 0.86);
-  showroomRimLight.position.set(0.030, 0.026, -0.026);
+  // 4. Right Warm Golden-Hour Rim Light (sculpts roofline, fender creases, spoiler & metallic clearcoat)
+  const showroomRimLight = new THREE.DirectionalLight(0xffcb78, 1.38);
+  showroomRimLight.position.set(0.032, 0.022, -0.028);
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
 
@@ -1994,6 +2066,67 @@ async function initApp() {
       }
     } else if (!speedLinesAndShakeEnabled) {
       camShakeTimer = 0.0;
+    }
+
+    const isTrafficCrashCamActive =
+      !isScreenshotMode &&
+      ((cinematicFinishState.active &&
+        Boolean(cinematicFinishState.payload?.trafficCrash) &&
+        !cinematicFinishState.payload?.trafficFuelOut) ||
+        (currentAppScreen === 'GAMEOVER' && trafficCrashRecoilState.active));
+
+    if (isTrafficCrashCamActive) {
+      if (microKart.setCockpitRoadOnly) {
+        microKart.setCockpitRoadOnly(false);
+      }
+      const crashU = THREE.MathUtils.clamp(
+        trafficCrashRecoilState.elapsed / Math.max(0.1, trafficCrashRecoilState.duration),
+        0.0,
+        1.0
+      );
+      const easeU = 1.0 - Math.pow(1.0 - crashU, 2.2);
+      const sideSign = trafficCrashRecoilState.impactSide || 1;
+      const restingOrbit =
+        currentAppScreen === 'GAMEOVER' ? Math.sin(elapsedTime * 0.35) * 0.16 : 0.0;
+      const camAngle = THREE.MathUtils.lerp(0.76 * Math.PI, 0.34 * Math.PI, easeU) + restingOrbit;
+      const camRadius = THREE.MathUtils.lerp(0.0135, 0.0112, easeU);
+      const camHeight = THREE.MathUtils.lerp(0.0036, 0.0022, easeU);
+
+      const crashOrigin = microKart.kartRoot.position;
+      _camDesiredPos
+        .copy(crashOrigin)
+        .addScaledVector(camForward, Math.cos(camAngle) * camRadius)
+        .addScaledVector(st.right, Math.sin(camAngle) * camRadius * -sideSign + shakeRight)
+        .addScaledVector(st.normal, camHeight + shakeUp);
+
+      _camDesiredLook
+        .copy(crashOrigin)
+        .addScaledVector(st.normal, 0.0014);
+
+      const targetCrashFov = THREE.MathUtils.lerp(56.0, 46.5, easeU);
+      const crashFov = THREE.MathUtils.lerp(camera.fov, targetCrashFov, 1.0 - Math.exp(-dt * 6.5));
+      if (Math.abs(camera.fov - crashFov) > 0.05) {
+        camera.fov = crashFov;
+        camera.updateProjectionMatrix();
+      }
+
+      const smoothPos = 1.0 - Math.exp(-dt * (currentAppScreen === 'GAMEOVER' ? 4.2 : 9.0));
+      const smoothLook = 1.0 - Math.exp(-dt * 12.0);
+      camCurrentPos.lerp(_camDesiredPos, smoothPos);
+      camCurrentLookAt.lerp(_camDesiredLook, smoothLook);
+
+      const impactDutch = Math.sin(crashU * Math.PI) * 0.095 * sideSign;
+      _camBlendedUp
+        .set(0, 0.94, 0)
+        .addScaledVector(st.normal, 0.06)
+        .addScaledVector(st.right, impactDutch)
+        .normalize();
+      camCurrentUp.lerp(_camBlendedUp, 1.0 - Math.exp(-dt * 8.0)).normalize();
+
+      camera.up.copy(camCurrentUp);
+      camera.position.copy(camCurrentPos);
+      camera.lookAt(camCurrentLookAt);
+      return;
     }
 
     const isVictoryCameraActive =
@@ -4799,6 +4932,26 @@ async function initApp() {
         if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(false);
         syncKartScaleForCamera(activeCameraMode);
         dismissWelcomeAndStartRace();
+      } else if (screen === 'GAMEOVER') {
+        // Keep the wrecked car right at its exact crash spot behind the CRASHED stats card (NO teleport to start/center!)
+        holdingForPreRaceIntel = false;
+        if (audioSynth.stopEngine) {
+          audioSynth.stopEngine();
+        }
+        cancelF1StartCountdown();
+        physics.clearTouchKeys();
+        if (physics.state.crashFrozen) {
+          physics.setAutopilot(false);
+          physics.state.speed = 0;
+          physics.state.lateralVel = 0;
+          physics.state.boostActive = 0;
+          physics.state.isDrifting = false;
+          physics.state.curbRumble = 0;
+          if (vfxManager) vfxManager.setVisible(true);
+          if (activeWorldMap) activeWorldMap.rootGroup.visible = true;
+          showroomGroup.visible = false;
+          pitGarage.rootGroup.visible = false;
+        }
       } else if (screen !== 'RACE') {
         holdingForPreRaceIntel = false;
         if (audioSynth.stopEngine) {
@@ -4819,6 +4972,9 @@ async function initApp() {
         physics.state.boostActive = 0;
         physics.state.isDrifting = false;
         physics.state.curbRumble = 0;
+        physics.state.crashFrozen = false;
+        physics.state.raceClockActive = false;
+        if (playerWreckHazards) playerWreckHazards.visible = false;
         if (screen === 'EVENTS') {
           showroomGroup.visible = false;
           pitGarage.rootGroup.visible = false;
@@ -5485,13 +5641,14 @@ async function initApp() {
         currentPixelRatio = qualityMaxDpr;
         renderer.setPixelRatio(currentPixelRatio);
       }
-      if (scene.environment === fallbackNightEnvTex) {
+      if (scene.environment !== fallbackStudioEnvTex) {
         scene.environment = fallbackStudioEnvTex;
       }
       if (hdriManager) hdriManager.setShowroomBoost(true);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.95;
-      scene.environmentIntensity = 0.98 * qualityEnvScale;
+      renderer.toneMappingExposure = 0.98;
+      scene.environmentIntensity = 1.25 * qualityEnvScale;
+      if (playerWreckHazards) playerWreckHazards.visible = false;
       postPassState.bloomThreshold = 1.35;
       postPassState.bloomStrength =
         currentGraphicsQuality === 'low' ? 0.0 : Math.min(settings.bloomStrength ?? 0.014, 0.016);
@@ -5673,6 +5830,10 @@ async function initApp() {
       }
       postPassState.bokehEnabled = false;
       if (bokehPass) bokehPass.enabled = false;
+    } else if (!isScreenshotMode && currentAppScreen === 'EVENTS') {
+      // Strictly never run race simulation, traffic, or engine audio on Mode Selection screen!
+      if (audioSynth.stopEngine) audioSynth.stopEngine();
+      return;
     } else {
       lastStageMode = 'RACE';
       if (hdriManager) hdriManager.setShowroomBoost(false);
@@ -5701,7 +5862,9 @@ async function initApp() {
       if (rivalsController && rivalsController.rootGroup) {
         rivalsController.rootGroup.visible = Boolean(currentModeConfig.hasRivals);
       }
-      if (vfxManager) vfxManager.setVisible(currentAppScreen === 'RACE');
+      if (vfxManager) {
+        vfxManager.setVisible(currentAppScreen === 'RACE' || (currentAppScreen === 'GAMEOVER' && physics.state.crashFrozen));
+      }
       if (microKart.sparkPoints) {
         microKart.sparkPoints.visible = currentAppScreen === 'RACE';
       }
@@ -6348,6 +6511,23 @@ async function initApp() {
         _crashRecoilEuler.set(impactPitch, spinYaw, impactRoll, 'YXZ');
         _crashRecoilQuat.setFromEuler(_crashRecoilEuler);
         microKart.kartRoot.quaternion.multiply(_crashRecoilQuat);
+
+        // Blinking amber hazard lights + subtle rising hood smoke while wrecked on the road
+        if (playerWreckHazards) {
+          playerWreckHazards.visible = Math.floor(elapsedTime * 2.4) % 2 === 0;
+        }
+        if (vfxManager && vfxManager.spawnHoodSmokeWisp) {
+          wreckHoodSmokeAccum += dt;
+          if (wreckHoodSmokeAccum >= 0.16) {
+            wreckHoodSmokeAccum = 0.0;
+            _wreckHoodPos
+              .copy(microKart.kartRoot.position)
+              .addScaledVector(st.normal, 0.0022);
+            vfxManager.spawnHoodSmokeWisp(_wreckHoodPos);
+          }
+        }
+      } else if (playerWreckHazards && playerWreckHazards.visible) {
+        playerWreckHazards.visible = false;
       }
       // Keep player's car 100% VISIBLE during center-road auto-respawn with a flashing cyan holographic effect!
       if (!microKart.kartRoot.visible) {

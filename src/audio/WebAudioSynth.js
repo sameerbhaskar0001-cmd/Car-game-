@@ -418,84 +418,77 @@ export function createDeskRacerHybridAudio(options = {}) {
     synthMasterGain.gain.value = 0.0001;
     synthMasterGain.connect(destination);
 
-    // Exhaust Manifold Lowpass Filter (sculpts raw sawtooth into rich, clear V8/V10 roar audible on phone speakers)
+    // Smooth Warm Low-Pass Engine Filter (strictly 220-500 Hz cutoff — silky purr, zero harsh buzz)
     const manifoldFilter = ctx.createBiquadFilter();
     manifoldFilter.type = 'lowpass';
-    manifoldFilter.frequency.value = 740;
-    manifoldFilter.Q.value = 0.85;
+    manifoldFilter.frequency.value = 260;
+    manifoldFilter.Q.value = 0.65;
 
-    // Warm Mid-Range Exhaust Header Formant Peak (rich body around 420-900Hz — unmistakable on mobile speakers)
+    // Gentle Secondary Low-Pass Smoothing Stage (eliminates any upper-harmonic harshness on phone speakers)
     const headerFormant = ctx.createBiquadFilter();
-    headerFormant.type = 'peaking';
+    headerFormant.type = 'lowpass';
     headerFormant.frequency.value = 460;
-    headerFormant.Q.value = 0.95;
-    headerFormant.gain.value = 7.5;
+    headerFormant.Q.value = 0.55;
 
-    // Warm Asymmetric Saturation Shaper ('none' oversampling avoids unnecessary audio-thread CPU load on mobile)
-    const exhaustShaper = ctx.createWaveShaper();
-    exhaustShaper.curve = buildWarmExhaustCurve(2.25);
-    exhaustShaper.oversample = 'none';
+    manifoldFilter.connect(headerFormant);
+    headerFormant.connect(synthMasterGain);
 
-    exhaustShaper.connect(headerFormant);
-    headerFormant.connect(manifoldFilter);
-    manifoldFilter.connect(synthMasterGain);
-
-    // 1. Sub-Octave Crankshaft Torque Growl (0.5 * f0, Sine)
+    // 1. Sub-Octave Warm Crankshaft Foundation (0.5 * f0, Pure Sine)
     const oscSub = ctx.createOscillator();
     oscSub.type = 'sine';
-    oscSub.frequency.value = 24.0;
+    oscSub.frequency.value = 26.0;
     const subGain = ctx.createGain();
-    subGain.gain.value = 0.48;
+    subGain.gain.value = 0.34;
     oscSub.connect(subGain);
     subGain.connect(synthMasterGain);
 
-    // 2. Cylinder Bank 1 & Detuned Bank 2 (1.0 * f0 & 1.007 * f0, Sawtooth)
+    // 2. Primary Warm Dual-Sine + Soft-Triangle Engine Purr (ZERO harsh sawtooth/square buzz!)
     const oscCyl1 = ctx.createOscillator();
-    oscCyl1.type = 'sawtooth';
-    oscCyl1.frequency.value = 48.0;
+    oscCyl1.type = 'sine';
+    oscCyl1.frequency.value = 52.0;
     const cyl1Gain = ctx.createGain();
-    cyl1Gain.gain.value = 0.54;
+    cyl1Gain.gain.value = 0.46;
     oscCyl1.connect(cyl1Gain);
-    cyl1Gain.connect(exhaustShaper);
+    cyl1Gain.connect(manifoldFilter);
 
     const oscCyl2 = ctx.createOscillator();
-    oscCyl2.type = 'sawtooth';
-    oscCyl2.frequency.value = 48.35;
+    oscCyl2.type = 'triangle';
+    oscCyl2.frequency.value = 52.22;
     const cyl2Gain = ctx.createGain();
-    cyl2Gain.gain.value = 0.52;
+    cyl2Gain.gain.value = 0.28;
     oscCyl2.connect(cyl2Gain);
-    cyl2Gain.connect(exhaustShaper);
+    cyl2Gain.connect(manifoldFilter);
 
-    // 3. Cross-Plane 1.5x V8 Growl & Warm 2.0x Harmonic
+    // 3. Soft 1.5x Warm Fifth & Subtle 2.0x Octave Body (Pure Sine / Soft Triangle)
     const oscFifth = ctx.createOscillator();
-    oscFifth.type = 'triangle';
-    oscFifth.frequency.value = 72.0;
+    oscFifth.type = 'sine';
+    oscFifth.frequency.value = 78.0;
     const fifthGain = ctx.createGain();
-    fifthGain.gain.value = 0.34;
+    fifthGain.gain.value = 0.20;
     oscFifth.connect(fifthGain);
-    fifthGain.connect(exhaustShaper);
+    fifthGain.connect(manifoldFilter);
 
     const oscOctave = ctx.createOscillator();
     oscOctave.type = 'triangle';
-    oscOctave.frequency.value = 96.0;
+    oscOctave.frequency.value = 104.0;
     const octaveGain = ctx.createGain();
-    octaveGain.gain.value = 0.22;
+    octaveGain.gain.value = 0.07;
     oscOctave.connect(octaveGain);
-    octaveGain.connect(exhaustShaper);
+    octaveGain.connect(manifoldFilter);
 
-    // 4. Rotary Idle Lope / Firing Burble LFO (modulates cylinder amplitude at idle/low RPM)
+    // 4. Gentle Idle Purr Modulation LFO
     const lfoLope = ctx.createOscillator();
     lfoLope.type = 'sine';
-    lfoLope.frequency.value = 14.0;
+    lfoLope.frequency.value = 10.0;
     const lfoDepth = ctx.createGain();
-    lfoDepth.gain.value = 0.08;
+    lfoDepth.gain.value = 0.025;
     lfoLope.connect(lfoDepth);
     lfoDepth.connect(cyl1Gain.gain);
 
-    // 5. Subtle Warm Turbo Spool (routed through manifold low-pass so high speed never whines)
+    // 5. Ultra-Subtle Soft Air Spool (silenced unless boosting)
     const oscTurbo = ctx.createOscillator();
     oscTurbo.type = 'sine';
-    oscTurbo.frequency.value = 680;
+    oscTurbo.frequency.value = 420;
     const turboGain = ctx.createGain();
     turboGain.gain.value = 0.0001;
     oscTurbo.connect(turboGain);
@@ -914,7 +907,10 @@ export function createDeskRacerHybridAudio(options = {}) {
 
   function setScreenContext(screen) {
     activeScreen = screen || 'MENU';
-    if (activeScreen === 'RACE' && bgmAudio) {
+    if (activeScreen !== 'RACE') {
+      // Strictly silence continuous engine/tire/whoosh audio on MENU, EVENTS (mode select), GARAGE, and GAMEOVER!
+      stopEngine();
+    } else if (bgmAudio) {
       // Hard-cut & pause Lobby BGM immediately upon entering RACE (zero bleed, zero mobile audio contention)
       bgmTargetVol = 0.0;
       bgmCurrentVol = 0.0;
@@ -1027,6 +1023,10 @@ export function createDeskRacerHybridAudio(options = {}) {
    * - Clean immediate stop when exiting drift onto straights
    */
   function update(state) {
+    if (activeScreen !== 'RACE') {
+      stopEngine();
+      return;
+    }
     if (!enabled || userMuted) return;
     if (!ctx) initAudio();
     if (!ctx) return;
@@ -1145,45 +1145,48 @@ export function createDeskRacerHybridAudio(options = {}) {
       engineSynth.oscFifth.frequency.setTargetAtTime(f0 * 1.5, now, timeConst);
       engineSynth.oscOctave.frequency.setTargetAtTime(f0 * 2.0, now, timeConst);
 
-      // Lope LFO: warm rotary burble at idle/low RPM, smooths out seamlessly at speed
-      const lopeFreq = Math.min(36.0, 11.0 + f0 * 0.18);
-      const lopeDepth = Math.max(0.01, 0.10 * (1.0 - Math.min(1.0, smoothRpmNorm * 1.15)));
+      // Lope LFO: subtle smooth idle purr, vanishes seamlessly as speed climbs
+      const lopeFreq = Math.min(24.0, 9.0 + f0 * 0.12);
+      const lopeDepth = Math.max(0.004, 0.03 * (1.0 - Math.min(1.0, smoothRpmNorm * 1.2)));
       engineSynth.lfoLope.frequency.setTargetAtTime(lopeFreq, now, 0.05);
       engineSynth.lfoDepth.gain.setTargetAtTime(lopeDepth, now, 0.05);
 
-      // Dynamic harmonic balance: clear midrange harmonic richness so small phone/laptop speakers project the engine clearly
-      const subLevel = 0.48 - 0.10 * Math.min(1.0, smoothRpmNorm);
-      const fifthLevel = 0.30 + 0.14 * Math.sin(Math.min(1.0, smoothRpmNorm) * Math.PI);
-      const octaveLevel = 0.14 + 0.18 * Math.pow(Math.min(1.0, smoothRpmNorm), 1.15) + 0.04 * smoothBoostBlend;
+      // Warm balanced harmonic mix (dual-sine/triangle — rich & smooth without harsh edge)
+      const subLevel = 0.36 - 0.08 * Math.min(1.0, smoothRpmNorm);
+      const fifthLevel = 0.18 + 0.08 * Math.sin(Math.min(1.0, smoothRpmNorm) * Math.PI);
+      const octaveLevel = 0.06 + 0.07 * Math.pow(Math.min(1.0, smoothRpmNorm), 1.15);
       engineSynth.subGain.gain.setTargetAtTime(subLevel, now, 0.04);
       engineSynth.fifthGain.gain.setTargetAtTime(fifthLevel, now, 0.04);
       engineSynth.octaveGain.gain.setTargetAtTime(octaveLevel, now, 0.04);
 
-      // Smooth rich exhaust manifold lowpass & mid-range formant (audible on phone speakers & headphones)
-      const loadBoost = throttleActive ? 1.0 : 0.84;
+      // Smooth warm low-pass filter strictly inside 220-500 Hz cutoff
+      const loadBoost = throttleActive ? 1.0 : 0.88;
       const manifoldCutoff = Math.min(
-        2800,
-        (680 + 1650 * Math.pow(Math.min(1.1, smoothRpmNorm), 0.96) + 420 * smoothBoostBlend) *
-          loadBoost
+        500,
+        Math.max(
+          220,
+          (220 + 235 * Math.pow(Math.min(1.05, smoothRpmNorm), 0.92) + 45 * smoothBoostBlend) *
+            loadBoost
+        )
       );
-      engineSynth.manifoldFilter.frequency.setTargetAtTime(manifoldCutoff, now, 0.04);
+      engineSynth.manifoldFilter.frequency.setTargetAtTime(manifoldCutoff, now, 0.045);
       engineSynth.headerFormant.frequency.setTargetAtTime(
-        420 + 480 * Math.min(1.0, smoothRpmNorm) + 140 * smoothBoostBlend,
+        Math.min(620, 380 + 200 * Math.min(1.0, smoothRpmNorm) + 40 * smoothBoostBlend),
         now,
         0.05
       );
 
-      // Gentle low-pitched turbo air spool (capped well below piercing whine frequencies)
+      // Minimal soft air spool (never piercing)
       const turboLoad = Math.max(
         0.0,
-        Math.min(1.0, smoothRpmNorm * 0.42 + smoothBoostBlend * 0.72 + Math.max(0, smoothAccelRate) * 0.20 - 0.35)
+        Math.min(1.0, smoothBoostBlend * 0.65 + Math.max(0, smoothAccelRate) * 0.12 - 0.25)
       );
       engineSynth.oscTurbo.frequency.setTargetAtTime(
-        580 + 620 * Math.min(1.1, smoothRpmNorm) + 280 * smoothBoostBlend,
+        340 + 240 * Math.min(1.0, smoothRpmNorm) + 120 * smoothBoostBlend,
         now,
         0.05
       );
-      engineSynth.turboGain.gain.setTargetAtTime(0.014 * turboLoad, now, 0.04);
+      engineSynth.turboGain.gain.setTargetAtTime(0.004 * turboLoad, now, 0.05);
 
       // Continuous Nitro Air-Jet Whoosh layer (warm turbine roar during Nitro / SHOCK)
       const isAirborneNow =
@@ -1193,10 +1196,10 @@ export function createDeskRacerHybridAudio(options = {}) {
         : 0.0;
 
       if (engineSynth.nitroWhooshFilter && engineSynth.nitroWhooshGain) {
-        const whooshFreq = 380 + 480 * Math.min(1.1, clampedNorm) + 340 * smoothBoostBlend + 160 * smoothShockBlend;
+        const whooshFreq = 340 + 380 * Math.min(1.1, clampedNorm) + 260 * smoothBoostBlend + 120 * smoothShockBlend;
         const whooshGainTarget =
           smoothBoostBlend > 0.02
-            ? Math.min(0.38, (0.22 + 0.09 * smoothShockBlend) * smoothBoostBlend)
+            ? Math.min(0.28, (0.16 + 0.07 * smoothShockBlend) * smoothBoostBlend)
             : 0.0001;
         engineSynth.nitroWhooshFilter.frequency.setTargetAtTime(whooshFreq, now, 0.045);
         engineSynth.nitroWhooshGain.gain.setTargetAtTime(whooshGainTarget, now, 0.045);
@@ -1204,9 +1207,9 @@ export function createDeskRacerHybridAudio(options = {}) {
 
       // Mid-Air Wind Roar: swells into an open-sky wind rush during 9m-14m Mega-Air airtime
       if (engineSynth.airWindFilter && engineSynth.airWindGain) {
-        const windFreq = 300 + 580 * Math.min(1.25, clampedNorm) + 320 * airHeightNorm;
+        const windFreq = 280 + 480 * Math.min(1.25, clampedNorm) + 260 * airHeightNorm;
         const windGainTarget = isAirborneNow
-          ? Math.min(0.46, 0.16 + 0.24 * airHeightNorm + 0.08 * Math.min(1.0, clampedNorm))
+          ? Math.min(0.36, 0.14 + 0.18 * airHeightNorm + 0.06 * Math.min(1.0, clampedNorm))
           : 0.0001;
         engineSynth.airWindFilter.frequency.setTargetAtTime(windFreq, now, 0.055);
         engineSynth.airWindGain.gain.setTargetAtTime(
@@ -1216,38 +1219,38 @@ export function createDeskRacerHybridAudio(options = {}) {
         );
       }
 
-      // Overall engine volume envelope (crisp, clear supercar exhaust presence without BGM masking)
-      const idleVol = state.countdownLocked ? 0.28 : 0.34;
+      // Balanced, smooth non-fatiguing engine volume envelope
+      const idleVol = state.countdownLocked ? 0.14 : 0.18;
       const driveVol =
         idleVol +
-        0.44 * Math.min(1.0, smoothRpmNorm) +
-        (throttleActive ? 0.12 : 0.0) +
-        0.14 * smoothBoostBlend;
+        0.24 * Math.min(1.0, smoothRpmNorm) +
+        (throttleActive ? 0.06 : 0.0) +
+        0.07 * smoothBoostBlend;
       const airVacuumVolMult = 1.0 - 0.18 * airHeightNorm;
       const finalEngineVol =
-        Math.min(0.94, driveVol) * (gearShiftDipTimer > 0 ? 0.58 : 1.0) * airVacuumVolMult;
+        Math.min(0.52, driveVol) * (gearShiftDipTimer > 0 ? 0.68 : 1.0) * airVacuumVolMult;
       engineSynth.masterGain.gain.setTargetAtTime(finalEngineVol, now, timeConst);
     }
 
     const isAirborneAudio =
       Boolean(state.isAirborne) && (state.hopHeight || 0.0) > 0.0014 && !state.countdownLocked;
     const airCutoffDrop = isAirborneAudio
-      ? 1.0 - 0.34 * Math.min(1.0, (state.hopHeight || 0.0) / 0.032)
+      ? 1.0 - 0.30 * Math.min(1.0, (state.hopHeight || 0.0) / 0.032)
       : 1.0;
 
-    // Gentle warm low-pass filter & rich low-shelf EQ (dips smoothly in mid-air for audio vacuum feel)
+    // Smooth low-pass bus filter keeping engine warm & velvety
     if (engineBusFilter) {
       const targetCutoff =
         Math.max(
-          1650,
-          Math.min(3000, 1720 + 960 * Math.min(1.0, smoothRpmNorm) + 280 * smoothBoostBlend)
+          420,
+          Math.min(720, 440 + 220 * Math.min(1.0, smoothRpmNorm) + 60 * smoothBoostBlend)
         ) * airCutoffDrop;
       engineBusFilter.frequency.setTargetAtTime(targetCutoff, now, 0.05);
     }
     if (lowShelfFilter) {
       const shelfDb = Math.min(
-        8.2,
-        userRumbleAmount * (3.6 + 3.0 * Math.min(1.0, smoothRpmNorm) + 1.2 * smoothBoostBlend)
+        5.5,
+        userRumbleAmount * (2.4 + 2.0 * Math.min(1.0, smoothRpmNorm) + 0.8 * smoothBoostBlend)
       );
       lowShelfFilter.gain.setTargetAtTime(shelfDb, now, 0.05);
     }
@@ -1620,85 +1623,23 @@ export function createDeskRacerHybridAudio(options = {}) {
     osc2.stop(now + 0.135);
   }
 
-  /**
-   * Voice Line 1: "VICTORY!" (`ribhavagrawal-victorymale-version-230553.mp3`)
-   * Played on 1st place, winning Elimination ("Last Car Standing"), or beating Gold target!
-   */
-  function playVictoryVoice() {
-    const nowMs = performance.now();
-    if (nowMs - lastVictoryVoiceMs < 1500) return;
-    lastVictoryVoiceMs = nowMs;
-
-    if (!ensureRunningForPlayback()) return;
-    playBufferOneShot('victory', {
-      volume: 1.08,
-      playbackRate: 1.0,
-      bus: 'voice',
-      duckMs: 2200,
-      duckFactor: 0.28,
-      exclusiveVoice: true,
-    });
-  }
-
-  /**
-   * Voice Line 2: "Game Over" (`universfield-game-over-deep-male-voice-clip-352695.mp3`)
-   * Played when Eliminated, failing Time Attack/Drift target, or finishing last!
-   */
+  // Robotic voice announcements disabled, except the requested Game Over voice clip
+  function playVictoryVoice() {}
   function playGameOverVoice() {
-    const nowMs = performance.now();
-    if (nowMs - lastGameOverVoiceMs < 1500) return;
-    lastGameOverVoiceMs = nowMs;
-
     if (!ensureRunningForPlayback()) return;
+    const nowMs = performance.now();
+    if (nowMs - lastGameOverVoiceMs < 1400) return;
+    lastGameOverVoiceMs = nowMs;
     playBufferOneShot('gameOver', {
       volume: 1.05,
-      playbackRate: 1.0,
       bus: 'voice',
-      duckMs: 2200,
-      duckFactor: 0.26,
-      exclusiveVoice: true,
-    });
-  }
-
-  /**
-   * Voice Line 3: Rival Evil Laugh Taunt (`phatphrogstudio-oni-demon-voice-demonic-laughter-477923.mp3`)
-   * Played when knocked out in Elimination or slammed/overtaken hard by a rival on the final lap!
-   */
-  function playEvilLaugh() {
-    const nowMs = performance.now();
-    if (nowMs - lastEvilLaughMs < 4500) return;
-    lastEvilLaughMs = nowMs;
-
-    if (!ensureRunningForPlayback()) return;
-    playBufferOneShot('evilLaugh', {
-      volume: 0.96,
-      playbackRate: 1.0,
-      bus: 'voice',
-      duckMs: 2200,
-      duckFactor: 0.30,
-      exclusiveVoice: true,
-    });
-  }
-
-  /**
-   * Voice Line 4: "There is nothing to worry about" (`freesound_community-075869_39there-is-nothing-to-worry-about39-robotic-voice-hd-80248.mp3`)
-   * Played when unlocking/purchasing a new car in the 3D Garage OR launching a major ramp stunt!
-   */
-  function playUnlockOrStuntVoice() {
-    const nowMs = performance.now();
-    if (nowMs - lastUnlockStuntVoiceMs < 3500) return;
-    lastUnlockStuntVoiceMs = nowMs;
-
-    if (!ensureRunningForPlayback()) return;
-    playBufferOneShot('nothingToWorry', {
-      volume: 0.96,
-      playbackRate: 1.0,
-      bus: 'voice',
-      duckMs: 2100,
+      duckMs: 1400,
       duckFactor: 0.32,
       exclusiveVoice: true,
     });
   }
+  function playEvilLaugh() {}
+  function playUnlockOrStuntVoice() {}
 
   /**
    * Smoothly controls real Rain Ambience MP3 (`liecio-calming-rain-257596.mp3`) volume (0..1)

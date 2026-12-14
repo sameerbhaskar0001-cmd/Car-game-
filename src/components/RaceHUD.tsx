@@ -260,10 +260,10 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
     <div
       className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between select-none touch-none"
       style={{
-        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
-        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
-        paddingLeft: 'max(0.85rem, env(safe-area-inset-left))',
-        paddingRight: 'max(0.85rem, env(safe-area-inset-right))',
+        paddingTop: 'max(16px, env(safe-area-inset-top))',
+        paddingBottom: 'max(20px, calc(env(safe-area-inset-bottom) + 12px))',
+        paddingLeft: 'max(16px, env(safe-area-inset-left))',
+        paddingRight: 'max(16px, env(safe-area-inset-right))',
       }}
     >
       {/* Pure Reflex Race Master Mode — Zero Nitro speed-line clutter */}
@@ -453,10 +453,16 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
       </div>
       )}
 
-      {/* TOP BAR: Ultra-Clean Minimal Driving HUD (Pause + Speedometer only; zero Finish Run / Mode / Progress / Sector clutter!) */}
-      <header className="flex items-center justify-between gap-1 sm:gap-2 w-full min-w-0">
-        {/* Top-Left: Clean Pause Button (+ Position Rank ONLY in Rival races) */}
-        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* TOP BAR: Ultra-Clean Minimal Driving HUD (Pause locked top-left + Speedometer top-right; 100% unobstructed center view) */}
+      <header className="flex items-start justify-between gap-1 sm:gap-2 w-full min-w-0">
+        {/* Top-Left: Pause Button Locked at top: 16px, left: 16px (+ Position Rank ONLY in Rival races) */}
+        <div
+          className="fixed z-40 pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0"
+          style={{
+            top: 'max(16px, env(safe-area-inset-top))',
+            left: 'max(16px, env(safe-area-inset-left))',
+          }}
+        >
           <button
             type="button"
             onClick={(e) => {
@@ -497,6 +503,8 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             </div>
           )}
         </div>
+        {/* Spacer balancing fixed top-left controls so top-right speedometer stays anchored right */}
+        <div className="w-10 h-9 shrink-0" aria-hidden="true" />
 
         {/* TOP-CENTER: Clean Open Sky (Only Elimination Timer or Drift Score when in those modes) */}
         {(activeModeId === 'elimination' || activeModeId === 'drift') && (
@@ -546,128 +554,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           </div>
         )}
 
-        {/* TOP-CENTER DOMINATING NEAR-MISS & COMBO CALLOUT (Highway Rush Only — starts at ×1, auto-hidden when inactive, ZERO backdrop-blur) */}
-        {activeModeId === 'highway_rush' && (telemetry.trafficComboMult || 0) >= 1 && (() => {
-          const comboMult = telemetry.trafficComboMult || 1;
-          const comboFrac = Math.max(0, Math.min(1, telemetry.trafficComboTimerFrac || 0));
-          const nearMissSeq = telemetry.trafficNearMissSeq || 0;
-          const addedFuelSec = telemetry.trafficLastFuelAddSec || 0;
-          const showFuelPop = (telemetry.trafficNearMissAnimFrac || 0) > 0.02 && addedFuelSec > 0;
-          const isHotStreak = comboMult >= 5;
-          const isMidStreak = comboMult >= 3 && comboMult < 5;
-
-          const cardBorderClass = isHotStreak
-            ? 'border-orange-400 shadow-[0_8px_28px_rgba(249,115,22,0.52)]'
-            : isMidStreak
-              ? 'border-amber-400 shadow-[0_8px_24px_rgba(251,191,36,0.42)]'
-              : 'border-cyan-400/90 shadow-[0_8px_24px_rgba(34,211,238,0.34)]';
-
-          const accentLineClass = isHotStreak
-            ? 'from-orange-500 via-amber-300 to-yellow-100'
-            : isMidStreak
-              ? 'from-amber-400 via-yellow-300 to-white'
-              : 'from-cyan-400 via-sky-300 to-emerald-300';
-
-          const labelColorClass = isHotStreak
-            ? 'text-orange-300'
-            : isMidStreak
-              ? 'text-amber-300'
-              : 'text-cyan-300';
-
-          const multColorClass = isHotStreak
-            ? 'text-orange-200'
-            : isMidStreak
-              ? 'text-amber-200'
-              : 'text-white';
-
-          return (
-            <div className="fixed top-2.5 sm:top-3.5 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center">
-              <div
-                key={`nm-card-${nearMissSeq}`}
-                className={`relative overflow-hidden min-w-[168px] sm:min-w-[216px] rounded-xl bg-slate-950/92 border-2 px-3.5 sm:px-5 pt-1.5 pb-2 flex flex-col items-center gap-1 ${cardBorderClass}`}
-                style={{
-                  animation: 'nearMissComboSlam 0.34s cubic-bezier(0.22, 1, 0.36, 1) both',
-                }}
-              >
-                {/* Kinetic shimmer sweep across the badge on every near-miss */}
-                <div
-                  className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent"
-                  style={{
-                    animation: 'nearMissStreakSweep 0.55s ease-out both',
-                  }}
-                />
-
-                <div className="relative z-10 w-full flex items-baseline justify-between gap-3 leading-none">
-                  <div className="flex flex-col items-start">
-                    <span
-                      className={`font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-[0.16em] uppercase leading-none ${labelColorClass}`}
-                    >
-                      {isHotStreak ? 'HOT STREAK' : 'NEAR MISS'}
-                    </span>
-                    <span className="font-mono font-bold text-[8px] sm:text-[9px] tracking-[0.18em] text-slate-400 uppercase mt-0.5">
-                      COMBO
-                    </span>
-                  </div>
-
-                  <span
-                    key={`nm-mult-${nearMissSeq}`}
-                    className={`font-['Orbitron'] italic font-black text-2xl sm:text-3xl tabular-nums leading-none ${multColorClass}`}
-                    style={{
-                      textShadow: isHotStreak
-                        ? '0 0 18px rgba(251,146,60,0.85), 0 2px 6px rgba(0,0,0,0.95)'
-                        : '0 0 14px rgba(56,189,248,0.7), 0 2px 6px rgba(0,0,0,0.95)',
-                      animation: 'nearMissMultPunch 0.38s cubic-bezier(0.18, 0.89, 0.32, 1.28) both',
-                    }}
-                  >
-                    ×{comboMult}
-                  </span>
-                </div>
-
-                {/* Bold 3.5s combo decay bar */}
-                <div className="relative z-10 w-full h-1.5 sm:h-2 rounded-full bg-slate-800/95 overflow-hidden">
-                  <div
-                    className={`h-full bg-gradient-to-r ${accentLineClass} transition-[width] duration-75 ease-linear`}
-                    style={{ width: `${Math.round(comboFrac * 100)}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Animated Floating +Fuel Time Bonus Pop cleanly positioned below the combo card */}
-              {showFuelPop && (() => {
-                const fuelAddLabel = Number(addedFuelSec.toFixed(2));
-                return (
-                <div
-                  key={`nm-fuel-${nearMissSeq}`}
-                  className={`mt-3 px-3 sm:px-3.5 py-0.5 sm:py-1 rounded-lg border-2 font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-wider tabular-nums flex items-center gap-1.5 ${
-                    addedFuelSec >= 2
-                      ? 'bg-emerald-950/95 border-amber-300 text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.65)]'
-                      : 'bg-emerald-950/95 border-emerald-300 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.65)]'
-                  }`}
-                  style={{
-                    animation: 'nearMissFuelRise 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards',
-                  }}
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="w-3.5 h-3.5 shrink-0"
-                    aria-hidden="true"
-                  >
-                    <path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17" />
-                    <path d="M15 11h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V9.8a2 2 0 0 0-.6-1.4L19 5" />
-                    <path d="M6 7h6v4H6z" />
-                  </svg>
-                  <span>+{fuelAddLabel}s FUEL</span>
-                </div>
-                );
-              })()}
-            </div>
-          );
-        })()}
+        {/* Center driving viewport kept 100% unobstructed during Highway Rush */}
 
         {/* Top-Right: Clean Circular Speedometer Dial + Single Auto-Hidden Combo Pill (Highway Rush Only) */}
         <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -746,7 +633,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             );
           })()}
 
-          {/* Larger Vertical Survival Fuel Column (Highway Rush Only — fills bottom-to-top, ZERO backdrop-blur) */}
+          {/* ONE Ultra-Compact Slim Fuel + Combo Strip Docked Below Speedometer (Highway Rush Only, ZERO backdrop-blur) */}
           {activeModeId === 'highway_rush' && (() => {
             const fuelMaxSec =
               typeof telemetry.trafficFuelMaxSec === 'number' && telemetry.trafficFuelMaxSec > 0
@@ -759,58 +646,56 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                 ? Math.max(0, Math.min(1, telemetry.trafficFuelFrac))
                 : 1.0;
             const refillFlash = (telemetry.trafficFuelRefillFlash || 0) > 0.05;
-            const nearMissSeq = telemetry.trafficNearMissSeq || 0;
-            const addedFuelSec = telemetry.trafficLastFuelAddSec || 0;
-            const fuelAddLabel = Number(addedFuelSec.toFixed(2));
-            const showGaugeGain = (telemetry.trafficNearMissAnimFrac || 0) > 0.08 && addedFuelSec > 0;
+            const comboMult = telemetry.trafficComboMult || 0;
+            const comboFrac = Math.max(0, Math.min(1, telemetry.trafficComboTimerFrac || 0));
             const isCritical = fuelSec < 3.0;
             const isWarn = !isCritical && fuelSec < 5.0;
 
             const borderClass = refillFlash
-              ? 'border-emerald-300 shadow-[0_0_20px_rgba(52,211,153,0.8)]'
+              ? 'border-emerald-400/90'
               : isCritical
-                ? 'border-rose-500 shadow-[0_0_18px_rgba(244,63,94,0.8)] animate-pulse'
+                ? 'border-rose-500 animate-pulse'
                 : isWarn
-                  ? 'border-amber-400/90 shadow-[0_6px_16px_rgba(0,0,0,0.75)]'
-                  : 'border-cyan-400/55 shadow-[0_6px_16px_rgba(0,0,0,0.72)]';
+                  ? 'border-amber-400/80'
+                  : 'border-white/20';
 
-            const fillClass = refillFlash
-              ? 'bg-gradient-to-t from-emerald-500 via-cyan-300 to-white'
+            const fuelBarClass = refillFlash
+              ? 'bg-emerald-300'
               : isCritical
-                ? 'bg-gradient-to-t from-rose-700 via-red-500 to-rose-300'
+                ? 'bg-rose-500'
                 : isWarn
-                  ? 'bg-gradient-to-t from-amber-600 via-amber-400 to-yellow-200'
-                  : 'bg-gradient-to-t from-cyan-500 via-teal-400 to-emerald-300';
+                  ? 'bg-amber-400'
+                  : 'bg-cyan-400';
 
             const textClass = refillFlash
-              ? 'text-emerald-200'
+              ? 'text-emerald-300'
               : isCritical
                 ? 'text-rose-300'
                 : isWarn
                   ? 'text-amber-300'
                   : 'text-cyan-200';
 
+            const comboColorClass =
+              comboMult >= 5
+                ? 'text-orange-300'
+                : comboMult >= 3
+                  ? 'text-amber-300'
+                  : 'text-cyan-300';
+
+            const comboBarClass =
+              comboMult >= 5
+                ? 'bg-orange-400'
+                : comboMult >= 3
+                  ? 'bg-amber-400'
+                  : 'bg-cyan-400';
+
             return (
-              <div className="relative flex items-center gap-2 mt-0.5">
-                {showGaugeGain && (
-                  <span
-                    key={`gauge-gain-${nearMissSeq}`}
-                    className={`font-['Orbitron'] italic font-black text-[11px] sm:text-xs tabular-nums px-1.5 py-0.5 rounded bg-slate-950/92 border ${
-                      addedFuelSec >= 2
-                        ? 'border-amber-300 text-amber-200'
-                        : 'border-emerald-300 text-emerald-200'
-                    }`}
-                    style={{
-                      animation: 'fuelGaugeGainPop 0.95s ease-out forwards',
-                    }}
-                  >
-                    +{fuelAddLabel}s
-                  </span>
-                )}
-                <div
-                  className={`w-12 sm:w-14 rounded-xl bg-slate-950/92 border-2 px-1.5 py-2 flex flex-col items-center gap-1.5 transition-colors duration-150 ${borderClass}`}
-                  aria-label="Fuel"
-                >
+              <div
+                className={`w-[88px] sm:w-[102px] rounded-lg bg-slate-950/90 border px-2 py-1 flex flex-col gap-1 shadow-lg transition-colors duration-150 ${borderClass}`}
+                aria-label="Fuel and Combo"
+              >
+                {/* Slim Fuel Readout + Thin Bar */}
+                <div className="flex items-center justify-between gap-1 leading-none">
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -818,32 +703,47 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                     strokeWidth="2.4"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    className={`w-4 h-4 shrink-0 ${textClass}`}
+                    className={`w-3 h-3 shrink-0 ${textClass}`}
                     aria-hidden="true"
                   >
                     <path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17" />
                     <path d="M15 11h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2v0a2 2 0 0 0 2-2V9.8a2 2 0 0 0-.6-1.4L19 5" />
                     <path d="M6 7h6v4H6z" />
                   </svg>
-
-                  {/* Tall Vertical Fuel Tank Column (fills bottom-to-top) */}
-                  <div className="relative w-4 sm:w-5 h-24 sm:h-28 rounded-full bg-slate-800/95 border border-white/10 overflow-hidden flex items-end p-[1px]">
-                    <div
-                      className={`w-full rounded-full transition-[height] duration-75 ease-linear ${fillClass}`}
-                      style={{ height: `${Math.round(fuelFrac * 100)}%` }}
-                    />
-                    {/* Crisp 25% / 50% / 75% gauge notch lines */}
-                    <div className="pointer-events-none absolute inset-x-0 bottom-1/4 h-[1px] bg-slate-950/70" />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-1/2 h-[1px] bg-slate-950/70" />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-3/4 h-[1px] bg-slate-950/70" />
-                  </div>
-
                   <span
                     className={`font-mono font-extrabold text-[10px] sm:text-[11px] tabular-nums leading-none ${textClass}`}
                   >
                     {fuelSec.toFixed(1)}s
                   </span>
                 </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-75 ease-linear ${fuelBarClass}`}
+                    style={{ width: `${Math.round(fuelFrac * 100)}%` }}
+                  />
+                </div>
+
+                {/* Auto-Hidden Slim Combo Row (only visible when active >= x1) */}
+                {comboMult >= 1 && (
+                  <div className="flex flex-col gap-0.5 pt-0.5 border-t border-white/10">
+                    <div className="flex items-center justify-between leading-none">
+                      <span className="font-['Orbitron'] font-bold text-[7px] tracking-wider uppercase text-slate-400">
+                        COMBO
+                      </span>
+                      <span
+                        className={`font-['Orbitron'] italic font-black text-[11px] sm:text-xs tabular-nums leading-none ${comboColorClass}`}
+                      >
+                        ×{comboMult}
+                      </span>
+                    </div>
+                    <div className="w-full h-1 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-75 ease-linear ${comboBarClass}`}
+                        style={{ width: `${Math.round(comboFrac * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -1164,9 +1064,9 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ASPHALT 9 CLEAN ERGONOMIC MOBILE CONTROLS (ZERO OVERLAP EVEN ON 340PX PORTRAIT!) */}
+      {/* ASPHALT 9 CLEAN ERGONOMIC MOBILE CONTROLS (100% VISIBLE ABOVE BOTTOM SAFE AREA) */}
       <div
-        className={`w-full flex items-end justify-between pb-1.5 sm:pb-2 pointer-events-none transition-opacity duration-200 ${
+        className={`w-full flex items-end justify-between pb-0.5 sm:pb-1 pointer-events-none transition-opacity duration-200 ${
           isFinishCelebration ? 'opacity-0' : 'opacity-100'
         }`}
       >

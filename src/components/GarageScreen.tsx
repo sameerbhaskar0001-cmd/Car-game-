@@ -741,37 +741,37 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           dragXRef.current = null;
         }}
       >
-        {/* Ultra-Compact Low-Profile Top-Left Stat Card: NEVER overlaps the 3D car or bottom upgrade strip */}
+        {/* Ultra-Compact Low-Profile Top-Left Stat Card: NEVER overlaps carousel arrows or 3D car */}
         <aside
           aria-label="Vehicle Performance Stats"
-          className="pointer-events-none absolute top-1 left-0 z-10 w-40 sm:w-48 px-2.5 py-2 rounded-xl bg-[#070b14]/80 border border-white/12 shadow-xl flex flex-col gap-1"
+          className="pointer-events-none absolute top-0.5 left-0 z-10 w-38 sm:w-46 px-2 py-1.5 rounded-xl bg-[#070b14]/82 border border-white/12 shadow-xl flex flex-col gap-0.5"
         >
-          <div className="flex items-center justify-between gap-1.5 pb-1 border-b border-white/10">
-            <span className="text-[9px] font-semibold tracking-wider uppercase text-slate-400">
+          <div className="flex items-center justify-between gap-1 pb-0.5 border-b border-white/10">
+            <span className="text-[8.5px] font-semibold tracking-wider uppercase text-slate-400">
               Stats
             </span>
             <div className="flex items-center gap-1">
               <span
-                className={`font-mono font-bold text-[10px] tabular-nums ${
+                className={`font-mono font-bold text-[9.5px] tabular-nums ${
                   perf.isMaxUpgraded ? 'text-amber-300' : 'text-white'
                 }`}
               >
                 PR {displayedPr}
               </span>
               {perf.isMaxUpgraded && (
-                <span className="px-1 py-px rounded bg-amber-400/20 border border-amber-300/60 text-[8px] font-['Orbitron'] font-black text-amber-300 uppercase leading-none">
+                <span className="px-1 py-px rounded bg-amber-400/20 border border-amber-300/60 text-[7.5px] font-['Orbitron'] font-black text-amber-300 uppercase leading-none">
                   MAX
                 </span>
               )}
               {canPreviewUpgrade && previewPerf.pr > perf.pr && (
-                <span className="text-[9.5px] font-mono font-bold text-emerald-400 tabular-nums">
+                <span className="text-[9px] font-mono font-bold text-emerald-400 tabular-nums">
                   →{previewPerf.pr}
                 </span>
               )}
               {floatingPrGain && (
                 <span
                   key={floatingPrGain.id}
-                  className="text-[10px] font-mono font-black text-emerald-300 tabular-nums animate-bounce"
+                  className="text-[9.5px] font-mono font-black text-emerald-300 tabular-nums animate-bounce"
                 >
                   +{floatingPrGain.delta} PR
                 </span>
@@ -779,7 +779,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-0.5">
             {[
               {
                 label: 'Speed',
@@ -820,11 +820,11 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 : 0;
 
               return (
-                <div key={stat.label} className="flex items-center gap-1.5">
-                  <span className="text-[9.5px] font-medium text-slate-300 w-8 shrink-0">
+                <div key={stat.label} className="flex items-center gap-1.5 leading-tight">
+                  <span className="text-[9px] font-medium text-slate-300 w-7 shrink-0">
                     {stat.label}
                   </span>
-                  <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden flex items-center">
+                  <div className="flex-1 h-1 bg-white/10 rounded-full overflow-hidden flex items-center">
                     <div
                       className={`h-full ${stat.color} transition-all duration-200`}
                       style={{ width: `${basePct}%` }}
@@ -836,7 +836,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       />
                     )}
                   </div>
-                  <span className="text-[9.5px] font-mono font-bold tabular-nums text-white min-w-[28px] text-right">
+                  <span className="text-[9px] font-mono font-bold tabular-nums text-white min-w-[26px] text-right">
                     {stat.val}
                     {showPlus && (
                       <span className="text-emerald-400 ml-0.5">+{stat.delta}</span>
@@ -860,11 +860,11 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 : 0;
 
               return (
-                <div className="flex items-center gap-1.5 pt-0.5 border-t border-white/10 mt-0.5">
-                  <span className="text-[9.5px] font-medium text-teal-300 w-8 shrink-0">
+                <div className="flex items-center gap-1.5 pt-0.5 border-t border-white/10 mt-0.5 leading-tight">
+                  <span className="text-[9px] font-medium text-teal-300 w-7 shrink-0">
                     FUEL
                   </span>
-                  <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden flex items-center">
+                  <div className="flex-1 h-1 bg-white/10 rounded-full overflow-hidden flex items-center">
                     <div
                       className="h-full bg-gradient-to-r from-teal-400 to-emerald-400 transition-all duration-200"
                       style={{ width: `${fuelBasePct}%` }}
@@ -876,7 +876,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       />
                     )}
                   </div>
-                  <span className="text-[9.5px] font-mono font-bold tabular-nums text-teal-200 min-w-[28px] text-right whitespace-nowrap">
+                  <span className="text-[9px] font-mono font-bold tabular-nums text-teal-200 min-w-[26px] text-right whitespace-nowrap">
                     {curFuelSec.toFixed(1)}s
                     {showFuelPlus && (
                       <span className="text-emerald-400 ml-0.5">+{fuelDelta.toFixed(1)}s</span>
@@ -888,7 +888,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </div>
         </aside>
 
-        {/* Left / Right Car Switch Arrows (< >) — sole clean way to browse all 9 cars */}
+        {/* Left / Right Car Switch Arrows (< >) — positioned cleanly lower so < NEVER overlaps STATS/FUEL */}
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -898,7 +898,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           }}
           aria-label="Previous Car"
           style={{ touchAction: 'manipulation' }}
-          className="relative z-20 shrink-0 w-9 h-9 sm:w-10 sm:h-10 mt-14 sm:mt-10 rounded-full bg-[#070b14]/84 border border-white/15 hover:border-cyan-400/70 text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 hover:text-cyan-300 transition-colors"
+          className="relative z-20 shrink-0 self-end mb-2 sm:mb-5 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#070b14]/84 border border-white/15 hover:border-cyan-400/70 text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 hover:text-cyan-300 transition-colors"
         >
           ‹
         </button>
@@ -912,7 +912,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           }}
           aria-label="Next Car"
           style={{ touchAction: 'manipulation' }}
-          className="relative z-20 shrink-0 w-9 h-9 sm:w-10 sm:h-10 mt-14 sm:mt-10 rounded-full bg-[#070b14]/84 border border-white/15 hover:border-cyan-400/70 text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 hover:text-cyan-300 transition-colors"
+          className="relative z-20 shrink-0 self-end mb-2 sm:mb-5 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#070b14]/84 border border-white/15 hover:border-cyan-400/70 text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 hover:text-cyan-300 transition-colors"
         >
           ›
         </button>

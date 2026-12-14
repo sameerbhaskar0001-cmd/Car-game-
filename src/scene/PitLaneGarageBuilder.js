@@ -130,9 +130,9 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   const floorMat = new THREE.MeshStandardMaterial({
     map: colorTex,
     color: 0xffffff,
-    roughness: 0.58,
-    metalness: 0.15,
-    envMapIntensity: 0.42,
+    roughness: 0.34,
+    metalness: 0.24,
+    envMapIntensity: 0.85,
     fog: false,
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
@@ -766,122 +766,186 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
   });
 
   // ---------------------------------------------------------------------------
-  // 7. 80 WARM GOLDEN SUNLIGHT SPARKLES AROUND THE CAR (7-8/10 DENSITY, ZERO SNOW!)
-  //    (Pure golden-amber sunbeam glints — ZERO icy-blue or snow-white flakes!)
+  // 7. MODERN GLASS-AND-STEEL ARCHITECTURAL COASTAL PAVILION (ZERO FLOATING DOTS!)
+  //    - Curved dark-anodized steel cantilever canopy & brushed stainless structural ribs
+  //    - 6 composite perimeter steel-and-glass architectural pillars framing the ocean vista
+  //    - Warm golden-hour architectural cove strip & subtle reflective floor accents
   // ---------------------------------------------------------------------------
-  const SPARKLE_COUNT = 80;
-  const sparklePosArr = new Float32Array(SPARKLE_COUNT * 3);
-  const sparkleColArr = new Float32Array(SPARKLE_COUNT * 3);
-  const sparkleSizeArr = new Float32Array(SPARKLE_COUNT);
-  const sparklePhaseArr = new Float32Array(SPARKLE_COUNT);
-  const sparkleMeta = [];
+  const pavilionGroup = new THREE.Group();
+  pavilionGroup.name = 'ModernCoastalPavilionArchitecture';
+  rootGroup.add(pavilionGroup);
 
-  for (let i = 0; i < SPARKLE_COUNT; i++) {
-    const angle = (i / SPARKLE_COUNT) * Math.PI * 2 + Math.random() * 0.55;
-    // Concentrate warm golden sunlit motes around the showcase car & sunny terrace
-    const radius = i < 54 ? 0.0085 + Math.random() * 0.0185 : 0.021 + Math.random() * 0.026;
-    const y = 0.0014 + Math.random() * 0.0145;
-    sparklePosArr[i * 3 + 0] = Math.cos(angle) * radius;
-    sparklePosArr[i * 3 + 1] = y;
-    sparklePosArr[i * 3 + 2] = Math.sin(angle) * radius;
-
-    // 100% Warm Golden Sunlight hues ONLY (honey-gold, sunlit amber, warm gold — ZERO snow white/blue!)
-    const palettePick = i % 3;
-    if (palettePick === 0) {
-      // Rich sunlit gold (#FFC933)
-      sparkleColArr[i * 3 + 0] = 1.0;
-      sparkleColArr[i * 3 + 1] = 0.79;
-      sparkleColArr[i * 3 + 2] = 0.20;
-    } else if (palettePick === 1) {
-      // Warm honey-amber sunbeam (#FFB703)
-      sparkleColArr[i * 3 + 0] = 1.0;
-      sparkleColArr[i * 3 + 1] = 0.72;
-      sparkleColArr[i * 3 + 2] = 0.14;
-    } else {
-      // Soft golden champagne glint (#FFE066)
-      sparkleColArr[i * 3 + 0] = 1.0;
-      sparkleColArr[i * 3 + 1] = 0.87;
-      sparkleColArr[i * 3 + 2] = 0.38;
-    }
-
-    sparkleSizeArr[i] = 6.5 + Math.random() * 8.5;
-    sparklePhaseArr[i] = Math.random() * Math.PI * 2;
-
-    sparkleMeta.push({
-      baseAngle: angle,
-      radius,
-      y,
-      riseSpeed: 0.00024 + Math.random() * 0.00028,
-      swayFreq: 0.42 + Math.random() * 0.48,
-      swayPhase: Math.random() * Math.PI * 2,
-    });
-  }
-
-  const sparkleGeo = new THREE.BufferGeometry();
-  sparkleGeo.setAttribute('position', new THREE.BufferAttribute(sparklePosArr, 3));
-  sparkleGeo.setAttribute('aColor', new THREE.BufferAttribute(sparkleColArr, 3));
-  sparkleGeo.setAttribute('aSize', new THREE.BufferAttribute(sparkleSizeArr, 1));
-  sparkleGeo.setAttribute('aPhase', new THREE.BufferAttribute(sparklePhaseArr, 1));
-
-  const sparkleMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0.0 },
-    },
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
+  const darkSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2531,
+    roughness: 0.36,
+    metalness: 0.78,
+    envMapIntensity: 1.05,
     fog: false,
-    vertexShader: /* glsl */ `
-      attribute vec3 aColor;
-      attribute float aSize;
-      attribute float aPhase;
-      uniform float uTime;
-      varying vec3 vColor;
-      varying float vTwinkle;
-
-      void main() {
-        vColor = aColor;
-        float tw = 0.5 + 0.5 * sin(uTime * 2.4 + aPhase * 3.7);
-        vTwinkle = 0.28 + 0.72 * pow(tw, 2.4);
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = clamp(aSize * (0.68 + 0.45 * vTwinkle) * (0.042 / max(0.014, -mvPosition.z)), 3.2, 16.5);
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying vec3 vColor;
-      varying float vTwinkle;
-
-      void main() {
-        vec2 p = gl_PointCoord - 0.5;
-        float dist = length(p);
-        if (dist > 0.5) discard;
-
-        // Warm golden sun-mote halo + delicate 4-point sunlight glint (NormalBlending keeps rich gold over blue sky!)
-        float halo = exp(-dist * dist * 16.0) * 0.62;
-        float core = exp(-dist * dist * 46.0) * 0.90;
-        float glintH = exp(-abs(p.y) * 32.0) * exp(-abs(p.x) * 6.0);
-        float glintV = exp(-abs(p.x) * 32.0) * exp(-abs(p.y) * 6.0);
-        float glint = clamp((glintH + glintV) * 0.72 + halo + core, 0.0, 1.0);
-        float edgeFade = smoothstep(0.5, 0.14, dist);
-        float alpha = glint * edgeFade * vTwinkle * 0.88;
-        if (alpha < 0.01) discard;
-
-        // Rich golden core (stays warm amber-gold over both sky and dark floor, never bleaches white!)
-        vec3 finalCol = mix(vColor, vec3(1.0, 0.90, 0.46), core * 0.42);
-        gl_FragColor = vec4(finalCol, alpha);
-      }
-    `,
   });
 
-  const lobbySparklePoints = new THREE.Points(sparkleGeo, sparkleMat);
-  lobbySparklePoints.frustumCulled = false;
-  lobbySparklePoints.renderOrder = 4;
-  rootGroup.add(lobbySparklePoints);
+  const brushedSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xbac6d6,
+    roughness: 0.26,
+    metalness: 0.88,
+    envMapIntensity: 1.22,
+    fog: false,
+  });
 
-  // Clean sunlit coastal daylight fill light anchored cleanly over the turntable
-  const overheadSoftboxLight = new THREE.PointLight(0xfff7e6, 0.28, 0.16, 1.45);
-  overheadSoftboxLight.position.set(0.008, 0.032, 0.012);
+  const plinthStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3340,
+    roughness: 0.62,
+    metalness: 0.14,
+    envMapIntensity: 0.38,
+    fog: false,
+  });
+
+  const pavilionGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x9ed4f7,
+    transparent: true,
+    opacity: 0.18,
+    roughness: 0.10,
+    metalness: 0.08,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.35,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    fog: false,
+  });
+
+  const warmCoveStripMat = new THREE.MeshBasicMaterial({
+    color: 0xffd584,
+    transparent: true,
+    opacity: 0.92,
+    toneMapped: false,
+    fog: false,
+  });
+
+  // 7A. Perimeter Brushed-Steel Architectural Floor Inlay Ring (frames turntable cleanly)
+  const floorInlayRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.0255, 0.0266, 84),
+    brushedSteelMat
+  );
+  floorInlayRing.rotation.x = -Math.PI / 2;
+  floorInlayRing.position.set(0.0, 0.00014, 0.0);
+  pavilionGroup.add(floorInlayRing);
+
+  // 7B. 6 Composite Architectural Steel Columns + Swept Cantilever Arches along rear/side ocean arc
+  //     (Leaves foreground camera side +Z 100% open and unobstructed!)
+  const PAVILION_RADIUS = 0.0445;
+  const CANOPY_HEIGHT = 0.0245;
+  const PILLAR_ANGLES = [
+    -Math.PI * 0.88,
+    -Math.PI * 0.72,
+    -Math.PI * 0.56,
+    -Math.PI * 0.44,
+    -Math.PI * 0.28,
+    -Math.PI * 0.12,
+  ];
+
+  const plinthGeo = new THREE.BoxGeometry(0.0032, 0.0018, 0.0028);
+  const colSpineGeo = new THREE.BoxGeometry(0.0014, CANOPY_HEIGHT, 0.0022);
+  const colTrimGeo = new THREE.BoxGeometry(0.00045, CANOPY_HEIGHT * 0.96, 0.0025);
+  const ribArmGeo = new THREE.BoxGeometry(0.0012, 0.0011, 0.0175);
+  const ribTrimGeo = new THREE.BoxGeometry(0.00145, 0.00028, 0.0168);
+
+  for (let i = 0; i < PILLAR_ANGLES.length; i++) {
+    const a = PILLAR_ANGLES[i];
+    const px = Math.cos(a) * PAVILION_RADIUS;
+    const pz = Math.sin(a) * PAVILION_RADIUS;
+
+    const colGroup = new THREE.Group();
+    colGroup.position.set(px, 0.0, pz);
+    // Orient local +Z inward toward turntable center (0, 0, 0)
+    colGroup.rotation.y = Math.atan2(-px, -pz);
+
+    // Architectural stone base plinth
+    const plinth = new THREE.Mesh(plinthGeo, plinthStoneMat);
+    plinth.position.set(0, 0.0009, 0);
+    colGroup.add(plinth);
+
+    // Tapered dark anodized steel I-column
+    const spine = new THREE.Mesh(colSpineGeo, darkSteelMat);
+    spine.position.set(0, CANOPY_HEIGHT * 0.5, 0);
+    colGroup.add(spine);
+
+    // Brushed stainless steel inner accent edge catching golden-hour rim light
+    const innerTrim = new THREE.Mesh(colTrimGeo, brushedSteelMat);
+    innerTrim.position.set(0, CANOPY_HEIGHT * 0.5, 0.0002);
+    colGroup.add(innerTrim);
+
+    // Cantilevered steel roof rib sweeping inward toward center
+    const rib = new THREE.Mesh(ribArmGeo, darkSteelMat);
+    rib.position.set(0, CANOPY_HEIGHT - 0.0004, 0.0076);
+    rib.rotation.x = -0.055;
+    colGroup.add(rib);
+
+    // Warm golden-hour LED underside accent strip along each roof rib
+    const coveLight = new THREE.Mesh(ribTrimGeo, warmCoveStripMat);
+    coveLight.position.set(0, CANOPY_HEIGHT - 0.00105, 0.0074);
+    coveLight.rotation.x = -0.055;
+    colGroup.add(coveLight);
+
+    pavilionGroup.add(colGroup);
+  }
+
+  // 7C. Sweeping Curved Steel Pavilion Roof Fascia & Tinted Glass Canopy Arc (rear semicircle)
+  const ARC_START = Math.PI * 0.08;
+  const ARC_LEN = Math.PI * 0.84;
+
+  const outerFascia = new THREE.Mesh(
+    new THREE.CylinderGeometry(
+      PAVILION_RADIUS + 0.0012,
+      PAVILION_RADIUS + 0.0012,
+      0.0022,
+      56,
+      1,
+      true,
+      Math.PI * 0.58,
+      ARC_LEN
+    ),
+    darkSteelMat
+  );
+  outerFascia.position.set(0.0, CANOPY_HEIGHT, 0.0);
+  pavilionGroup.add(outerFascia);
+
+  const roofGlassCanopy = new THREE.Mesh(
+    new THREE.RingGeometry(
+      PAVILION_RADIUS - 0.0155,
+      PAVILION_RADIUS + 0.0010,
+      56,
+      1,
+      ARC_START,
+      ARC_LEN
+    ),
+    pavilionGlassMat
+  );
+  roofGlassCanopy.rotation.x = -Math.PI / 2;
+  roofGlassCanopy.position.set(0.0, CANOPY_HEIGHT + 0.0009, 0.0);
+  pavilionGroup.add(roofGlassCanopy);
+
+  // Inner brushed-steel canopy ring + warm golden cove light along underside of the canopy rim
+  const innerCanopyRing = new THREE.Mesh(
+    new THREE.TorusGeometry(PAVILION_RADIUS - 0.0152, 0.00042, 8, 64, ARC_LEN),
+    brushedSteelMat
+  );
+  innerCanopyRing.rotation.x = Math.PI / 2;
+  innerCanopyRing.rotation.z = -ARC_START - ARC_LEN;
+  innerCanopyRing.position.set(0.0, CANOPY_HEIGHT + 0.0004, 0.0);
+  pavilionGroup.add(innerCanopyRing);
+
+  const canopyCoveGlow = new THREE.Mesh(
+    new THREE.TorusGeometry(PAVILION_RADIUS - 0.0150, 0.00018, 6, 64, ARC_LEN),
+    warmCoveStripMat
+  );
+  canopyCoveGlow.rotation.x = Math.PI / 2;
+  canopyCoveGlow.rotation.z = -ARC_START - ARC_LEN;
+  canopyCoveGlow.position.set(0.0, CANOPY_HEIGHT - 0.00008, 0.0);
+  pavilionGroup.add(canopyCoveGlow);
+
+  // Clean sunlit golden-hour coastal fill light anchored cleanly over the turntable
+  const overheadSoftboxLight = new THREE.PointLight(0xfff1d6, 0.34, 0.18, 1.4);
+  overheadSoftboxLight.position.set(0.008, 0.030, 0.012);
   rootGroup.add(overheadSoftboxLight);
 
   // ---------------------------------------------------------------------------
@@ -1094,7 +1158,6 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
 
     oceanShaderMat.uniforms.uTime.value = elapsedTime;
     skyDomeMat.uniforms.uTime.value = elapsedTime;
-    sparkleMat.uniforms.uTime.value = elapsedTime;
 
     // Gently drift real 3D volumetric cloud.glb clusters across the coastal sky
     syncLobbyClouds(elapsedTime);
@@ -1112,23 +1175,7 @@ export function buildPitLaneGarage(scene, centerPos = new THREE.Vector3(0.0, 0.0
       sb.group.rotation.z = Math.sin(elapsedTime * 1.1 + sb.phase) * 0.045;
     }
 
-    // Update 110 luminous rising & spiraling champagne-gold star sparkles around the showcase car
-    for (let i = 0; i < SPARKLE_COUNT; i++) {
-      const m = sparkleMeta[i];
-      m.y += m.riseSpeed * dt;
-      if (m.y > 0.0175) {
-        m.y = 0.0012;
-      }
-      const driftAngle =
-        m.baseAngle + elapsedTime * 0.055 + Math.sin(elapsedTime * m.swayFreq + m.swayPhase) * 0.14;
-      const r = m.radius + Math.cos(elapsedTime * m.swayFreq * 0.8 + m.swayPhase) * 0.0012;
-      sparklePosArr[i * 3 + 0] = Math.cos(driftAngle) * r;
-      sparklePosArr[i * 3 + 1] = m.y;
-      sparklePosArr[i * 3 + 2] = Math.sin(driftAngle) * r;
-    }
-    sparkleGeo.attributes.position.needsUpdate = true;
-
-    let overheadIntensity = 0.26;
+    let overheadIntensity = 0.34;
 
     if (unlockCeremonyTimer > 0) {
       unlockCeremonyTimer = Math.max(0.0, unlockCeremonyTimer - dt);

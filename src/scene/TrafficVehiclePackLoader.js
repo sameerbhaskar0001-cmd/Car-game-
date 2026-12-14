@@ -1006,6 +1006,8 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
 
   let currentSteerY = 0;
   let currentNightFactor = 0;
+  let currentBraking = false;
+  let currentHardBraking = false;
 
   function spinWheels(distanceWorld) {
     for (let i = 0; i < wheelRecords.length; i++) {
@@ -1087,22 +1089,32 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
     }
   }
 
+  function applyOpticsEmissive() {
+    for (let i = 0; i < opticsMaterials.length; i++) {
+      const m = opticsMaterials[i];
+      if (currentBraking) {
+        m.emissive.setHex(0xff1a1a);
+        m.emissiveIntensity = (currentHardBraking ? 3.85 : 3.5) + currentNightFactor * 0.55;
+      } else {
+        m.emissive.setHex(0xffffff);
+        m.emissiveIntensity = 0.65 + currentNightFactor * 1.95;
+      }
+    }
+  }
+
   function setNightFactor(nightFactor = 0.0) {
     currentNightFactor = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
-    for (let i = 0; i < opticsMaterials.length; i++) {
-      opticsMaterials[i].emissiveIntensity = 0.65 + currentNightFactor * 1.95;
-    }
+    applyOpticsEmissive();
     for (let i = 0; i < bodyMaterials.length; i++) {
       applyNightShadingToBody(bodyMaterials[i], currentNightFactor);
     }
   }
 
-  function setBraking(isBraking, nightFactor = currentNightFactor) {
-    const nf = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
-    currentNightFactor = nf;
-    for (let i = 0; i < opticsMaterials.length; i++) {
-      opticsMaterials[i].emissiveIntensity = isBraking ? 2.6 + nf * 1.4 : 0.65 + nf * 1.95;
-    }
+  function setBraking(isBraking, nightFactor = currentNightFactor, isHardBrake = false) {
+    currentNightFactor = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
+    currentBraking = Boolean(isBraking);
+    currentHardBraking = Boolean(isHardBrake);
+    applyOpticsEmissive();
   }
 
   const finalWidth = width * scaleMultiplier;

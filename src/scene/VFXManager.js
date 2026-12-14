@@ -1742,11 +1742,31 @@ export function createVFXManager(scene) {
     spawnWreckSmokeBurst(pos, 16);
   }
 
+  /**
+   * Subtle rising engine-bay smoke wisps from the wrecked player car while resting on the road.
+   */
+  function spawnHoodSmokeWisp(pos) {
+    if (!pos) return;
+    spawnSmokePuff(
+      pos.x + (Math.random() - 0.5) * 0.0014,
+      pos.y + 0.0014,
+      pos.z + (Math.random() - 0.5) * 0.0014,
+      (Math.random() - 0.5) * 0.0025,
+      0.0065 + Math.random() * 0.004,
+      (Math.random() - 0.5) * 0.0025,
+      0.42 + Math.random() * 0.16,
+      0.34,
+      1.35,
+      -1.0
+    );
+  }
+
   return {
     rootGroup,
     spawnCollisionSparks,
     spawnWreckDebris,
     spawnWreckSmokeBurst,
+    spawnHoodSmokeWisp,
     spawnBarrelExplosion,
     spawnLandingBurst,
     spawnNitroPickupBurst,

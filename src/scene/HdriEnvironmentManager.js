@@ -130,15 +130,20 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
     activeMapId = safeId;
     activeWeather = weather;
 
-    const targetEnvId = showroomActive ? 'coast' : safeId;
-    if (!applyCachedEnv(targetEnvId)) {
+    if (showroomActive) {
+      if (fallbackEnvTex) {
+        scene.environment = fallbackEnvTex;
+      }
+      scene.environmentIntensity = 1.25;
+      return;
+    }
+
+    if (!applyCachedEnv(safeId)) {
       if (fallbackEnvTex && !scene.environment) {
         scene.environment = fallbackEnvTex;
       }
-      scene.environmentIntensity = showroomActive
-        ? 0.98
-        : computeIntensity(safeId, weather);
-      loadMapHdri(targetEnvId);
+      scene.environmentIntensity = computeIntensity(safeId, weather);
+      loadMapHdri(safeId);
     }
   }
 
@@ -146,19 +151,27 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
     const nextShowroom = Boolean(isShowroom);
     if (showroomActive === nextShowroom) {
       if (nextShowroom) {
-        scene.environmentIntensity = 0.98;
+        if (fallbackEnvTex && scene.environment !== fallbackEnvTex) {
+          scene.environment = fallbackEnvTex;
+        }
+        scene.environmentIntensity = 1.25;
       }
       return;
     }
     showroomActive = nextShowroom;
-    const targetEnvId = showroomActive ? 'coast' : (activeMapId || 'coast');
+    if (showroomActive) {
+      if (fallbackEnvTex) {
+        scene.environment = fallbackEnvTex;
+      }
+      scene.environmentIntensity = 1.25;
+      return;
+    }
+    const targetEnvId = activeMapId || 'coast';
     if (!applyCachedEnv(targetEnvId)) {
       if (fallbackEnvTex && !scene.environment) {
         scene.environment = fallbackEnvTex;
       }
-      scene.environmentIntensity = showroomActive
-        ? 0.98
-        : computeIntensity(activeMapId || 'coast', activeWeather);
+      scene.environmentIntensity = computeIntensity(targetEnvId, activeWeather);
       loadMapHdri(targetEnvId);
     }
   }

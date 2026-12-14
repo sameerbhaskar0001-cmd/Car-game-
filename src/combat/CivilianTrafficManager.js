@@ -251,29 +251,12 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   let poolLoading = false;
   const pool = [];
 
-  // Shared signal light geometries & materials (pooled once, zero per-frame allocations)
-  const blinkerGeo = new THREE.BoxGeometry(0.00125, 0.00085, 0.0006);
-  const brakeGeo = new THREE.BoxGeometry(0.00155, 0.0009, 0.0005);
+  // Shared turn-signal blinker geometry & material (pooled once; brake lights glow directly on flush rear taillights!)
+  const blinkerGeo = new THREE.BoxGeometry(0.0011, 0.00072, 0.00048);
   const blinkerMat = new THREE.MeshBasicMaterial({
     color: 0xff7a00,
     transparent: true,
     opacity: 0.98,
-    toneMapped: false,
-  });
-  const brakeNormalMat = new THREE.MeshStandardMaterial({
-    color: 0xff1e2d,
-    emissive: 0xff1122,
-    emissiveIntensity: 1.7,
-    roughness: 0.22,
-    metalness: 0.05,
-    toneMapped: false,
-  });
-  const brakeHardMat = new THREE.MeshStandardMaterial({
-    color: 0xff2838,
-    emissive: 0xff1122,
-    emissiveIntensity: 4.6,
-    roughness: 0.18,
-    metalness: 0.05,
     toneMapped: false,
   });
 
@@ -557,22 +540,26 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   rootGroup.add(bestLineMesh);
 
   // -------------------------------------------------------------------------
-  // Pooled 28-Shard Glass Shatter Burst (zero per-frame allocations)
+  // Pooled Fine Crystalline Glass Glints (tiny shimmering diamond micro-facets, zero giant flat triangles!)
   // -------------------------------------------------------------------------
   const shardPositions = new Float32Array([
-    0.0, 0.00125, 0.0,
-    -0.00105, -0.00085, 0.0003,
-    0.00115, -0.00065, -0.00025,
+    0.0, 0.00026, 0.0,
+    -0.00020, 0.0, 0.00008,
+    0.00022, 0.0, -0.00007,
+    0.0, -0.00022, 0.0,
+    0.00022, 0.0, -0.00007,
+    -0.00020, 0.0, 0.00008,
   ]);
   const shardGeo = new THREE.BufferGeometry();
   shardGeo.setAttribute('position', new THREE.BufferAttribute(shardPositions, 3));
   shardGeo.computeVertexNormals();
 
   const shardMat = new THREE.MeshBasicMaterial({
-    color: 0xe6f9ff,
+    color: 0xdff7ff,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.92,
     side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
     depthWrite: false,
     toneMapped: false,
   });
@@ -585,8 +572,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   for (let i = 0; i < GLASS_SHARD_COUNT; i++) {
     const mesh = new THREE.Mesh(shardGeo, shardMat);
     mesh.visible = false;
-    const scale = 0.65 + (i % 5) * 0.28;
-    mesh.scale.set(scale, scale * (0.75 + (i % 3) * 0.25), scale);
+    const scale = 0.55 + (i % 4) * 0.22;
+    mesh.scale.set(scale, scale * (0.8 + (i % 3) * 0.2), scale);
     glassShardGroup.add(mesh);
     glassShards.push({
       mesh,
@@ -603,29 +590,29 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     for (let i = 0; i < glassShards.length; i++) {
       const s = glassShards[i];
       s.active = true;
-      s.maxLife = 0.85 + Math.random() * 0.65;
+      s.maxLife = 0.72 + Math.random() * 0.52;
       s.life = s.maxLife;
       s.mesh.visible = true;
       s.mesh.position.copy(originPos);
-      s.mesh.position.x += (Math.random() - 0.5) * 0.0048;
-      s.mesh.position.y += Math.random() * 0.0034;
-      s.mesh.position.z += (Math.random() - 0.5) * 0.0048;
+      s.mesh.position.x += (Math.random() - 0.5) * 0.0034;
+      s.mesh.position.y += Math.random() * 0.0024;
+      s.mesh.position.z += (Math.random() - 0.5) * 0.0034;
       s.mesh.rotation.set(
         Math.random() * Math.PI * 2,
         Math.random() * Math.PI * 2,
         Math.random() * Math.PI * 2
       );
-      const spreadX = (Math.random() - 0.5) * 0.048;
-      const spreadY = 0.018 + Math.random() * 0.032;
-      const spreadZ = (Math.random() - 0.35) * 0.046;
+      const spreadX = (Math.random() - 0.5) * 0.052;
+      const spreadY = 0.016 + Math.random() * 0.030;
+      const spreadZ = (Math.random() - 0.35) * 0.048;
       s.vel
         .set(spreadX, 0, spreadZ)
         .addScaledVector(upNormal, spreadY)
-        .addScaledVector(forwardTangent, (Math.random() - 0.25) * 0.028);
+        .addScaledVector(forwardTangent, (Math.random() - 0.25) * 0.026);
       s.rotVel.set(
-        (Math.random() - 0.5) * 24,
-        (Math.random() - 0.5) * 24,
-        (Math.random() - 0.5) * 24
+        (Math.random() - 0.5) * 32,
+        (Math.random() - 0.5) * 32,
+        (Math.random() - 0.5) * 32
       );
     }
   }
@@ -658,7 +645,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       s.mesh.rotation.y += s.rotVel.y * dt;
       s.mesh.rotation.z += s.rotVel.z * dt;
       const frac = Math.max(0.05, s.life / s.maxLife);
-      s.mesh.scale.setScalar((0.65 + (i % 5) * 0.26) * (0.45 + 0.55 * frac));
+      s.mesh.scale.setScalar((0.55 + (i % 4) * 0.22) * (0.35 + 0.65 * frac));
     }
     if (!anyActive) {
       glassShardGroup.visible = false;
@@ -810,16 +797,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     rightBlinkers.add(fr, rr);
     rightBlinkers.visible = false;
 
-    const brakeLights = new THREE.Group();
-    const bl = new THREE.Mesh(brakeGeo, brakeNormalMat);
-    bl.position.set(halfW * 0.64, h * 0.44, -halfL * 1.015);
-    const br = new THREE.Mesh(brakeGeo, brakeNormalMat);
-    br.position.set(-halfW * 0.64, h * 0.44, -halfL * 1.015);
-    brakeLights.add(bl, br);
-    brakeLights.visible = false;
-
-    inst.assemblyRoot.add(leftBlinkers, rightBlinkers, brakeLights);
-    return { leftBlinkers, rightBlinkers, brakeLights, brakeMeshL: bl, brakeMeshR: br, isHardBrake: false };
+    inst.assemblyRoot.add(leftBlinkers, rightBlinkers);
+    return { leftBlinkers, rightBlinkers, isBraking: false, isHardBrake: false };
   }
 
   // -------------------------------------------------------------------------
@@ -978,12 +957,12 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     if (slot.signals) {
       slot.signals.leftBlinkers.visible = false;
       slot.signals.rightBlinkers.visible = false;
-      slot.signals.brakeLights.visible = false;
-      slot.signals.brakeLights.scale.set(1, 1, 1);
-      if (slot.signals.isHardBrake) {
+      if (slot.signals.isBraking || slot.signals.isHardBrake) {
+        slot.signals.isBraking = false;
         slot.signals.isHardBrake = false;
-        if (slot.signals.brakeMeshL) slot.signals.brakeMeshL.material = brakeNormalMat;
-        if (slot.signals.brakeMeshR) slot.signals.brakeMeshR.material = brakeNormalMat;
+        if (slot.inst?.setBraking) {
+          slot.inst.setBraking(false, nightFactor, false);
+        }
       }
     }
   }
@@ -1682,13 +1661,13 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           nearestLatDiffWorld = latDiffWorld;
         }
 
-        // Direct collision with barricades / stalled breakdown van
+        // Direct collision with barricades / stalled breakdown van (Forgiving <35% Side-Graze vs Solid Crash)
         if (
           activeBottleneck.hitCooldown <= 0 &&
           absLatM < combinedHalfW * 0.90 &&
           playerHop < vanH * 0.85
         ) {
-          activeBottleneck.hitCooldown = 0.65;
+          activeBottleneck.hitCooldown = 0.78;
           activeBottleneck.nearMissed = true;
 
           _vSparkPos
@@ -1696,7 +1675,11 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
             .addScaledVector(fr.right, laneLatWorld)
             .addScaledVector(fr.normal, vanH * 0.45);
 
-          if (playerSpeedKmh >= 85.0) {
+          const playerWidthM = Math.max(1.2, playerHalfWidthM * 2.0);
+          const latOverlapM = Math.max(0.0, combinedHalfW - absLatM);
+          const isLightSideGraze = latOverlapM / playerWidthM < 0.35;
+
+          if (!isLightSideGraze && playerSpeedKmh >= 85.0) {
             fatalCrashTriggered = true;
             const lostComboMultiplier = comboMultiplier >= 2 ? comboMultiplier : 0;
             playerState.speed = 0;
@@ -1708,10 +1691,10 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
             spawnGlassShatterBurst(_vSparkPos, fr.normal, fr.tangent);
             if (vfxManager) {
               if (vfxManager.spawnCollisionSparks) {
-                vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, 64, 1.9);
+                vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, 74, 1.55);
               }
               if (vfxManager.spawnWreckSmokeBurst) {
-                vfxManager.spawnWreckSmokeBurst(_vSparkPos, 16);
+                vfxManager.spawnWreckSmokeBurst(_vSparkPos, 8);
               }
             }
             if (audioSynth) {
@@ -1757,7 +1740,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
             return true;
           }
 
-          // Sub-85 KM/H scrape: bounce toward open side & scrub speed
+          // Forgiving Side-Graze (<35% overlap) or sub-85 KM/H scrape
           comboMultiplier = 0;
           consecutiveNearMissCount = 0;
           comboTimer = 0.0;
@@ -1766,20 +1749,25 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           nearMissAnimTimer = 0.0;
           playerState.nearMissStreak = 0;
 
-          if (vfxManager && vfxManager.spawnCollisionSparks) {
-            vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, 26, 1.15);
+          if (isLightSideGraze && isEnabled && !fuelStallActive) {
+            fuelSec = Math.max(0.0, fuelSec - 1.5);
           }
-          playerState.speed = Math.max(0.025, (playerState.speed || 0) * 0.54);
+
+          if (vfxManager && vfxManager.spawnCollisionSparks) {
+            vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, 24, 1.15);
+          }
+          playerState.speed = Math.max(0.032, (playerState.speed || 0) * (isLightSideGraze ? 0.84 : 0.56));
           const pushSign = latDiffWorld >= 0 ? 1 : -1;
           const roadLimitWorld = Math.max(0.008, fr.halfWidth - 0.0038);
           playerState.lateralOffset = THREE.MathUtils.clamp(
-            playerLatWorld + pushSign * 0.0055,
+            playerLatWorld + pushSign * 0.0058,
             -roadLimitWorld,
             roadLimitWorld
           );
-          playerState.lateralVel = pushSign * 0.02;
+          playerState.lateralVel = pushSign * 0.022;
+          playerState.cameraShake = Math.max(playerState.cameraShake || 0, isLightSideGraze ? 0.36 : 0.48);
           if (audioSynth && audioSynth.playRailImpact) {
-            audioSynth.playRailImpact(0.75);
+            audioSynth.playRailImpact(isLightSideGraze ? 0.42 : 0.72);
           }
           return false;
         }
@@ -2238,16 +2226,15 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
         slot.signals.rightBlinkers.visible = showBlinker && slot.blinkerLocalSide < 0;
         const isHardBrakeCheck = slot.brakeCheckTimer > 0;
         const brakingNow = isHardBrakeCheck || slot.brakeTapTimer > 0;
-        slot.signals.brakeLights.visible = brakingNow;
-        if (brakingNow) {
-          if (slot.signals.isHardBrake !== isHardBrakeCheck) {
-            slot.signals.isHardBrake = isHardBrakeCheck;
-            const nextMat = isHardBrakeCheck ? brakeHardMat : brakeNormalMat;
-            if (slot.signals.brakeMeshL) slot.signals.brakeMeshL.material = nextMat;
-            if (slot.signals.brakeMeshR) slot.signals.brakeMeshR.material = nextMat;
+        if (
+          slot.signals.isBraking !== brakingNow ||
+          slot.signals.isHardBrake !== isHardBrakeCheck
+        ) {
+          slot.signals.isBraking = brakingNow;
+          slot.signals.isHardBrake = isHardBrakeCheck;
+          if (slot.inst?.setBraking) {
+            slot.inst.setBraking(brakingNow, nightFactor, isHardBrakeCheck);
           }
-          const flareScale = isHardBrakeCheck ? 1.42 : 1.0;
-          slot.signals.brakeLights.scale.set(flareScale, flareScale, 1.0);
         }
       }
 
@@ -2293,7 +2280,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       const combinedHalfWidthM = playerHalfWidthM + slot.halfWidthM;
       const playerHop = playerState.hopHeight || 0;
 
-      // 1. COLLISION CHECK
+      // 1. COLLISION CHECK (Forgiving Side-Graze <35% overlap vs. Solid Fatal Crash)
       if (
         slot.hitCooldown <= 0 &&
         absLongM < combinedHalfLenM * 0.93 &&
@@ -2301,16 +2288,23 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
         playerHop < slot.heightWorld * 0.86
       ) {
         slot.nearMissed = true;
-        slot.hitCooldown = 0.65;
+        slot.hitCooldown = 0.78;
 
-        _vSparkPos.copy(_vPos).addScaledVector(fr.normal, slot.heightWorld * 0.48);
+        _vSparkPos.copy(_vPos).addScaledVector(fr.normal, slot.heightWorld * 0.45);
 
-        // Mechanic 6: High-Speed Crash (>= 100 KM/H, or heavy oncoming/truck hit >= 80 KM/H)
+        // Compute exact lateral overlap as fraction of player car width
+        const playerWidthM = Math.max(1.2, playerHalfWidthM * 2.0);
+        const latOverlapM = Math.max(0.0, combinedHalfWidthM - absLatM);
+        const lateralOverlapFrac = latOverlapM / playerWidthM;
+        const isLightSideGraze = lateralOverlapFrac < 0.35;
+
+        // Solid frontal/rear crash only when lateral overlap >= 35% of car width AND high speed
         const isHeadOnOverlap = absLatM < combinedHalfWidthM * 0.72;
         const isHighSpeedCrash =
-          playerSpeedKmh >= 100.0 ||
-          (slot.isHeavyTruck && isHeadOnOverlap && playerSpeedKmh >= 80.0) ||
-          (slot.dir < 0 && isHeadOnOverlap && playerSpeedKmh >= 80.0);
+          !isLightSideGraze &&
+          (playerSpeedKmh >= 100.0 ||
+            (slot.isHeavyTruck && isHeadOnOverlap && playerSpeedKmh >= 80.0) ||
+            (slot.dir < 0 && isHeadOnOverlap && playerSpeedKmh >= 80.0));
 
         if (isHighSpeedCrash) {
           fatalCrashTriggered = true;
@@ -2323,14 +2317,14 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           playerState.raceHeavyWallImpacts = (playerState.raceHeavyWallImpacts || 0) + 1;
           playerState.raceObstacleHitCount = (playerState.raceObstacleHitCount || 0) + 1;
 
-          // Spawn lightweight pooled glass shards + bright orange collision sparks
+          // Spawn fine sparkling crystalline glass glints + bright orange/gold collision embers
           spawnGlassShatterBurst(_vSparkPos, fr.normal, fr.tangent);
           if (vfxManager) {
             if (vfxManager.spawnCollisionSparks) {
-              vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, 62, 1.85);
+              vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, 76, 1.55);
             }
             if (vfxManager.spawnWreckSmokeBurst) {
-              vfxManager.spawnWreckSmokeBurst(_vSparkPos, 14);
+              vfxManager.spawnWreckSmokeBurst(_vSparkPos, 8);
             }
           }
           if (audioSynth) {
@@ -2378,7 +2372,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           return;
         }
 
-        // Sub-100 KM/H scrape: survivable scrub + lateral bounce + resets unbanked combo
+        // Forgiving Side-Graze (<35% lateral overlap) or low-speed rub:
+        // Recoil nudge back into lane, brief spark burst, light camera shake, -1.5s fuel penalty
         comboMultiplier = 0;
         consecutiveNearMissCount = 0;
         comboTimer = 0.0;
@@ -2387,25 +2382,30 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
         nearMissAnimTimer = 0.0;
         playerState.nearMissStreak = 0;
 
-        if (vfxManager && vfxManager.spawnCollisionSparks) {
-          vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, 26, 1.15);
+        if (isLightSideGraze && isEnabled && !fuelStallActive) {
+          fuelSec = Math.max(0.0, fuelSec - 1.5);
         }
 
-        const scrubFactor = slot.isHeavyTruck ? 0.56 : 0.68;
-        playerState.speed = Math.max(0.028, (playerState.speed || 0) * scrubFactor);
+        if (vfxManager && vfxManager.spawnCollisionSparks) {
+          vfxManager.spawnCollisionSparks(_vSparkPos, fr.normal, isLightSideGraze ? 24 : 26, 1.15);
+        }
+
+        const scrubFactor = isLightSideGraze ? 0.84 : slot.isHeavyTruck ? 0.56 : 0.68;
+        playerState.speed = Math.max(0.032, (playerState.speed || 0) * scrubFactor);
         const pushSign = latDiffWorld >= 0 ? 1 : -1;
-        const pushWorld = (combinedHalfWidthM - absLatM + 0.35) * WORLD_UNITS_PER_METER;
+        const pushWorld = (combinedHalfWidthM - absLatM + 0.42) * WORLD_UNITS_PER_METER;
         const roadLimitWorld = Math.max(0.008, fr.halfWidth - 0.0038);
         playerState.lateralOffset = THREE.MathUtils.clamp(
-          playerLatWorld + pushSign * Math.min(pushWorld, 0.0058),
+          playerLatWorld + pushSign * Math.min(pushWorld, 0.0062),
           -roadLimitWorld,
           roadLimitWorld
         );
-        playerState.lateralVel = pushSign * 0.018;
+        playerState.lateralVel = pushSign * (isLightSideGraze ? 0.022 : 0.018);
+        playerState.cameraShake = Math.max(playerState.cameraShake || 0, isLightSideGraze ? 0.36 : 0.48);
         playerState.raceHeavyWallImpacts = (playerState.raceHeavyWallImpacts || 0) + 1;
 
         if (audioSynth && audioSynth.playRailImpact) {
-          audioSynth.playRailImpact(Math.min(1.0, 0.48 + playerSpeedKmh / 240));
+          audioSynth.playRailImpact(isLightSideGraze ? 0.42 : Math.min(1.0, 0.48 + playerSpeedKmh / 240));
         }
         continue;
       }
