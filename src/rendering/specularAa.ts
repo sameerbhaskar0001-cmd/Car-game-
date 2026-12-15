@@ -1,68 +1,161 @@
 import * as THREE from 'three';
 
 /**
- * Geometric / Normal Specular Anti-Aliasing — adapted from LibreCorsa (`specular-aa.ts`).
+ * Exact Kaplanyan & Hill / Tokuyoshi Specular Anti-Aliasing —
+ * adapted from LibreCorsa (`specular-aa.ts`) for Three.js r183 PBR shaders.
  *
- * Patches `THREE.ShaderChunk.lights_physical_fragment` once at engine startup before any
- * MeshStandardMaterial / MeshPhysicalMaterial programs compile. Applies the Kaplanyan /
- * Tokuyoshi screen-space NDF variance filter (`dFdx/dFdy` of geometric normal) to both
- * `material.roughness` and `material.clearcoatRoughness`, eliminating pixel-level specular
- * shimmer across curved Supercar clearcoat panels, metallic rims, and distant wet asphalt.
+ * Computes screen-space normal variance strictly from the normal-map perturbation
+ * residual (`deltaN = normal - nonPerturbedNormal`):
+ *  - Smooth curved Supercar body panels (`normal == nonPerturbedNormal`) experience
+ *    ZERO artificial roughness blur, keeping clearcoat highlights razor-sharp.
+ *  - Normal-mapped road tarmac, carbon weave, and performance tyre treads filter
+ *    sub-pixel normal variation cleanly into roughness so distant speculars never shimmer.
+ *
+ * Installing via `installSpecularAa()` patches `THREE.ShaderChunk.lights_physical_fragment`
+ * once at startup with zero per-material program fragmentation or shader recompile stalls.
  */
 
-/** Specular AA filter width (Kaplanyan / Tokuyoshi sigma^2 ~= 1/(2*pi)). */
-const SPEC_AA_SIGMA2 = '0.15915494';
-/** Variance cap in roughness^2 space — tightens sharp creases without making panels look chalky. */
-const SPEC_AA_KAPPA = '0.18';
+export interface SpecularAaOptions {
+  /** Variance scale (default 0.35 for painted/road surfaces). */
+  strength?: number;
+  /** Maximum variance clamp added to alpha^2 (default 0.18). */
+  threshold?: number;
+}
 
-let installed = false;
+let globalSpecularAaInstalled = false;
+
+function buildBaseSpecularAaGlsl(strength: number, threshold: number): string {
+  return /* glsl */ `
+{
+  // Exact perturbation-only NDF variance (normal - nonPerturbedNormal):
+  // preserves razor-sharp clearcoat on smooth curved car panels while killing normal-map shimmer.
+  vec3 lcSpecAaDelta = normal - nonPerturbedNormal;
+  vec3 lcSpecAaDndx = dFdx( lcSpecAaDelta );
+  vec3 lcSpecAaDndy = dFdy( lcSpecAaDelta );
+  float lcSpecAaVar = dot( lcSpecAaDndx, lcSpecAaDndx ) + dot( lcSpecAaDndy, lcSpecAaDndy );
+  float lcSpecAaKernel = min( 2.0 * lcSpecAaVar * ${strength.toFixed(3)}, ${threshold.toFixed(3)} );
+  material.roughness = sqrt( clamp( material.roughness * material.roughness + lcSpecAaKernel, 0.0, 1.0 ) );
+}
+`;
+}
+
+function buildClearcoatSpecularAaGlsl(strength: number, threshold: number): string {
+  const ccThreshold = threshold * 0.72;
+  return /* glsl */ `
+#if defined( USE_CLEARCOAT_NORMALMAP )
+{
+  vec3 lcCcDelta = clearcoatNormal - nonPerturbedNormal;
+  vec3 lcCcDndx = dFdx( lcCcDelta );
+  vec3 lcCcDndy = dFdy( lcCcDelta );
+  float lcCcVar = dot( lcCcDndx, lcCcDndx ) + dot( lcCcDndy, lcCcDndy );
+  float lcCcKernel = min( 2.0 * lcCcVar * ${strength.toFixed(3)}, ${ccThreshold.toFixed(3)} );
+  material.clearcoatRoughness = sqrt( clamp( material.clearcoatRoughness * material.clearcoatRoughness + lcCcKernel, 0.0, 1.0 ) );
+}
+#endif
+`;
+}
+
+function buildSpecularAaGlsl(strength: number, threshold: number): string {
+  return `${buildBaseSpecularAaGlsl(strength, threshold)}\n#ifdef USE_CLEARCOAT\n${buildClearcoatSpecularAaGlsl(strength, threshold)}\n#endif`;
+}
 
 /**
- * Installs geometric specular anti-aliasing into Three.js's shared physical lighting chunk.
- * Safe to call repeatedly; patches once per runtime.
+ * Globally installs exact perturbation-only Tokuyoshi/Kaplanyan Specular AA into
+ * Three.js `ShaderChunk.lights_physical_fragment` once at engine boot.
  */
-export function installSpecularAa(): boolean {
-  if (installed) return true;
-
-  const chunk = THREE.ShaderChunk.lights_physical_fragment;
+export function installSpecularAa(options: SpecularAaOptions = {}): boolean {
+  if (globalSpecularAaInstalled) return true;
+  let chunk = THREE.ShaderChunk.lights_physical_fragment;
   if (!chunk) return false;
-
-  const needle = 'material.roughness = max( roughnessFactor, 0.0525 );';
-  if (!chunk.includes(needle)) {
-    return false;
+  if (chunk.includes('lcSpecAaDelta')) {
+    globalSpecularAaInstalled = true;
+    return true;
   }
 
-  // Inject right after Three sets `material.roughness` so both base roughness and
-  // clearcoat roughness stay clamped and shimmer-free on curved automotive bodywork and roads.
-  const baseInjection = `${needle}
-	{
-		vec3 _lcDndu = dFdx( normal );
-		vec3 _lcDndv = dFdy( normal );
-		float _lcVar = ${SPEC_AA_SIGMA2} * ( dot( _lcDndu, _lcDndu ) + dot( _lcDndv, _lcDndv ) );
-		float _lcKr = min( 2.0 * _lcVar, ${SPEC_AA_KAPPA} );
-		material.roughness = sqrt( clamp( material.roughness * material.roughness + _lcKr, 0.00275, 1.0 ) );
-	}`;
+  const strength = THREE.MathUtils.clamp(options.strength ?? 0.35, 0.05, 1.2);
+  const threshold = THREE.MathUtils.clamp(options.threshold ?? 0.18, 0.04, 0.45);
+  const baseAnchor = 'material.roughness = min( material.roughness, 1.0 );';
+  const ccAnchor = 'material.clearcoatRoughness = min( material.clearcoatRoughness, 1.0 );';
 
-  let patched = chunk.replace(needle, baseInjection);
-
-  const clearcoatNeedle = 'material.clearcoatRoughness = max( material.clearcoatRoughness, 0.0525 );';
-  if (patched.includes(clearcoatNeedle)) {
-    const clearcoatInjection = `${clearcoatNeedle}
-	{
-		vec3 _lcCcDndu = dFdx( clearcoatNormal );
-		vec3 _lcCcDndv = dFdy( clearcoatNormal );
-		float _lcCcVar = ${SPEC_AA_SIGMA2} * ( dot( _lcCcDndu, _lcCcDndu ) + dot( _lcCcDndv, _lcCcDndv ) );
-		float _lcCcKr = min( 2.0 * _lcCcVar, ${SPEC_AA_KAPPA} );
-		material.clearcoatRoughness = sqrt( clamp( material.clearcoatRoughness * material.clearcoatRoughness + _lcCcKr, 0.00275, 1.0 ) );
-	}`;
-    patched = patched.replace(clearcoatNeedle, clearcoatInjection);
+  if (chunk.includes(baseAnchor)) {
+    chunk = chunk.replace(baseAnchor, `${baseAnchor}\n${buildBaseSpecularAaGlsl(strength, threshold)}`);
+  } else {
+    chunk = `${chunk}\n${buildBaseSpecularAaGlsl(strength, threshold)}`;
   }
 
-  THREE.ShaderChunk.lights_physical_fragment = patched;
-  installed = true;
+  if (chunk.includes(ccAnchor)) {
+    chunk = chunk.replace(ccAnchor, `${ccAnchor}\n${buildClearcoatSpecularAaGlsl(strength, threshold)}`);
+  }
+
+  THREE.ShaderChunk.lights_physical_fragment = chunk;
+  globalSpecularAaInstalled = true;
   return true;
 }
 
 export function isSpecularAaInstalled(): boolean {
-  return installed;
+  return globalSpecularAaInstalled;
+}
+
+/**
+ * Per-material Specular AA helper (no-op if global `installSpecularAa()` is already active,
+ * otherwise patches the material with a deterministic `customProgramCacheKey`).
+ */
+export function applySpecularAa<T extends THREE.Material>(
+  material: T,
+  options: SpecularAaOptions = {}
+): T {
+  if (!material || globalSpecularAaInstalled) return material;
+  if (!(material instanceof THREE.MeshStandardMaterial)) return material;
+  if (material.userData?.lcSpecAaPatched) return material;
+
+  const strength = Number(THREE.MathUtils.clamp(options.strength ?? 0.35, 0.05, 1.2).toFixed(2));
+  const threshold = Number(THREE.MathUtils.clamp(options.threshold ?? 0.18, 0.04, 0.45).toFixed(2));
+  const cacheSuffix = `|lc_spec_aa_v3_${strength}_${threshold}`;
+
+  const prevCompile = material.onBeforeCompile;
+  const prevCacheKey = material.customProgramCacheKey?.bind(material);
+
+  material.customProgramCacheKey = () => {
+    const base = prevCacheKey ? prevCacheKey() : '';
+    return `${base}${cacheSuffix}`;
+  };
+
+  material.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') {
+      prevCompile(shader, renderer);
+    }
+    if (!shader.fragmentShader.includes('lcSpecAaDelta')) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>\n${buildSpecularAaGlsl(strength, threshold)}`
+      );
+    }
+  };
+
+  material.userData = {
+    ...(material.userData || {}),
+    lcSpecAaPatched: true,
+    lcSpecAaStrength: strength,
+    lcSpecAaThreshold: threshold,
+  };
+  material.needsUpdate = true;
+  return material;
+}
+
+export function applySpecularAaToObject(
+  root: THREE.Object3D,
+  options: SpecularAaOptions = {}
+): void {
+  if (!root || globalSpecularAaInstalled) return;
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    if (Array.isArray(mesh.material)) {
+      for (let i = 0; i < mesh.material.length; i++) {
+        applySpecularAa(mesh.material[i], options);
+      }
+    } else {
+      applySpecularAa(mesh.material, options);
+    }
+  });
 }

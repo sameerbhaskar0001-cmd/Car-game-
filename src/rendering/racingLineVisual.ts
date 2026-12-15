@@ -1,96 +1,94 @@
 import * as THREE from 'three';
+import { WORLD_UNITS_PER_METER } from './worldScale';
 
 /**
- * Progressive Drying Racing-Line & Rubbered-Groove State Controller
- * Directly adapted from LibreCorsa (`racing-line-visual.ts`) for Chase Master's
- * Highway Rush multi-lane tarmac and Circuit tracks (`WORLD_UNITS_PER_METER = 0.003388`).
+ * Progressive Drying Racing Line & Curved-Track Rubber Groove Controller —
+ * adapted from LibreCorsa (`racing-line-visual.ts`) for Chase Master.
  *
- * Drives two tightly coupled visual effects with ZERO per-frame allocations:
- *  1. Wet-weather progressive drying groove: as cars drive through rain/wet tarmac,
- *     the wheel-track groove along the driven racing line dries faster (darker matte
- *     high-grip ribbon flanked by glossy mirror puddles on the outer wet asphalt).
- *  2. Dry-weather subtle rubbered-in racing groove: darkened tyre-rubber strip along
- *     high-speed lanes / apex line.
+ * Drives the UV-mapped curved-track & highway drying line in `asphaltSheen.ts`:
+ *  - Wet roads show a darker, slightly rougher dried high-grip racing groove
+ *    following the road's curved lateral UV (`vLc26RoadUv.x`)
+ *  - High-speed driving & traffic progressively expand the dried groove while
+ *    heavy rain pushes surface moisture back onto the track
  */
 
-export interface DryingLineState {
-  enabled: boolean;
-  dryingProgress01: number; // 0 = freshly soaked uniform wet road, 1 = clear dried high-grip groove
-  rubberDensity01: number;  // 0..1 dry-condition rubbered groove contrast
-  roadHalfWidthM: number;   // physical half-width of road in meters
-  laneMode: 'highway' | 'circuit';
-  grooveOffsetM: number;    // lateral offset of active racing groove in meters
+export interface RacingLineVisualState {
+  dryingProgress01: number;
+  rubberDensity01: number;
+  roadHalfWidthM: number;
+  grooveOffsetM: number;
+  useUvLateral: boolean;
 }
 
 export interface RacingLineController {
-  state: DryingLineState;
-  setQuality: (tier: 'low' | 'medium' | 'high') => void;
-  setTrackProfile: (isHighway: boolean, halfWidthWu: number) => void;
-  update: (dt: number, wet01: number, rainIntensity01: number, speedKmh: number, lateralOffsetM?: number) => void;
-  reset: () => void;
+  readonly state: RacingLineVisualState;
+  setQuality(tier: 'low' | 'medium' | 'high' | string): void;
+  setTrackProfile(isHighway: boolean, roadHalfWidthWu: number, useUvLateral?: boolean): void;
+  update(
+    dt: number,
+    wetness01: number,
+    rainIntensity01: number,
+    playerSpeedMs: number,
+    playerLateralM: number
+  ): void;
+  reset(): void;
 }
 
-const METERS_PER_WU = 1.0 / 0.003388;
-
 export function createRacingLineController(): RacingLineController {
-  const state: DryingLineState = {
-    enabled: true,
-    dryingProgress01: 0.58,
+  let qualityScale = 1.0;
+
+  const state: RacingLineVisualState = {
+    dryingProgress01: 0.65,
     rubberDensity01: 0.42,
-    roadHalfWidthM: 6.8,
-    laneMode: 'highway',
+    roadHalfWidthM: 9.0,
     grooveOffsetM: 0.0,
+    useUvLateral: true,
   };
 
   return {
     state,
-    setQuality(tier: 'low' | 'medium' | 'high') {
-      // Per Phase 1B quality spec: full drying racing line active on High quality
-      state.enabled = tier === 'high';
+    setQuality(tier: 'low' | 'medium' | 'high' | string) {
+      const norm = String(tier || 'medium').toLowerCase();
+      qualityScale = norm === 'low' ? 0.65 : norm === 'high' || norm === 'ultra' ? 1.08 : 1.0;
     },
-    setTrackProfile(isHighway: boolean, halfWidthWu: number) {
-      state.laneMode = isHighway ? 'highway' : 'circuit';
-      const meters = halfWidthWu * METERS_PER_WU;
-      state.roadHalfWidthM = THREE.MathUtils.clamp(Number.isFinite(meters) ? meters : 6.8, 3.8, 16.0);
+    setTrackProfile(isHighway: boolean, roadHalfWidthWu: number, useUvLateral = true) {
+      const meters = roadHalfWidthWu / WORLD_UNITS_PER_METER;
+      state.roadHalfWidthM = Number.isFinite(meters) && meters > 2.0 ? meters : isHighway ? 9.0 : 8.2;
+      state.rubberDensity01 = isHighway ? 0.46 : 0.60;
+      state.useUvLateral = useUvLateral;
     },
-    update(dt: number, wet01: number, rainIntensity01: number, speedKmh: number, lateralOffsetM = 0.0) {
-      const safeDt = Math.min(Math.max(dt, 0), 0.05);
-      const speed01 = THREE.MathUtils.clamp(Math.abs(speedKmh) / 220.0, 0, 1);
+    update(dt, wetness01, rainIntensity01, playerSpeedMs, playerLateralM) {
+      const safeDt = Math.min(Math.max(dt || 0, 0), 0.05);
+      const speedFactor = THREE.MathUtils.clamp(playerSpeedMs / 48.0, 0.0, 1.35);
 
-      if (wet01 > 0.05) {
-        // In light rain / damp roads, tyre traffic carves a strong dark dried ribbon (0.65..0.92).
-        // In heavy storms, standing water fights back slightly while wheel tracks still stay clearly legible (0.48..0.72).
-        const targetDry = THREE.MathUtils.clamp(
-          0.78 - rainIntensity01 * 0.24 + speed01 * 0.16,
-          0.42,
-          0.95
-        );
-        state.dryingProgress01 = THREE.MathUtils.lerp(
-          state.dryingProgress01,
-          targetDry,
-          1.0 - Math.exp(-safeDt * 0.65)
-        );
-      } else {
-        state.dryingProgress01 = THREE.MathUtils.lerp(
-          state.dryingProgress01,
-          0.0,
-          1.0 - Math.exp(-safeDt * 1.2)
-        );
-      }
+      // Progressive drying equilibrium: cars clear standing water along driven lanes;
+      // heavy rain pulls moisture back across the groove.
+      const dryTarget = THREE.MathUtils.clamp(
+        (0.76 - rainIntensity01 * 0.28 + speedFactor * 0.16) * qualityScale,
+        0.22,
+        0.95
+      );
+      const dryRate = wetness01 > 0.05 ? 0.26 : 0.45;
+      state.dryingProgress01 = THREE.MathUtils.lerp(
+        state.dryingProgress01,
+        dryTarget,
+        1.0 - Math.exp(-safeDt * dryRate)
+      );
 
-      // Smoothly track slight groove bias on circuits while keeping highway multi-lane tracks centered
-      const targetOffset =
-        state.laneMode === 'circuit'
-          ? THREE.MathUtils.clamp(lateralOffsetM * 0.35, -state.roadHalfWidthM * 0.45, state.roadHalfWidthM * 0.45)
-          : 0.0;
+      // Subtle lateral follow along player's chosen racing line (clamped strictly inside road width)
+      const clampedLat = THREE.MathUtils.clamp(
+        playerLateralM || 0,
+        -state.roadHalfWidthM * 0.55,
+        state.roadHalfWidthM * 0.55
+      );
       state.grooveOffsetM = THREE.MathUtils.lerp(
         state.grooveOffsetM,
-        targetOffset,
-        1.0 - Math.exp(-safeDt * 1.5)
+        clampedLat,
+        1.0 - Math.exp(-safeDt * 0.42)
       );
     },
     reset() {
-      state.dryingProgress01 = 0.58;
+      state.dryingProgress01 = 0.65;
       state.grooveOffsetM = 0.0;
     },
   };

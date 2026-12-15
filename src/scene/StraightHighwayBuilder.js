@@ -1145,19 +1145,19 @@ function createFourLaneHighwayAsphaltMaps(biome) {
     const isRumbleY = y % 16 < 6;
     for (let x = 0; x < nSize; x++) {
       const u = x / nSize;
-      // Fine tarmac aggregate grain + subtle coarser pebbles
-      let h = (nRand() - 0.5) * (isCity ? 0.24 : 0.42);
+      // Subtle fine-grained asphalt texture (eliminates coarse gravel / bubble-wrap look at grazing camera angles!)
+      let h = (nRand() - 0.5) * (isCity ? 0.09 : 0.12);
       // Longitudinal paving seams at lane dividers
       if (Math.abs(u - 0.272) < 0.004 || Math.abs(u - 0.728) < 0.004) {
-        h -= isCity ? 0.28 : 0.48;
+        h -= isCity ? 0.16 : 0.22;
       }
       // Subtle transverse expansion joint
       if (isJointY && u > 0.05 && u < 0.95) {
-        h -= isCity ? 0.14 : 0.22;
+        h -= isCity ? 0.09 : 0.12;
       }
       // Milled shoulder rumble strip grooves
       if (isRumbleY && (u < 0.036 || u > 0.964)) {
-        h -= 0.52;
+        h -= 0.34;
       }
       heights[rowOff + x] = h;
     }
@@ -1168,7 +1168,7 @@ function createFourLaneHighwayAsphaltMaps(biome) {
   const nCtx = normalCanvas.getContext('2d');
   const nImg = nCtx.createImageData(nSize, nSize);
   const nData = nImg.data;
-  const strength = isCity ? 1.65 : 2.1;
+  const strength = isCity ? 0.58 : 0.68;
   for (let y = 0; y < nSize; y++) {
     const yPrev = (y - 1 + nSize) % nSize;
     const yNext = (y + 1) % nSize;
@@ -2671,15 +2671,15 @@ export function buildStraightHighwayWorld(
       roughnessMap: asphaltRoughTex,
       normalMap: asphaltNormalTex,
       normalScale: hasPerTodRoadSheen
-        ? new THREE.Vector2(initPal.roadNormalScale ?? 0.44, initPal.roadNormalScale ?? 0.44)
-        : new THREE.Vector2(0.55, 0.55),
+        ? new THREE.Vector2((initPal.roadNormalScale ?? 0.44) * 0.34, (initPal.roadNormalScale ?? 0.44) * 0.34)
+        : new THREE.Vector2(0.16, 0.16),
       roughness: hasPerTodRoadSheen && typeof initPal.roadRoughness === 'number' ? initPal.roadRoughness : biome.asphaltRoughness,
       metalness: hasPerTodRoadSheen && typeof initPal.roadMetalness === 'number' ? initPal.roadMetalness : biome.asphaltMetalness,
       envMapIntensity: hasPerTodRoadSheen && typeof initPal.roadEnvInt === 'number' ? initPal.roadEnvInt : 0.38,
     })
   );
-  // Phase 1A: LibreCorsa wet asphalt sheen, anti-shimmer roughness, puddle mask, raindrop ripples & headlight streaks
-  applyAsphaltSheen(roadMat, `hw_road_sheen_${biome.id}`);
+  // Phase 1A: LibreCorsa wet asphalt sheen, anti-shimmer roughness, puddle mask & headlight streaks (single shared cache key!)
+  applyAsphaltSheen(roadMat, 'lc26_asphalt_sheen_v5');
 
   // Master roadGeo reference for RealWorldMapBuilder API compatibility
   const masterRoadGeo = trackGeo(new THREE.PlaneGeometry(roadWidthWu, CHUNK_LEN_WU, 1, 1));
@@ -5937,7 +5937,8 @@ export function buildStraightHighwayWorld(
         roadMat.envMapIntensity = pal.roadEnvInt;
       }
       if (typeof pal.roadNormalScale === 'number' && roadMat.normalScale) {
-        roadMat.normalScale.set(pal.roadNormalScale, pal.roadNormalScale);
+        const smoothNormScale = pal.roadNormalScale * 0.34;
+        roadMat.normalScale.set(smoothNormScale, smoothNormScale);
       }
       if (pal.roadColor !== undefined && roadMat.color) {
         roadMat.color.setHex(pal.roadColor);

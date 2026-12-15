@@ -59,10 +59,13 @@ import {
 } from './rendering/asphaltSheen';
 import {
   computeAutoHeadlightLevel,
+  getHdrGlowConfig,
   getWeatherAtmosphereSpec,
   normalizePhase1TimeOfDay,
   normalizePhase1Weather,
 } from './rendering/lightingLook';
+import { createLiveReflectionProbe } from './rendering/liveReflectionProbe';
+import { WORLD_UNITS_PER_METER } from './rendering/worldScale';
 import { setCarMaterialQuality } from './rendering/portedCarMaterials';
 import { setTyreLookQuality, updatePlayerTyreLook } from './rendering/tyreLook';
 import {
@@ -165,10 +168,9 @@ async function initApp() {
       (('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
         Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
   const rawDevicePixelRatio = window.devicePixelRatio || 1;
-  const maxDefaultDpr = isMobileDevice ? 1.25 : 1.5;
-  const garageHdPixelRatio = isSoftwareGl || isScreenshotUrl
-    ? 1.0
-    : Math.min(rawDevicePixelRatio, maxDefaultDpr);
+  // Cap mobile DPR cleanly (<= 1.75 hard ceiling, 1.5 default High) to avoid GPU fillrate stalls & ANR hangs
+  const maxDefaultDpr = isMobileDevice ? Math.min(rawDevicePixelRatio, 1.5, 1.75) : Math.min(rawDevicePixelRatio, 1.75);
+  const garageHdPixelRatio = isSoftwareGl || isScreenshotUrl ? 1.0 : maxDefaultDpr;
   let currentPixelRatio = garageHdPixelRatio;
   renderer.setPixelRatio(currentPixelRatio);
   renderer.shadowMap.enabled = !isSoftwareGl;
@@ -204,6 +206,9 @@ async function initApp() {
       console.info('[GPU Shield] WebGL context restored — rebuilding HDRI PMREM and resuming.');
       if (hdriManager && hdriManager.handleContextRestored) {
         hdriManager.handleContextRestored();
+      }
+      if (liveReflectionProbe && liveReflectionProbe.handleContextRestored) {
+        liveReflectionProbe.handleContextRestored();
       }
       renderer.setSize(window.innerWidth, window.innerHeight);
       if (composer) composer.setSize(window.innerWidth, window.innerHeight);
@@ -562,38 +567,51 @@ async function initApp() {
     return fogScene;
   }
 
-  const pmremGenerator = new THREE.PMREMGenerator(renderer);
-  const studioEnvScene = createAutomotiveStudioEnv();
-  const fallbackStudioEnvTex = pmremGenerator.fromScene(studioEnvScene, 0.045).texture;
-  const dayEnvScene = createDaylightOutdoorEnv();
-  const fallbackDayEnvTex = pmremGenerator.fromScene(dayEnvScene, 0.04).texture;
-  const nightEnvScene = createMidnightOutdoorEnv();
-  const fallbackNightEnvTex = pmremGenerator.fromScene(nightEnvScene, 0.04).texture;
-  const sunsetEnvScene = createSunsetOutdoorEnv();
-  const fallbackSunsetEnvTex = pmremGenerator.fromScene(sunsetEnvScene, 0.04).texture;
-  const fogEnvScene = createFogOutdoorEnv();
-  const fallbackFogEnvTex = pmremGenerator.fromScene(fogEnvScene, 0.04).texture;
-  scene.environment = fallbackStudioEnvTex;
-  [studioEnvScene, dayEnvScene, nightEnvScene, sunsetEnvScene, fogEnvScene].forEach((envS) => {
-    envS.traverse((obj) => {
+  // Cached Lazy PMREM Environment Map Baker:
+  // Only bake the active studio environment at boot; outdoor Day/Night/Sunset/Fog PMREMs bake once on demand
+  // and remain cached forever (eliminates 4 redundant synchronous PMREM stalls at startup!).
+  const cachedFallbackEnvs = {
+    studio: null,
+    day: null,
+    night: null,
+    sunset: null,
+    fog: null,
+  };
+
+  function bakeSingleFallbackEnv(kind, sceneFactory, sigma = 0.04) {
+    if (cachedFallbackEnvs[kind]) return cachedFallbackEnvs[kind];
+    const gen = new THREE.PMREMGenerator(renderer);
+    const tmpScene = sceneFactory();
+    const rt = gen.fromScene(tmpScene, sigma);
+    const tex = rt.texture;
+    tmpScene.traverse((obj) => {
       if (obj.isMesh) {
         obj.geometry?.dispose();
         obj.material?.dispose();
       }
     });
-  });
-  pmremGenerator.dispose();
+    gen.dispose();
+    cachedFallbackEnvs[kind] = tex;
+    return tex;
+  }
+
+  const fallbackStudioEnvTex = bakeSingleFallbackEnv('studio', createAutomotiveStudioEnv, 0.045);
+  scene.environment = fallbackStudioEnvTex;
   scene.environmentIntensity = 0.76;
 
   function getCustomOutdoorEnvTexForTod(todMode, weatherMode = currentWeather) {
     const t = normalizePhase1TimeOfDay(todMode);
     const w = normalizePhase1Weather(weatherMode);
-    if (t === 'midnight' || t === 'twilight') return fallbackNightEnvTex;
-    if (t === 'sunset' || t === 'golden_hour' || t === 'dawn') return fallbackSunsetEnvTex;
-    if (w === 'overcast' || w === 'light_rain' || w === 'heavy_storm') {
-      return fallbackFogEnvTex;
+    if (t === 'midnight' || t === 'twilight') {
+      return bakeSingleFallbackEnv('night', createMidnightOutdoorEnv, 0.04);
     }
-    return fallbackDayEnvTex;
+    if (t === 'sunset' || t === 'golden_hour' || t === 'dawn') {
+      return bakeSingleFallbackEnv('sunset', createSunsetOutdoorEnv, 0.04);
+    }
+    if (w === 'overcast' || w === 'light_rain' || w === 'heavy_storm') {
+      return bakeSingleFallbackEnv('fog', createFogOutdoorEnv, 0.04);
+    }
+    return bakeSingleFallbackEnv('day', createDaylightOutdoorEnv, 0.04);
   }
 
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
@@ -847,6 +865,8 @@ async function initApp() {
   }));
   let currentDynamicCloudsEnabled = true;
   let civilianTrafficManager = null;
+  let liveReflectionProbe = null;
+  const _aheadTailPosVec = new THREE.Vector3();
 
   function syncPhase1Environment(snapImmediate = false) {
     const tod = normalizePhase1TimeOfDay(currentTimeOfDay);
@@ -861,6 +881,9 @@ async function initApp() {
     setAsphaltStandingWater(wSpec.standingWaterMm, wSpec.rainIntensity);
     if (civilianTrafficManager && civilianTrafficManager.setTimeOfDay) {
       civilianTrafficManager.setTimeOfDay(tod, weather);
+    }
+    if (liveReflectionProbe) {
+      liveReflectionProbe.invalidate(true);
     }
   }
 
@@ -908,6 +931,35 @@ async function initApp() {
   let vfxManager = createVFXManager(scene);
   vfxManager.setVisible(false);
   const ghostManager = createGhostCarManager(scene, splineData, currentMapId);
+
+  // Time-sliced 1-face-per-frame live CubeCamera reflection probe (mobile 60 FPS safe)
+  // Smartly culls player car, traffic, rivals, rain/spray particles & cones so reflections capture
+  // sky, volumetric clouds, terrain/mountains, tunnels, streetlamps, and wet road geometry.
+  const _probeExcludedBuf = [];
+  liveReflectionProbe = isSoftwareGl
+    ? null
+    : createLiveReflectionProbe(renderer, {
+        heightMeters: 1.35,
+        nearMeters: 3.4,
+        farWorldUnits: 14.0,
+        getExcludedObjects: () => {
+          _probeExcludedBuf.length = 0;
+          if (microKart?.kartRoot) _probeExcludedBuf.push(microKart.kartRoot);
+          if (microKart?.driftSmokeMesh) _probeExcludedBuf.push(microKart.driftSmokeMesh);
+          if (rainFx?.mesh) _probeExcludedBuf.push(rainFx.mesh);
+          if (weatherSystem?.group) _probeExcludedBuf.push(weatherSystem.group);
+          if (weatherSystem?.rootGroup) _probeExcludedBuf.push(weatherSystem.rootGroup);
+          if (tyreSpray?.mesh) _probeExcludedBuf.push(tyreSpray.mesh);
+          if (headlightCones?.mesh) _probeExcludedBuf.push(headlightCones.mesh);
+          if (vfxManager?.rootGroup) _probeExcludedBuf.push(vfxManager.rootGroup);
+          if (vfxManager?.group) _probeExcludedBuf.push(vfxManager.group);
+          if (civilianTrafficManager?.rootGroup) _probeExcludedBuf.push(civilianTrafficManager.rootGroup);
+          if (rivalsController?.rootGroup) _probeExcludedBuf.push(rivalsController.rootGroup);
+          if (ghostManager?.ghostRoot) _probeExcludedBuf.push(ghostManager.ghostRoot);
+          if (powerupManager?.rootGroup) _probeExcludedBuf.push(powerupManager.rootGroup);
+          return _probeExcludedBuf;
+        },
+      });
 
   // Normalized 2D SVG Mini-Map projection (0..100 viewport space)
   let hudMinimapPath = [];
@@ -1257,25 +1309,26 @@ async function initApp() {
   function startBackgroundPrewarmPipeline(delayMs = 220) {
     if (backgroundPrewarmStarted || isScreenshotMode) return;
     backgroundPrewarmStarted = true;
+    // Never synchronously call renderer.compile(scene, camera) with all 9 GLB supercars visible:
+    // on mobile WebGL that blocks the main thread for 20-60s (ANR hang!).
+    // Instead, stagger lightweight traffic prewarm cleanly across animation frames.
     window.setTimeout(() => {
-      if (!microKart || !microKart.prewarmAllGarageCars) return;
-      microKart
-        .prewarmAllGarageCars()
-        .then(() => {
-          if (!isSoftwareGl && microKart.setAllCachedCarsVisibleForCompile && renderer.compile) {
-            try {
-              microKart.setAllCachedCarsVisibleForCompile(true);
-              renderer.compile(scene, camera);
-              microKart.setAllCachedCarsVisibleForCompile(false);
-            } catch (_err) {
-              microKart.setAllCachedCarsVisibleForCompile(false);
-            }
-          }
+      requestAnimationFrame(() => {
+        if (!isMobileDevice && microKart && microKart.prewarmAllGarageCars) {
+          microKart
+            .prewarmAllGarageCars()
+            .then(() => {
+              window.setTimeout(() => {
+                requestAnimationFrame(maybePrewarmTrafficPool);
+              }, 350);
+            })
+            .catch(() => {});
+        } else {
           window.setTimeout(() => {
-            maybePrewarmTrafficPool();
-          }, 350);
-        })
-        .catch(() => {});
+            requestAnimationFrame(maybePrewarmTrafficPool);
+          }, 300);
+        }
+      });
     }, delayMs);
   }
 
@@ -4969,25 +5022,9 @@ async function initApp() {
       activeWorldMap.update(performance.now() * 0.001, physics.state.position, physics.state, audioSynth);
     }
 
-    // Pre-warm shaders for the newly built map + race entities so pressing START RACE never stalls or flashes black
-    try {
-      const prevMapVis = activeWorldMap.rootGroup.visible;
-      const prevPowVis = powerupManager?.rootGroup ? powerupManager.rootGroup.visible : false;
-      const prevObsVis = trackObstacleManager?.rootGroup ? trackObstacleManager.rootGroup.visible : false;
-      const prevRivVis = rivalsController?.rootGroup ? rivalsController.rootGroup.visible : false;
-      activeWorldMap.rootGroup.visible = true;
-      if (powerupManager?.rootGroup) powerupManager.rootGroup.visible = true;
-      if (trackObstacleManager?.rootGroup) trackObstacleManager.rootGroup.visible = true;
-      if (rivalsController?.rootGroup) rivalsController.rootGroup.visible = true;
-      renderer.compile(scene, camera);
-      activeWorldMap.rootGroup.visible = prevMapVis;
-      if (powerupManager?.rootGroup) powerupManager.rootGroup.visible = prevPowVis;
-      if (trackObstacleManager?.rootGroup) trackObstacleManager.rootGroup.visible = prevObsVis;
-      if (rivalsController?.rootGroup) rivalsController.rootGroup.visible = prevRivVis;
-    } catch (_err) {
-      // ignore shader compile warnings
-    }
-
+    // Skip synchronous `renderer.compile(scene, camera)` on track/race switch!
+    // Stable shared `customProgramCacheKey()` shaders compile incrementally across frames
+    // without causing the 30-60s mobile race-entry freeze/ANR.
     // 4. Hard-snap camera directly onto the new start grid (Home showcase or Race grid)
     if (
       currentAppScreen === 'MENU' ||
@@ -5005,20 +5042,25 @@ async function initApp() {
         true
       );
     }
+    // Stagger heavy environment/atmosphere sync across next animation frame & reset clock delta
+    // so frame-1 race inputs (GAS, BRAKE, steering) respond instantaneously!
     syncPhase1Environment(true);
-    if (atmosphere.applyMapAtmospherePreset) {
-      atmosphere.applyMapAtmospherePreset(
-        currentMapId,
-        isGarage,
-        scene,
-        renderer,
-        currentWeather,
-        0.016,
-        true,
-        currentTimeOfDay,
-        currentSeason
-      );
-    }
+    requestAnimationFrame(() => {
+      if (atmosphere.applyMapAtmospherePreset) {
+        atmosphere.applyMapAtmospherePreset(
+          currentMapId,
+          currentAppScreen === 'GARAGE',
+          scene,
+          renderer,
+          currentWeather,
+          0.016,
+          true,
+          currentTimeOfDay,
+          currentSeason
+        );
+      }
+      clock.getDelta();
+    });
   }
 
   function setActiveSeason(seasonMode) {
@@ -5155,7 +5197,7 @@ async function initApp() {
       renderer.shadowMap.enabled = !isSoftwareGl;
       qualityMaxDpr = isSoftwareGl || isScreenshotUrl
         ? 1.0
-        : Math.min(rawDpr, isMobileDevice ? 1.15 : 1.25);
+        : Math.min(rawDpr, isMobileDevice ? 1.25 : 1.35);
       postPassState.fxaaEnabled = true;
       postPassState.bloomEnabled = true;
       postPassState.bloomStrength = 0.025;
@@ -5169,7 +5211,7 @@ async function initApp() {
       renderer.shadowMap.enabled = !isSoftwareGl;
       qualityMaxDpr = isSoftwareGl || isScreenshotUrl
         ? 1.0
-        : Math.min(rawDpr, isMobileDevice ? 1.25 : 1.5);
+        : Math.min(rawDpr, isMobileDevice ? 1.5 : 1.75);
       postPassState.fxaaEnabled = true;
       postPassState.bloomEnabled = true;
       postPassState.bloomStrength = 0.04;
@@ -5199,6 +5241,7 @@ async function initApp() {
     showroomStudio.setQuality(normalized);
     racingLineCtrl.setQuality(normalized);
     windscreenWater.setQuality(normalized);
+    if (liveReflectionProbe) liveReflectionProbe.setQuality(normalized);
     renderer.shadowMap.needsUpdate = true;
     currentPixelRatio = qualityMaxDpr;
     renderer.setPixelRatio(currentPixelRatio);
@@ -5425,6 +5468,8 @@ async function initApp() {
       setCameraMode(raceCam);
       syncKartScaleForCamera(raceCam);
       dismissWelcomeAndStartRace(modeId, options || {});
+      // Reset clock delta right after race setup so frame 1 clamps dt cleanly and GAS/BRAKE respond immediately
+      clock.getDelta();
     },
     beginRaceCountdown() {
       if (currentAppScreen !== 'RACE') return;
@@ -6168,14 +6213,20 @@ async function initApp() {
       lastStageMode = 'RACE';
       if (hdriManager) hdriManager.setShowroomBoost(false);
       const customTodEnv = getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
-      if (customTodEnv && scene.environment !== customTodEnv) {
-        scene.environment = customTodEnv;
+      const activeLiveProbeEnv = liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
+      const desiredOutdoorEnv = activeLiveProbeEnv || customTodEnv;
+      if (desiredOutdoorEnv && scene.environment !== desiredOutdoorEnv) {
+        scene.environment = desiredOutdoorEnv;
       }
-      postPassState.bloomThreshold = 1.05;
-      postPassState.bloomStrength = Math.min(settings.bloomStrength ?? 0.045, 0.05);
+      const hdrGlow = getHdrGlowConfig(currentTimeOfDay, currentWeather, currentGraphicsQuality);
+      postPassState.bloomEnabled = hdrGlow.bloomEnabled;
+      postPassState.bloomThreshold = hdrGlow.bloomThreshold;
+      postPassState.bloomStrength = hdrGlow.bloomStrength;
       if (bloomPass) {
-        bloomPass.threshold = postPassState.bloomThreshold;
-        bloomPass.strength = postPassState.bloomStrength;
+        bloomPass.enabled = hdrGlow.bloomEnabled;
+        bloomPass.threshold = hdrGlow.bloomThreshold;
+        bloomPass.strength = hdrGlow.bloomStrength;
+        bloomPass.radius = hdrGlow.bloomRadius;
       }
       if (microKart.setIdleShowroomMode) {
         microKart.setIdleShowroomMode(currentAppScreen !== 'RACE');
@@ -6901,6 +6952,20 @@ async function initApp() {
       physicalSky.setVisible(true);
       physicalSky.update(dt, elapsedTime, st.position.x, BASE_GROUND_Y, st.position.z);
 
+      // Update time-sliced 1-face-per-frame live CubeCamera reflection probe & bind to scene.environment
+      if (liveReflectionProbe) {
+        const liveEnvTex = liveReflectionProbe.update(
+          renderer,
+          scene,
+          st.position.x,
+          st.position.y,
+          st.position.z
+        );
+        if (liveEnvTex && scene.environment !== liveEnvTex) {
+          scene.environment = liveEnvTex;
+        }
+      }
+
       // Keep weatherSystem dust/motes & rainWeight synced alongside Phase 1A GPU rain streaks
       _weatherAnchorVec.copy(st.position).lerp(camera.position, 0.42);
       weatherSystem.setVisible(true);
@@ -6909,36 +6974,73 @@ async function initApp() {
       const wSpec = getWeatherAtmosphereSpec(currentWeather);
       const wetFactor = Math.max(wSpec.roadWetness, rainWeight);
       const sunDir = atmosphere.getSunDirection ? atmosphere.getSunDirection() : null;
+      const hdrGlowNow = getHdrGlowConfig(currentTimeOfDay, currentWeather, currentGraphicsQuality);
 
       setAsphaltWetness(wetFactor);
       setAsphaltStandingWater(wSpec.standingWaterMm, wSpec.rainIntensity);
       setAsphaltLighting(
         sunDir,
         atmosphere.sunLight?.color || null,
-        atmosphere.hemiLight?.color || null
+        atmosphere.hemiLight?.color || null,
+        hdrGlowNow.streetLampStreakIntensity,
+        hdrGlowNow.streetLampColorHex
       );
-      setAsphaltPlayerHeadlights(st.position, st.tangent, headLevel);
+
+      // Feed closest vehicle directly ahead into wet-road crimson taillight streak uniform (zero-GC)
+      let hasAheadTail = false;
+      let bestAheadDistSq = 0.065 * 0.065; // ~19m ahead range
+      if (wetFactor > 0.14 && st.tangent) {
+        const fwdX = st.tangent.x;
+        const fwdZ = st.tangent.z;
+        const rivalsArr = currentModeConfig.hasRivals && rivalsController?.getRivalsData
+          ? rivalsController.getRivalsData()
+          : null;
+        if (rivalsArr) {
+          for (let i = 0; i < rivalsArr.length; i++) {
+            const rv = rivalsArr[i];
+            if (!rv || rv.eliminated || !rv.position) continue;
+            const dx = rv.position[0] - st.position.x;
+            const dz = rv.position[2] - st.position.z;
+            const aheadDot = dx * fwdX + dz * fwdZ;
+            if (aheadDot > 0.008) {
+              const d2 = dx * dx + dz * dz;
+              if (d2 < bestAheadDistSq) {
+                bestAheadDistSq = d2;
+                _aheadTailPosVec.set(rv.position[0], rv.position[1], rv.position[2]);
+                hasAheadTail = true;
+              }
+            }
+          }
+        }
+      }
+      setAsphaltPlayerHeadlights(
+        st.position,
+        st.tangent,
+        headLevel,
+        hasAheadTail ? _aheadTailPosVec : null,
+        hasAheadTail ? 0.92 : 0.0
+      );
       advanceAsphaltRain(dt);
 
-      // Phase 1B LibreCorsa: Progressive Drying Racing-Line, Live Tyre Look & Hood-Cam Windscreen Wipers
+      // Phase 1B / Deep Upgrade Part 1: Curved-Track UV Progressive Drying Racing-Line & Live Tyre Look
       const liveSpeedKmh = Math.abs(st.speed || 0) * 864.0;
       const isHighwayTrack = currentRaceMode === 'highway_rush';
+      const isDriftArenaMap = currentMapId === 'drift-arena' || currentMapId === 'desert-drift';
       const trackHalfW = st.halfWidth || 0.02287;
-      racingLineCtrl.setTrackProfile(isHighwayTrack, trackHalfW);
+      racingLineCtrl.setTrackProfile(isHighwayTrack, trackHalfW, !isDriftArenaMap);
       racingLineCtrl.update(
         dt,
         wetFactor,
         wSpec.rainIntensity,
         liveSpeedKmh,
-        (st.lateralOffset || 0) / 0.003388
+        (st.lateralOffset || 0) / WORLD_UNITS_PER_METER
       );
       setAsphaltDryingLine(
         racingLineCtrl.state.dryingProgress01,
         racingLineCtrl.state.rubberDensity01,
         racingLineCtrl.state.roadHalfWidthM,
         racingLineCtrl.state.grooveOffsetM,
-        isHighwayTrack,
-        st.position
+        racingLineCtrl.state.useUvLateral
       );
 
       const isOffRoadNow = Math.abs(st.lateralOffset || 0) > trackHalfW * 0.96;
@@ -6998,14 +7100,20 @@ async function initApp() {
         const fogDensityNow = scene.fog && typeof scene.fog.density === 'number' ? scene.fog.density : 0.28;
         const showRaceFx =
           currentAppScreen === 'RACE' && activeCameraMode !== 2 && !physics.state.crashFrozen;
+        const allowHeadlightCones =
+          showRaceFx &&
+          (currentTimeOfDay === 'twilight' ||
+            currentTimeOfDay === 'midnight' ||
+            currentWeather === 'light_rain' ||
+            currentWeather === 'heavy_storm');
         headlightCones.update(
           _headlightEmitters,
           activeFxCount,
-          headLevel,
+          allowHeadlightCones ? headLevel : 0.0,
           wSpec.rainIntensity,
           nightFxFactor,
           fogDensityNow,
-          showRaceFx
+          allowHeadlightCones
         );
         tyreSpray.update(
           dt,
@@ -7551,7 +7659,10 @@ async function initApp() {
     const usePostComposer =
       !isSoftwareGl &&
       !isGarageMode &&
-      (postPassState.bokehEnabled || (settings.bloomStrength ?? 0) > 0.12);
+      !isHomeOutdoorMode &&
+      !gpuLowPowerTier &&
+      (postPassState.bokehEnabled ||
+        (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.08));
     if (usePostComposer) {
       ensurePostComposer().render();
     } else {
@@ -7601,6 +7712,7 @@ async function initApp() {
             showroomStudio.setQuality('low');
             racingLineCtrl.setQuality('low');
             windscreenWater.setQuality('low');
+            if (liveReflectionProbe) liveReflectionProbe.setQuality('low');
           }
         }
         watchdogSamples = 0;

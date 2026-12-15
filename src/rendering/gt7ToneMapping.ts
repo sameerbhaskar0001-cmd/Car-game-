@@ -386,3 +386,18 @@ export function installGt7ThreeToneMapping(): boolean {
 export function isGt7ToneMappingInstalled(): boolean {
   return threeCustomInstalled;
 }
+
+/**
+ * Calibrated linear HDR emissive target luminance values paired with the GT7 Uchimura
+ * roll-off shoulder (`P = 1.0`, `m = 0.22`) so flush taillights, brake lights, streetlamps,
+ * and tunnel lights trigger clean soft HDR glow without clipping white paint or sky clouds.
+ */
+export const GT7_HDR_GLOW_TARGETS = {
+  BLOOM_THRESHOLD_NIGHT: 1.12,
+  BLOOM_THRESHOLD_WET_DAY: 1.18,
+  TAILLIGHT_EMISSIVE: 2.2,
+  BRAKELIGHT_EMISSIVE: 3.4,
+  STREETLAMP_EMISSIVE: 2.8,
+  TUNNELLAMP_EMISSIVE: 2.4,
+} as const;
+

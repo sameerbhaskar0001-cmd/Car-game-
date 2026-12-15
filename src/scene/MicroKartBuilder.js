@@ -921,12 +921,14 @@ export function buildMicroKart() {
       2.6 + nightFactor * 2.2,
       brakeVisualLerp
     );
-    tailGlowMat.opacity = cockpitRoadOnly
-      ? 0.0
-      : THREE.MathUtils.lerp(baseTailOpacity, activeBrakeOpacity, brakeVisualLerp);
+    const hasSupercarHalos = Boolean(attachedCosmoCar && attachedCosmoCar.isSupercar);
+    tailGlowMat.opacity =
+      cockpitRoadOnly || hasSupercarHalos
+        ? 0.0
+        : THREE.MathUtils.lerp(baseTailOpacity, activeBrakeOpacity, brakeVisualLerp);
     const haloScale = THREE.MathUtils.lerp(1.0 + nightFactor * 0.12, 1.24 + nightFactor * 0.14, brakeVisualLerp);
     for (let i = 0; i < tailLightGlowPlanes.length; i++) {
-      tailLightGlowPlanes[i].visible = tailGlowMat.opacity > 0.02;
+      tailLightGlowPlanes[i].visible = !hasSupercarHalos && tailGlowMat.opacity > 0.02;
       tailLightGlowPlanes[i].scale.set(haloScale, haloScale, 1.0);
     }
     const baseRoadRedLight = nightFactor * 0.036;
@@ -1481,7 +1483,15 @@ export function buildMicroKart() {
     }
   }
 
-  const MAX_CACHED_GARAGE_CARS = 18;
+  const isMobileRuntime =
+    typeof navigator !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+      (typeof window !== 'undefined' &&
+        ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
+        Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
+  // Mobile VRAM safety: keep at most 3 instantiated supercars resident on mobile (6 on desktop)
+  // and cleanly dispose evicted geometries/materials/GLB buffers on every Garage switch!
+  const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 3 : 6;
   let onCarCachedCallback = null;
 
   function setOnCarCachedCallback(cb) {
@@ -1652,23 +1662,26 @@ export function buildMicroKart() {
   }
 
   function prewarmAllGarageCars(carIds = DEFAULT_PREWARM_CAR_IDS) {
-    mergePrewarmQueue(carIds);
+    // On mobile, never bulk-prewarm all 9 heavy supercars in the background (prevents ANR & VRAM OOM!).
+    // Cars load smoothly on-demand with clean LRU eviction when browsed in the Garage.
+    if (isMobileRuntime) {
+      return Promise.resolve(Array.from(cachedCosmoCars.keys()));
+    }
+    const cappedIds = (Array.isArray(carIds) && carIds.length > 0 ? carIds : DEFAULT_PREWARM_CAR_IDS).slice(
+      0,
+      MAX_CACHED_GARAGE_CARS
+    );
+    mergePrewarmQueue(cappedIds);
     if (backgroundPrewarmPromise) return backgroundPrewarmPromise;
 
     backgroundPrewarmPromise = (async () => {
-      while (prewarmQueue.length > 0) {
+      while (prewarmQueue.length > 0 && cachedCosmoCars.size < MAX_CACHED_GARAGE_CARS) {
         const nextId = prewarmQueue.shift();
         if (!nextId || cachedCosmoCars.has(nextId)) continue;
 
-        // Overlap lightweight network/Draco decode for the next queued supercar so CPU wait stays near zero
-        const lookaheadId = prewarmQueue.find((id) => id && !cachedCosmoCars.has(id));
-        if (lookaheadId) {
-          loadCosmoGlb(lookaheadId).catch(() => null);
-        }
-
         await getOrCreateCachedCosmoCar(nextId, null).catch(() => null);
-        // Yield cleanly 1 frame + 20ms between car builds so 60 FPS turntable & Garage clicks stay instant!
-        await waitNextUiSlice(20);
+        // Yield cleanly across 2 rAF slices between car builds so 60 FPS turntable & Garage clicks stay instant!
+        await waitNextUiSlice(28);
       }
       return Array.from(cachedCosmoCars.keys());
     })().finally(() => {

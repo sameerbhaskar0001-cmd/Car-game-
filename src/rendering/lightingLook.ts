@@ -561,7 +561,6 @@ export function computeAutoHeadlightLevel(
   if (todPreset.id === 'twilight') return 0.92;
   if (wSpec.id === 'heavy_storm') return 0.88;
   if (wSpec.id === 'light_rain') return 0.72;
-  if (todPreset.id === 'sunset' || todPreset.id === 'dawn') return 0.22;
   return 0.0;
 }
 
@@ -580,3 +579,74 @@ export function computeTrafficNightFactor(
   else if (wSpec.id === 'overcast') nf = Math.max(nf, 0.25);
   return Math.min(1.0, Math.max(0.0, nf));
 }
+
+export interface HdrGlowConfig {
+  /** Whether subtle HDR emissive bloom should be active (strictly dark/wet on Medium/High). */
+  readonly bloomEnabled: boolean;
+  readonly bloomThreshold: number;
+  readonly bloomStrength: number;
+  readonly bloomRadius: number;
+  /** Anisotropic wet-road streetlamp reflection streak intensity [0..1.25]. */
+  readonly streetLampStreakIntensity: number;
+  readonly streetLampColorHex: number;
+}
+
+/**
+ * Calibrated GT7 HDR emissive glow & wet-road streetlamp streak preset per TOD/Weather.
+ * Keeps bright daytime skies untouched (single-pass direct WebGL at 60 FPS) while giving
+ * flush taillights, brake lights, streetlamps, and tunnel lights a soft cinematic halo
+ * on dark and wet tracks — strictly zero protruding box meshes.
+ */
+export function getHdrGlowConfig(
+  tod?: string | null,
+  weather?: string | null,
+  qualityTier: 'low' | 'medium' | 'high' | string = 'medium'
+): HdrGlowConfig {
+  const safeTod = normalizePhase1TimeOfDay(tod);
+  const safeWeather = normalizePhase1Weather(weather);
+  const normQ = String(qualityTier || 'medium').toLowerCase();
+  const isLow = normQ === 'low';
+  const isHigh = normQ === 'high' || normQ === 'ultra';
+
+  const isMidnight = safeTod === 'midnight';
+  const isTwilight = safeTod === 'twilight';
+  const isSunsetOrDawn = safeTod === 'sunset' || safeTod === 'dawn';
+  const isRainy = safeWeather === 'light_rain' || safeWeather === 'heavy_storm';
+
+  const streetLampStreakIntensity = isMidnight
+    ? 1.15
+    : isTwilight
+      ? 0.92
+      : isSunsetOrDawn
+        ? 0.52
+        : isRainy
+          ? 0.42
+          : 0.0;
+
+  const streetLampColorHex = isMidnight || isTwilight ? 0xffb866 : 0xffcb84;
+
+  // Enable subtle mobile-safe HDR bloom strictly when dark or raining on Medium/High
+  if (isLow || (!isMidnight && !isTwilight && !isRainy)) {
+    return {
+      bloomEnabled: false,
+      bloomThreshold: 1.25,
+      bloomStrength: 0.0,
+      bloomRadius: 0.34,
+      streetLampStreakIntensity,
+      streetLampColorHex,
+    };
+  }
+
+  const baseStrength = isMidnight ? 0.24 : isTwilight ? 0.20 : 0.16;
+  const qualityMult = isHigh ? 1.0 : 0.82;
+
+  return {
+    bloomEnabled: true,
+    bloomThreshold: isMidnight ? 1.12 : 1.18,
+    bloomStrength: Number((baseStrength * qualityMult).toFixed(3)),
+    bloomRadius: isHigh ? 0.42 : 0.34,
+    streetLampStreakIntensity,
+    streetLampColorHex,
+  };
+}
+

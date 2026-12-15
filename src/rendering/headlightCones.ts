@@ -117,14 +117,14 @@ const FRAG_SHADER = /* glsl */ `
     if (vIntensity <= 0.001 || uGlobalGain <= 0.001) discard;
 
     // Soft entry right off the headlamp lens (avoids hard lens cut) + smooth inverse-power tail decay
-    float entry = smoothstep(0.0, 0.085, vAlong);
-    float tail = pow(max(0.0, 1.0 - vAlong), 2.15);
+    float entry = smoothstep(0.0, 0.14, vAlong);
+    float tail = pow(max(0.0, 1.0 - vAlong), 2.35);
 
-    // Crisp cylindrical edge fade (pow(vFacing, 1.85)) so the beam has distinct twin shafts without hard triangles
-    float silhouette = pow(clamp(vFacing, 0.0, 1.0), 1.85);
+    // Extra-soft cylindrical edge fade so beams look like natural atmospheric shafts (zero sharp triangles)
+    float silhouette = pow(clamp(vFacing, 0.0, 1.0), 2.25);
 
     // Prevent harsh clipping where the bottom of the cone grazes the asphalt
-    float groundFeather = smoothstep(-0.02, 0.42, vHeightM);
+    float groundFeather = smoothstep(0.0, 0.46, vHeightM);
 
     // Match scene FogExp2 attenuation in world units
     float fogFactor = exp(-pow(vDistWu * uFogDensity, 2.0));
@@ -258,16 +258,20 @@ export class HeadlightCones {
     fogDensity: number,
     visible: boolean
   ): void {
-    if (!visible || activeCount <= 0 || headlightLevel <= 0.04) {
+    // Strictly hide/disable volumetric headlight cones during bright daytime presets
+    // (Dawn, Morning, Noon, Golden Hour, Sunset in Clear or Overcast weather).
+    // Only render subtle atmospheric cones in Twilight, Midnight, Light Rain, or Heavy Storm.
+    const isDarkOrRain = nightFactor >= 0.55 || rainIntensity >= 0.20;
+    if (!visible || !isDarkOrRain || activeCount <= 0 || headlightLevel <= 0.08) {
       this.mesh.visible = false;
       this.geometry.instanceCount = 0;
       return;
     }
 
-    // Crisp, restrained volumetric scatter: never a giant white blob, stronger in darkness + rain mist
-    const darkFactor = THREE.MathUtils.clamp(nightFactor * 0.85 + rainIntensity * 0.55, 0.12, 1.0);
-    const globalGain = headlightLevel * (0.065 + darkFactor * 0.135);
-    const reachM = SHAFT_MAX_M * (0.78 + nightFactor * 0.24 - rainIntensity * 0.10);
+    // Soft, restrained volumetric scatter: stronger in Midnight darkness & Heavy Storm mist, never harsh white triangles
+    const darkFactor = THREE.MathUtils.clamp(nightFactor * 0.85 + rainIntensity * 0.55, 0.08, 1.0);
+    const globalGain = headlightLevel * (0.045 + darkFactor * 0.115);
+    const reachM = SHAFT_MAX_M * (0.76 + nightFactor * 0.24 - rainIntensity * 0.10);
 
     this.material.uniforms.uGlobalGain.value = globalGain;
     this.material.uniforms.uFogDensity.value = Math.max(0.02, fogDensity);

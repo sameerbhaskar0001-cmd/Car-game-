@@ -82,14 +82,21 @@ function applyQualityToTrackedMaterial(
   mat.envMapIntensity = baseEnv * envMult;
 
   if (mat instanceof THREE.MeshPhysicalMaterial && baseClearcoat > 0) {
-    mat.clearcoat = tier === 'low' ? Math.min(0.55, baseClearcoat) : baseClearcoat;
+    const prevCc = mat.clearcoat;
+    const nextCc = tier === 'low' ? Math.min(0.55, baseClearcoat) : baseClearcoat;
+    mat.clearcoat = nextCc;
+    // Scalar uniform updates (envMapIntensity, non-zero clearcoat) do NOT require program recompilation!
+    if ((prevCc > 0) !== (nextCc > 0)) {
+      mat.needsUpdate = true;
+    }
   }
-  mat.needsUpdate = true;
 }
 
 export function setCarMaterialQuality(tier: 'low' | 'medium' | 'high' | string): void {
   const norm = String(tier || 'medium').toLowerCase();
-  currentQualityTier = norm === 'low' ? 'low' : norm === 'high' ? 'high' : 'medium';
+  const nextTier = norm === 'low' ? 'low' : norm === 'high' ? 'high' : 'medium';
+  if (nextTier === currentQualityTier) return;
+  currentQualityTier = nextTier;
   trackedCarMaterials.forEach((mat) => {
     applyQualityToTrackedMaterial(mat, currentQualityTier);
   });
@@ -131,9 +138,15 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial>(
           const targetLuma = 0.62 + (baseLuma - 0.62) * 0.42;
           srcMat.color.multiplyScalar(targetLuma / baseLuma);
           baseLuma = targetLuma;
+        } else if (!isTraffic && baseLuma > 0.0005 && baseLuma < 0.032) {
+          // Gently lift near-black obsidian/stealth paints (GT-86, Le Mans) so sculpted fenders & creases stay legible
+          const liftFloor = 0.022 + baseLuma * 0.35;
+          srcMat.color.multiplyScalar(liftFloor / baseLuma);
+          baseLuma = liftFloor;
         }
       }
-      const lumaEnvDamp = THREE.MathUtils.lerp(1.12, 0.76, THREE.MathUtils.smoothstep(baseLuma, 0.10, 0.70));
+      // Lift env reflection slightly on dark cars while keeping bright white cars damped against wash-out
+      const lumaEnvDamp = THREE.MathUtils.lerp(1.26, 0.76, THREE.MathUtils.smoothstep(baseLuma, 0.06, 0.68));
       if (isBoxTruck) {
         srcMat.metalness = Math.min(srcMat.metalness, 0.16);
         srcMat.roughness = Math.max(srcMat.roughness, 0.46);
@@ -143,14 +156,14 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial>(
           srcMat.metalness = Math.min(srcMat.metalness, 0.36);
           srcMat.roughness = Math.max(srcMat.roughness, 0.22);
         }
-        srcMat.envMapIntensity = (isTraffic ? 0.88 : 1.08) * lumaEnvDamp;
+        srcMat.envMapIntensity = (isTraffic ? 0.88 : 1.12) * lumaEnvDamp;
         if (isPhysical) {
-          srcMat.clearcoat = isTraffic ? 0.80 : Math.max(srcMat.clearcoat || 0.92, 0.92);
+          srcMat.clearcoat = isTraffic ? 0.80 : Math.max(srcMat.clearcoat || 0.94, 0.94);
           srcMat.clearcoatRoughness = isTraffic ? 0.09 : Math.max(srcMat.clearcoatRoughness || 0.055, 0.055);
           srcMat.ior = 1.52;
         }
         if (options?.enablePaintFlake && !isTraffic) {
-          tagPaintDetail(srcMat, { flake: 0.20, peel: 0.06 });
+          tagPaintDetail(srcMat, { flake: 0.18, peel: 0.05 });
         }
       }
       break;

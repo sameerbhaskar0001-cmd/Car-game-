@@ -295,11 +295,19 @@ export function applyPaintFinishToMaterial(
       const targetLuma = 0.62 + (baseLuma - 0.62) * 0.42;
       mat.color.multiplyScalar(targetLuma / baseLuma);
       baseLuma = targetLuma;
+    } else if (baseLuma > 0.0005 && baseLuma < 0.032) {
+      const liftFloor = 0.022 + baseLuma * 0.35;
+      mat.color.multiplyScalar(liftFloor / baseLuma);
+      baseLuma = liftFloor;
     }
   }
 
-  const lumaEnvDamp = THREE.MathUtils.lerp(1.12, 0.76, THREE.MathUtils.smoothstep(baseLuma, 0.10, 0.70));
+  const lumaEnvDamp = THREE.MathUtils.lerp(1.24, 0.76, THREE.MathUtils.smoothstep(baseLuma, 0.06, 0.68));
   const metalnessDamp = baseLuma > 0.52 ? 0.55 : 1.0;
+
+  const hadNormalMap = Boolean(mat.normalMap);
+  const hadClearcoat = mat.clearcoat > 0;
+  const hadSheen = 'sheen' in mat ? mat.sheen > 0 : false;
 
   mat.metalness = spec.metalness * metalnessDamp;
   mat.roughness = baseLuma > 0.52 ? Math.max(spec.roughness, 0.22) : spec.roughness;
@@ -327,6 +335,11 @@ export function applyPaintFinishToMaterial(
     }
   }
 
-  mat.needsUpdate = true;
+  const hasNormalMap = Boolean(mat.normalMap);
+  const hasClearcoat = mat.clearcoat > 0;
+  const hasSheen = 'sheen' in mat ? mat.sheen > 0 : false;
+  if (hadNormalMap !== hasNormalMap || hadClearcoat !== hasClearcoat || hadSheen !== hasSheen) {
+    mat.needsUpdate = true;
+  }
   return mat;
 }
