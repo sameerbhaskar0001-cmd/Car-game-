@@ -2733,7 +2733,31 @@ export function createDeskRacerHybridAudio(options = {}) {
   }
 
   /**
-   * Traffic Mode: Crisp upward emerald fuel-charge audio blip on high-speed near-miss refill (+2.8s).
+   * Traffic Mode: Crisp ascending chordal chime when crossing a 1.0 KM Milestone Gate (+4.0s Fuel).
+   */
+  function playMilestoneGateChime() {
+    if (!ensureRunningForPlayback()) return;
+    const now = ctx.currentTime;
+    const targetBus = sfxBus || ctx.destination;
+    const notes = [587.33, 880.0, 1174.66, 1760.0];
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.048;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(idx === 3 ? 0.16 : 0.13, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.36);
+      osc.connect(g);
+      g.connect(targetBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.38);
+    });
+  }
+
+  /**
+   * Traffic Mode: Crisp upward emerald fuel-charge audio blip on high-speed near-miss refill.
    */
   function playFuelRefillBlip() {
     if (!ensureRunningForPlayback()) return;
@@ -2834,6 +2858,7 @@ export function createDeskRacerHybridAudio(options = {}) {
     playCarHorn,
     playGlassShatterCrash,
     playBestLineChime,
+    playMilestoneGateChime,
     playFuelRefillBlip,
     playLowFuelTick,
     playEngineStallSputter,

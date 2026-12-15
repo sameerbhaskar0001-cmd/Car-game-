@@ -158,11 +158,11 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uBaseColor: { value: new THREE.Color('#090d15') },
-      uMidWallColor: { value: new THREE.Color('#131b29') },
-      uUpperDomeColor: { value: new THREE.Color('#0b1019') },
-      uCoveGlowColor: { value: new THREE.Color('#273b59') },
-      uWarmWashColor: { value: new THREE.Color('#2d2520') },
+      uBaseColor: { value: new THREE.Color('#0f1624') },
+      uMidWallColor: { value: new THREE.Color('#1d2a3f') },
+      uUpperDomeColor: { value: new THREE.Color('#101724') },
+      uCoveGlowColor: { value: new THREE.Color('#3a5680') },
+      uWarmWashColor: { value: new THREE.Color('#40342c') },
     },
     vertexShader: `
       varying vec3 vLocalPos;
@@ -181,23 +181,23 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
 
       void main() {
         float h = clamp(vLocalPos.y / 0.066, 0.0, 1.0);
-        // Smooth architectural wall gradient: deep floor shadow -> soft slate mid-wall -> dark vaulted ceiling
-        vec3 col = mix(uBaseColor, uMidWallColor, smoothstep(0.0, 0.28, h));
-        col = mix(col, uUpperDomeColor, smoothstep(0.36, 0.85, h));
+        // Smooth architectural wall gradient: dark studio cove floor -> rich slate mid-wall -> soft vaulted ceiling
+        vec3 col = mix(uBaseColor, uMidWallColor, smoothstep(0.0, 0.26, h));
+        col = mix(col, uUpperDomeColor, smoothstep(0.42, 0.88, h));
 
-        // Subtle cool architectural studio light wash across the rear cyclorama curve (-Z behind car)
+        // Architectural studio cyclorama wash behind the turntable (-Z) so cars silhouette cleanly with depth
         float backWeight = clamp((-vLocalPos.z / 0.144) * 0.5 + 0.5, 0.0, 1.0);
-        float midBand = exp(-pow((h - 0.24) / 0.22, 2.0));
-        col += uCoveGlowColor * (0.26 * midBand * (0.35 + 0.65 * backWeight));
+        float midBand = exp(-pow((h - 0.22) / 0.24, 2.0));
+        col += uCoveGlowColor * (0.42 * midBand * (0.38 + 0.62 * backWeight));
 
-        // Subtle warm architectural accent on the right rear sweep (+X, -Z) echoing the warm rim light
+        // Subtle warm architectural accent on the right rear sweep (+X, -Z) echoing studio rim light
         float warmAngle = clamp((vLocalPos.x * 0.72 - vLocalPos.z * 0.68) / 0.144, 0.0, 1.0);
-        col += uWarmWashColor * (0.22 * pow(warmAngle, 2.2) * midBand);
+        col += uWarmWashColor * (0.28 * pow(warmAngle, 2.0) * midBand);
 
         // Soft top skylight ceiling bounce right above turntable
         float radial = length(vLocalPos.xz) / 0.144;
-        float zenithSoft = smoothstep(0.58, 0.0, radial) * smoothstep(0.60, 1.0, h);
-        col += vec3(0.085, 0.108, 0.150) * zenithSoft;
+        float zenithSoft = smoothstep(0.62, 0.0, radial) * smoothstep(0.58, 1.0, h);
+        col += vec3(0.11, 0.14, 0.19) * zenithSoft;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -423,11 +423,11 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
     Math.PI * 0.56
   );
   const backdropArcMat = new THREE.MeshStandardMaterial({
-    color: 0x111722,
-    roughness: 0.48,
-    metalness: 0.36,
+    color: 0x1a2436,
+    roughness: 0.56,
+    metalness: 0.28,
     side: THREE.BackSide,
-    envMapIntensity: 0.42,
+    envMapIntensity: 0.45,
   });
   const backdropArc = new THREE.Mesh(backdropArcGeo, backdropArcMat);
   backdropArc.position.y = 0.011;
@@ -444,8 +444,9 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   // -------------------------------------------------------------------------
   // 5. Balanced Studio Softbox Point Accent + Unlock & Upgrade Interactive VFX
   // -------------------------------------------------------------------------
-  const overheadSoftboxLight = new THREE.PointLight(0xeef5ff, 0.34, 0.15, 1.35);
-  overheadSoftboxLight.position.set(0.0, 0.034, 0.004);
+  // Soft, high-altitude ambient bounce (low intensity so zero bright white oval appears on the floor)
+  const overheadSoftboxLight = new THREE.PointLight(0xeef5ff, 0.14, 0.18, 1.5);
+  overheadSoftboxLight.position.set(0.0, 0.048, 0.006);
   rootGroup.add(overheadSoftboxLight);
 
   // Unlock Ceremony Overhead Spotlight Flash

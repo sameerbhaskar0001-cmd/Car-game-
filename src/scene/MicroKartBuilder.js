@@ -513,40 +513,27 @@ export function buildMicroKart() {
   let currentHeadlightLevel = 0.0;
 
   for (const hx of [-0.0033, 0.0033]) {
-    const lensMesh = new THREE.Mesh(headlightLensGeo, headlightLensMat);
-    lensMesh.position.set(hx, 0.0028, 0.0098);
-    lensMesh.castShadow = false;
-    lensMesh.visible = false;
-    chassisGroup.add(lensMesh);
-    headlightLenses.push(lensMesh);
-
+    // Do NOT attach procedural BoxGeometry headlight lenses to chassisGroup:
+    // every 3D Supercar GLB has its own sculpted built-in flush headlights; procedural boxes caused
+    // floating white rectangles above the headlights during crash close-ups & night/rain races.
     const targetObj = new THREE.Object3D();
-    // Aim gently down the road ahead so Night headlights illuminate the asphalt cleanly without a bright close blob
-    targetObj.position.set(hx * 1.35, -0.0020, 0.24);
+    // Aim far down the lane so real SpotLights illuminate ahead crisply without a giant close white blob
+    targetObj.position.set(hx * 1.45, -0.0018, 0.28);
     chassisGroup.add(targetObj);
 
-    const spot = new THREE.SpotLight(0xfff6e8, 0.0, 0.56, Math.PI * 0.25, 0.86, 1.38);
-    spot.position.set(hx, 0.0044, 0.0096);
+    const spot = new THREE.SpotLight(0xf6f9ff, 0.0, 0.52, Math.PI * 0.18, 0.78, 1.45);
+    spot.position.set(hx, 0.0040, 0.0096);
     spot.target = targetObj;
     spot.castShadow = false;
     spot.visible = false;
     chassisGroup.add(spot);
     headlightSpotLights.push(spot);
-
-    const beamMesh = new THREE.Mesh(beamConeGeo, headlightBeamMat);
-    beamMesh.position.set(hx * 0.95, 0.0031, 0.0096);
-    beamMesh.rotation.x = 0.045;
-    beamMesh.rotation.y = hx > 0 ? 0.030 : -0.030;
-    beamMesh.visible = false;
-    beamMesh.renderOrder = 3;
-    chassisGroup.add(beamMesh);
-    headlightBeamCones.push(beamMesh);
   }
 
   function applyHeadlightVisualState() {
-    // Strictly Night-only active forward headlight cones & road SpotLights
+    // Twin volumetric shafts are rendered by LibreCorsa `HeadlightCones`; keep real road spotlights only (ZERO box meshes)
     const active = !isOnTurntable && !cockpitRoadOnly && currentHeadlightLevel > 0.02;
-    const spotIntensity = active ? currentHeadlightLevel * 0.68 : 0.0;
+    const spotIntensity = active ? currentHeadlightLevel * 0.34 : 0.0;
     for (let i = 0; i < headlightSpotLights.length; i++) {
       const spot = headlightSpotLights[i];
       if (spot) {
@@ -555,14 +542,14 @@ export function buildMicroKart() {
       }
       const beam = headlightBeamCones[i];
       if (beam) {
-        beam.visible = active;
+        beam.visible = false;
       }
       const lens = headlightLenses[i];
       if (lens) {
-        lens.visible = active;
+        lens.visible = false;
       }
     }
-    headlightBeamMat.uniforms.uIntensity.value = active ? currentHeadlightLevel : 0.0;
+    headlightBeamMat.uniforms.uIntensity.value = 0.0;
   }
 
   function setHeadlightIntensity(level01, snapImmediate = false) {
@@ -1639,11 +1626,6 @@ export function buildMicroKart() {
     'silver_arrow',
     'valkyr_aero',
     'v12_goblin',
-    'street_hatchback',
-    'street_sedan',
-    'street_suv',
-    'street_wagon',
-    'street_box_truck',
   ];
 
   function waitNextUiSlice(delayMs = 16) {

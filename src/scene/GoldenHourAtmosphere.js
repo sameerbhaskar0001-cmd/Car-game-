@@ -1,6 +1,13 @@
 import * as THREE from 'three';
-import { WEATHER_LIGHTING_PRESETS, normalizeWeatherMode } from './WeatherSystem.js';
-import { computeSlowRoadsHorizonColor } from './SlowRoadsWorldBuilder.js';
+import {
+  SOFT_SHADOW,
+  getTimeOfDayPreset,
+  getWeatherAtmosphereSpec,
+  normalizePhase1TimeOfDay,
+  normalizePhase1Weather,
+  sampleClearSkyFillColor,
+} from '../rendering/lightingLook';
+import { isGt7ToneMappingInstalled } from '../rendering/gt7ToneMapping';
 
 /**
  * Creates the V3.0/V4.0 Golden-Hour Window Sunlight (3200K, #ffb84d -> #ffe8a3),
@@ -62,13 +69,22 @@ export function buildGoldenHourAtmosphere(scene) {
   sunLight.visible = defaultSunScale > 0.005;
 
   function setShadowQuality(tier = 'high') {
-    const nextSize =
-      tier === 'low'
-        ? 512
-        : tier === 'medium' || _isMobileShadowEnv
-        ? 1024
-        : 2048;
-    if (nextSize === _currentSunShadowMapSize) return;
+    const spec = SOFT_SHADOW[tier] || SOFT_SHADOW.high;
+    if (!spec.enabled) {
+      sunLight.castShadow = false;
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+      _currentSunShadowMapSize = 0;
+      return;
+    }
+    sunLight.castShadow = true;
+    const nextSize = spec.mapSize;
+    if (nextSize === _currentSunShadowMapSize) {
+      sunLight.shadow.radius = spec.radius;
+      return;
+    }
     _currentSunShadowMapSize = nextSize;
     if (sunLight.shadow.map) {
       sunLight.shadow.map.dispose();
@@ -76,7 +92,7 @@ export function buildGoldenHourAtmosphere(scene) {
     }
     sunLight.shadow.mapSize.width = nextSize;
     sunLight.shadow.mapSize.height = nextSize;
-    sunLight.shadow.radius = nextSize <= 1024 ? 1.5 : 2.0;
+    sunLight.shadow.radius = spec.radius;
     sunLight.shadow.needsUpdate = true;
   }
 
@@ -764,25 +780,25 @@ export function buildGoldenHourAtmosphere(scene) {
       hemiLight.intensity = 0.34;
 
       if (targetScene) {
-        targetScene.environmentIntensity = 0.78;
+        targetScene.environmentIntensity = 0.76;
         if (targetScene.background && targetScene.background.isColor) {
-          targetScene.background.setHex(0x090d16);
+          targetScene.background.setHex(0x0f1624);
         }
         if (targetScene.fog) {
-          targetScene.fog.color.setHex(0x0b101a);
-          targetScene.fog.density = 0.36;
+          targetScene.fog.color.setHex(0x131c2c);
+          targetScene.fog.density = 0.08;
         }
       }
       if (renderer) {
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 0.94;
+        renderer.toneMapping = isGt7ToneMappingInstalled()
+          ? THREE.CustomToneMapping
+          : THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 0.92;
       }
       return;
     }
 
-    // SlowRoads Outdoor Lighting Rig:
-    // Crisp directional sun (2048px shadows) + subtle atmospheric Hemisphere sky/ground fill
-    // + horizon-matched FogExp2 so distant rolling hills fade seamlessly into the sky dome!
+    // Phase 1A Outdoor Lighting Rig (LibreCorsa lighting-look.ts + 7 Times of Day x 4 Weathers)
     lampKeyLight.visible = false;
     lampKeyLight.castShadow = false;
     if (lampKeyLight.shadow && lampKeyLight.shadow.map) {
@@ -798,14 +814,13 @@ export function buildGoldenHourAtmosphere(scene) {
     hemiLight.visible = true;
     sunLight.visible = true;
 
-    const wMod =
-      WEATHER_LIGHTING_PRESETS[normalizeWeatherMode(weatherId)] ||
-      WEATHER_LIGHTING_PRESETS.clear;
-
-    const safeTod =
-      timeOfDay === 'dawn' || timeOfDay === 'sunset' || timeOfDay === 'night' ? timeOfDay : 'day';
+    const safeTod = normalizePhase1TimeOfDay(timeOfDay);
+    const safeWeather = normalizePhase1Weather(weatherId);
     const safeSeason =
       season === 'spring' || season === 'autumn' || season === 'winter' ? season : 'summer';
+
+    const todPreset = getTimeOfDayPreset(safeTod);
+    const wSpec = getWeatherAtmosphereSpec(safeWeather);
 
     const activeHighwayBiome =
       targetScene && targetScene.userData && targetScene.userData.isStraightHighway
@@ -830,6 +845,10 @@ export function buildGoldenHourAtmosphere(scene) {
     const blendT = shouldSnap ? 1.0 : 1.0 - Math.exp(-Math.min(Math.max(dt, 0.001), 0.1) * 4.4);
 
     const isDriftGlb = mapId === 'drift';
+    const isStraightHighway = Boolean(
+      targetScene && targetScene.userData && targetScene.userData.isStraightHighway
+    );
+
     setSunShadowExtent(
       isDriftGlb ? DRIFT_SUN_SHADOW_HALF_EXTENT : DEFAULT_SUN_SHADOW_HALF_EXTENT,
       isDriftGlb ? -0.00018 : -0.00042,
@@ -839,177 +858,72 @@ export function buildGoldenHourAtmosphere(scene) {
       isDriftGlb ? 1.6 : 2.0
     );
 
-    let baseSunInt = 2.15;
-    let baseHemiInt = 0.54;
-    // Calibrated strictly for 0.0022 micro-scale (1.55 density) on procedural worlds,
-    // and ultra-clear (0.08 density) on drift GLB for crisp Sketchfab Model-Previewer PBR realism!
-    let baseFogDensity = isDriftGlb ? 0.08 : 1.55;
-    let baseExposure = isDriftGlb ? 0.96 : 0.96;
-    let baseEnvInt = isDriftGlb ? 0.54 : 0.66;
+    // Direction, color, SKY_FILL hemisphere, and fog directly from Phase 1A lightingLook.ts
+    _sunDirection.set(
+      todPreset.lightDir[0],
+      todPreset.lightDir[1],
+      todPreset.lightDir[2]
+    ).normalize();
+    _targetSunCol.setHex(todPreset.sunColor);
 
-    if (safeTod === 'dawn') {
-      // DAWN (Misty Morning): Cool-slate (#c8d6e3) & warm-peach (#e8c6ad) horizon mist blend,
-      // softer directional sun (~1.28), lifted hemisphere ambient (~0.58), slightly raised FogExp2 density
-      _targetSunCol.setHex(0xffd7b0);
-      baseSunInt = isDriftGlb ? 1.65 : 1.28;
-      _sunDirection.set(-0.78, 0.24, -0.58).normalize();
-      _targetHemiSky.setHex(0xc8d6e3);
-      _targetHemiGround.setHex(isDriftGlb ? 0x45515e : 0x4a5562);
-      baseHemiInt = isDriftGlb ? 0.54 : 0.58;
-      baseFogDensity = isDriftGlb ? 0.165 : 1.78;
-      baseExposure = isDriftGlb ? 0.94 : 0.92;
-      baseEnvInt = isDriftGlb ? 0.52 : 0.54;
-    } else if (safeTod === 'sunset') {
-      // SUNSET (Golden-Amber Dusk): Low-angle amber directional sunlight (#ff8c42),
-      // dramatic long shadows, warm gold/violet dusk hemisphere bounce, and golden clearcoat reflections
-      _targetSunCol.setHex(0xff8c42);
-      baseSunInt = isDriftGlb ? 2.22 : 1.92;
-      _sunDirection.set(-0.85, 0.17, 0.50).normalize();
-      _targetHemiSky.setHex(0xb86b82);
-      _targetHemiGround.setHex(isDriftGlb ? 0x3b2820 : 0x3a261e);
-      baseHemiInt = isDriftGlb ? 0.44 : 0.48;
-      baseFogDensity = isDriftGlb ? 0.11 : 1.58;
-      baseExposure = isDriftGlb ? 0.95 : 0.94;
-      baseEnvInt = isDriftGlb ? 0.58 : 0.64;
-    } else if (safeTod === 'night') {
-      // NIGHT (Starry Midnight Highway): Cool moonlit rim bounce (#8bb4f2) + deep midnight-indigo fog
-      _targetSunCol.setHex(0x8bb4f2);
-      baseSunInt = isDriftGlb ? 0.54 : 0.38;
-      _sunDirection.set(0.35, 0.52, -0.78).normalize();
-      _targetHemiSky.setHex(isDriftGlb ? 0x223c6b : 0x1c3564);
-      _targetHemiGround.setHex(isDriftGlb ? 0x0e1520 : 0x080f1e);
-      baseHemiInt = isDriftGlb ? 0.34 : 0.28;
-      baseFogDensity = isDriftGlb ? 0.16 : 1.64;
-      baseExposure = isDriftGlb ? 0.92 : 0.90;
-      baseEnvInt = isDriftGlb ? 0.36 : 0.26;
-    } else {
-      // DAY (Crisp Sunlit Highway): Crisp warm-white sun (#fff8eb) driving silver-grey asphalt speculars
-      // and smooth blue-white distance haze so far bridges/terrain blend naturally
-      _targetSunCol.setHex(0xfff8eb);
-      baseSunInt = isDriftGlb ? 2.42 : 2.22;
-      _sunDirection.set(
-        isDriftGlb ? -0.62 : 0.42,
-        isDriftGlb ? 0.46 : 0.76,
-        isDriftGlb ? 0.63 : -0.48
-      ).normalize();
-      _targetHemiSky.setHex(isDriftGlb ? 0x9ec4e8 : 0xa8d0f0);
-      _targetHemiGround.setHex(isDriftGlb ? 0x313928 : 0x3e4c36);
-      baseHemiInt = isDriftGlb ? 0.44 : 0.56;
-      baseFogDensity = isDriftGlb ? 0.08 : 1.55;
-      baseExposure = isDriftGlb ? 0.96 : 0.96;
-      baseEnvInt = isDriftGlb ? 0.56 : 0.68;
+    // Blend elevation-keyed LibreCorsa SKY_FILL into hemisphere sky color during daytime
+    _targetHemiSky.setHex(todPreset.hemiSkyColor);
+    if (todPreset.sunElevationDeg > -2.0) {
+      sampleClearSkyFillColor(todPreset.sunElevationDeg, _tintScratch);
+      _targetHemiSky.lerp(_tintScratch, 0.42);
+    }
+    _targetHemiGround.setHex(todPreset.hemiGroundColor);
+
+    if (!isDriftGlb && todPreset.nightFactor < 0.5 && safeSeason === 'winter') {
+      _targetHemiGround.setHex(0x8fa0b0);
     }
 
-    // Lock FogExp2 & scene background to the active sky horizon color
-    if (isDriftGlb) {
-      if (safeTod === 'dawn') _targetFogCol.setHex(0xd8cec7);
-      else if (safeTod === 'sunset') _targetFogCol.setHex(0xe58d52);
-      else if (safeTod === 'night') _targetFogCol.setHex(0x0d1d38);
-      else _targetFogCol.setHex(0xd4e6f5);
-    } else {
-      computeSlowRoadsHorizonColor(safeTod, safeSeason, _targetFogCol);
+    _targetFogCol.setHex(todPreset.fogColor);
+    if (wSpec.fogTintMix > 0) {
+      _tintScratch.setHex(wSpec.fogTint);
+      if (todPreset.nightFactor > 0.35) {
+        _tintScratch.multiplyScalar(1.0 - todPreset.nightFactor * 0.68);
+      }
+      _targetFogCol.lerp(_tintScratch, wSpec.fogTintMix * (isDriftGlb ? 0.45 : 0.72));
+      _targetHemiSky.lerp(_tintScratch, wSpec.fogTintMix * 0.45);
     }
     _targetBgCol.copy(_targetFogCol);
 
-    if (!isDriftGlb && safeTod !== 'night' && safeSeason === 'winter') {
-      _targetHemiGround.setHex(0x8fa0b0);
-      baseFogDensity = Math.min(1.74, baseFogDensity + 0.08);
+    const baseSunInt = todPreset.sunIntensity * (isDriftGlb ? 1.08 : 1.0);
+    const baseHemiInt = todPreset.hemiIntensity * wSpec.hemiIntensityMult;
+    const baseEnvInt = todPreset.envIntensity * wSpec.envIntensityMult;
+    const targetSunInt = baseSunInt * wSpec.sunIntensityMult;
+
+    let targetFogDensity;
+    if (isDriftGlb) {
+      targetFogDensity = THREE.MathUtils.clamp(
+        todPreset.driftFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 0.28,
+        0.06,
+        0.48
+      );
+    } else if (isStraightHighway) {
+      targetFogDensity = THREE.MathUtils.clamp(
+        todPreset.highwayFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 0.35,
+        0.14,
+        0.85
+      );
+    } else {
+      targetFogDensity = THREE.MathUtils.clamp(
+        todPreset.circuitFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 1.4,
+        1.25,
+        2.35
+      );
     }
+
+    const targetExposure = THREE.MathUtils.clamp(
+      todPreset.exposure + wSpec.exposureOffset,
+      0.82,
+      1.06
+    );
 
     if (shouldSnap) {
       sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.85);
     }
-
-    // Apply optional rain/mist weather modifiers on top of Time-of-Day + Season (skip warm dust tints at night!)
-    if (wMod.sunTintMix > 0 && safeTod !== 'night') {
-      _tintScratch.setHex(wMod.sunTint);
-      _targetSunCol.lerp(_tintScratch, wMod.sunTintMix);
-    }
-    if (wMod.fogMix > 0 && safeTod !== 'night') {
-      _tintScratch.setHex(wMod.fogTint);
-      _targetFogCol.lerp(_tintScratch, wMod.fogMix * (isDriftGlb ? 0.40 : 0.72));
-      _targetBgCol.lerp(_tintScratch, wMod.fogMix * (isDriftGlb ? 0.40 : 0.72));
-    }
-
-    const isStraightHighway = Boolean(
-      targetScene && targetScene.userData && targetScene.userData.isStraightHighway
-    );
-    const hwAtmo =
-      isStraightHighway && targetScene?.userData?.straightHighwayAtmosphere
-        ? targetScene.userData.straightHighwayAtmosphere
-        : null;
-
-    if (hwAtmo) {
-      if (hwAtmo.fogColor !== undefined) {
-        _targetFogCol.setHex(hwAtmo.fogColor);
-        _targetBgCol.copy(_targetFogCol);
-      }
-      if (hwAtmo.sunColor !== undefined) {
-        _targetSunCol.setHex(hwAtmo.sunColor);
-      }
-      if (typeof hwAtmo.sunInt === 'number') {
-        baseSunInt = hwAtmo.sunInt;
-      }
-      if (Array.isArray(hwAtmo.sunDir) && hwAtmo.sunDir.length === 3) {
-        _sunDirection.set(hwAtmo.sunDir[0], hwAtmo.sunDir[1], hwAtmo.sunDir[2]).normalize();
-      }
-      if (hwAtmo.hemiSky !== undefined) {
-        _targetHemiSky.setHex(hwAtmo.hemiSky);
-      }
-      if (hwAtmo.hemiGround !== undefined) {
-        _targetHemiGround.setHex(hwAtmo.hemiGround);
-      }
-      if (typeof hwAtmo.hemiInt === 'number') {
-        baseHemiInt = hwAtmo.hemiInt;
-      }
-      if (typeof hwAtmo.envInt === 'number') {
-        baseEnvInt = hwAtmo.envInt;
-      }
-      if (typeof hwAtmo.exposure === 'number') {
-        baseExposure = hwAtmo.exposure;
-      }
-      if (shouldSnap) {
-        sunLight.position.copy(sunLight.target.position).addScaledVector(_sunDirection, 0.85);
-      }
-    }
-
-    const targetSunInt = baseSunInt * wMod.sunIntensityMult;
-    let targetFogDensity;
-    if (isDriftGlb) {
-      targetFogDensity = THREE.MathUtils.clamp(
-        baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 0.25,
-        0.06,
-        0.45
-      );
-    } else if (isStraightHighway) {
-      const straightBaseFog =
-        typeof hwAtmo?.fogDensity === 'number'
-          ? hwAtmo.fogDensity
-          : safeTod === 'dawn'
-            ? 0.44
-            : safeTod === 'sunset'
-              ? 0.28
-              : safeTod === 'night'
-                ? 0.30
-                : 0.24;
-      targetFogDensity = THREE.MathUtils.clamp(
-        straightBaseFog + wMod.fogDensityAdd * 0.16,
-        0.12,
-        safeTod === 'dawn' ? 2.15 : 0.72
-      );
-    } else {
-      targetFogDensity = THREE.MathUtils.clamp(
-        baseFogDensity * wMod.fogDensityMult + wMod.fogDensityAdd * 1.4,
-        1.35,
-        2.35
-      );
-    }
-    const targetEnvInt = baseEnvInt * wMod.envIntensityMult;
-    const targetExposure = THREE.MathUtils.clamp(
-      baseExposure + wMod.exposureOffset,
-      0.78,
-      isDriftGlb ? 1.04 : 1.05
-    );
 
     sunLight.color.lerp(_targetSunCol, blendT);
     sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, targetSunInt, blendT);
@@ -1019,7 +933,7 @@ export function buildGoldenHourAtmosphere(scene) {
 
     if (targetScene) {
       const currentEnv = targetScene.environmentIntensity ?? baseEnvInt;
-      targetScene.environmentIntensity = THREE.MathUtils.lerp(currentEnv, targetEnvInt, blendT);
+      targetScene.environmentIntensity = THREE.MathUtils.lerp(currentEnv, baseEnvInt, blendT);
 
       if (targetScene.background && targetScene.background.isColor) {
         targetScene.background.lerp(_targetBgCol, blendT);
@@ -1034,6 +948,9 @@ export function buildGoldenHourAtmosphere(scene) {
       }
     }
     if (renderer) {
+      renderer.toneMapping = isGt7ToneMappingInstalled()
+        ? THREE.CustomToneMapping
+        : THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = THREE.MathUtils.lerp(
         renderer.toneMappingExposure,
         targetExposure,
@@ -1041,9 +958,13 @@ export function buildGoldenHourAtmosphere(scene) {
       );
     }
 
-    if (shouldSnap) {
+    if (shouldSnap && sunLight.castShadow) {
       sunLight.shadow.needsUpdate = true;
     }
+  }
+
+  function getSunDirection() {
+    return _sunDirection;
   }
 
   return {
@@ -1067,6 +988,7 @@ export function buildGoldenHourAtmosphere(scene) {
     requestShadowMapUpdate,
     setShadowQuality,
     updateSunShadowFocus,
+    getSunDirection,
     updateAtmosphere,
     applyMapAtmospherePreset,
     update: updateAtmosphere,

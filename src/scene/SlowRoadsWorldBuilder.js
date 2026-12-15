@@ -7,6 +7,8 @@ import { tagSplineLandmarkZones } from './TrackLandmarkAssemblies.js';
 import { buildRoadsideVillageHouses } from './VillageHousesBuilder.js';
 import { tagSplitRoadSetPiece, buildSplitRoadSetPiece } from './SplitRoadSetPieces.js';
 import { tagContinuousRoadSetPiece, buildContinuousRoadSetPiece } from './ContinuousRoadSetPieces.js';
+import { applyAsphaltSheen } from '../rendering/asphaltSheen';
+import { normalizePhase1TimeOfDay, toLegacyTodBucket } from '../rendering/lightingLook';
 
 /**
  * SlowRoads-Style Procedural Rolling Hills & Wide Sweeping Racing World Builder (Step 1 Overhaul).
@@ -68,8 +70,7 @@ export function normalizeSeasonMode(mode) {
 }
 
 export function normalizeTimeOfDayMode(mode) {
-  const m = String(mode || '').trim().toLowerCase();
-  return TIME_OF_DAY_MODES.includes(m) ? m : 'day';
+  return normalizePhase1TimeOfDay(mode);
 }
 
 export function getDefaultEnvironmentForMap(mapId, trackId = null) {
@@ -283,8 +284,8 @@ export const SLOWROADS_SKY_PRESETS = {
  * Computes the exact horizon color shared between SlowRoadsSkyDome and Three.js FogExp2.
  * Guarantees 1:1 horizon color lock across Dawn, Day, Sunset, and Night with zero seam.
  */
-export function computeSlowRoadsHorizonColor(timeOfDay = 'day', season = 'summer', outColor = new THREE.Color()) {
-  const safeTod = normalizeTimeOfDayMode(timeOfDay);
+export function computeSlowRoadsHorizonColor(timeOfDay = 'noon', season = 'summer', outColor = new THREE.Color()) {
+  const safeTod = toLegacyTodBucket(normalizeTimeOfDayMode(timeOfDay));
   const safeSea = normalizeSeasonMode(season);
   const skyP = SLOWROADS_SKY_PRESETS[safeTod] || SLOWROADS_SKY_PRESETS.day;
   const isSnowHorizon = safeSea === 'winter' && safeTod !== 'sunset' && safeTod !== 'night';
@@ -1685,8 +1686,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   roadGeo.computeBoundingSphere();
 
   const asphaltTex = trackTex(createSlowRoadsAsphaltTexture(biome.hasHighwayLights));
-  const roadTodCode = (tod) =>
-    tod === 'dawn' ? 1.0 : tod === 'sunset' ? 2.0 : tod === 'night' ? 3.0 : 0.0;
+  const roadTodCode = (tod) => {
+    const b = toLegacyTodBucket(normalizeTimeOfDayMode(tod));
+    return b === 'dawn' ? 1.0 : b === 'sunset' ? 2.0 : b === 'night' ? 3.0 : 0.0;
+  };
   const roadUniforms = {
     uSnowMix: terrainUniforms.uSnowMix,
     uWetness: terrainUniforms.uWetness,
@@ -1811,6 +1814,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       );
   };
 
+  applyAsphaltSheen(roadMat, 'slowroads_asphalt_lc26');
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.name = 'SlowRoadsAsphaltRoad';
   roadMesh.receiveShadow = true;
@@ -3298,6 +3302,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   skyDome.name = 'SlowRoadsSkyDome';
   skyDome.position.set(centerX, BASE_GROUND_Y, centerZ);
   skyDome.frustumCulled = false;
+  // Phase 1A: Unified LibreCorsa PhysicalSky renders the atmospheric sky + moving clouds globally
+  skyDome.visible = false;
   rootGroup.add(skyDome);
 
   // -------------------------------------------------------------------------
@@ -3372,7 +3378,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     let targetMistBand = initSky.mistBandStrength ?? 0.0;
 
     function syncSkyTargets() {
-      const skyP = SLOWROADS_SKY_PRESETS[currentTimeOfDay] || SLOWROADS_SKY_PRESETS.day;
+      const bucket = toLegacyTodBucket(currentTimeOfDay);
+      const skyP = SLOWROADS_SKY_PRESETS[bucket] || SLOWROADS_SKY_PRESETS.day;
       targetZenith.copy(skyP.zenith);
       targetMid.copy(skyP.mid);
       computeSlowRoadsHorizonColor(currentTimeOfDay, currentSeason, targetHorizon);
@@ -3383,7 +3390,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       targetStars = skyP.starStrength;
       targetMistBand = skyP.mistBandStrength ?? 0.0;
       targetClouds = THREE.MathUtils.clamp(
-        skyP.cloudStrength + (isActualSnowTrack(currentSeason, currentTimeOfDay) ? 0.22 : 0.0) + currentWetness * 0.25,
+        skyP.cloudStrength + (isActualSnowTrack(currentSeason, bucket) ? 0.22 : 0.0) + currentWetness * 0.25,
         0.0,
         0.95
       );
@@ -3392,7 +3399,8 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     syncSkyTargets();
 
     function syncBiomePaletteTargets(snapImmediate = false) {
-      const pal = computeBiomeSeasonPalette(currentSeason, currentTimeOfDay);
+      const bucket = toLegacyTodBucket(currentTimeOfDay);
+      const pal = computeBiomeSeasonPalette(currentSeason, bucket);
       targetGrassA.copy(pal.grassA);
       targetGrassB.copy(pal.grassB);
       targetGrassDry.copy(pal.grassDry);
@@ -3400,10 +3408,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       targetCliff.copy(pal.cliff);
       targetPeak.copy(pal.peak);
       targetSnowMix = pal.snowMix;
-      applyForestSeasonColors(currentSeason, currentTimeOfDay);
+      applyForestSeasonColors(currentSeason, bucket);
       syncSkyTargets();
 
-      const snowNow = isActualSnowTrack(currentSeason, currentTimeOfDay);
+      const snowNow = isActualSnowTrack(currentSeason, bucket);
       snowPoints.visible = snowNow;
       snowMat.uniforms.uOpacity.value = snowNow ? 0.78 : 0.0;
 
@@ -3427,35 +3435,36 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
     function setTimeOfDay(timeMode, snapImmediate = true) {
       const next = normalizeTimeOfDayMode(timeMode);
+      const bucket = toLegacyTodBucket(next);
       currentTimeOfDay = next;
       syncBiomePaletteTargets(snapImmediate);
-      const isLit = next === 'night' || next === 'sunset' || next === 'dawn';
+      const isLit = bucket === 'night' || bucket === 'sunset' || bucket === 'dawn';
       if (lampMat) {
         lampMat.color.setHex(isLit ? 0xfff7ed : 0x1e293b);
-        lampMat.emissiveIntensity = next === 'night' ? 3.8 : isLit ? 1.9 : 0.0;
+        lampMat.emissiveIntensity = bucket === 'night' ? 3.8 : isLit ? 1.9 : 0.0;
       }
       if (lampConeInst && lampConeMat) {
         lampConeInst.visible = isLit;
         lampConeMat.uniforms.uConeOpacity.value =
-          next === 'night' ? 0.16 : isLit ? 0.085 : 0.0;
+          bucket === 'night' ? 0.16 : isLit ? 0.085 : 0.0;
       }
       if (reflBandMat) {
-        reflBandMat.emissiveIntensity = next === 'night' ? 2.6 : next === 'sunset' ? 1.2 : 0.35;
+        reflBandMat.emissiveIntensity = bucket === 'night' ? 2.6 : bucket === 'sunset' ? 1.2 : 0.35;
       }
       if (cornerChevrons && cornerChevrons.setTimeOfDay) {
-        cornerChevrons.setTimeOfDay(next);
+        cornerChevrons.setTimeOfDay(bucket);
       }
       if (trackLandmarks && trackLandmarks.setTimeOfDay) {
-        trackLandmarks.setTimeOfDay(next);
+        trackLandmarks.setTimeOfDay(bucket);
       }
       if (splitRoadSetPiece && splitRoadSetPiece.setTimeOfDay) {
-        splitRoadSetPiece.setTimeOfDay(next);
+        splitRoadSetPiece.setTimeOfDay(bucket);
       }
       if (continuousRoadSetPiece && continuousRoadSetPiece.setTimeOfDay) {
-        continuousRoadSetPiece.setTimeOfDay(next);
+        continuousRoadSetPiece.setTimeOfDay(bucket);
       }
       if (villageHouses && villageHouses.setTimeOfDay) {
-        villageHouses.setTimeOfDay(next);
+        villageHouses.setTimeOfDay(bucket);
       }
       if (snapImmediate) {
         skyUniforms.uZenithColor.value.copy(targetZenith);

@@ -12,6 +12,8 @@ import {
   normalizeSeasonMode,
   normalizeTimeOfDayMode,
 } from './SlowRoadsWorldBuilder.js';
+import { applyAsphaltSheen } from '../rendering/asphaltSheen';
+import { toLegacyTodBucket } from '../rendering/lightingLook';
 import { buildCornerWarningChevrons } from './CornerChevronBuilder.js';
 import { buildTrackLandmarks } from './TrackLandmarkBuilder.js';
 
@@ -529,6 +531,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
                 );
             };
             cloned.needsUpdate = true;
+            applyAsphaltSheen(cloned, 'drift_glb_asphalt_lc26');
             asphaltMats.push({
               mat: cloned,
               baseRoughness: 0.35,
@@ -911,6 +914,8 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
   skyDome.name = 'DriftGlbSkyDome';
   skyDome.position.set(terrainCenterX, BASE_GROUND_Y, terrainCenterZ);
   skyDome.frustumCulled = false;
+  // Phase 1A: Unified LibreCorsa PhysicalSky renders the atmospheric sky + moving clouds globally
+  skyDome.visible = false;
   rootGroup.add(skyDome);
 
   // Target states for smooth live lerping if Time-of-Day changes
@@ -927,7 +932,8 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
   let targetMistBand = initSky.mistBandStrength ?? 0.0;
 
   function syncSkyTargets() {
-    const p = DRIFT_SKY_PRESETS[currentTimeOfDay] || DRIFT_SKY_PRESETS.day;
+    const bucket = toLegacyTodBucket(currentTimeOfDay);
+    const p = DRIFT_SKY_PRESETS[bucket] || DRIFT_SKY_PRESETS.day;
     targetZenith.copy(p.zenith);
     targetMid.copy(p.mid);
     targetHorizon.copy(p.horizon);
@@ -948,6 +954,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
 
   function setTimeOfDay(timeMode, snapImmediate = true) {
     currentTimeOfDay = normalizeTimeOfDayMode(timeMode);
+    const bucket = toLegacyTodBucket(currentTimeOfDay);
     syncSkyTargets();
     if (snapImmediate) {
       skyUniforms.uZenithColor.value.copy(targetZenith);
@@ -963,10 +970,10 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
       skirtMat.color.copy(targetSkirtCol);
     }
     if (cornerChevrons && cornerChevrons.setTimeOfDay) {
-      cornerChevrons.setTimeOfDay(currentTimeOfDay);
+      cornerChevrons.setTimeOfDay(bucket);
     }
     if (trackLandmarks && trackLandmarks.setTimeOfDay) {
-      trackLandmarks.setTimeOfDay(currentTimeOfDay);
+      trackLandmarks.setTimeOfDay(bucket);
     }
     return currentTimeOfDay;
   }

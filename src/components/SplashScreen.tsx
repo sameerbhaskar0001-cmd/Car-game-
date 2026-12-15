@@ -1,33 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
+import splashBgColor from '../assets/images/chase_master_splash_color_1797243318691.jpg';
 
 interface SplashScreenProps {
   onComplete: () => void;
 }
 
-const SEGMENT_COLORS = [
-  '#b91c1c',
-  '#dc2626',
-  '#ef4444',
-  '#f43f5e',
-  '#fb7185',
-  '#f43f5e',
-  '#fb7185',
-  '#fda4af',
-  '#7dd3fc',
+const SEGMENT_SHADES = [
   '#38bdf8',
-  '#06b6d4',
-  '#00f2fe',
+  '#38bdf8',
+  '#67e8f9',
+  '#a5f3fc',
+  '#e2e8f0',
+  '#f8fafc',
+  '#ffffff',
+  '#ffffff',
+  '#fde68a',
+  '#fbbf24',
+  '#f97316',
+  '#ef4444',
 ];
 
 const LIVE_SPARKS = [
-  { left: '14%', bottom: '18%', size: 5, delay: '0s', dur: '2.1s' },
-  { left: '24%', bottom: '26%', size: 4, delay: '0.4s', dur: '1.8s' },
-  { left: '33%', bottom: '22%', size: 6, delay: '0.9s', dur: '2.4s' },
-  { left: '46%', bottom: '28%', size: 4, delay: '0.2s', dur: '1.9s' },
-  { left: '54%', bottom: '24%', size: 5, delay: '1.1s', dur: '2.2s' },
-  { left: '68%', bottom: '20%', size: 6, delay: '0.6s', dur: '2.0s' },
-  { left: '77%', bottom: '30%', size: 4, delay: '1.3s', dur: '2.3s' },
-  { left: '84%', bottom: '16%', size: 5, delay: '0.7s', dur: '1.7s' },
+  { left: '14%', bottom: '20%', size: 4, delay: '0s', dur: '2.0s', warm: true },
+  { left: '26%', bottom: '28%', size: 3, delay: '0.4s', dur: '1.8s', warm: false },
+  { left: '38%', bottom: '22%', size: 5, delay: '0.8s', dur: '2.2s', warm: true },
+  { left: '54%', bottom: '25%', size: 4, delay: '0.2s', dur: '1.9s', warm: false },
+  { left: '68%', bottom: '21%', size: 5, delay: '0.6s', dur: '2.1s', warm: true },
+  { left: '82%', bottom: '18%', size: 4, delay: '1.0s', dur: '1.7s', warm: false },
 ];
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
@@ -63,15 +62,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sine';
-          osc.frequency.setValueAtTime(108, now);
-          osc.frequency.exponentialRampToValueAtTime(28, now + 1.0);
+          osc.frequency.setValueAtTime(102, now);
+          osc.frequency.exponentialRampToValueAtTime(28, now + 0.9);
           gain.gain.setValueAtTime(0.001, now);
-          gain.gain.linearRampToValueAtTime(0.4, now + 0.03);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1);
+          gain.gain.linearRampToValueAtTime(0.35, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.0);
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(now);
-          osc.stop(now + 1.15);
+          osc.stop(now + 1.05);
         }
       } catch {
         // Ignore browser autoplay restrictions until first gesture
@@ -88,7 +87,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         (window as unknown as { __theRaceFirstFrameRendered?: boolean })
           .__theRaceFirstFrameRendered
       );
-    if (!is3DReady && progressRef.current < 50) return;
+    if (!is3DReady && progressRef.current < 35) return;
     completedRef.current = true;
     triggerBassImpact();
     progressRef.current = 100;
@@ -96,13 +95,13 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     setFadingOut(true);
     window.setTimeout(() => {
       onCompleteRef.current();
-    }, 240);
+    }, 200);
   };
 
   useEffect(() => {
     const soundTimer = setTimeout(() => {
       triggerBassImpact();
-    }, 180);
+    }, 140);
 
     const onFirstFrame = () => {
       engineReadyRef.current = true;
@@ -110,10 +109,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     };
     window.addEventListener('the-race-first-frame-ready', onFirstFrame);
 
+    // Snappy Zero-Lag Splash Timings
     const start = performance.now();
-    const fillDuration = 2100;
-    const autoEnterDelayAfter100 = 550;
-    const hardTimeout = 2800;
+    const fillDuration = 1350;
+    const autoEnterDelayAfter100 = 260;
+    const hardTimeout = 1950;
 
     const interval = setInterval(() => {
       const elapsed = performance.now() - start;
@@ -133,7 +133,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       if (elapsed >= fillDuration && is3DReady) {
         progressRef.current = 100;
         setProgress(100);
-        if (elapsed >= fillDuration + autoEnterDelayAfter100 || elapsed >= hardTimeout + 350) {
+        if (elapsed >= fillDuration + autoEnterDelayAfter100 || elapsed >= hardTimeout + 220) {
           clearInterval(interval);
           finishSplash(true);
         }
@@ -152,73 +152,69 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     };
   }, []);
 
-  const totalSegments = SEGMENT_COLORS.length;
+  const totalSegments = SEGMENT_SHADES.length;
   const activeSegments = Math.round((progress / 100) * totalSegments);
 
   return (
     <div
-      onClick={() => finishSplash(progressRef.current >= 50)}
-      onTouchStart={() => finishSplash(progressRef.current >= 50)}
+      onClick={() => finishSplash(progressRef.current >= 35)}
+      onTouchStart={() => finishSplash(progressRef.current >= 35)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') finishSplash(true);
       }}
       aria-label="Chase Master Splash Screen - Tap to Ignite"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-end overflow-hidden select-none cursor-pointer font-['Plus_Jakarta_Sans'] transition-opacity duration-250 bg-[#04070f] ${
+      className={`fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden select-none cursor-pointer font-['Plus_Jakarta_Sans'] transition-opacity duration-200 bg-[#050507] ${
         fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
-      {/* Inline Keyframes for Live Motion, Nitro Pulse, and Flying Ember Sparks */}
       <style>{`
         @keyframes cmHeroZoom {
           0% { transform: scale(1.0); }
-          50% { transform: scale(1.038); }
+          50% { transform: scale(1.045); }
           100% { transform: scale(1.0); }
-        }
-        @keyframes cmNitroPulse {
-          0%, 100% { opacity: 0.35; transform: scale(0.96); }
-          50% { opacity: 0.78; transform: scale(1.08); }
         }
         @keyframes cmSparkFly {
           0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0; }
-          20% { opacity: 0.95; }
-          100% { transform: translate3d(-110px, -64px, 0) scale(0.3); opacity: 0; }
+          20% { opacity: 0.9; }
+          100% { transform: translate3d(-96px, -52px, 0) scale(0.25); opacity: 0; }
         }
         @keyframes cmIgnitePulse {
-          0%, 100% { transform: scale(1); filter: drop-shadow(0 0 12px rgba(244, 63, 94, 0.85)); }
-          50% { transform: scale(1.045); filter: drop-shadow(0 0 22px rgba(6, 182, 212, 0.95)); }
+          0%, 100% { opacity: 0.85; transform: scale(1); }
+          50% { opacity: 1; transform: scale(1.03); }
         }
       `}</style>
 
-      {/* Cleaned 16:9 Chase Master Artwork with Live Breathing Camera Drift */}
+      {/* Full-Color Cinematic Supercar Key Art */}
       <img
-        src="/splash_bg.jpg"
+        src={splashBgColor}
         alt="Chase Master"
+        referrerPolicy="no-referrer"
         draggable={false}
         className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center"
         style={{
-          animation: 'cmHeroZoom 7s ease-in-out infinite',
+          animation: 'cmHeroZoom 8s ease-in-out infinite',
         }}
       />
 
-      {/* Live Animated Nitro Exhaust & Tail-Light Glow Overlay */}
+      {/* Measured Top & Bottom Obsidian Scrim for High-Contrast Legibility */}
       <div
-        className="pointer-events-none absolute"
+        className="pointer-events-none absolute inset-x-0 top-0 h-32"
         style={{
-          left: '16%',
-          bottom: '22%',
-          width: '34%',
-          height: '24%',
           background:
-            'radial-gradient(ellipse at 55% 45%, rgba(56, 189, 248, 0.42) 0%, rgba(168, 85, 247, 0.28) 42%, transparent 75%)',
-          filter: 'blur(22px)',
-          mixBlendMode: 'screen',
-          animation: 'cmNitroPulse 1.3s ease-in-out infinite',
+            'linear-gradient(180deg, rgba(5, 5, 7, 0.88) 0%, rgba(5, 5, 7, 0.36) 58%, transparent 100%)',
+        }}
+      />
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
+        style={{
+          background:
+            'linear-gradient(180deg, transparent 0%, rgba(5, 5, 7, 0.62) 45%, rgba(5, 5, 7, 0.94) 100%)',
         }}
       />
 
-      {/* Live Floating Orange Drift Sparks */}
+      {/* Subtle Floating Amber & Ice-White Sparks */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {LIVE_SPARKS.map((sp, i) => (
           <span
@@ -229,99 +225,86 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
               bottom: sp.bottom,
               width: `${sp.size}px`,
               height: `${sp.size}px`,
-              background:
-                'radial-gradient(circle, #fff7ed 0%, #fb923c 45%, #ef4444 100%)',
-              boxShadow: '0 0 10px 2px rgba(251, 146, 60, 0.9)',
+              background: sp.warm
+                ? 'radial-gradient(circle, #fef3c7 0%, #fbbf24 55%, #f97316 100%)'
+                : 'radial-gradient(circle, #ffffff 0%, #bae6fd 55%, #38bdf8 100%)',
+              boxShadow: sp.warm
+                ? '0 0 10px 1px rgba(251, 191, 36, 0.7)'
+                : '0 0 10px 1px rgba(56, 189, 248, 0.65)',
               animation: `cmSparkFly ${sp.dur} ease-out ${sp.delay} infinite`,
             }}
           />
         ))}
       </div>
 
-      {/* Subtle Top-Left Vignette for Crisp Creator Credit Readability */}
+      {/* TOP BAR: Creator Signature */}
       <div
-        className="pointer-events-none absolute top-0 left-0 w-72 h-24 z-10"
+        className="relative z-20 w-full flex items-center justify-start px-4 sm:px-6"
         style={{
-          background:
-            'radial-gradient(ellipse at 0% 0%, rgba(3, 6, 14, 0.85) 0%, rgba(3, 6, 14, 0.42) 55%, transparent 100%)',
-        }}
-      />
-
-      {/* Visible Top-Left Creator Credit: A GAME BY SAMEER (clear of CHASE MASTER logo) */}
-      <div
-        className="pointer-events-none absolute top-0 left-0 z-20 flex items-center"
-        style={{
-          paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
-          paddingLeft: 'max(1rem, env(safe-area-inset-left))',
+          paddingTop: 'max(0.85rem, env(safe-area-inset-top))',
+          paddingLeft: 'max(1.1rem, env(safe-area-inset-left))',
+          paddingRight: 'max(1.1rem, env(safe-area-inset-right))',
         }}
       >
         <div className="flex items-center gap-2">
-          <span className="w-[3px] h-3.5 sm:h-4 rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-[0_0_10px_rgba(245,184,46,0.85)] shrink-0" />
-          <span
-            className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.22em] uppercase text-[#fff7e6]"
-            style={{
-              textShadow:
-                '0 2px 8px rgba(0, 0, 0, 0.96), 0 0 14px rgba(245, 184, 46, 0.72)',
-            }}
-          >
+          <span className="w-[3px] h-3.5 sm:h-4 rounded-full bg-gradient-to-b from-cyan-400 via-white to-amber-400 shadow-[0_0_10px_rgba(56,189,248,0.65)] shrink-0" />
+          <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.24em] uppercase text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
             A GAME BY SAMEER
           </span>
         </div>
       </div>
 
-      {/* Bottom Vignette for Crisp Bar Contrast */}
-      <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-44"
-        style={{
-          background:
-            'linear-gradient(180deg, transparent 0%, rgba(3, 6, 14, 0.58) 48%, rgba(3, 6, 14, 0.90) 100%)',
-        }}
-      />
+      {/* CENTER-UPPER: CHASE MASTER Hero Wordmark */}
+      <div className="relative z-10 flex flex-col items-center text-center px-4 -mt-4 sm:-mt-8 pointer-events-none">
+        <h1
+          className="font-['Orbitron'] italic font-black text-4xl sm:text-6xl tracking-[0.14em] uppercase leading-none text-white"
+          style={{
+            textShadow: '0 8px 32px rgba(0, 0, 0, 0.96), 0 0 28px rgba(56, 189, 248, 0.25)',
+          }}
+        >
+          CHASE <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-cyan-200 to-amber-300">MASTER</span>
+        </h1>
+        <div className="mt-2 h-[2px] w-28 sm:w-44 bg-gradient-to-r from-transparent via-cyan-300/90 to-transparent" />
+      </div>
 
-      {/* LIVE 0–100% SEGMENTED NITRO PROGRESS BAR & << TAP TO IGNITE >> */}
+      {/* BOTTOM: LIVE 0-100% PROGRESS BAR & TAP TO IGNITE */}
       <div
         className="relative z-10 w-full max-w-md sm:max-w-lg px-6 flex flex-col items-center"
         style={{
-          paddingBottom: 'max(1.15rem, env(safe-area-inset-bottom))',
+          paddingBottom: 'max(1.2rem, env(safe-area-inset-bottom))',
         }}
       >
-        {/* Top-Right Percentage Readout (0% -> 100%) */}
-        <div className="w-full flex items-end justify-end mb-1 pr-2">
-          <span
-            className="font-['Orbitron'] italic font-black text-base sm:text-xl tracking-wider tabular-nums"
-            style={{
-              color: '#ffffff',
-              textShadow:
-                '0 0 10px rgba(244, 63, 94, 0.95), 0 0 20px rgba(239, 68, 68, 0.75)',
-            }}
-          >
+        <div className="w-full flex items-end justify-between mb-1.5 px-1">
+          <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.2em] uppercase text-zinc-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+            {engineReady ? 'READY TO ROLL' : 'INITIALIZING ENGINE'}
+          </span>
+          <span className="font-['Orbitron'] italic font-black text-base sm:text-lg tracking-wider tabular-nums text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
             {progress}%
           </span>
         </div>
 
-        {/* Stepped Cyan/Red Outer Frame with 12 Slanted Nitro Segments */}
+        {/* Slanted Black & White 12-Segment RPM Progress Bar */}
         <div
-          className="relative w-full p-1.5 sm:p-2 rounded-lg bg-[#070b14]/90"
+          className="relative w-full p-1.5 rounded-lg bg-[#050507]/90"
           style={{
             transform: 'skewX(-18deg)',
-            border: '2px solid #22d3ee',
-            boxShadow:
-              '0 0 18px rgba(34, 211, 238, 0.55), inset 0 0 14px rgba(239, 68, 68, 0.35)',
+            border: '1.5px solid rgba(255, 255, 255, 0.82)',
+            boxShadow: '0 0 22px rgba(56, 189, 248, 0.22), inset 0 0 12px rgba(0, 0, 0, 0.85)',
           }}
         >
-          <div className="grid grid-cols-12 gap-1 sm:gap-1.5 h-5 sm:h-6">
-            {SEGMENT_COLORS.map((segColor, idx) => {
+          <div className="grid grid-cols-12 gap-1 sm:gap-1.5 h-4 sm:h-5">
+            {SEGMENT_SHADES.map((segColor, idx) => {
               const isLit = idx < activeSegments;
               return (
                 <div
                   key={idx}
                   className="h-full rounded-[2px] transition-all duration-75"
                   style={{
-                    backgroundColor: isLit ? segColor : 'rgba(15, 23, 42, 0.78)',
+                    backgroundColor: isLit ? segColor : 'rgba(255, 255, 255, 0.08)',
                     boxShadow: isLit
-                      ? `0 0 12px ${segColor}, inset 0 1px 2px rgba(255,255,255,0.65)`
-                      : 'inset 0 1px 2px rgba(0,0,0,0.6)',
-                    opacity: isLit ? 1 : 0.35,
+                      ? `0 0 10px ${segColor}88, inset 0 1px 1px rgba(255,255,255,0.85)`
+                      : 'inset 0 1px 2px rgba(0,0,0,0.7)',
+                    opacity: isLit ? 1 : 0.38,
                   }}
                 />
               );
@@ -329,26 +312,20 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           </div>
         </div>
 
-        {/* Live Pulsing << TAP TO IGNITE >> Prompt */}
+        {/* Pulsing TAP TO IGNITE */}
         <div
           className="mt-3 sm:mt-3.5 flex items-center justify-center gap-2.5"
           style={{
-            animation: 'cmIgnitePulse 1.6s ease-in-out infinite',
+            animation: 'cmIgnitePulse 1.5s ease-in-out infinite',
           }}
         >
-          <span className="font-['Orbitron'] font-black text-base sm:text-xl tracking-tighter text-cyan-400">
+          <span className="font-['Orbitron'] font-black text-sm sm:text-lg tracking-tighter text-cyan-300">
             «
           </span>
-          <span
-            className="font-['Orbitron'] italic font-black text-base sm:text-xl tracking-[0.16em] uppercase text-white"
-            style={{
-              textShadow:
-                '0 0 10px rgba(244, 63, 94, 0.95), 0 0 22px rgba(225, 29, 72, 0.8)',
-            }}
-          >
+          <span className="font-['Orbitron'] italic font-black text-sm sm:text-lg tracking-[0.2em] uppercase text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]">
             TAP TO IGNITE
           </span>
-          <span className="font-['Orbitron'] font-black text-base sm:text-xl tracking-tighter text-cyan-400">
+          <span className="font-['Orbitron'] font-black text-sm sm:text-lg tracking-tighter text-amber-300">
             »
           </span>
         </div>
@@ -356,4 +333,3 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     </div>
   );
 };
-

@@ -1,10 +1,14 @@
 import * as THREE from 'three';
+import {
+  FOUR_WEATHER_MODES,
+  WEATHER_ATMOSPHERE_SPECS,
+  normalizePhase1Weather,
+} from '../rendering/lightingLook';
 
-export const WEATHER_MODES = ['clear', 'dust', 'mist', 'drizzle'];
+export const WEATHER_MODES = [...FOUR_WEATHER_MODES];
 
 export function normalizeWeatherMode(id) {
-  if (WEATHER_MODES.includes(id)) return id;
-  return 'clear';
+  return normalizePhase1Weather(id);
 }
 
 export function getNextWeatherMode(current) {
@@ -13,19 +17,19 @@ export function getNextWeatherMode(current) {
 }
 
 /**
- * Lighting & atmospheric modifiers applied smoothly on top of each circuit's base preset.
- * Tuned so every mode preserves crisp track readability while transforming lighting mood.
+ * Lighting & atmospheric modifiers synchronized with `src/rendering/lightingLook.ts`
+ * across all 4 Phase 1A Weather Modes: Clear, Overcast, Light Rain, Heavy Storm.
  */
 export const WEATHER_LIGHTING_PRESETS = {
   clear: {
     sunTint: 0xffffff,
     sunTintMix: 0.0,
-    sunIntensityMult: 1.0,
+    sunIntensityMult: WEATHER_ATMOSPHERE_SPECS.clear.sunIntensityMult,
     hemiSkyTint: 0xffffff,
     hemiSkyMix: 0.0,
     hemiGroundTint: 0xffffff,
     hemiGroundMix: 0.0,
-    hemiIntensityMult: 1.0,
+    hemiIntensityMult: WEATHER_ATMOSPHERE_SPECS.clear.hemiIntensityMult,
     fillTint: 0xffffff,
     fillMix: 0.0,
     fillIntensityMult: 1.0,
@@ -34,99 +38,108 @@ export const WEATHER_LIGHTING_PRESETS = {
     rimIntensityMult: 1.0,
     bgTint: 0xffffff,
     bgMix: 0.0,
-    fogTint: 0xffffff,
-    fogMix: 0.0,
-    fogDensityMult: 1.0,
-    fogDensityAdd: 0.0,
-    envIntensityMult: 1.0,
-    exposureOffset: 0.0,
+    fogTint: WEATHER_ATMOSPHERE_SPECS.clear.fogTint,
+    fogMix: WEATHER_ATMOSPHERE_SPECS.clear.fogTintMix,
+    fogDensityMult: WEATHER_ATMOSPHERE_SPECS.clear.fogDensityMult,
+    fogDensityAdd: WEATHER_ATMOSPHERE_SPECS.clear.fogDensityAdd,
+    envIntensityMult: WEATHER_ATMOSPHERE_SPECS.clear.envIntensityMult,
+    exposureOffset: WEATHER_ATMOSPHERE_SPECS.clear.exposureOffset,
     dustWeight: 0.0,
     mistWeight: 0.0,
     drizzleWeight: 0.0,
+    wetness: WEATHER_ATMOSPHERE_SPECS.clear.roadWetness,
+    rainIntensity: WEATHER_ATMOSPHERE_SPECS.clear.rainIntensity,
+    standingWaterMm: WEATHER_ATMOSPHERE_SPECS.clear.standingWaterMm,
   },
-  dust: {
-    // Warm sunlit golden-amber atmosphere with subtle suspended dust haze
-    sunTint: 0xffb85c,
-    sunTintMix: 0.42,
-    sunIntensityMult: 1.14,
-    hemiSkyTint: 0xfde68a,
-    hemiSkyMix: 0.28,
-    hemiGroundTint: 0xb45309,
-    hemiGroundMix: 0.35,
-    hemiIntensityMult: 0.96,
-    fillTint: 0xfdba74,
-    fillMix: 0.48,
-    fillIntensityMult: 1.15,
-    rimTint: 0xfef08a,
-    rimMix: 0.45,
-    rimIntensityMult: 1.22,
-    bgTint: 0xd99b5e,
-    bgMix: 0.32,
-    fogTint: 0xd49a62,
-    fogMix: 0.42,
-    fogDensityMult: 1.12,
-    fogDensityAdd: 0.018,
-    envIntensityMult: 1.04,
-    exposureOffset: 0.04,
-    dustWeight: 1.0,
-    mistWeight: 0.0,
-    drizzleWeight: 0.0,
-  },
-  mist: {
-    // Cool diffused morning mist: softened direct sun, lifted sky ambient, atmospheric horizon fog
-    sunTint: 0xdbeafe,
-    sunTintMix: 0.52,
-    sunIntensityMult: 0.64,
-    hemiSkyTint: 0xcbd5e1,
-    hemiSkyMix: 0.56,
+  overcast: {
+    sunTint: 0xcbd5e1,
+    sunTintMix: 0.45,
+    sunIntensityMult: WEATHER_ATMOSPHERE_SPECS.overcast.sunIntensityMult,
+    hemiSkyTint: 0xb8c5d4,
+    hemiSkyMix: 0.50,
     hemiGroundTint: 0x475569,
-    hemiGroundMix: 0.45,
-    hemiIntensityMult: 1.18,
+    hemiGroundMix: 0.40,
+    hemiIntensityMult: WEATHER_ATMOSPHERE_SPECS.overcast.hemiIntensityMult,
     fillTint: 0xbae6fd,
-    fillMix: 0.52,
-    fillIntensityMult: 0.88,
-    rimTint: 0xe2e8f0,
-    rimMix: 0.55,
-    rimIntensityMult: 0.78,
-    bgTint: 0x94a9bd,
-    bgMix: 0.55,
-    fogTint: 0x9fb4c7,
-    fogMix: 0.62,
-    fogDensityMult: 1.65,
-    fogDensityAdd: 0.085,
-    envIntensityMult: 0.84,
-    exposureOffset: -0.02,
+    fillMix: 0.40,
+    fillIntensityMult: 0.92,
+    rimTint: 0xdbeafe,
+    rimMix: 0.45,
+    rimIntensityMult: 0.85,
+    bgTint: 0x8ea0b2,
+    bgMix: 0.52,
+    fogTint: WEATHER_ATMOSPHERE_SPECS.overcast.fogTint,
+    fogMix: WEATHER_ATMOSPHERE_SPECS.overcast.fogTintMix,
+    fogDensityMult: WEATHER_ATMOSPHERE_SPECS.overcast.fogDensityMult,
+    fogDensityAdd: WEATHER_ATMOSPHERE_SPECS.overcast.fogDensityAdd,
+    envIntensityMult: WEATHER_ATMOSPHERE_SPECS.overcast.envIntensityMult,
+    exposureOffset: WEATHER_ATMOSPHERE_SPECS.overcast.exposureOffset,
     dustWeight: 0.0,
-    mistWeight: 1.0,
+    mistWeight: 0.25,
     drizzleWeight: 0.0,
+    wetness: WEATHER_ATMOSPHERE_SPECS.overcast.roadWetness,
+    rainIntensity: WEATHER_ATMOSPHERE_SPECS.overcast.rainIntensity,
+    standingWaterMm: WEATHER_ATMOSPHERE_SPECS.overcast.standingWaterMm,
   },
-  drizzle: {
-    // Moody storm overcast with crisp cyan rim highlights and fast slanted rain
-    sunTint: 0x7db3f8,
-    sunTintMix: 0.72,
-    sunIntensityMult: 0.44,
-    hemiSkyTint: 0x475569,
-    hemiSkyMix: 0.72,
-    hemiGroundTint: 0x0f172a,
-    hemiGroundMix: 0.74,
-    hemiIntensityMult: 0.86,
-    fillTint: 0x38bdf8,
-    fillMix: 0.62,
-    fillIntensityMult: 0.96,
-    rimTint: 0x7dd3fc,
-    rimMix: 0.70,
-    rimIntensityMult: 1.38,
-    bgTint: 0x162236,
-    bgMix: 0.76,
-    fogTint: 0x22334c,
-    fogMix: 0.74,
-    fogDensityMult: 1.58,
-    fogDensityAdd: 0.082,
-    envIntensityMult: 0.68,
-    exposureOffset: -0.08,
+  light_rain: {
+    sunTint: 0x9ec0e6,
+    sunTintMix: 0.62,
+    sunIntensityMult: WEATHER_ATMOSPHERE_SPECS.light_rain.sunIntensityMult,
+    hemiSkyTint: 0x7389a2,
+    hemiSkyMix: 0.64,
+    hemiGroundTint: 0x1e293b,
+    hemiGroundMix: 0.62,
+    hemiIntensityMult: WEATHER_ATMOSPHERE_SPECS.light_rain.hemiIntensityMult,
+    fillTint: 0x60a5fa,
+    fillMix: 0.50,
+    fillIntensityMult: 0.94,
+    rimTint: 0x93c5fd,
+    rimMix: 0.58,
+    rimIntensityMult: 1.18,
+    bgTint: 0x4f647a,
+    bgMix: 0.66,
+    fogTint: WEATHER_ATMOSPHERE_SPECS.light_rain.fogTint,
+    fogMix: WEATHER_ATMOSPHERE_SPECS.light_rain.fogTintMix,
+    fogDensityMult: WEATHER_ATMOSPHERE_SPECS.light_rain.fogDensityMult,
+    fogDensityAdd: WEATHER_ATMOSPHERE_SPECS.light_rain.fogDensityAdd,
+    envIntensityMult: WEATHER_ATMOSPHERE_SPECS.light_rain.envIntensityMult,
+    exposureOffset: WEATHER_ATMOSPHERE_SPECS.light_rain.exposureOffset,
     dustWeight: 0.0,
-    mistWeight: 0.36,
+    mistWeight: 0.35,
+    drizzleWeight: 0.48,
+    wetness: WEATHER_ATMOSPHERE_SPECS.light_rain.roadWetness,
+    rainIntensity: WEATHER_ATMOSPHERE_SPECS.light_rain.rainIntensity,
+    standingWaterMm: WEATHER_ATMOSPHERE_SPECS.light_rain.standingWaterMm,
+  },
+  heavy_storm: {
+    sunTint: 0x6c92be,
+    sunTintMix: 0.78,
+    sunIntensityMult: WEATHER_ATMOSPHERE_SPECS.heavy_storm.sunIntensityMult,
+    hemiSkyTint: 0x46586e,
+    hemiSkyMix: 0.76,
+    hemiGroundTint: 0x0f172a,
+    hemiGroundMix: 0.76,
+    hemiIntensityMult: WEATHER_ATMOSPHERE_SPECS.heavy_storm.hemiIntensityMult,
+    fillTint: 0x38bdf8,
+    fillMix: 0.58,
+    fillIntensityMult: 0.92,
+    rimTint: 0x7dd3fc,
+    rimMix: 0.68,
+    rimIntensityMult: 1.32,
+    bgTint: 0x223044,
+    bgMix: 0.78,
+    fogTint: WEATHER_ATMOSPHERE_SPECS.heavy_storm.fogTint,
+    fogMix: WEATHER_ATMOSPHERE_SPECS.heavy_storm.fogTintMix,
+    fogDensityMult: WEATHER_ATMOSPHERE_SPECS.heavy_storm.fogDensityMult,
+    fogDensityAdd: WEATHER_ATMOSPHERE_SPECS.heavy_storm.fogDensityAdd,
+    envIntensityMult: WEATHER_ATMOSPHERE_SPECS.heavy_storm.envIntensityMult,
+    exposureOffset: WEATHER_ATMOSPHERE_SPECS.heavy_storm.exposureOffset,
+    dustWeight: 0.0,
+    mistWeight: 0.62,
     drizzleWeight: 1.0,
+    wetness: WEATHER_ATMOSPHERE_SPECS.heavy_storm.roadWetness,
+    rainIntensity: WEATHER_ATMOSPHERE_SPECS.heavy_storm.rainIntensity,
+    standingWaterMm: WEATHER_ATMOSPHERE_SPECS.heavy_storm.standingWaterMm,
   },
 };
 
@@ -529,20 +542,8 @@ export function buildWeatherSystem(scene) {
       mistPoints.visible = false;
     }
 
-    if (drizzleAlpha > 0.004) {
-      drizzlePoints.visible = true;
-      drizzleUniforms.uTime.value = elapsedTime;
-      drizzleUniforms.uOpacity.value = drizzleAlpha;
-      drizzleUniforms.uPixelRatio.value = dpr;
-      if (anchorPos) drizzleUniforms.uAnchor.value.copy(anchorPos);
-      if (mapId === 'city') {
-        drizzleUniforms.uDropColor.value.setHex(0x7dd3fc);
-      } else {
-        drizzleUniforms.uDropColor.value.setHex(0xcbe8ff);
-      }
-    } else {
-      drizzlePoints.visible = false;
-    }
+    // GPU-instanced LibreCorsa rainFx renders velocity-aligned rain streaks; keep legacy point-sprite drizzle hidden
+    drizzlePoints.visible = false;
   }
 
   function dispose() {

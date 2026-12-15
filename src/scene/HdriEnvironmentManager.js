@@ -37,12 +37,14 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
   let activeMapId = null;
   let activeWeather = 'clear';
   let showroomActive = false;
+  let showroomEnvTex = fallbackEnvTex;
   let disposed = false;
 
   function computeIntensity(mapId, weather) {
     const base = BASE_ENV_INTENSITY[mapId] ?? 0.66;
-    if (weather === 'drizzle' || weather === 'rain') return base * 0.85;
-    if (weather === 'mist' || weather === 'fog') return base * 0.88;
+    if (weather === 'heavy_storm') return base * 0.72;
+    if (weather === 'light_rain' || weather === 'drizzle' || weather === 'rain') return base * 0.82;
+    if (weather === 'overcast' || weather === 'mist' || weather === 'fog') return base * 0.86;
     return base;
   }
 
@@ -131,10 +133,10 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
     activeWeather = weather;
 
     if (showroomActive) {
-      if (fallbackEnvTex) {
-        scene.environment = fallbackEnvTex;
+      if (showroomEnvTex) {
+        scene.environment = showroomEnvTex;
       }
-      scene.environmentIntensity = 0.94;
+      scene.environmentIntensity = 0.88;
       return;
     }
 
@@ -147,23 +149,31 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
     }
   }
 
+  function setShowroomEnvTexture(tex) {
+    if (tex) {
+      showroomEnvTex = tex;
+      if (showroomActive) {
+        scene.environment = showroomEnvTex;
+      }
+    }
+  }
+
   function setShowroomBoost(isShowroom) {
     const nextShowroom = Boolean(isShowroom);
     if (showroomActive === nextShowroom) {
       if (nextShowroom) {
-        if (fallbackEnvTex && scene.environment !== fallbackEnvTex) {
-          scene.environment = fallbackEnvTex;
+        if (showroomEnvTex && scene.environment !== showroomEnvTex) {
+          scene.environment = showroomEnvTex;
         }
-        scene.environmentIntensity = 0.94;
       }
       return;
     }
     showroomActive = nextShowroom;
     if (showroomActive) {
-      if (fallbackEnvTex) {
-        scene.environment = fallbackEnvTex;
+      if (showroomEnvTex) {
+        scene.environment = showroomEnvTex;
       }
-      scene.environmentIntensity = 0.94;
+      scene.environmentIntensity = 0.88;
       return;
     }
     const targetEnvId = activeMapId || 'coast';
@@ -212,6 +222,7 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
   return {
     setMapAndWeather,
     setShowroomBoost,
+    setShowroomEnvTexture,
     preloadMapHdri: loadMapHdri,
     handleContextRestored,
     dispose,

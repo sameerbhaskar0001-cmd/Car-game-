@@ -682,24 +682,8 @@ export function createNitroBottlePickupSystem(scene) {
     }
   }
 
-  // Trigger asynchronous GLB load; once loaded, hot-swap any procedural fallback meshes with normalized `nitro.glb`
-  ensureNitroGlbTemplateLoaded().then((loadedTemplate) => {
-    if (!loadedTemplate || glbLoadFailed) return;
-    for (let i = 0; i < pickupNodes.length; i++) {
-      const node = pickupNodes[i];
-      while (node.bottleHolder.children.length > 0) {
-        const old = node.bottleHolder.children[0];
-        old.traverse((c) => {
-          if (c.isMesh && c.material) {
-            if (Array.isArray(c.material)) c.material.forEach((m) => m.dispose());
-            else c.material.dispose();
-          }
-        });
-        node.bottleHolder.remove(old);
-      }
-      node.bottleHolder.add(createVariantBottleMesh(loadedTemplate, node.variant));
-    }
-  });
+  // Phase 0 Zero-Lag Fix: Do NOT eagerly fetch the unused 13.4 MB nitro.glb at cold boot.
+  // Road nitro pickups are disabled in Pure Reflex Mode; procedural fallback suffices if ever built.
 
   function update(dt, playerState, audioSynth, vfxManager, rivalsList = []) {
     if (!pickupNodes.length) return;

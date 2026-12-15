@@ -28,29 +28,7 @@ export const WeatherIcon: React.FC<WeatherIconProps> = ({
     );
   }
 
-  if (mode === 'dust') {
-    return (
-      <svg
-        className={className}
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M3 10.5h11.5a2.5 2.5 0 1 0-2.5-2.5" />
-        <path d="M4.5 15h13a2.2 2.2 0 1 1-2.2 2.2" />
-        <circle cx="7" cy="6.2" r="1" fill="currentColor" stroke="none" />
-        <circle cx="18.8" cy="7.5" r="1.15" fill="currentColor" stroke="none" />
-        <circle cx="10.2" cy="19" r="1" fill="currentColor" stroke="none" />
-        <circle cx="20.2" cy="12.2" r="0.9" fill="currentColor" stroke="none" />
-      </svg>
-    );
-  }
-
-  if (mode === 'mist') {
+  if (mode === 'overcast') {
     return (
       <svg
         className={className}
@@ -62,14 +40,30 @@ export const WeatherIcon: React.FC<WeatherIconProps> = ({
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        <path d="M4 9h14" />
-        <path d="M6.5 13h13.5" />
-        <path d="M3.5 17h12.5" />
-        <path d="M7 5.5a3.5 3.5 0 0 1 6.7-1.1A2.7 2.7 0 0 1 18 6.5" />
+        <path d="M6.5 17.5h11a3.8 3.8 0 0 0 .5-7.56A5.2 5.2 0 0 0 7.9 8.8a4 4 0 0 0-1.4 8.7Z" />
       </svg>
     );
   }
 
+  if (mode === 'light_rain') {
+    return (
+      <svg
+        className={className}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M6.5 13.5h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8.2 5.4a3.8 3.8 0 0 0-1.7 8.1Z" />
+        <path d="M8.5 17l-1 2.8M12.5 17l-1 2.8M16.5 17l-1 2.8" />
+      </svg>
+    );
+  }
+
+  // heavy_storm
   return (
     <svg
       className={className}
@@ -81,8 +75,9 @@ export const WeatherIcon: React.FC<WeatherIconProps> = ({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M6.5 13.5h11a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8.2 5.4a3.8 3.8 0 0 0-1.7 8.1Z" />
-      <path d="M8.5 17l-1 2.8M12.5 17l-1 2.8M16.5 17l-1 2.8" />
+      <path d="M6 13h11.5a3.5 3.5 0 0 0 .5-6.96A5 5 0 0 0 8.2 5a3.8 3.8 0 0 0-2.2 8Z" />
+      <path d="M12.5 13.5l-2 4h2.5l-1.5 3.5" />
+      <path d="M7.5 16.5l-1 3M17 16.5l-1 3" />
     </svg>
   );
 };

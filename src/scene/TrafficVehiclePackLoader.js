@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { getSharedGltfLoader } from './PbrAssetManager.js';
+import { cleanPortedCarMaterial } from '../rendering/portedCarMaterials';
+import { createVehicleContactShadowRig } from '../rendering/tyreContactShadow';
 
 /**
  * Street Vehicle Pack Extractor, Normalizer & Studio PBR Material Polisher
@@ -429,9 +431,10 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
       ? 0.48
       : isBoxTruck
         ? 0.44
-        : 1.28;
-    // Keep baked texture map by default so grilles, bumper trim & door seams remain razor-sharp!
-    const mat = new THREE.MeshStandardMaterial({
+        : 1.24;
+    // Keep baked texture map by default so grilles, bumper trim & door seams remain razor-sharp,
+    // upgraded via Phase 1B LibreCorsa portedCarMaterials clearcoat PBR!
+    const rawMat = new THREE.MeshStandardMaterial({
       name: `${mName}_polished`,
       color: new THREE.Color(resolvedColorHex),
       map: origMap,
@@ -447,6 +450,14 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
       envMapIntensity: baseEnvInt,
       side,
     });
+    const mat = cleanPortedCarMaterial(rawMat, {
+      roleHint: 'paint',
+      anisotropy: 4,
+      isTraffic: true,
+      isBoxTruck,
+      enablePaintFlake: false,
+    });
+    if (mat !== rawMat) rawMat.dispose();
     mat.userData.origMap = origMap;
     mat.userData.isBoxTruck = isBoxTruck;
     mat.userData.baseColor = mat.color.clone();
@@ -455,55 +466,72 @@ function createPolishedMaterial(srcMat, role, paintHex, paintSpec = null, isBoxT
   }
 
   if (role === 'glass') {
-    return new THREE.MeshStandardMaterial({
+    const rawGlass = new THREE.MeshStandardMaterial({
       name: `${mName}_glass`,
       color: new THREE.Color(0x050912),
       metalness: 0.22,
-      roughness: 0.08,
-      envMapIntensity: 1.85,
+      roughness: 0.05,
+      envMapIntensity: 1.65,
       side,
     });
+    const glass = cleanPortedCarMaterial(rawGlass, {
+      roleHint: 'glass',
+      anisotropy: 4,
+      isTraffic: true,
+    });
+    if (glass !== rawGlass) rawGlass.dispose();
+    return glass;
   }
 
   if (role === 'optics') {
-    return new THREE.MeshStandardMaterial({
-      name: `${mName}_optics`,
-      color: new THREE.Color(0xffffff),
-      map: origMap,
-      emissive: new THREE.Color(0xffffff),
-      emissiveMap: origMap,
-      emissiveIntensity: 0.72,
-      metalness: 0.25,
-      roughness: 0.10,
-      envMapIntensity: 1.4,
-      side,
-    });
+    // Strictly flush emissive optics lenses (zero protruding external light boxes)
+    return cleanPortedCarMaterial(
+      new THREE.MeshStandardMaterial({
+        name: `${mName}_optics`,
+        color: new THREE.Color(0xffffff),
+        map: origMap,
+        emissive: new THREE.Color(0xffffff),
+        emissiveMap: origMap,
+        emissiveIntensity: 0.72,
+        metalness: 0.22,
+        roughness: 0.10,
+        envMapIntensity: 1.35,
+        side,
+      }),
+      { roleHint: 'taillight', anisotropy: 4, isTraffic: true }
+    );
   }
 
   if (role === 'wheel') {
-    return new THREE.MeshStandardMaterial({
-      name: `${mName}_wheel`,
-      color: new THREE.Color(0xffffff),
-      map: origMap,
-      roughnessMap: origRoughMap,
-      metalnessMap: origMetalMap,
-      normalMap: origNormal,
-      metalness: 0.42,
-      roughness: 0.46,
-      envMapIntensity: 1.15,
-      side,
-    });
+    return cleanPortedCarMaterial(
+      new THREE.MeshStandardMaterial({
+        name: `${mName}_wheel`,
+        color: new THREE.Color(0xffffff),
+        map: origMap,
+        roughnessMap: origRoughMap,
+        metalnessMap: origMetalMap,
+        normalMap: origNormal,
+        metalness: 0.36,
+        roughness: 0.54,
+        envMapIntensity: 0.95,
+        side,
+      }),
+      { roleHint: 'trim', anisotropy: 4, isTraffic: true }
+    );
   }
 
-  return new THREE.MeshStandardMaterial({
-    name: `${mName}_trim`,
-    color: srcMat?.color ? srcMat.color.clone() : new THREE.Color(0x181e28),
-    map: origMap,
-    metalness: 0.42,
-    roughness: 0.44,
-    envMapIntensity: 0.9,
-    side,
-  });
+  return cleanPortedCarMaterial(
+    new THREE.MeshStandardMaterial({
+      name: `${mName}_trim`,
+      color: srcMat?.color ? srcMat.color.clone() : new THREE.Color(0x181e28),
+      map: origMap,
+      metalness: 0.42,
+      roughness: 0.44,
+      envMapIntensity: 0.85,
+      side,
+    }),
+    { roleHint: 'trim', anisotropy: 4, isTraffic: true }
+  );
 }
 
 /**
@@ -996,24 +1024,23 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
     }
   }
 
-  // 3. Grounded dark under-car contact shadow plane (NormalBlending, flush at y = 0.00018)
-  const shadowMat = new THREE.MeshBasicMaterial({
-    map: getTrafficContactShadowTexture(),
-    transparent: true,
+  // 3. Phase 1B LibreCorsa Grounded Under-Chassis + Per-Wheel Contact Shadow Rig
+  const wheelShadowOffsets =
+    template.wheels.length >= 4
+      ? template.wheels.slice(0, 4).map((w) => [w.axlePos.x, w.axlePos.z])
+      : undefined;
+  const contactShadowRig = createVehicleContactShadowRig({
+    width,
+    length,
+    wheelOffsets: wheelShadowOffsets,
+    isTraffic: true,
+    includePerWheelPads: !isBoxTruck,
     opacity: 0.88,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
   });
-  ownedMaterials.push(shadowMat);
-
-  const shadowMesh = new THREE.Mesh(getSharedShadowPlaneGeo(), shadowMat);
-  shadowMesh.scale.set(width * 1.18, 1.0, length * 1.12);
-  shadowMesh.position.set(0, 0.00018, 0);
-  shadowMesh.renderOrder = 2;
-  shadowMesh.userData.isContactShadow = true;
-  modelContainer.add(shadowMesh);
+  for (let sm = 0; sm < contactShadowRig.materials.length; sm++) {
+    ownedMaterials.push(contactShadowRig.materials[sm]);
+  }
+  modelContainer.add(contactShadowRig.group);
 
   let currentSteerY = 0;
   let currentNightFactor = 0;

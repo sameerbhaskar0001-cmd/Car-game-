@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { WORLD_UNITS_PER_METER, BASE_GROUND_Y } from './WorldTrackRegistry.js';
 import { createAtmosphericSkyEngine } from './AtmosphericSkyEngine.js';
+import { applyAsphaltSheen } from '../rendering/asphaltSheen';
+import { normalizePhase1TimeOfDay, toLegacyTodBucket } from '../rendering/lightingLook';
 import { populatePineMeadowWorld } from './PineMeadowEnvironment.js';
 import { populateSnowVillageWorld } from './SnowVillageEnvironment.js';
 import {
@@ -926,7 +928,8 @@ const BIOME_TOD_PALETTES = {
 
 function getBiomeTodPalette(biomeId, todKey) {
   const biomeSet = BIOME_TOD_PALETTES[biomeId] || BIOME_TOD_PALETTES['hw-city'];
-  return biomeSet[todKey] || biomeSet.day;
+  const bucket = toLegacyTodBucket(normalizePhase1TimeOfDay(todKey));
+  return biomeSet[bucket] || biomeSet.day;
 }
 
 /**
@@ -2637,8 +2640,10 @@ export function buildStraightHighwayWorld(
     baseGroundY: BASE_GROUND_Y,
     biomeId: biome.id,
     initialPalette: initPal,
-    initialTimeOfDay: currentTimeOfDay,
+    initialTimeOfDay: toLegacyTodBucket(normalizePhase1TimeOfDay(currentTimeOfDay)),
   });
+  // Phase 1A: Unified LibreCorsa PhysicalSky renders the atmospheric sky + moving clouds globally
+  skyEngine.group.visible = false;
   rootGroup.add(skyEngine.group);
 
   // -------------------------------------------------------------------------
@@ -2673,6 +2678,8 @@ export function buildStraightHighwayWorld(
       envMapIntensity: hasPerTodRoadSheen && typeof initPal.roadEnvInt === 'number' ? initPal.roadEnvInt : 0.38,
     })
   );
+  // Phase 1A: LibreCorsa wet asphalt sheen, anti-shimmer roughness, puddle mask, raindrop ripples & headlight streaks
+  applyAsphaltSheen(roadMat, `hw_road_sheen_${biome.id}`);
 
   // Master roadGeo reference for RealWorldMapBuilder API compatibility
   const masterRoadGeo = trackGeo(new THREE.PlaneGeometry(roadWidthWu, CHUNK_LEN_WU, 1, 1));
@@ -3714,12 +3721,9 @@ export function buildStraightHighwayWorld(
     );
   }
 
-  // --- 4A. MONUMENTAL ARCH BRIDGES (`bridge_road.glb` on `hw-city` & `hw-coastal`; `hw-canyon` uses custom dark-steel Warren-truss spans!) ---
-  if (biome.id === 'hw-city' || biome.id === 'hw-coastal') {
-    const bridgeZPositions =
-      biome.id === 'hw-city'
-        ? [-860.0 * WU]
-        : [-175.0 * WU, -775.0 * WU];
+  // --- 4A. MONUMENTAL ARCH BRIDGES (`bridge_road.glb` on `hw-city` ONLY — keeps Coastal Pacific sky 100% clean of vertical cables!) ---
+  if (biome.id === 'hw-city') {
+    const bridgeZPositions = [-860.0 * WU];
     const archPlacements = bridgeZPositions.map((baseZ) => ({
       x: 0,
       y: BASE_GROUND_Y,
@@ -4044,6 +4048,10 @@ export function buildStraightHighwayWorld(
         if (insideTruss) continue;
       }
       for (const side of [-1, 1]) {
+        // On hw-coastal, right (+X) is open ocean past the seawall; place coastal lamps cleanly on the beach/cliff side (-X) only so zero poles float in the ocean sky
+        if (biome.id === 'hw-coastal' && side > 0) {
+          continue;
+        }
         lampGlbPlacements.push({
           x: side * poleOffsetX,
           y: lampBaseY,
@@ -5913,8 +5921,9 @@ export function buildStraightHighwayWorld(
     };
   }
 
-  function applyTimeOfDayPalette(todKey) {
-    const pal = getBiomeTodPalette(biomeKey, todKey);
+  function applyTimeOfDayPalette(rawTodKey) {
+    const todKey = toLegacyTodBucket(normalizePhase1TimeOfDay(rawTodKey));
+    const pal = getBiomeTodPalette(biomeKey, rawTodKey);
     skyEngine.applyPalette(pal, todKey);
 
     // Dynamic per-TOD asphalt sheen (`hw-city` & `hw-canyon`):

@@ -14,7 +14,14 @@ export type GameState =
 export type MapId = 'coast' | 'city' | 'canyon' | 'drift' | 'desert' | 'forest';
 
 export type SeasonMode = 'spring' | 'summer' | 'autumn' | 'winter';
-export type TimeOfDayMode = 'dawn' | 'day' | 'sunset' | 'night';
+export type TimeOfDayMode =
+  | 'dawn'
+  | 'morning'
+  | 'noon'
+  | 'golden_hour'
+  | 'sunset'
+  | 'twilight'
+  | 'midnight';
 
 export type RaceModeId =
   | 'circuit'
@@ -24,7 +31,7 @@ export type RaceModeId =
   | 'highway_rush'
   | 'chaos_gauntlet';
 
-export type HubModeCategory = 'highway_rush' | 'rival_showdown' | 'chaos_gauntlet';
+export type HubModeCategory = 'highway_rush' | 'rival_showdown';
 export type HighwayTrafficMode = 'one_way' | 'two_way';
 export type HighwayRunFormat = 'endless' | 'time_attack';
 
@@ -69,6 +76,7 @@ export interface RaceModeConfig {
   obstaclesEnabled: boolean;
   isEndless: boolean;
   timeOfDayOverride?: TimeOfDayMode | null;
+  weatherOverride?: WeatherMode | null;
   highwayEnvSelection?: HighwayEnvSelection;
 }
 
@@ -76,7 +84,7 @@ export function getRaceModeConfig(
   modeId: RaceModeId,
   overrides?: Partial<RaceModeConfig>
 ): RaceModeConfig {
-  if (modeId === 'highway_rush') {
+  if (modeId === 'highway_rush' || modeId === 'chaos_gauntlet') {
     const trafficMode = overrides?.trafficMode || 'one_way';
     const isEndless = overrides?.isEndless ?? false;
     const subMode = overrides?.subMode || `${trafficMode}_${isEndless ? 'endless' : 'time_attack'}`;
@@ -89,19 +97,7 @@ export function getRaceModeConfig(
       obstaclesEnabled: false,
       isEndless,
       timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
-      highwayEnvSelection: overrides?.highwayEnvSelection ?? 'random',
-    };
-  }
-  if (modeId === 'chaos_gauntlet') {
-    return {
-      modeId: 'chaos_gauntlet',
-      hubCategory: 'chaos_gauntlet',
-      subMode: overrides?.subMode || 'reflex_sprint',
-      hasRivals: false,
-      trafficMode: overrides?.trafficMode || 'none',
-      obstaclesEnabled: true,
-      isEndless: Boolean(overrides?.isEndless),
-      timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
+      weatherOverride: overrides?.weatherOverride ?? null,
       highwayEnvSelection: overrides?.highwayEnvSelection ?? 'random',
     };
   }
@@ -112,9 +108,10 @@ export function getRaceModeConfig(
       subMode: overrides?.subMode || 'time_attack',
       hasRivals: false,
       trafficMode: overrides?.trafficMode || 'none',
-      obstaclesEnabled: Boolean(overrides?.obstaclesEnabled),
+      obstaclesEnabled: false,
       isEndless: Boolean(overrides?.isEndless),
       timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
+      weatherOverride: overrides?.weatherOverride ?? null,
       highwayEnvSelection: overrides?.highwayEnvSelection,
     };
   }
@@ -124,9 +121,10 @@ export function getRaceModeConfig(
     subMode: overrides?.subMode || modeId,
     hasRivals: overrides?.hasRivals ?? true,
     trafficMode: 'none',
-    obstaclesEnabled: Boolean(overrides?.obstaclesEnabled),
+    obstaclesEnabled: false,
     isEndless: false,
     timeOfDayOverride: overrides?.timeOfDayOverride ?? null,
+    weatherOverride: overrides?.weatherOverride ?? null,
     highwayEnvSelection: overrides?.highwayEnvSelection,
   };
 }
@@ -193,16 +191,7 @@ export const RACE_MODES: RaceModeSpec[] = [
     ruleSummary: 'Solo Drive · One-Way / Two-Way',
     description: 'Pure solo highway run with zero rivals, custom traffic direction, and custom time-of-day atmosphere.',
     rewardMultiplier: 1.15,
-    accentHex: '#0284c7',
-  },
-  {
-    id: 'chaos_gauntlet',
-    name: 'Chaos Gauntlet',
-    shortName: 'Chaos Gauntlet',
-    ruleSummary: 'Reflex Sprint · Hazard Course',
-    description: 'High-reflex obstacle sprint testing precision lane control and clean high-speed dodges.',
-    rewardMultiplier: 1.25,
-    accentHex: '#e11d48',
+    accentHex: '#ffffff',
   },
 ];
 
@@ -691,146 +680,6 @@ export const BODY_KITS: BodyKitSpec[] = [
     unlockCost: 0,
   },
   {
-    id: 'street_hatchback',
-    name: 'HATCH',
-    subtitle: 'Agile Street Hatchback',
-    fullLabel: 'HATCH',
-    tag: 'STREET HATCH',
-    category: 'COUPE',
-    tier: 'D',
-    description: 'Compact highway-tuned street hatchback finished in dual-clearcoat metallic with dark tinted glass and crisp lane-change agility.',
-    modelFile: '/models/traffic/passenger_pack.glb',
-    primaryColor: '#2563eb',
-    accentColor: '#0f172a',
-    badgeColor: '#3b82f6',
-    defaultRimId: 'rim0',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 29,
-      acceleration: 33,
-      handling: 38,
-      drift: 34,
-    },
-    physics: {
-      topSpeedMultiplier: 0.91,
-      accelMultiplier: 0.95,
-      handlingMultiplier: 1.01,
-    },
-    unlockCost: 4500,
-  },
-  {
-    id: 'street_sedan',
-    name: 'SEDAN',
-    subtitle: 'Executive Highway Cruiser',
-    fullLabel: 'SEDAN',
-    tag: 'STREET SEDAN',
-    category: 'COUPE',
-    tier: 'D',
-    description: 'Balanced four-door highway cruiser with glossy clearcoat bodywork, planted high-speed stability, and responsive traffic-weaving chassis.',
-    modelFile: '/models/traffic/passenger_pack.glb',
-    primaryColor: '#cbd5e1',
-    accentColor: '#1e293b',
-    badgeColor: '#64748b',
-    defaultRimId: 'rim0',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 33,
-      acceleration: 32,
-      handling: 36,
-      drift: 33,
-    },
-    physics: {
-      topSpeedMultiplier: 0.93,
-      accelMultiplier: 0.94,
-      handlingMultiplier: 0.99,
-    },
-    unlockCost: 6500,
-  },
-  {
-    id: 'street_suv',
-    name: 'SUV',
-    subtitle: 'Heavyweight Highway SUV',
-    fullLabel: 'SUV',
-    tag: 'HIGHWAY SUV',
-    category: 'OFFROAD',
-    tier: 'D',
-    description: 'Commanding highway utility cruiser with deep clearcoat paint, tall ride height, and heavy momentum through close-quarters traffic.',
-    modelFile: '/models/traffic/passenger_pack.glb',
-    primaryColor: '#1e293b',
-    accentColor: '#475569',
-    badgeColor: '#0ea5e9',
-    defaultRimId: 'rim0',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 34,
-      acceleration: 31,
-      handling: 34,
-      drift: 30,
-    },
-    physics: {
-      topSpeedMultiplier: 0.94,
-      accelMultiplier: 0.93,
-      handlingMultiplier: 0.96,
-    },
-    unlockCost: 8500,
-  },
-  {
-    id: 'street_wagon',
-    name: 'WAGON',
-    subtitle: 'Touring Highway Estate',
-    fullLabel: 'WAGON',
-    tag: 'TOURING WAGON',
-    category: 'COUPE',
-    tier: 'D',
-    description: 'Long-roof touring estate blending crisp glossy bodywork, stable long-wheelbase grip, and effortless highway cruising composure.',
-    modelFile: '/models/traffic/passenger_pack.glb',
-    primaryColor: '#475569',
-    accentColor: '#0f172a',
-    badgeColor: '#38bdf8',
-    defaultRimId: 'rim0',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 33,
-      acceleration: 33,
-      handling: 35,
-      drift: 32,
-    },
-    physics: {
-      topSpeedMultiplier: 0.93,
-      accelMultiplier: 0.94,
-      handlingMultiplier: 0.98,
-    },
-    unlockCost: 9500,
-  },
-  {
-    id: 'street_box_truck',
-    name: 'CARGO TRUCK',
-    subtitle: 'Commercial Highway Truck',
-    fullLabel: 'CARGO TRUCK',
-    tag: 'HEAVY RIG',
-    category: 'SPECIAL',
-    tier: 'D',
-    description: 'Full-scale commercial cargo box truck converted for highway runs—unstoppable mass, commanding cab visibility, and gleaming fleet clearcoat.',
-    modelFile: '/models/traffic/box_truck.glb',
-    primaryColor: '#e2e8f0',
-    accentColor: '#334155',
-    badgeColor: '#f59e0b',
-    defaultRimId: 'rim0',
-    defaultSpoilerId: 'spoiler0',
-    stats: {
-      speed: 28,
-      acceleration: 26,
-      handling: 28,
-      drift: 22,
-    },
-    physics: {
-      topSpeedMultiplier: 0.88,
-      accelMultiplier: 0.88,
-      handlingMultiplier: 0.91,
-    },
-    unlockCost: 11000,
-  },
-  {
     id: 'lemans_proto',
     name: 'LE MANS HYPER-X',
     subtitle: 'Endurance Prototype',
@@ -1132,7 +981,7 @@ export const DAILY_STREAK_REWARDS: readonly number[] = [
   5000, 8000, 12000, 18000, 25000, 40000, 100000,
 ];
 
-export type WeatherMode = 'clear' | 'dust' | 'mist' | 'drizzle';
+export type WeatherMode = 'clear' | 'overcast' | 'light_rain' | 'heavy_storm';
 
 export interface WeatherSpec {
   id: WeatherMode;
@@ -1147,37 +996,41 @@ export const WEATHER_SPECS: WeatherSpec[] = [
     id: 'clear',
     label: 'Clear Skies',
     shortLabel: 'Clear',
-    description: 'Crisp natural lighting with clear horizon visibility',
+    description: 'Crisp physical Rayleigh sky with dry high-grip asphalt',
     accentHex: '#38bdf8',
   },
   {
-    id: 'dust',
-    label: 'Golden Dust',
-    shortLabel: 'Dust',
-    description: 'Warm amber sunlight with subtle floating dust motes',
-    accentHex: '#fbbf24',
-  },
-  {
-    id: 'mist',
-    label: 'Light Mist',
-    shortLabel: 'Mist',
-    description: 'Soft diffused light with low-lying drifting track mist',
+    id: 'overcast',
+    label: 'Overcast',
+    shortLabel: 'Overcast',
+    description: 'Soft layered cloud deck with diffused light and damp tarmac',
     accentHex: '#cbd5e1',
   },
   {
-    id: 'drizzle',
-    label: 'Twilight Drizzle',
-    shortLabel: 'Drizzle',
-    description: 'Moody cool atmosphere with fine diagonal mist streaks',
+    id: 'light_rain',
+    label: 'Light Rain',
+    shortLabel: 'Light Rain',
+    description: 'Steady raindrops, reflective wet asphalt sheen, and auto-headlights',
     accentHex: '#60a5fa',
+  },
+  {
+    id: 'heavy_storm',
+    label: 'Heavy Storm',
+    shortLabel: 'Heavy Storm',
+    description: 'Dense storm clouds, standing water puddles, splash ripples, and slanted rain',
+    accentHex: '#93c5fd',
   },
 ];
 
 export function normalizeWeatherMode(id?: string | null): WeatherMode {
-  if (id === 'clear' || id === 'dust' || id === 'mist' || id === 'drizzle') {
-    return id;
+  const s = String(id || '').trim().toLowerCase();
+  if (s === 'clear' || s === 'overcast' || s === 'light_rain' || s === 'heavy_storm') {
+    return s;
   }
-  return 'dust';
+  if (s === 'mist' || s === 'fog' || s === 'cloudy') return 'overcast';
+  if (s === 'drizzle' || s === 'rain') return 'light_rain';
+  if (s === 'storm' || s === 'heavy_rain') return 'heavy_storm';
+  return 'clear';
 }
 
 export function getNextWeatherMode(current: WeatherMode): WeatherMode {
@@ -1186,36 +1039,14 @@ export function getNextWeatherMode(current: WeatherMode): WeatherMode {
 }
 
 /**
- * Automatically selects a natural, dynamic track atmosphere for each circuit
- * so environments evolve seamlessly without manual UI toggles.
+ * Default automatic weather selector when no manual weather override is chosen.
  */
 export function pickAutoWeatherForMap(
-  mapId: MapId,
-  seed = 0,
-  season?: SeasonMode
+  _mapId: MapId,
+  _seed = 0,
+  _season?: SeasonMode
 ): WeatherMode {
-  // Keep non-winter seasons crystal clear so snow/rain precipitation particles never fall in Summer!
-  const effectiveSeason =
-    season ||
-    (mapId === 'canyon'
-      ? 'winter'
-      : mapId === 'drift'
-        ? 'autumn'
-        : 'summer');
-  if (effectiveSeason !== 'winter') {
-    return 'clear';
-  }
-  const winterPools: Record<MapId, WeatherMode[]> = {
-    coast: ['clear', 'mist'],
-    city: ['clear'],
-    canyon: ['clear', 'mist'],
-    drift: ['clear'],
-    desert: ['clear'],
-    forest: ['clear', 'mist'],
-  };
-  const pool = winterPools[mapId] || winterPools.coast;
-  const idx = Math.abs(Math.floor(seed)) % pool.length;
-  return pool[idx];
+  return 'clear';
 }
 
 export function formatCompactCoins(amount: number): string {
@@ -1319,6 +1150,8 @@ export interface RaceTelemetry {
   trafficComboTimerFrac?: number;
   trafficNearMissSeq?: number;
   trafficLastFuelAddSec?: number;
+  trafficLastFuelGainSeq?: number;
+  trafficLastFuelGainLabel?: 'GATE' | '5×' | '2-WAY' | null;
   trafficNearMissAnimFrac?: number;
   trafficHeatTier?: number;
   trafficDistanceM?: number;
@@ -1350,6 +1183,7 @@ export const DEFAULT_CAR_UPGRADES: CarUpgradeLevels = {
 export interface TrafficFuelSpec {
   maxFuelSeconds: number;
   nearMissRefillSeconds: number;
+  oncomingNearMissRefillSeconds: number;
   streak5BonusSeconds: number;
 }
 
@@ -1505,26 +1339,26 @@ export function getTrafficFuelSpec(
   upgradeSteps: number
 ): TrafficFuelSpec {
   const tier = kit?.tier || 'D';
-  // Preserve exact Starter / Tier-1 baseline (18.0s max, +1.0s near-miss, +2.0s 5-streak)
-  // Scale Mid-Tier / Sports (C/B) to 20.5s (+1.15s / +2.3s) and Supercars / Hypercars (A/S) to 23.5s (+1.3s / +2.6s)
+  // Starter baseline: 18.0s Tank, +1.6s Standard Near-Miss, +2.2s Oncoming (2-Way), +3.0s 5-Streak Surge.
+  // Scales proportionally with higher-tier cars (C/B -> 20.5s, A/S -> 23.5s) and Garage upgrade steps (+0.6s/step).
   let baseMax = 18.0;
-  let baseRefill = 1.0;
   if (tier === 'C' || tier === 'B') {
     baseMax = 20.5;
-    baseRefill = 1.15;
   } else if (tier === 'A' || tier === 'S') {
     baseMax = 23.5;
-    baseRefill = 1.3;
   }
 
   const safeSteps = Math.max(0, Math.floor(upgradeSteps || 0));
   const maxFuelSeconds = Number((baseMax + safeSteps * 0.6).toFixed(1));
-  const nearMissRefillSeconds = Number((baseRefill + safeSteps * 0.05).toFixed(2));
-  const streak5BonusSeconds = Number((nearMissRefillSeconds * 2.0).toFixed(2));
+  const scale = maxFuelSeconds / 18.0;
+  const nearMissRefillSeconds = Number((1.6 * scale).toFixed(2));
+  const oncomingNearMissRefillSeconds = Number((2.2 * scale).toFixed(2));
+  const streak5BonusSeconds = Number((3.0 * scale).toFixed(2));
 
   return {
     maxFuelSeconds,
     nearMissRefillSeconds,
+    oncomingNearMissRefillSeconds,
     streak5BonusSeconds,
   };
 }
@@ -1904,6 +1738,82 @@ export interface DuelFinishOutcome {
   rematchTriggered: boolean;
 }
 
+export type HighwayBountyMetric =
+  | 'maxCombo'
+  | 'distanceM'
+  | 'oncomingNearMiss'
+  | 'nearMissCount';
+
+export interface HighwayMicroBountyDef {
+  id: string;
+  label: string;
+  metric: HighwayBountyMetric;
+  target: number;
+  rewardCoins: number;
+}
+
+export const HIGHWAY_MICRO_BOUNTIES: HighwayMicroBountyDef[] = [
+  {
+    id: 'streak_6',
+    label: 'Hit a 6x Near-Miss Streak',
+    metric: 'maxCombo',
+    target: 6,
+    rewardCoins: 600,
+  },
+  {
+    id: 'gate_2km',
+    label: 'Reach the 2.0 KM Gate',
+    metric: 'distanceM',
+    target: 2000,
+    rewardCoins: 750,
+  },
+  {
+    id: 'oncoming_4',
+    label: '4 Oncoming Near-Misses (2-Way)',
+    metric: 'oncomingNearMiss',
+    target: 4,
+    rewardCoins: 800,
+  },
+  {
+    id: 'nearmiss_10',
+    label: '10 Near-Misses in One Run',
+    metric: 'nearMissCount',
+    target: 10,
+    rewardCoins: 900,
+  },
+  {
+    id: 'gate_3km',
+    label: 'Reach the 3.0 KM Gate',
+    metric: 'distanceM',
+    target: 3000,
+    rewardCoins: 1100,
+  },
+  {
+    id: 'streak_9',
+    label: 'Hit a 9x Near-Miss Streak',
+    metric: 'maxCombo',
+    target: 9,
+    rewardCoins: 1250,
+  },
+];
+
+export interface HighwayBountyRunSummary {
+  label: string;
+  completed: boolean;
+  rewardCoins: number;
+  achieved: number;
+  target: number;
+  unit?: 'm' | 'x' | '';
+}
+
+export interface HighwayNextGoalProgress {
+  label: string;
+  currentCoins: number;
+  targetCoins: number;
+  pct: number;
+  ready: boolean;
+}
+
 export interface RaceFinishResult {
   totalTime: number;
   bestLap: number;
@@ -1933,14 +1843,20 @@ export interface RaceFinishResult {
   trafficCredits?: number;
   trafficPreviousBestM?: number;
   trafficLostCombo?: number;
+  trafficMaxCombo?: number;
+  trafficOncomingNearMissCount?: number;
+  trafficKmGatesCrossed?: number;
   trafficHeatTier?: number;
   trafficRetentionHook?: string | null;
   trafficMode?: 'one_way' | 'two_way';
   trafficBestScore?: number;
   trafficIsNewBestScore?: boolean;
+  trafficBountySummary?: HighwayBountyRunSummary | null;
+  trafficNextGoal?: HighwayNextGoalProgress | null;
 }
 
 export type ControlMode = 'touch' | 'tilt';
+export type TransmissionMode = 'auto' | 'manual';
 export type FrameRateLimit = 60 | 120;
 export type GraphicsQualityTier = 'low' | 'medium' | 'high';
 export type CameraViewMode = 1 | 2 | 4;
@@ -1948,6 +1864,7 @@ export type CameraViewMode = 1 | 2 | 4;
 export interface AppSettings {
   controlMode: ControlMode;
   autoAccelerate: boolean;
+  transmissionMode: TransmissionMode;
   steeringSensitivity: number; // 50..150 (default 100)
   cameraMode: CameraViewMode; // 1 = Chase, 2 = Hood, 4 = Far
   showMinimap: boolean;
@@ -1955,25 +1872,33 @@ export interface AppSettings {
   frameRateLimit: FrameRateLimit; // 60 | 120
   graphicsQuality: GraphicsQualityTier; // 'low' | 'medium' | 'high'
   speedLinesAndShake: boolean;
+  dynamicCloudsWeather: boolean;
   engineRaceSfxVolume: number; // 0..100
   uiGarageSfxVolume: number; // 0..100
   muteAll: boolean;
+  radioSpotter: boolean;
   hapticVibration: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   controlMode: 'touch',
   autoAccelerate: false,
+  transmissionMode: 'auto',
   steeringSensitivity: 100,
   cameraMode: 1,
   showMinimap: false,
   showOverheadTags: true,
   frameRateLimit: 60,
-  graphicsQuality: 'high',
+  graphicsQuality:
+    typeof navigator !== 'undefined' && /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '')
+      ? 'medium'
+      : 'high',
   speedLinesAndShake: true,
+  dynamicCloudsWeather: true,
   engineRaceSfxVolume: 85,
   uiGarageSfxVolume: 80,
   muteAll: false,
+  radioSpotter: true,
   hapticVibration: true,
 };
 
@@ -2080,6 +2005,7 @@ export interface TheRaceEngineBridge {
   playUnlockOrStuntVoice?: () => void;
   setFrameRateLimit?: (fps: FrameRateLimit) => void;
   setGraphicsQuality?: (quality: GraphicsQualityTier) => void;
+  setDynamicCloudsWeather?: (enabled: boolean) => void;
   setSpeedLinesAndShake?: (enabled: boolean) => void;
   setGraphicsSettings: (settings: {
     bloomStrength?: number;
@@ -2115,6 +2041,9 @@ export interface TheRaceEngineBridge {
       trafficCredits?: number;
       trafficPreviousBestM?: number;
       trafficLostCombo?: number;
+      trafficMaxCombo?: number;
+      trafficOncomingNearMissCount?: number;
+      trafficKmGatesCrossed?: number;
       trafficHeatTier?: number;
       trafficRetentionHook?: string | null;
       modeId?: RaceModeId;

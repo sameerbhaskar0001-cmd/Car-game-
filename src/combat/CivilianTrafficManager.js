@@ -4,6 +4,7 @@ import {
   TRAFFIC_PAINT_PALETTE,
   TRUCK_PAINT_PALETTE,
 } from '../scene/TrafficVehiclePackLoader.js';
+import { createVehicleContactShadowRig } from '../rendering/tyreContactShadow';
 
 /**
  * Shared-Geometry, Pre-Pooled Civilian Highway Traffic Manager & Dopamine Loop Engine
@@ -27,12 +28,17 @@ const COMBO_MAX_MULT = 10;
 const HORN_COOLDOWN_SEC = 0.28;
 const GLASS_SHARD_COUNT = 28;
 
-// Survival Oxygen Fuel Loop constants (Highway Rush)
+// Survival Oxygen Fuel Loop constants (Highway Rush — starter 18.0s baseline)
 const FUEL_MAX_SEC = 18.0;
-const FUEL_REFILL_SEC = 1.0;
-const FUEL_STREAK5_REFILL_SEC = 2.0;
+const FUEL_REFILL_SEC = 1.6;
+const FUEL_ONCOMING_REFILL_SEC = 2.2;
+const FUEL_STREAK5_REFILL_SEC = 3.0;
+const FUEL_MILESTONE_GATE_REFILL_SEC = 4.0;
 const FUEL_NEAR_MISS_MIN_KMH = 105.0;
 const FUEL_STALL_DURATION_SEC = 1.0;
+const LOW_FUEL_GUARANTEE_THRESHOLD_SEC = 6.0;
+const MILESTONE_GATE_INTERVAL_M = 1000.0;
+const MILESTONE_GATE_HOOK_WINDOW_M = 250.0;
 
 // Roadside Bottleneck Hazard Pool counts (pre-allocated once at init, zero mid-race GC)
 const BOTTLENECK_MIN_DIST_M = 220.0; // HEAT 1.5+
@@ -51,10 +57,11 @@ const HEAT_TIERS = [
     maxLanesInBand: 2,
     speedMult: 1.0,
     rewardMult: 1.0,
+    fuelDrainRate: 0.75,
   },
   {
     tier: 2,
-    minM: 400,
+    minM: 1000,
     targetActive: 14,
     laneChangeRate: 0.28,
     brakeTapRate: 0.10,
@@ -63,10 +70,11 @@ const HEAT_TIERS = [
     maxLanesInBand: 3,
     speedMult: 1.12,
     rewardMult: 1.35,
+    fuelDrainRate: 0.85,
   },
   {
     tier: 3,
-    minM: 800,
+    minM: 2000,
     targetActive: 15,
     laneChangeRate: 0.42,
     brakeTapRate: 0.15,
@@ -75,10 +83,11 @@ const HEAT_TIERS = [
     maxLanesInBand: 3,
     speedMult: 1.24,
     rewardMult: 1.75,
+    fuelDrainRate: 1.0,
   },
   {
     tier: 4,
-    minM: 1200,
+    minM: 3000,
     targetActive: 16,
     laneChangeRate: 0.56,
     brakeTapRate: 0.20,
@@ -87,6 +96,7 @@ const HEAT_TIERS = [
     maxLanesInBand: 3,
     speedMult: 1.36,
     rewardMult: 2.25,
+    fuelDrainRate: 1.15,
   },
 ];
 
@@ -140,6 +150,13 @@ const _frameOut = {
   halfWidth: 0.02287,
 };
 const _bestLineFrame = {
+  pos: new THREE.Vector3(),
+  tangent: new THREE.Vector3(),
+  normal: new THREE.Vector3(),
+  right: new THREE.Vector3(),
+  halfWidth: 0.02287,
+};
+const _gateFrame = {
   pos: new THREE.Vector3(),
   tangent: new THREE.Vector3(),
   normal: new THREE.Vector3(),
@@ -415,7 +432,15 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
 
   vanHazardGroupA.add(roofStrobeL, hazRL, hazRR);
   vanHazardGroupB.add(roofStrobeR);
+  const vanShadowRig = createVehicleContactShadowRig({
+    width: vanW,
+    length: vanL,
+    isTraffic: true,
+    includePerWheelPads: false,
+    opacity: 0.86,
+  });
   breakdownVan.add(
+    vanShadowRig.group,
     vanChassis,
     vanCargo,
     vanCab,
@@ -539,6 +564,186 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   bestLineMesh.visible = false;
   bestLineMesh.renderOrder = 4;
   rootGroup.add(bestLineMesh);
+
+  // -------------------------------------------------------------------------
+  // Pooled 3D Overhead 1.0 KM Milestone Gate Arch (Single Reusable Group, ZERO Mid-Race GC)
+  // -------------------------------------------------------------------------
+  const milestoneGateCanvas = document.createElement('canvas');
+  milestoneGateCanvas.width = 512;
+  milestoneGateCanvas.height = 128;
+  const milestoneGateCtx = milestoneGateCanvas.getContext('2d');
+  const milestoneGateTex = new THREE.CanvasTexture(milestoneGateCanvas);
+  milestoneGateTex.colorSpace = THREE.SRGBColorSpace;
+  milestoneGateTex.anisotropy = 8;
+  milestoneGateTex.generateMipmaps = true;
+
+  function drawMilestoneGateSign(kmNumber) {
+    if (!milestoneGateCtx) return;
+    const ctx = milestoneGateCtx;
+    const w = milestoneGateCanvas.width;
+    const h = milestoneGateCanvas.height;
+
+    // Deep monochrome obsidian panel
+    ctx.fillStyle = '#09090d';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle brushed horizontal scanlines
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+    for (let y = 8; y < h; y += 8) {
+      ctx.fillRect(0, y, w, 2);
+    }
+
+    // Crisp monochrome outer frame
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+
+    // Left & right high-contrast chevron bars
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(20, 22, 10, h - 44);
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(36, 22, 6, h - 44);
+
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(w - 42, 22, 6, h - 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(w - 30, 22, 10, h - 44);
+
+    // Main KM Milestone Display Text
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 italic 54px "Orbitron", "Arial Black", sans-serif';
+    ctx.fillText(`${kmNumber}.0 KM`, w * 0.43, h * 0.52);
+
+    // Emerald Fuel Bonus Pill on right half
+    const pillX = w * 0.68;
+    const pillY = 30;
+    const pillW = 112;
+    const pillH = 68;
+    ctx.fillStyle = '#064e3b';
+    ctx.fillRect(pillX, pillY, pillW, pillH);
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+    ctx.fillStyle = '#6ee7b7';
+    ctx.font = '900 26px "Orbitron", "Arial Black", sans-serif';
+    ctx.fillText('+4.0s', pillX + pillW * 0.5, pillY + 26);
+    ctx.fillStyle = '#ecfdf5';
+    ctx.font = '800 13px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('FUEL GATE', pillX + pillW * 0.5, pillY + 51);
+
+    milestoneGateTex.needsUpdate = true;
+  }
+
+  drawMilestoneGateSign(1);
+
+  const milestoneGateGroup = new THREE.Group();
+  milestoneGateGroup.name = 'TrafficKmMilestoneGatePool';
+  milestoneGateGroup.visible = false;
+  rootGroup.add(milestoneGateGroup);
+
+  const gateSteelDarkMat = new THREE.MeshStandardMaterial({
+    color: 0x18181f,
+    roughness: 0.42,
+    metalness: 0.72,
+  });
+  const gateSteelTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xe4e4e7,
+    roughness: 0.28,
+    metalness: 0.55,
+  });
+  const gatePlinthMat = new THREE.MeshStandardMaterial({
+    color: 0x27272a,
+    roughness: 0.85,
+    metalness: 0.08,
+  });
+  const gateLedMat = new THREE.MeshStandardMaterial({
+    color: 0x34d399,
+    emissive: 0x10b981,
+    emissiveIntensity: 2.2,
+    roughness: 0.2,
+    toneMapped: false,
+  });
+  const gateSignFaceMat = new THREE.MeshBasicMaterial({
+    map: milestoneGateTex,
+    toneMapped: false,
+  });
+
+  const gateHeightW = 7.4 * WORLD_UNITS_PER_METER;
+  const gatePillarGeo = new THREE.BoxGeometry(
+    0.58 * WORLD_UNITS_PER_METER,
+    gateHeightW,
+    0.66 * WORLD_UNITS_PER_METER
+  );
+  const gateBraceGeo = new THREE.BoxGeometry(
+    0.26 * WORLD_UNITS_PER_METER,
+    gateHeightW * 0.86,
+    0.26 * WORLD_UNITS_PER_METER
+  );
+  const gatePlinthGeo = new THREE.BoxGeometry(
+    1.15 * WORLD_UNITS_PER_METER,
+    0.85 * WORLD_UNITS_PER_METER,
+    1.25 * WORLD_UNITS_PER_METER
+  );
+  const gatePillarStripeGeo = new THREE.BoxGeometry(
+    0.10 * WORLD_UNITS_PER_METER,
+    gateHeightW * 0.65,
+    0.70 * WORLD_UNITS_PER_METER
+  );
+
+  function buildGatePillar() {
+    const pillar = new THREE.Group();
+    const plinth = new THREE.Mesh(gatePlinthGeo, gatePlinthMat);
+    plinth.position.set(0, 0.425 * WORLD_UNITS_PER_METER, 0);
+    const col = new THREE.Mesh(gatePillarGeo, gateSteelDarkMat);
+    col.position.set(0, gateHeightW * 0.5, 0);
+    const innerBrace = new THREE.Mesh(gateBraceGeo, gateSteelTrimMat);
+    innerBrace.position.set(0, gateHeightW * 0.48, -0.34 * WORLD_UNITS_PER_METER);
+    const ledStrip = new THREE.Mesh(gatePillarStripeGeo, gateLedMat);
+    ledStrip.position.set(0, gateHeightW * 0.52, 0);
+    pillar.add(plinth, col, innerBrace, ledStrip);
+    return pillar;
+  }
+
+  const gateLeftPillar = buildGatePillar();
+  const gateRightPillar = buildGatePillar();
+  milestoneGateGroup.add(gateLeftPillar, gateRightPillar);
+
+  // Overhead spanning truss beam (unit X = 1.0, scaled dynamically to match track halfWidth)
+  const gateTopBeam = new THREE.Mesh(
+    new THREE.BoxGeometry(1.0, 0.68 * WORLD_UNITS_PER_METER, 0.72 * WORLD_UNITS_PER_METER),
+    gateSteelDarkMat
+  );
+  gateTopBeam.position.set(0, gateHeightW - 0.32 * WORLD_UNITS_PER_METER, 0);
+  const gateTopCap = new THREE.Mesh(
+    new THREE.BoxGeometry(1.0, 0.14 * WORLD_UNITS_PER_METER, 0.78 * WORLD_UNITS_PER_METER),
+    gateSteelTrimMat
+  );
+  gateTopCap.position.set(0, gateHeightW + 0.08 * WORLD_UNITS_PER_METER, 0);
+  const gateLowerLedBar = new THREE.Mesh(
+    new THREE.BoxGeometry(1.0, 0.12 * WORLD_UNITS_PER_METER, 0.24 * WORLD_UNITS_PER_METER),
+    gateLedMat
+  );
+  gateLowerLedBar.position.set(0, gateHeightW - 0.72 * WORLD_UNITS_PER_METER, -0.26 * WORLD_UNITS_PER_METER);
+  milestoneGateGroup.add(gateTopBeam, gateTopCap, gateLowerLedBar);
+
+  // Center overhead LED gantry signboard (faces -Z = directly toward approaching player)
+  const signW = 10.6 * WORLD_UNITS_PER_METER;
+  const signH = 2.45 * WORLD_UNITS_PER_METER;
+  const signDepth = 0.34 * WORLD_UNITS_PER_METER;
+  const gateSignHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(signW + 0.32 * WORLD_UNITS_PER_METER, signH + 0.26 * WORLD_UNITS_PER_METER, signDepth),
+    gateSteelDarkMat
+  );
+  gateSignHousing.position.set(0, gateHeightW - 0.42 * WORLD_UNITS_PER_METER, -0.34 * WORLD_UNITS_PER_METER);
+  const gateSignFront = new THREE.Mesh(new THREE.PlaneGeometry(signW, signH), gateSignFaceMat);
+  gateSignFront.position.set(0, gateHeightW - 0.42 * WORLD_UNITS_PER_METER, -0.34 * WORLD_UNITS_PER_METER - signDepth * 0.52);
+  gateSignFront.rotation.y = Math.PI;
+  const gateSignBack = new THREE.Mesh(new THREE.PlaneGeometry(signW, signH), gateSignFaceMat);
+  gateSignBack.position.set(0, gateHeightW - 0.42 * WORLD_UNITS_PER_METER, -0.34 * WORLD_UNITS_PER_METER + signDepth * 0.52);
+  milestoneGateGroup.add(gateSignHousing, gateSignFront, gateSignBack);
 
   // -------------------------------------------------------------------------
   // Pooled Fine Crystalline Glint & Ember Spark Points (ZERO flat triangles/blocks!)
@@ -724,12 +929,21 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   let pendingComboCoins = 0.0;
   let maxComboReached = 0;
   let nearMissTotalCount = 0;
+  let oncomingNearMissCount = 0;
   let nearMissSeq = 0;
+  let fuelGainSeq = 0;
   let lastFuelAddSec = 0;
+  let lastFuelGainLabel = null;
   let nearMissAnimTimer = 0.0;
   let heatTier = 1;
   let hornCooldown = 0.0;
   let blinkerClock = 0.0;
+
+  // Pooled 1.0 KM Milestone Gate progression state
+  let nextMilestoneKm = 1;
+  let displayedGateKm = 1;
+  let kmGatesCrossed = 0;
+  let milestoneGateFlashTimer = 0.0;
 
   // Convoy Skill Gate scheduler
   let convoyCooldown = 4.5;
@@ -740,10 +954,12 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   // Survival Oxygen Fuel Loop state (Highway Rush — scales by car tier & garage upgrades)
   let vehicleMaxFuelSec = FUEL_MAX_SEC;
   let vehicleNearMissRefillSec = FUEL_REFILL_SEC;
+  let vehicleOncomingRefillSec = FUEL_ONCOMING_REFILL_SEC;
   let vehicleStreak5RefillSec = FUEL_STREAK5_REFILL_SEC;
   let fuelSec = vehicleMaxFuelSec;
   let fuelRefillFlashTimer = 0.0;
   let lowFuelTickTimer = 0.0;
+  let lowFuelSpawnCooldown = 0.0;
   let fuelStallActive = false;
   let fuelStallTimer = 0.0;
 
@@ -918,9 +1134,21 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     }
   }
 
-  function setTimeOfDay(timeMode) {
-    const mode = String(timeMode || 'day').toLowerCase();
-    nightFactor = mode === 'night' ? 1.0 : mode === 'dawn' ? 0.52 : mode === 'sunset' ? 0.25 : 0.0;
+  function setTimeOfDay(timeMode, weatherMode = 'clear') {
+    const mode = String(timeMode || 'noon').toLowerCase();
+    const w = String(weatherMode || 'clear').toLowerCase();
+    let nf = 0.0;
+    if (mode === 'midnight' || mode === 'night') nf = 1.0;
+    else if (mode === 'twilight') nf = 0.82;
+    else if (mode === 'sunset') nf = 0.35;
+    else if (mode === 'dawn') nf = 0.32;
+    else if (mode === 'golden_hour') nf = 0.16;
+
+    if (w === 'heavy_storm' || w === 'storm') nf = Math.max(nf, 0.88);
+    else if (w === 'light_rain' || w === 'rain' || w === 'drizzle') nf = Math.max(nf, 0.68);
+    else if (w === 'overcast') nf = Math.max(nf, 0.24);
+
+    nightFactor = THREE.MathUtils.clamp(nf, 0.0, 1.0);
     applyNightFactorToPool();
   }
 
@@ -971,6 +1199,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     } else {
       deactivateAllSlots();
       bestLineMesh.visible = false;
+      milestoneGateGroup.visible = false;
       clearGlassShards();
       clearBottleneckHazard();
     }
@@ -1034,18 +1263,27 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     pendingComboCoins = 0.0;
     maxComboReached = 0;
     nearMissTotalCount = 0;
+    oncomingNearMissCount = 0;
     nearMissSeq = 0;
+    fuelGainSeq = 0;
     lastFuelAddSec = 0;
+    lastFuelGainLabel = null;
     nearMissAnimTimer = 0.0;
     heatTier = 1;
     hornCooldown = 0.0;
     blinkerClock = 0.0;
+    nextMilestoneKm = 1;
+    displayedGateKm = 1;
+    kmGatesCrossed = 0;
+    milestoneGateFlashTimer = 0.0;
+    drawMilestoneGateSign(1);
     convoyCooldown = 4.5;
     activeConvoyId = 0;
     activeConvoyAwarded = false;
     fuelSec = vehicleMaxFuelSec;
     fuelRefillFlashTimer = 0.0;
     lowFuelTickTimer = 0.0;
+    lowFuelSpawnCooldown = 0.0;
     fuelStallActive = false;
     fuelStallTimer = 0.0;
     bottleneckCooldown = 5.0;
@@ -1054,6 +1292,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     fatalCrashTriggered = false;
     spawnCooldown = 0.0;
     bestLineMesh.visible = false;
+    milestoneGateGroup.visible = false;
     clearGlassShards();
     clearBottleneckHazard();
     deactivateAllSlots();
@@ -1198,14 +1437,53 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   function setVehicleFuelSpec(spec = null) {
     const maxSec = Number(spec?.maxFuelSeconds);
     const refillSec = Number(spec?.nearMissRefillSeconds);
+    const oncomingSec = Number(spec?.oncomingNearMissRefillSeconds);
     const streak5Sec = Number(spec?.streak5BonusSeconds);
     vehicleMaxFuelSec = Number.isFinite(maxSec) && maxSec > 5 ? maxSec : FUEL_MAX_SEC;
-    vehicleNearMissRefillSec = Number.isFinite(refillSec) && refillSec > 0.2 ? refillSec : FUEL_REFILL_SEC;
+    const scale = vehicleMaxFuelSec / FUEL_MAX_SEC;
+    vehicleNearMissRefillSec =
+      Number.isFinite(refillSec) && refillSec > 0.2
+        ? refillSec
+        : Number((FUEL_REFILL_SEC * scale).toFixed(2));
+    vehicleOncomingRefillSec =
+      Number.isFinite(oncomingSec) && oncomingSec > 0.2
+        ? oncomingSec
+        : Number((FUEL_ONCOMING_REFILL_SEC * scale).toFixed(2));
     vehicleStreak5RefillSec =
       Number.isFinite(streak5Sec) && streak5Sec > 0.4
         ? streak5Sec
-        : Number((vehicleNearMissRefillSec * 2.0).toFixed(2));
+        : Number((FUEL_STREAK5_REFILL_SEC * scale).toFixed(2));
     fuelSec = Math.min(fuelSec, vehicleMaxFuelSec);
+  }
+
+  function buildTrafficRetentionHook(
+    finalDistanceM,
+    prevBestM,
+    lostComboMultiplier,
+    isFuelOut,
+    fallbackLabel
+  ) {
+    const nextGateTargetM = nextMilestoneKm * MILESTONE_GATE_INTERVAL_M;
+    const shortOfGateM = nextGateTargetM - finalDistanceM;
+    if (shortOfGateM > 0 && shortOfGateM <= MILESTONE_GATE_HOOK_WINDOW_M) {
+      return `${Math.round(shortOfGateM).toLocaleString()}m short of ${nextMilestoneKm}.0 KM Gate`;
+    }
+    if (isFuelOut) {
+      return 'OUT OF FUEL — Near-Miss to Refuel';
+    }
+    if (prevBestM >= 60 && finalDistanceM > prevBestM) {
+      return `New Best · +${(finalDistanceM - prevBestM).toLocaleString()}m`;
+    }
+    if (prevBestM >= 60 && prevBestM - finalDistanceM > 0 && prevBestM - finalDistanceM <= 180) {
+      return `${(prevBestM - finalDistanceM).toLocaleString()}m short of Best`;
+    }
+    if (lostComboMultiplier >= 2) {
+      return `×${lostComboMultiplier} Combo Lost`;
+    }
+    if (prevBestM >= 60 && prevBestM > finalDistanceM) {
+      return `${(prevBestM - finalDistanceM).toLocaleString()}m short of Best`;
+    }
+    return fallbackLabel;
   }
 
   // -------------------------------------------------------------------------
@@ -1227,6 +1505,11 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       maxComboReached = comboMultiplier;
     }
 
+    const isTwoWayOncoming = activeTrafficMode === 'two_way' && isOncoming;
+    if (isTwoWayOncoming) {
+      oncomingNearMissCount += 1;
+    }
+
     const baseHitScore = (150 + extraBonusScore) * heatSpec.rewardMult;
     const baseHitCoins = (55 + extraBonusScore * 0.25) * heatSpec.rewardMult;
     pendingComboScore += baseHitScore;
@@ -1239,21 +1522,31 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     playerState.nearMissFlashTimer = 0.0; // Strictly suppress legacy center-screen banners in Highway Rush!
     playerState.trafficFovPulse = Math.min(1.0, (playerState.trafficFovPulse || 0) + 0.85);
 
-    // Survival Oxygen Fuel Refill: base per near-miss (>= 105 KM/H), 2x bonus on every 5th consecutive near-miss,
-    // and 1.25x bonus for daring oncoming passes in 2-Way Rush (capped at vehicleMaxFuelSec).
+    // Balanced Near-Miss Refill (Starter 18.0s baseline -> +1.6s std, +2.2s oncoming 2-way, +3.0s every 5th streak)
     const didRefillFuel = playerSpeedKmh >= FUEL_NEAR_MISS_MIN_KMH && !fuelStallActive;
     let addedFuelSec = 0;
+    let gainLabel = null;
     if (didRefillFuel) {
       const isFifthStreak = consecutiveNearMissCount > 0 && consecutiveNearMissCount % 5 === 0;
-      const baseRefill = isFifthStreak ? vehicleStreak5RefillSec : vehicleNearMissRefillSec;
-      const twoWayRiskMult = activeTrafficMode === 'two_way' && isOncoming ? 1.25 : 1.0;
-      addedFuelSec = Number((baseRefill * twoWayRiskMult).toFixed(2));
+      if (isFifthStreak) {
+        addedFuelSec = vehicleStreak5RefillSec;
+        gainLabel = '5×';
+      } else if (isTwoWayOncoming) {
+        addedFuelSec = vehicleOncomingRefillSec;
+        gainLabel = '2-WAY';
+      } else {
+        addedFuelSec = vehicleNearMissRefillSec;
+        gainLabel = null;
+      }
+      addedFuelSec = Number(addedFuelSec.toFixed(2));
       fuelSec = Math.min(vehicleMaxFuelSec, fuelSec + addedFuelSec);
-      fuelRefillFlashTimer = 0.55;
+      fuelRefillFlashTimer = 0.58;
+      fuelGainSeq += 1;
+      lastFuelAddSec = addedFuelSec;
+      lastFuelGainLabel = gainLabel;
     }
 
     nearMissSeq += 1;
-    lastFuelAddSec = addedFuelSec;
     nearMissAnimTimer = 1.25;
 
     if (audioSynth) {
@@ -1373,9 +1666,18 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     slot.inst.assemblyRoot.visible = true;
   }
 
-  function trySpawnSlotAhead(slot, playerArc, playerState, aheadMinM, aheadMaxM) {
+  function trySpawnSlotAhead(
+    slot,
+    playerArc,
+    playerState,
+    aheadMinM,
+    aheadMaxM,
+    maxLanesOverride = null
+  ) {
     const isTwoWay = activeTrafficMode === 'two_way';
     const heatSpec = getHeatTierSpec(trafficDistanceM);
+    const maxLanesAllowed =
+      typeof maxLanesOverride === 'number' ? maxLanesOverride : heatSpec.maxLanesInBand;
     const candidateLanes = slot.isHeavyTruck
       ? (isTwoWay ? TRUCK_LANES_TWO_WAY : TRUCK_LANES_ONE_WAY)
       : CAR_LANES_ALL;
@@ -1396,7 +1698,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           candidateArc,
           laneIdx,
           sameLaneGap,
-          heatSpec.maxLanesInBand,
+          maxLanesAllowed,
           heatSpec.bandM
         )
       ) {
@@ -1430,6 +1732,49 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     }
 
     return false;
+  }
+
+  /**
+   * Low-Fuel Smart Traffic Guarantee:
+   * Whenever remaining fuel drops below 6.0s, ensure 1-2 dodgeable civilian vehicles exist
+   * within 120m-160m ahead with at least 1 guaranteed clear lane so players never stall on empty asphalt.
+   */
+  function ensureLowFuelSmartTraffic(playerArc, playerState, safeDt) {
+    if (fuelSec >= LOW_FUEL_GUARANTEE_THRESHOLD_SEC || fuelStallActive) {
+      lowFuelSpawnCooldown = 0.0;
+      return 0;
+    }
+    lowFuelSpawnCooldown = Math.max(0, lowFuelSpawnCooldown - safeDt);
+    if (lowFuelSpawnCooldown > 0) return 0;
+
+    let aheadInWindowCount = 0;
+    for (let i = 0; i < pool.length; i++) {
+      const slot = pool[i];
+      if (!slot.active) continue;
+      const dM = wrapSignedArc(slot.arc - playerArc, totalLength) * METERS_PER_WORLD_UNIT;
+      if (dM >= 112.0 && dM <= 168.0) {
+        aheadInWindowCount++;
+      }
+    }
+    if (aheadInWindowCount >= 2) return 0;
+
+    let needed = 2 - aheadInWindowCount;
+    let spawned = 0;
+    // Prefer nimble civilian sedans/hatchbacks/SUVs first; strictly cap maxLanesAllowed to 2 so >=2 lanes remain clear
+    for (let pass = 0; pass < 2 && needed > 0; pass++) {
+      for (let i = 0; i < pool.length && needed > 0; i++) {
+        const slot = pool[i];
+        if (slot.active) continue;
+        if (pass === 0 && slot.isHeavyTruck) continue;
+        if (trySpawnSlotAhead(slot, playerArc, playerState, 120.0, 160.0, 2)) {
+          spawned++;
+          needed--;
+        }
+      }
+    }
+
+    lowFuelSpawnCooldown = spawned > 0 ? 0.48 : 0.24;
+    return spawned;
   }
 
   /**
@@ -1762,14 +2107,13 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
             const finalCredits = Math.max(50, Math.round(trafficCredits));
             const prevBestM = Math.round(savedBestDistanceM);
 
-            let retentionHook = `Roadwork Bottleneck · ${Math.round(playerSpeedKmh)} km/h`;
-            if (prevBestM >= 60 && finalDistanceM > prevBestM) {
-              retentionHook = `New Best · +${(finalDistanceM - prevBestM).toLocaleString()}m`;
-            } else if (prevBestM >= 60 && prevBestM - finalDistanceM > 0 && prevBestM - finalDistanceM <= 180) {
-              retentionHook = `${(prevBestM - finalDistanceM).toLocaleString()}m short of Best`;
-            } else if (lostComboMultiplier >= 2) {
-              retentionHook = `×${lostComboMultiplier} Combo Lost`;
-            }
+            const retentionHook = buildTrafficRetentionHook(
+              finalDistanceM,
+              prevBestM,
+              lostComboMultiplier,
+              false,
+              `Roadwork Bottleneck · ${Math.round(playerSpeedKmh)} km/h`
+            );
 
             if (typeof onFatalTrafficCrash === 'function') {
               onFatalTrafficCrash({
@@ -1784,6 +2128,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
                 previousBestM: prevBestM,
                 lostComboMultiplier,
                 maxCombo: maxComboReached,
+                oncomingNearMissCount,
+                kmGatesCrossed,
                 nearMissCount: nearMissTotalCount,
                 heatTier,
                 retentionHook,
@@ -1977,6 +2323,82 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   }
 
   // -------------------------------------------------------------------------
+  // Pooled 1.0 KM Milestone Gate Arch Update (+4.0s Fuel + Bonus Coins + Chime)
+  // -------------------------------------------------------------------------
+  function updateMilestoneGate(safeDt, playerArc, playerState, audioSynth, canTrigger) {
+    if (milestoneGateFlashTimer > 0) {
+      milestoneGateFlashTimer = Math.max(0, milestoneGateFlashTimer - safeDt);
+    }
+
+    // Trigger milestone gate crossing every 1,000m
+    if (canTrigger && trafficDistanceM >= nextMilestoneKm * MILESTONE_GATE_INTERVAL_M) {
+      const crossedKm = nextMilestoneKm;
+      kmGatesCrossed += 1;
+      milestoneGateFlashTimer = 0.78;
+      fuelSec = Math.min(vehicleMaxFuelSec, fuelSec + FUEL_MILESTONE_GATE_REFILL_SEC);
+      fuelRefillFlashTimer = 0.74;
+      fuelGainSeq += 1;
+      lastFuelAddSec = FUEL_MILESTONE_GATE_REFILL_SEC;
+      lastFuelGainLabel = 'GATE';
+
+      const gateBonusCoins = Math.min(500, 150 + (crossedKm - 1) * 50);
+      trafficCredits += gateBonusCoins;
+      trafficScore += 500 * crossedKm;
+      playerState.trafficFovPulse = Math.min(1.0, (playerState.trafficFovPulse || 0) + 0.75);
+
+      if (audioSynth) {
+        if (audioSynth.playMilestoneGateChime) {
+          audioSynth.playMilestoneGateChime();
+        } else if (audioSynth.playBestLineChime) {
+          audioSynth.playBestLineChime();
+        }
+      }
+
+      nextMilestoneKm += 1;
+    }
+
+    // Let the player smoothly pass under the crossed gate before recycling it ahead to the next KM
+    const displayedRemainingM = displayedGateKm * MILESTONE_GATE_INTERVAL_M - trafficDistanceM;
+    if (displayedGateKm < nextMilestoneKm && displayedRemainingM < -22.0) {
+      displayedGateKm = nextMilestoneKm;
+      drawMilestoneGateSign(displayedGateKm);
+    }
+
+    const activeRemainingM = displayedGateKm * MILESTONE_GATE_INTERVAL_M - trafficDistanceM;
+    if (activeRemainingM >= -24.0 && activeRemainingM <= 275.0) {
+      const gateArc =
+        (((playerArc + activeRemainingM * WORLD_UNITS_PER_METER) % totalLength) + totalLength) %
+        totalLength;
+      const fr = sampleFrameAtArc(gateArc, _gateFrame);
+
+      const pillarOffset = fr.halfWidth + 0.85 * WORLD_UNITS_PER_METER;
+      const fullSpan = pillarOffset * 2.0 + 0.65 * WORLD_UNITS_PER_METER;
+      gateLeftPillar.position.x = -pillarOffset;
+      gateRightPillar.position.x = pillarOffset;
+      gateTopBeam.scale.x = fullSpan;
+      gateTopCap.scale.x = fullSpan + 0.25 * WORLD_UNITS_PER_METER;
+      gateLowerLedBar.scale.x = fullSpan - 0.8 * WORLD_UNITS_PER_METER;
+
+      milestoneGateGroup.visible = true;
+      milestoneGateGroup.position.copy(fr.pos);
+      computeRightHandedQuat(fr.tangent, fr.normal, _qRot);
+      milestoneGateGroup.quaternion.copy(_qRot);
+
+      if (milestoneGateFlashTimer > 0) {
+        gateLedMat.color.setHex(0xffffff);
+        gateLedMat.emissive.setHex(0x6ee7b7);
+        gateLedMat.emissiveIntensity = 3.8;
+      } else {
+        gateLedMat.color.setHex(0x34d399);
+        gateLedMat.emissive.setHex(0x10b981);
+        gateLedMat.emissiveIntensity = 1.9 + 0.55 * Math.sin(blinkerClock * 4.5);
+      }
+    } else {
+      milestoneGateGroup.visible = false;
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Main 60-120 FPS Update Loop
   // -------------------------------------------------------------------------
   function update(dt, playerState, physics, audioSynth, vfxManager, onFatalTrafficCrash) {
@@ -2034,8 +2456,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
         trafficScore += distStepM * 2.4 * heatSpec.rewardMult * speedBonus;
         trafficCredits += distStepM * 0.42 * heatSpec.rewardMult * speedBonus;
 
-        // Continuous Fuel drain (1.0s/s in HEAT 1-2, scaling up slightly in HEAT 3-4)
-        const fuelDrainRate = heatTier >= 4 ? 1.22 : heatTier === 3 ? 1.12 : 1.0;
+        // Heat-Scaled Fuel Drain Multiplier (HEAT 1: 0.75x, HEAT 2: 0.85x, HEAT 3: 1.00x, HEAT 4+: 1.15x)
+        const fuelDrainRate = heatSpec.fuelDrainRate ?? 1.0;
         fuelSec = Math.max(0.0, fuelSec - safeDt * fuelDrainRate);
 
         // Subtle low-fuel audio tick below 3.0s
@@ -2080,6 +2502,13 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           const finalScore = Math.max(0, Math.round(trafficScore));
           const finalCredits = Math.max(50, Math.round(trafficCredits));
           const prevBestM = Math.round(savedBestDistanceM);
+          const retentionHook = buildTrafficRetentionHook(
+            finalDistanceM,
+            prevBestM,
+            lostComboMultiplier,
+            true,
+            'OUT OF FUEL — Near-Miss to Refuel'
+          );
 
           if (typeof onFatalTrafficCrash === 'function') {
             onFatalTrafficCrash({
@@ -2095,9 +2524,11 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
               previousBestM: prevBestM,
               lostComboMultiplier,
               maxCombo: maxComboReached,
+              oncomingNearMissCount,
+              kmGatesCrossed,
               nearMissCount: nearMissTotalCount,
               heatTier,
-              retentionHook: 'OUT OF FUEL — Near-Miss to Refuel',
+              retentionHook,
             });
           }
           return;
@@ -2116,8 +2547,9 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       }
     }
 
-    // Update On-Asphalt Best Distance Glowing Line
+    // Update On-Asphalt Best Distance Glowing Line & Pooled 1.0 KM Milestone Gate
     updateBestDistanceLine(safeDt, playerArc, playerState, audioSynth, raceActive);
+    updateMilestoneGate(safeDt, playerArc, playerState, audioSynth, raceActive && !fuelStallActive);
 
     // Update Pre-Allocated Pooled Roadside Bottleneck Hazard (collision, near-miss, flashing amber hazards)
     if (
@@ -2420,16 +2852,13 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           const finalCredits = Math.max(50, Math.round(trafficCredits));
           const prevBestM = Math.round(savedBestDistanceM);
 
-          let retentionHook = `Heat ${heatTier} · ${Math.round(playerSpeedKmh)} km/h`;
-          if (prevBestM >= 60 && finalDistanceM > prevBestM) {
-            retentionHook = `New Best · +${(finalDistanceM - prevBestM).toLocaleString()}m`;
-          } else if (prevBestM >= 60 && prevBestM - finalDistanceM > 0 && prevBestM - finalDistanceM <= 180) {
-            retentionHook = `${(prevBestM - finalDistanceM).toLocaleString()}m short of Best`;
-          } else if (lostComboMultiplier >= 2) {
-            retentionHook = `×${lostComboMultiplier} Combo Lost`;
-          } else if (prevBestM >= 60 && prevBestM > finalDistanceM) {
-            retentionHook = `${(prevBestM - finalDistanceM).toLocaleString()}m short of Best`;
-          }
+          const retentionHook = buildTrafficRetentionHook(
+            finalDistanceM,
+            prevBestM,
+            lostComboMultiplier,
+            false,
+            `Heat ${heatTier} · ${Math.round(playerSpeedKmh)} km/h`
+          );
 
           if (typeof onFatalTrafficCrash === 'function') {
             onFatalTrafficCrash({
@@ -2444,6 +2873,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
               previousBestM: prevBestM,
               lostComboMultiplier,
               maxCombo: maxComboReached,
+              oncomingNearMissCount,
+              kmGatesCrossed,
               nearMissCount: nearMissTotalCount,
               heatTier,
               retentionHook,
@@ -2548,6 +2979,11 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       }
     }
 
+    // Low-Fuel Smart Traffic Guarantee (< 6.0s): always keep 1-2 dodgeable vehicles in 120m-160m ahead with >= 1 clear lane
+    if (raceActive && !fuelStallActive) {
+      activeCount += ensureLowFuelSmartTraffic(playerArc, playerState, safeDt);
+    }
+
     // Standard Traffic Population scaled by Rush Hour Heat Tier (distant >= 255m horizon fog entry for zero pop-in!)
     spawnCooldown = Math.max(0, spawnCooldown - safeDt);
     const targetActive = Math.min(
@@ -2617,6 +3053,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     trafficComboTimerFrac: 0,
     trafficNearMissSeq: 0,
     trafficLastFuelAddSec: 0,
+    trafficLastFuelGainSeq: 0,
+    trafficLastFuelGainLabel: null,
     trafficNearMissAnimFrac: 0,
     trafficHeatTier: 1,
     trafficDistanceM: 0,
@@ -2637,6 +3075,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       comboMultiplier >= 1 ? Math.max(0, Math.min(1, comboTimer / COMBO_DURATION_SEC)) : 0;
     _hudStateScratch.trafficNearMissSeq = nearMissSeq;
     _hudStateScratch.trafficLastFuelAddSec = lastFuelAddSec;
+    _hudStateScratch.trafficLastFuelGainSeq = fuelGainSeq;
+    _hudStateScratch.trafficLastFuelGainLabel = lastFuelGainLabel;
     _hudStateScratch.trafficNearMissAnimFrac = Math.max(0, Math.min(1, nearMissAnimTimer / 1.25));
     _hudStateScratch.trafficHeatTier = heatTier;
     _hudStateScratch.trafficDistanceM = Math.round(trafficDistanceM);
@@ -2647,9 +3087,45 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     _hudStateScratch.trafficFuelSec = Number(fuelSec.toFixed(1));
     _hudStateScratch.trafficFuelMaxSec = vehicleMaxFuelSec;
     _hudStateScratch.trafficFuelFrac = Math.max(0, Math.min(1, fuelSec / Math.max(1, vehicleMaxFuelSec)));
-    _hudStateScratch.trafficFuelRefillFlash = Math.max(0, Math.min(1, fuelRefillFlashTimer / 0.55));
+    _hudStateScratch.trafficFuelRefillFlash = Math.max(0, Math.min(1, fuelRefillFlashTimer / 0.58));
     _hudStateScratch.trafficFuelStalling = fuelStallActive;
     return _hudStateScratch;
+  }
+
+  function fillNearestActiveVehicles(playerPos, outArray, startIndex, maxTotal) {
+    if (!isEnabled || !poolInitialized || !playerPos) return startIndex;
+    let count = startIndex;
+    const maxDistSq = 0.26 * 0.26; // ~76m range around player
+    for (let i = 0; i < pool.length && count < maxTotal; i++) {
+      const slot = pool[i];
+      if (!slot || !slot.active || !slot.inst?.assemblyRoot?.visible) continue;
+      const p = slot.inst.assemblyRoot.position;
+      const dx = p.x - playerPos.x;
+      const dz = p.z - playerPos.z;
+      if (dx * dx + dz * dz > maxDistSq) continue;
+
+      const entry = outArray[count];
+      if (!entry) break;
+      const dirSign = slot.dir >= 0 ? -1 : 1; // Highway same-way travels toward -Z, oncoming toward +Z
+      entry.x = p.x;
+      entry.y = p.y;
+      entry.z = p.z;
+      entry.fx = 0;
+      entry.fy = 0;
+      entry.fz = dirSign;
+      entry.rx = -dirSign;
+      entry.ry = 0;
+      entry.rz = 0;
+      entry.groundY = p.y;
+      entry.speedMs = Math.abs(slot.speedWorld || 0) * METERS_PER_WORLD_UNIT;
+      entry.tailGlow = slot.brakeTapTimer > 0 || slot.brakeCheckTimer > 0 ? 0.95 : 0.35;
+      entry.intensity = slot.dir < 0 ? 0.72 : 0.48;
+      entry.halfSpacingM = Math.max(0.54, (slot.halfWidthM || 0.95) * 0.68);
+      entry.forwardOffsetM = Math.max(1.8, (slot.halfLengthM || 2.1) * 0.96);
+      entry.isPlayer = false;
+      count++;
+    }
+    return count;
   }
 
   return {
@@ -2664,6 +3140,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     update,
     triggerHornFlash,
     getTrafficHudState,
+    fillNearestActiveVehicles,
     prewarmPool: ensurePoolLoaded,
     isEnabled: () => isEnabled,
     isCrashActive: () => fatalCrashTriggered,

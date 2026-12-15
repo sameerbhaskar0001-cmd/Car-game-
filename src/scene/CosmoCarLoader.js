@@ -441,17 +441,8 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
     }
   }
 
-  // Preserve each GLB model's own sculpted headlight geometry (no floating rectangular white boxes!)
+  // Preserve each GLB model's own sculpted headlight & taillight geometry (zero protruding external boxes!)
   materials.push(rearTailLightMat);
-
-  const halfCarW = Math.max(0.75, rawSize.x * 0.44);
-  const rearZ = rawBox.min.z + 0.05;
-  const taillampY = rawBox.min.y + rawSize.y * 0.48;
-
-  const rearBarGeo = new THREE.BoxGeometry(halfCarW * 1.48, 0.075, 0.08);
-  const rearBarMesh = new THREE.Mesh(rearBarGeo, rearTailLightMat);
-  rearBarMesh.position.set(rawCenter.x, taillampY, rearZ);
-  carScene.add(rearBarMesh);
 
   const cosmoRearPlate = createRearLicensePlateMesh(0.00245, 0.00076);
   cosmoRearPlate.position.set(0, Math.max(0.0014, rawSize.y * scaleY * 0.32), (rawBox.min.z - rawCenter.z) * scaleZ - 0.00012);

@@ -22,6 +22,7 @@ import {
   getNextWeatherMode,
 } from './scene/WeatherSystem.js';
 import {
+  BASE_GROUND_Y,
   getTrackSplineForMap,
   resolveCircuitTrackId,
   resolveTrackThemeKey,
@@ -41,6 +42,39 @@ import { createCivilianTrafficManager } from './combat/CivilianTrafficManager.js
 import { createRivalRacersController } from './combat/RivalRacersController.js';
 import { createVFXManager } from './scene/VFXManager.js';
 import { createGhostCarManager } from './scene/GhostCarManager.js';
+import {
+  installGt7ThreeToneMapping,
+  isGt7ToneMappingInstalled,
+} from './rendering/gt7ToneMapping';
+import { createPhysicalSky } from './rendering/physicalSky';
+import { createRainFx } from './rendering/rainFx';
+import {
+  setAsphaltQuality,
+  setAsphaltWetness,
+  setAsphaltStandingWater,
+  setAsphaltDryingLine,
+  setAsphaltLighting,
+  setAsphaltPlayerHeadlights,
+  advanceAsphaltRain,
+} from './rendering/asphaltSheen';
+import {
+  computeAutoHeadlightLevel,
+  getWeatherAtmosphereSpec,
+  normalizePhase1TimeOfDay,
+  normalizePhase1Weather,
+} from './rendering/lightingLook';
+import { setCarMaterialQuality } from './rendering/portedCarMaterials';
+import { setTyreLookQuality, updatePlayerTyreLook } from './rendering/tyreLook';
+import {
+  createShowroomStudioRig,
+  SHOWROOM_HALL_EXPOSURE,
+  SHOWROOM_ENV_INTENSITY,
+} from './rendering/showroomGarage';
+import { createRacingLineController } from './rendering/racingLineVisual';
+import { createWindscreenWaterSystem } from './rendering/windscreenWater';
+import { installSpecularAa } from './rendering/specularAa';
+import { HeadlightCones } from './rendering/headlightCones';
+import { TyreSpray } from './rendering/tyreSpray';
 
 let hapticsEnabledFlag = true;
 if (typeof window !== 'undefined') {
@@ -140,8 +174,10 @@ async function initApp() {
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.88;
+  installGt7ThreeToneMapping();
+  installSpecularAa();
+  renderer.toneMapping = THREE.CustomToneMapping;
+  renderer.toneMappingExposure = 0.92;
   renderer.debug.checkShaderErrors = false;
   configurePbrAnisotropy(isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy());
   container.appendChild(renderer.domElement);
@@ -320,15 +356,113 @@ async function initApp() {
     horizonStrip.scale.set(14.0, 1.6, 0.35);
     nightScene.add(horizonStrip);
 
+    // Warm overhead highway sodium/LED reflection ribbons so dark cars show sleek light lines at night
+    const hwyRibbonL = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.96, 0.68) })
+    );
+    hwyRibbonL.position.set(-7.5, 9.5, 0);
+    hwyRibbonL.scale.set(1.8, 0.35, 22.0);
+    nightScene.add(hwyRibbonL);
+
+    const hwyRibbonR = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.68, 0.92, 1.38) })
+    );
+    hwyRibbonR.position.set(7.5, 9.5, 0);
+    hwyRibbonR.scale.set(1.8, 0.35, 22.0);
+    nightScene.add(hwyRibbonR);
+
+    const rearHorizonGlow = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 0.56, 0.88) })
+    );
+    rearHorizonGlow.position.set(0, 3.2, 14.5);
+    rearHorizonGlow.scale.set(18.0, 2.8, 0.35);
+    nightScene.add(rearHorizonGlow);
+
     return nightScene;
+  }
+
+  function createDaylightOutdoorEnv() {
+    const dayScene = new THREE.Scene();
+    dayScene.background = new THREE.Color(0x4b89d8);
+    const domeGeo = new THREE.SphereGeometry(28, 16, 10);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: 0x5c9be6,
+      side: THREE.BackSide,
+    });
+    dayScene.add(new THREE.Mesh(domeGeo, domeMat));
+
+    const stripGeo = new THREE.BoxGeometry(1, 1, 1);
+    // Crisp sunlit sky zenith reflection across car roofs & hoods
+    const skyTop = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.75, 1.12, 1.65) })
+    );
+    skyTop.position.set(0, 14.0, 0);
+    skyTop.scale.set(22.0, 0.4, 22.0);
+    dayScene.add(skyTop);
+
+    // Bright solar highlight + 360-degree luminous horizon sky band (so rear deck & flanks reflect sky cleanly)
+    const sunPatch = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.25, 1.95) })
+    );
+    sunPatch.position.set(5.5, 9.5, -13.5);
+    sunPatch.scale.set(9.0, 4.5, 0.5);
+    dayScene.add(sunPatch);
+
+    const horizonFwd = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.56, 1.70) })
+    );
+    horizonFwd.position.set(0, 2.8, -15.0);
+    horizonFwd.scale.set(24.0, 4.0, 0.4);
+    dayScene.add(horizonFwd);
+
+    const horizonRear = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.32, 1.48, 1.68) })
+    );
+    horizonRear.position.set(0, 3.0, 15.0);
+    horizonRear.scale.set(24.0, 4.2, 0.4);
+    dayScene.add(horizonRear);
+
+    const sideL = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.18, 1.38, 1.62) })
+    );
+    sideL.position.set(-15.0, 3.4, 0);
+    sideL.scale.set(0.4, 4.0, 24.0);
+    dayScene.add(sideL);
+
+    const sideR = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.18, 1.38, 1.62) })
+    );
+    sideR.position.set(15.0, 3.4, 0);
+    sideR.scale.set(0.4, 4.0, 24.0);
+    dayScene.add(sideR);
+
+    // Warm asphalt lower-hemisphere bounce
+    const ground = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.20, 0.22, 0.25) })
+    );
+    ground.position.set(0, -6.5, 0);
+    ground.scale.set(28.0, 0.4, 28.0);
+    dayScene.add(ground);
+
+    return dayScene;
   }
 
   function createSunsetOutdoorEnv() {
     const sunsetScene = new THREE.Scene();
-    sunsetScene.background = new THREE.Color(0x1f2544);
+    sunsetScene.background = new THREE.Color(0x2d2d56);
     const domeGeo = new THREE.SphereGeometry(28, 16, 10);
     const domeMat = new THREE.MeshBasicMaterial({
-      color: 0x3b3556,
+      color: 0x4b4272,
       side: THREE.BackSide,
     });
     sunsetScene.add(new THREE.Mesh(domeGeo, domeMat));
@@ -337,36 +471,45 @@ async function initApp() {
     // Blazing molten orange-gold low sun glow band ahead (-Z)
     const sunBand = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.18, 0.52) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.45, 1.24, 0.56) })
     );
     sunBand.position.set(-4.5, 3.4, -14.5);
-    sunBand.scale.set(18.0, 4.2, 0.4);
+    sunBand.scale.set(20.0, 4.6, 0.4);
     sunsetScene.add(sunBand);
 
-    // Warm rose-coral cloud canopy reflection overhead
+    // Luminous rear-sky amber-violet horizon reflection (+Z) so rear trunk & bumper visibly reflect sunset!
+    const rearGlow = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.42, 0.86, 0.72) })
+    );
+    rearGlow.position.set(0, 3.4, 14.5);
+    rearGlow.scale.set(22.0, 4.4, 0.4);
+    sunsetScene.add(rearGlow);
+
+    // Warm rose-coral cloud canopy reflection overhead (car roofs catch vibrant sunset glow)
     const cloudCanopy = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.72, 0.56) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.52, 0.82, 0.64) })
     );
-    cloudCanopy.position.set(0, 12.5, -2);
-    cloudCanopy.scale.set(16.0, 0.35, 16.0);
+    cloudCanopy.position.set(0, 12.5, -1);
+    cloudCanopy.scale.set(18.0, 0.35, 18.0);
     sunsetScene.add(cloudCanopy);
 
-    // Warm sunset lateral reflections along left/right skyscraper canyons
+    // Warm sunset lateral reflections along left/right horizons
     const sideGlowL = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.35, 0.76, 0.46) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.84, 0.52) })
     );
     sideGlowL.position.set(-14, 4.0, 0);
-    sideGlowL.scale.set(0.35, 3.2, 18.0);
+    sideGlowL.scale.set(0.35, 3.8, 20.0);
     sunsetScene.add(sideGlowL);
 
     const sideGlowR = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.58, 0.52) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.20, 0.68, 0.62) })
     );
     sideGlowR.position.set(14, 4.0, 0);
-    sideGlowR.scale.set(0.35, 3.2, 18.0);
+    sideGlowR.scale.set(0.35, 3.8, 20.0);
     sunsetScene.add(sideGlowR);
 
     return sunsetScene;
@@ -374,39 +517,46 @@ async function initApp() {
 
   function createFogOutdoorEnv() {
     const fogScene = new THREE.Scene();
-    fogScene.background = new THREE.Color(0xb6c3d0);
+    fogScene.background = new THREE.Color(0x8899ad);
     const domeGeo = new THREE.SphereGeometry(28, 16, 10);
     const domeMat = new THREE.MeshBasicMaterial({
-      color: 0xc2ceda,
+      color: 0x9aaaba,
       side: THREE.BackSide,
     });
     fogScene.add(new THREE.Mesh(domeGeo, domeMat));
 
     const stripGeo = new THREE.BoxGeometry(1, 1, 1);
-    // Diffused bright overcast silver cloud zenith
+    // Diffused moody overcast silver cloud zenith
     const overcastTop = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.18, 1.24, 1.30) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.16, 1.24, 1.34) })
     );
     overcastTop.position.set(0, 13.5, 0);
-    overcastTop.scale.set(18.0, 0.35, 18.0);
+    overcastTop.scale.set(20.0, 0.35, 20.0);
     fogScene.add(overcastTop);
 
-    // Subtle warm-amber diffused streetlamp bounce in the mist
+    const rearSilver = new THREE.Mesh(
+      stripGeo,
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 1.04, 1.15) })
+    );
+    rearSilver.position.set(0, 3.2, 14.5);
+    rearSilver.scale.set(20.0, 3.8, 0.35);
+    fogScene.add(rearSilver);
+
     const mistBounceL = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.86, 0.76) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.88, 0.92, 0.98) })
     );
-    mistBounceL.position.set(-14, 2.8, 0);
-    mistBounceL.scale.set(0.35, 2.2, 16.0);
+    mistBounceL.position.set(-14, 3.0, 0);
+    mistBounceL.scale.set(0.35, 2.8, 18.0);
     fogScene.add(mistBounceL);
 
     const mistBounceR = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.86, 0.76) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.88, 0.92, 0.98) })
     );
-    mistBounceR.position.set(14, 2.8, 0);
-    mistBounceR.scale.set(0.35, 2.2, 16.0);
+    mistBounceR.position.set(14, 3.0, 0);
+    mistBounceR.scale.set(0.35, 2.8, 18.0);
     fogScene.add(mistBounceR);
 
     return fogScene;
@@ -414,7 +564,9 @@ async function initApp() {
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const studioEnvScene = createAutomotiveStudioEnv();
-  const fallbackStudioEnvTex = pmremGenerator.fromScene(studioEnvScene, 0.03).texture;
+  const fallbackStudioEnvTex = pmremGenerator.fromScene(studioEnvScene, 0.045).texture;
+  const dayEnvScene = createDaylightOutdoorEnv();
+  const fallbackDayEnvTex = pmremGenerator.fromScene(dayEnvScene, 0.04).texture;
   const nightEnvScene = createMidnightOutdoorEnv();
   const fallbackNightEnvTex = pmremGenerator.fromScene(nightEnvScene, 0.04).texture;
   const sunsetEnvScene = createSunsetOutdoorEnv();
@@ -422,7 +574,7 @@ async function initApp() {
   const fogEnvScene = createFogOutdoorEnv();
   const fallbackFogEnvTex = pmremGenerator.fromScene(fogEnvScene, 0.04).texture;
   scene.environment = fallbackStudioEnvTex;
-  [studioEnvScene, nightEnvScene, sunsetEnvScene, fogEnvScene].forEach((envS) => {
+  [studioEnvScene, dayEnvScene, nightEnvScene, sunsetEnvScene, fogEnvScene].forEach((envS) => {
     envS.traverse((obj) => {
       if (obj.isMesh) {
         obj.geometry?.dispose();
@@ -431,13 +583,17 @@ async function initApp() {
     });
   });
   pmremGenerator.dispose();
-  scene.environmentIntensity = 0.65;
+  scene.environmentIntensity = 0.76;
 
-  function getCustomOutdoorEnvTexForTod(todMode) {
-    if (todMode === 'night') return fallbackNightEnvTex;
-    if (todMode === 'sunset') return fallbackSunsetEnvTex;
-    if (todMode === 'dawn') return fallbackFogEnvTex;
-    return null;
+  function getCustomOutdoorEnvTexForTod(todMode, weatherMode = currentWeather) {
+    const t = normalizePhase1TimeOfDay(todMode);
+    const w = normalizePhase1Weather(weatherMode);
+    if (t === 'midnight' || t === 'twilight') return fallbackNightEnvTex;
+    if (t === 'sunset' || t === 'golden_hour' || t === 'dawn') return fallbackSunsetEnvTex;
+    if (w === 'overcast' || w === 'light_rain' || w === 'heavy_storm') {
+      return fallbackFogEnvTex;
+    }
+    return fallbackDayEnvTex;
   }
 
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
@@ -625,10 +781,8 @@ async function initApp() {
   let currentSeason = initialEnv.season;
   let currentTimeOfDay = initialEnv.timeOfDay;
 
-  function getHeadlightLevelForTimeOfDay(tod) {
-    // Strictly OFF in Day, Dawn & Dusk/Sunset so asphalt & contact shadows never wash out;
-    // enable subtle warm beam ONLY in Night mode.
-    return tod === 'night' ? 1.0 : 0.0;
+  function getHeadlightLevelForTimeOfDay(tod, weather = currentWeather) {
+    return computeAutoHeadlightLevel(tod, weather);
   }
 
   let splineData = getTrackSplineForMap(currentMapId, currentTrackId);
@@ -664,6 +818,52 @@ async function initApp() {
   const atmosphere = buildGoldenHourAtmosphere(scene);
   const weatherSystem = buildWeatherSystem(scene);
   weatherSystem.setWeather(currentWeather);
+  const physicalSky = createPhysicalSky(scene);
+  physicalSky.setVisible(false);
+  const rainFx = createRainFx(scene);
+  rainFx.setVisible(false);
+  // Phase 1 Visual Calibration: LibreCorsa volumetric twin headlight cones & wet-road tyre spray (zero-GC)
+  const headlightCones = new HeadlightCones();
+  scene.add(headlightCones.mesh);
+  const tyreSpray = new TyreSpray();
+  scene.add(tyreSpray.mesh);
+  const _headlightEmitters = Array.from({ length: 5 }, () => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    fx: 0,
+    fy: 0,
+    fz: -1,
+    rx: 1,
+    ry: 0,
+    rz: 0,
+    groundY: 0,
+    intensity: 1,
+    halfSpacingM: 0.62,
+    forwardOffsetM: 2.08,
+    speedMs: 0,
+    tailGlow: 0,
+    isPlayer: false,
+  }));
+  let currentDynamicCloudsEnabled = true;
+  let civilianTrafficManager = null;
+
+  function syncPhase1Environment(snapImmediate = false) {
+    const tod = normalizePhase1TimeOfDay(currentTimeOfDay);
+    const weather = normalizePhase1Weather(currentWeather);
+    physicalSky.setEnvironment(tod, weather, {
+      biomeId: currentTrackId,
+      snapImmediate,
+    });
+    const wSpec = getWeatherAtmosphereSpec(weather);
+    rainFx.setIntensity(wSpec.rainIntensity, wSpec.windSpeedMs);
+    setAsphaltWetness(wSpec.roadWetness);
+    setAsphaltStandingWater(wSpec.standingWaterMm, wSpec.rainIntensity);
+    if (civilianTrafficManager && civilianTrafficManager.setTimeOfDay) {
+      civilianTrafficManager.setTimeOfDay(tod, weather);
+    }
+  }
+
   if (hdriManager) {
     hdriManager.setMapAndWeather(currentMapId, currentWeather);
   }
@@ -696,13 +896,14 @@ async function initApp() {
   // -------------------------------------------------------------------------
   const powerupManager = createPowerupManager(splineData, scene);
   const trackObstacleManager = createTrackObstacleManager(splineData, scene);
-  const civilianTrafficManager = createCivilianTrafficManager(splineData, scene);
+  civilianTrafficManager = createCivilianTrafficManager(splineData, scene);
   if (trackObstacleManager && powerupManager?.getJumpRamps) {
     trackObstacleManager.rebuildForSpline(splineData, powerupManager.getJumpRamps(), false);
   }
   if (civilianTrafficManager && powerupManager?.getJumpRamps) {
     civilianTrafficManager.rebuildForSpline(splineData, powerupManager.getJumpRamps());
   }
+  syncPhase1Environment(true);
   const rivalsController = createRivalRacersController(splineData, scene);
   let vfxManager = createVFXManager(scene);
   vfxManager.setVisible(false);
@@ -911,13 +1112,13 @@ async function initApp() {
 
   const topPlateMat = new THREE.MeshPhysicalMaterial({
     map: ttTex,
-    color: 0xd8e0ec,
-    roughness: 0.38,
-    metalness: 0.28,
-    clearcoat: 0.30,
-    clearcoatRoughness: 0.28,
-    reflectivity: 0.52,
-    envMapIntensity: 0.52,
+    color: 0xbfc8d6,
+    roughness: 0.54,
+    metalness: 0.16,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.42,
+    reflectivity: 0.34,
+    envMapIntensity: 0.32,
   });
   const topPlate = new THREE.Mesh(
     new THREE.CylinderGeometry(0.0155, 0.0157, 0.00036, 72),
@@ -967,14 +1168,14 @@ async function initApp() {
   showroomCarShadowDisc.renderOrder = 2;
   showroomGroup.add(showroomCarShadowDisc);
 
-  // Balanced Dark-Modern Automotive Studio Lighting Rig (sculpts curves without harsh white hood glare)
+  // Balanced Dark-Modern Automotive Studio Lighting Rig (sculpts curves without white floor oval or overexposed white paint)
   const showroomLightTarget = new THREE.Object3D();
   showroomLightTarget.position.set(0.0, 0.0026, 0.0);
   showroomGroup.add(showroomLightTarget);
 
   // 1. Primary Soft Overhead Studio Diffuser Light + Crisp Contact Shadow Mapping
-  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf5f9ff, 1.08);
-  showroomOverheadDirLight.position.set(0.022, 0.084, 0.022);
+  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf2f7ff, 0.78);
+  showroomOverheadDirLight.position.set(0.024, 0.086, 0.024);
   showroomOverheadDirLight.target = showroomLightTarget;
   showroomOverheadDirLight.castShadow = true;
   showroomOverheadDirLight.shadow.mapSize.set(1024, 1024);
@@ -989,27 +1190,27 @@ async function initApp() {
   showroomOverheadDirLight.shadow.radius = 2.6;
   showroomGroup.add(showroomOverheadDirLight);
 
-  // 1b. Dedicated Overhead Metallic Sculpting SpotLight (sharp clearcoat highlight along roof, hood & fenders; no extra shadow map)
-  const showroomOverheadSculptSpot = new THREE.SpotLight(0xf6faff, 1.45, 0.14, Math.PI * 0.28, 0.62, 1.0);
-  showroomOverheadSculptSpot.position.set(0.002, 0.042, 0.006);
+  // 1b. Soft Broad Overhead Fill (heavily softened from 1.45 -> 0.22 so ZERO bright white oval appears on floor or white hoods!)
+  const showroomOverheadSculptSpot = new THREE.SpotLight(0xf2f7ff, 0.22, 0.18, Math.PI * 0.42, 0.96, 1.2);
+  showroomOverheadSculptSpot.position.set(0.004, 0.056, 0.008);
   showroomOverheadSculptSpot.target = showroomLightTarget;
   showroomOverheadSculptSpot.castShadow = false;
   showroomGroup.add(showroomOverheadSculptSpot);
 
   // 2. Front-Left Balanced Neutral Studio Key Light
-  const showroomKeyLight = new THREE.DirectionalLight(0xf0f6ff, 0.62);
+  const showroomKeyLight = new THREE.DirectionalLight(0xedf4ff, 0.46);
   showroomKeyLight.position.set(-0.028, 0.030, 0.034);
   showroomKeyLight.target = showroomLightTarget;
   showroomGroup.add(showroomKeyLight);
 
   // 3. Left Cool-Slate Architectural Fill Light
-  const showroomFillLight = new THREE.DirectionalLight(0x88b4e2, 0.42);
+  const showroomFillLight = new THREE.DirectionalLight(0x88b4e2, 0.36);
   showroomFillLight.position.set(-0.036, 0.020, 0.010);
   showroomFillLight.target = showroomLightTarget;
   showroomGroup.add(showroomFillLight);
 
   // 4. Right Rear Warm-Champagne Studio Rim Light (sculpts roofline, fenders & spoiler cleanly)
-  const showroomRimLight = new THREE.DirectionalLight(0xffd49e, 1.02);
+  const showroomRimLight = new THREE.DirectionalLight(0xffd6a6, 0.82);
   showroomRimLight.position.set(0.032, 0.022, -0.028);
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
@@ -1018,6 +1219,15 @@ async function initApp() {
   const showroomUnderFill = new THREE.PointLight(0x455873, 0.014, 0.068, 1.35);
   showroomUnderFill.position.set(0.0, 0.0038, 0.022);
   showroomGroup.add(showroomUnderFill);
+
+  // Phase 1B LibreCorsa Studio Showroom Rig (RoomEnvironment PMREM + flank cove bars + epoxy reflection pool),
+  // Progressive Drying Racing-Line Controller, and Hood-Cam Windscreen Raindrop + Wiper Overlay
+  const showroomStudio = createShowroomStudioRig(renderer, showroomGroup);
+  if (hdriManager && hdriManager.setShowroomEnvTexture && showroomStudio.studioEnvTexture) {
+    hdriManager.setShowroomEnvTexture(showroomStudio.studioEnvTexture);
+  }
+  const racingLineCtrl = createRacingLineController();
+  const windscreenWater = createWindscreenWaterSystem();
 
   const HERO_LOBBY_TURNTABLE_ANGLE = -1.60; // Exact 38-deg three-quarter side profile stance
   let currentAppScreen = 'SPLASH';
@@ -1635,21 +1845,33 @@ async function initApp() {
   // Phase 1 Mobile VRAM Rescue: Do NOT eagerly preload all 14 garage cars or rival pool models at boot.
   // Garage cars load lazily on-demand (3-car LRU cache) and rivals load lazily ONLY when entering rival modes.
 
-  // Load the PLUS Modular Roads 3D Traffic Light Signal Gantry GLB at the Starting Line
+  // Phase 0 Zero-Lag Fix: Defer traffic_light_3.glb (723 KB) off cold boot;
+  // load lazily ONLY when entering an active circuit race that uses a gantry.
   let cachedTrafficLightGlb = null;
-  gltfLoader.load(
-    '/models/PLUS/gltf/traffic_light_3.glb',
-    (gltf) => {
-      cachedTrafficLightGlb = gltf.scene;
+  let trafficLightLoadStarted = false;
+  function ensureTrafficLightGlbLoaded() {
+    if (cachedTrafficLightGlb) {
       if (activeWorldMap && activeWorldMap.attachTrafficLightGlb) {
         activeWorldMap.attachTrafficLightGlb(cachedTrafficLightGlb);
       }
-    },
-    undefined,
-    () => {
-      // Optional prop fallback
+      return;
     }
-  );
+    if (trafficLightLoadStarted) return;
+    trafficLightLoadStarted = true;
+    gltfLoader.load(
+      '/models/PLUS/gltf/traffic_light_3.glb',
+      (gltf) => {
+        cachedTrafficLightGlb = gltf.scene;
+        if (activeWorldMap && activeWorldMap.attachTrafficLightGlb) {
+          activeWorldMap.attachTrafficLightGlb(cachedTrafficLightGlb);
+        }
+      },
+      undefined,
+      () => {
+        // Optional prop fallback
+      }
+    );
+  }
 
   // -------------------------------------------------------------------------
   // 4. INITIALIZE 60FPS BANKED SPLINE VEHICLE CONTROLLER
@@ -3432,6 +3654,7 @@ async function initApp() {
     obstaclesEnabled: false,
     isEndless: false,
     timeOfDayOverride: null,
+    weatherOverride: null,
   };
   const eliminationState = {
     timer: 20.0,
@@ -3440,12 +3663,12 @@ async function initApp() {
   };
 
   function normalizeRaceMode(modeId) {
+    if (modeId === 'chaos_gauntlet') return 'highway_rush';
     if (
       modeId === 'elimination' ||
       modeId === 'drift' ||
       modeId === 'time_attack' ||
       modeId === 'highway_rush' ||
-      modeId === 'chaos_gauntlet' ||
       modeId === 'circuit'
     ) {
       return modeId;
@@ -3455,39 +3678,38 @@ async function initApp() {
 
   function buildModeConfigForEngine(modeId, overrides = null) {
     const norm = normalizeRaceMode(modeId);
-    const isSoloMode =
-      norm === 'time_attack' || norm === 'highway_rush' || norm === 'chaos_gauntlet';
+    const isSoloMode = norm === 'time_attack' || norm === 'highway_rush';
     const defaultHub =
       norm === 'highway_rush' || norm === 'time_attack'
         ? 'highway_rush'
-        : norm === 'chaos_gauntlet'
-        ? 'chaos_gauntlet'
         : 'rival_showdown';
     const trafficMode =
       overrides?.trafficMode || (norm === 'highway_rush' ? 'one_way' : 'none');
     const isEndless = Boolean(overrides?.isEndless);
-    const obstaclesEnabled =
-      overrides?.obstaclesEnabled !== undefined
-        ? Boolean(overrides.obstaclesEnabled)
-        : norm === 'chaos_gauntlet';
+    // Phase 0: Completely disable all road obstacles across Rival Showdown and Highway Rush
+    const obstaclesEnabled = false;
     const hasRivals =
       overrides?.hasRivals !== undefined ? Boolean(overrides.hasRivals) : !isSoloMode;
     const subMode =
       overrides?.subMode ||
       (norm === 'highway_rush'
         ? `${trafficMode}_${isEndless ? 'endless' : 'time_attack'}`
-        : norm === 'chaos_gauntlet'
-        ? 'reflex_sprint'
         : norm);
     return {
       modeId: norm,
-      hubCategory: overrides?.hubCategory || defaultHub,
+      hubCategory:
+        overrides?.hubCategory === 'highway_rush' || overrides?.hubCategory === 'rival_showdown'
+          ? overrides.hubCategory
+          : defaultHub,
       subMode,
       hasRivals,
       trafficMode,
       obstaclesEnabled,
       isEndless,
       timeOfDayOverride: overrides?.timeOfDayOverride || null,
+      weatherOverride: overrides?.weatherOverride
+        ? normalizePhase1Weather(overrides.weatherOverride)
+        : null,
     };
   }
 
@@ -3515,7 +3737,7 @@ async function initApp() {
       civilianTrafficManager.configureMode(currentModeConfig);
     }
     if (trackObstacleManager && trackObstacleManager.setEnabled) {
-      trackObstacleManager.setEnabled(Boolean(currentModeConfig.obstaclesEnabled));
+      trackObstacleManager.setEnabled(false);
     }
     return currentRaceMode;
   }
@@ -3558,6 +3780,9 @@ async function initApp() {
       trafficCredits: crashInfo?.credits ?? 50,
       trafficPreviousBestM: crashInfo?.previousBestM ?? 0,
       trafficLostCombo: crashInfo?.lostComboMultiplier ?? 0,
+      trafficMaxCombo: crashInfo?.maxCombo ?? 0,
+      trafficOncomingNearMissCount: crashInfo?.oncomingNearMissCount ?? 0,
+      trafficKmGatesCrossed: crashInfo?.kmGatesCrossed ?? 0,
       trafficHeatTier: crashInfo?.heatTier ?? 1,
       trafficRetentionHook: crashInfo?.retentionHook ?? null,
       modeId: currentRaceMode,
@@ -4189,6 +4414,10 @@ async function initApp() {
     if (currentModeConfig.timeOfDayOverride) {
       setActiveTimeOfDay(currentModeConfig.timeOfDayOverride);
     }
+    if (currentModeConfig.weatherOverride) {
+      setActiveWeather(currentModeConfig.weatherOverride);
+    }
+    syncPhase1Environment(true);
     if (audioSynth.setEnabled && !audioSynth.isEnabled?.()) {
       const on = audioSynth.setEnabled(true, { userInitiated: false });
       updateAudioButtonUI(on);
@@ -4229,7 +4458,7 @@ async function initApp() {
     }
     if (civilianTrafficManager) {
       civilianTrafficManager.configureMode(currentModeConfig);
-      civilianTrafficManager.setTimeOfDay(currentTimeOfDay);
+      civilianTrafficManager.setTimeOfDay(currentTimeOfDay, currentWeather);
       civilianTrafficManager.reset();
     }
     physics.state.crashFrozen = false;
@@ -4693,8 +4922,8 @@ async function initApp() {
     if ((isSoftwareGl || gpuLowPowerTier) && activeWorldMap.setDetailLevel) {
       activeWorldMap.setDetailLevel(true);
     }
-    if (cachedTrafficLightGlb && activeWorldMap.attachTrafficLightGlb) {
-      activeWorldMap.attachTrafficLightGlb(cachedTrafficLightGlb);
+    if (currentAppScreen === 'RACE' && !String(currentTrackId || '').startsWith('hw-')) {
+      ensureTrafficLightGlbLoaded();
     }
 
     const isGarage = currentAppScreen === 'GARAGE';
@@ -4724,11 +4953,7 @@ async function initApp() {
     }
     const rebuiltRamps = powerupManager?.getJumpRamps ? powerupManager.getJumpRamps() : [];
     if (trackObstacleManager && trackObstacleManager.rebuildForSpline) {
-      trackObstacleManager.rebuildForSpline(
-        splineData,
-        rebuiltRamps,
-        Boolean(currentModeConfig.obstaclesEnabled)
-      );
+      trackObstacleManager.rebuildForSpline(splineData, rebuiltRamps, false);
     }
     if (civilianTrafficManager && civilianTrafficManager.rebuildForSpline) {
       civilianTrafficManager.rebuildForSpline(splineData, rebuiltRamps);
@@ -4776,10 +5001,11 @@ async function initApp() {
     }
     if (microKart.setHeadlightIntensity) {
       microKart.setHeadlightIntensity(
-        isGarage ? 0.0 : getHeadlightLevelForTimeOfDay(currentTimeOfDay),
+        isGarage ? 0.0 : getHeadlightLevelForTimeOfDay(currentTimeOfDay, currentWeather),
         true
       );
     }
+    syncPhase1Environment(true);
     if (atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
         currentMapId,
@@ -4800,10 +5026,6 @@ async function initApp() {
     if (activeWorldMap && activeWorldMap.setSeason) {
       activeWorldMap.setSeason(currentSeason, true);
     }
-    // Keep non-winter seasons crystal clear so snow/rain precipitation particles never fall in Summer!
-    if (currentSeason !== 'winter' && currentWeather !== 'clear') {
-      setActiveWeather('clear');
-    }
     if (atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
         currentMapId,
@@ -4821,28 +5043,30 @@ async function initApp() {
   }
 
   function setActiveTimeOfDay(timeMode) {
-    currentTimeOfDay = normalizeTimeOfDayMode(timeMode);
+    currentTimeOfDay = normalizePhase1TimeOfDay(timeMode);
     if (activeWorldMap && activeWorldMap.setTimeOfDay) {
       activeWorldMap.setTimeOfDay(currentTimeOfDay, true);
     }
-    // Match outdoor PMREM reflections to Day (HDRI), Sunset (molten amber), Night (midnight city), and Fog (overcast silver)
     const inShowroomScreen =
       currentAppScreen === 'GARAGE' ||
       currentAppScreen === 'MENU' ||
       currentAppScreen === 'SPLASH' ||
       currentAppScreen === 'MISSIONS';
-    const customTodEnv = !inShowroomScreen ? getCustomOutdoorEnvTexForTod(currentTimeOfDay) : null;
+    const customTodEnv = !inShowroomScreen
+      ? getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
+      : null;
     if (customTodEnv) {
       scene.environment = customTodEnv;
     } else if (hdriManager) {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
     }
     if (microKart.setHeadlightIntensity && currentAppScreen !== 'GARAGE') {
-      microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), true);
+      microKart.setHeadlightIntensity(
+        getHeadlightLevelForTimeOfDay(currentTimeOfDay, currentWeather),
+        true
+      );
     }
-    if (civilianTrafficManager && civilianTrafficManager.setTimeOfDay) {
-      civilianTrafficManager.setTimeOfDay(currentTimeOfDay);
-    }
+    syncPhase1Environment(true);
     if (atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
         currentMapId,
@@ -4860,10 +5084,40 @@ async function initApp() {
   }
 
   function setActiveWeather(mode) {
-    currentWeather = normalizeWeatherMode(mode);
+    currentWeather = normalizePhase1Weather(mode);
     weatherSystem.setWeather(currentWeather);
-    if (hdriManager) {
+    const inShowroomScreen =
+      currentAppScreen === 'GARAGE' ||
+      currentAppScreen === 'MENU' ||
+      currentAppScreen === 'SPLASH' ||
+      currentAppScreen === 'MISSIONS';
+    const customTodEnv = !inShowroomScreen
+      ? getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
+      : null;
+    if (customTodEnv) {
+      scene.environment = customTodEnv;
+    } else if (hdriManager) {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
+    }
+    if (microKart.setHeadlightIntensity && currentAppScreen !== 'GARAGE') {
+      microKart.setHeadlightIntensity(
+        getHeadlightLevelForTimeOfDay(currentTimeOfDay, currentWeather),
+        true
+      );
+    }
+    syncPhase1Environment(true);
+    if (atmosphere.applyMapAtmospherePreset) {
+      atmosphere.applyMapAtmospherePreset(
+        currentMapId,
+        currentAppScreen === 'GARAGE',
+        scene,
+        renderer,
+        currentWeather,
+        0.016,
+        true,
+        currentTimeOfDay,
+        currentSeason
+      );
     }
     try {
       window.localStorage.setItem('the_race_3d_weather_v2', currentWeather);
@@ -4935,6 +5189,16 @@ async function initApp() {
     if (atmosphere && atmosphere.setShadowQuality) {
       atmosphere.setShadowQuality(normalized);
     }
+    physicalSky.setQuality(normalized);
+    rainFx.setQuality(normalized);
+    headlightCones.setQualityTier(normalized);
+    tyreSpray.setQualityTier(normalized);
+    setAsphaltQuality(normalized);
+    setCarMaterialQuality(normalized);
+    setTyreLookQuality(normalized);
+    showroomStudio.setQuality(normalized);
+    racingLineCtrl.setQuality(normalized);
+    windscreenWater.setQuality(normalized);
     renderer.shadowMap.needsUpdate = true;
     currentPixelRatio = qualityMaxDpr;
     renderer.setPixelRatio(currentPixelRatio);
@@ -5240,7 +5504,7 @@ async function initApp() {
       physics.state.trafficBestCrossedFlash = 0;
       if (civilianTrafficManager) {
         civilianTrafficManager.configureMode(currentModeConfig);
-        civilianTrafficManager.setTimeOfDay(currentTimeOfDay);
+        civilianTrafficManager.setTimeOfDay(currentTimeOfDay, currentWeather);
         civilianTrafficManager.reset();
       }
       lastTelemetryEmitMs = 0;
@@ -5540,6 +5804,10 @@ async function initApp() {
     setGraphicsQuality(tier) {
       applyGraphicsQualityTier(tier);
     },
+    setDynamicCloudsWeather(enabled) {
+      currentDynamicCloudsEnabled = Boolean(enabled);
+      physicalSky.setDynamicCloudsEnabled(currentDynamicCloudsEnabled);
+    },
     setSpeedLinesAndShake(enabled) {
       speedLinesAndShakeEnabled = Boolean(enabled);
       if (!speedLinesAndShakeEnabled) {
@@ -5687,18 +5955,21 @@ async function initApp() {
         currentAppScreen === 'MISSIONS');
 
     if (isGarageMode || isHomeOutdoorMode) {
-      // BRIGHT DAYLIGHT COASTAL SHOWROOM (Used for BOTH Home Lobby and Garage!)
+      // PHASE 1B LIBRECORSA STUDIO SHOWROOM (RoomEnvironment PMREM + Flank Cove Highlights + Epoxy Floor Pool)
       if (!isSoftwareGl && Math.abs(currentPixelRatio - qualityMaxDpr) > 0.02) {
         currentPixelRatio = qualityMaxDpr;
         renderer.setPixelRatio(currentPixelRatio);
       }
-      if (scene.environment !== fallbackStudioEnvTex) {
-        scene.environment = fallbackStudioEnvTex;
+      const activeStudioEnv = showroomStudio.studioEnvTexture || fallbackStudioEnvTex;
+      if (scene.environment !== activeStudioEnv) {
+        scene.environment = activeStudioEnv;
       }
       if (hdriManager) hdriManager.setShowroomBoost(true);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.98;
-      scene.environmentIntensity = 0.94 * qualityEnvScale;
+      renderer.toneMapping = isGt7ToneMappingInstalled()
+        ? THREE.CustomToneMapping
+        : THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = SHOWROOM_HALL_EXPOSURE;
+      scene.environmentIntensity = SHOWROOM_ENV_INTENSITY * qualityEnvScale;
       if (microKart.setWreckHazardBlink) microKart.setWreckHazardBlink(false, false);
       postPassState.bloomThreshold = 1.35;
       postPassState.bloomStrength =
@@ -5708,6 +5979,7 @@ async function initApp() {
         bloomPass.strength = postPassState.bloomStrength;
       }
       showroomGroup.visible = true;
+      showroomStudio.setVisible(true);
       pitGarage.rootGroup.visible = true;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
       if (powerupManager && powerupManager.rootGroup) powerupManager.rootGroup.visible = false;
@@ -5860,7 +6132,14 @@ async function initApp() {
       camera.lookAt(camCurrentLookAt);
 
       pitGarage.update(elapsedTime);
+      showroomStudio.update(elapsedTime);
+      updatePlayerTyreLook(dt, 0.0, false, false, true);
+      windscreenWater.setActive(false);
       weatherSystem.setVisible(false);
+      physicalSky.setVisible(false);
+      rainFx.setVisible(false);
+      headlightCones.update(_headlightEmitters, 0, 0, 0, 0, 0.2, false);
+      tyreSpray.clear();
       if (ghostManager) ghostManager.ghostRoot.visible = false;
       if (audioSynth.setRainAmbience) audioSynth.setRainAmbience(0.0);
       if (atmosphere.applyMapAtmospherePreset) {
@@ -5888,7 +6167,7 @@ async function initApp() {
     } else {
       lastStageMode = 'RACE';
       if (hdriManager) hdriManager.setShowroomBoost(false);
-      const customTodEnv = getCustomOutdoorEnvTexForTod(currentTimeOfDay);
+      const customTodEnv = getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
       if (customTodEnv && scene.environment !== customTodEnv) {
         scene.environment = customTodEnv;
       }
@@ -5902,6 +6181,7 @@ async function initApp() {
         microKart.setIdleShowroomMode(currentAppScreen !== 'RACE');
       }
       showroomGroup.visible = false;
+      showroomStudio.setVisible(false);
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) {
         activeWorldMap.rootGroup.visible = true;
@@ -6596,10 +6876,11 @@ async function initApp() {
       microKart.updateWheels(simDt, st.speed, st.steerAngle);
       microKart.updateKartVisuals(simDt, st);
 
+      const headLevel = getHeadlightLevelForTimeOfDay(currentTimeOfDay, currentWeather);
       if (microKart.setHeadlightIntensity) {
-        microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), false);
+        microKart.setHeadlightIntensity(headLevel, false);
       }
-      // 3. Apply Active SlowRoads Outdoor Atmosphere, Storm Wetness, Weather Streaks & Rain Ambience
+      // 3. Apply Phase 1A GT7 Tone Mapping, Physical Sky + Clouds, Wet Asphalt Sheen & GPU Rain Streaks
       if (atmosphere.applyMapAtmospherePreset) {
         atmosphere.applyMapAtmospherePreset(
           currentMapId,
@@ -6616,17 +6897,160 @@ async function initApp() {
       if (atmosphere.updateSunShadowFocus) {
         atmosphere.updateSunShadowFocus(st.position, st.tangent);
       }
-      // Anchor rain/weather tightly between camera & player car so fast slanted rain streaks whip past the lens
+
+      physicalSky.setVisible(true);
+      physicalSky.update(dt, elapsedTime, st.position.x, BASE_GROUND_Y, st.position.z);
+
+      // Keep weatherSystem dust/motes & rainWeight synced alongside Phase 1A GPU rain streaks
       _weatherAnchorVec.copy(st.position).lerp(camera.position, 0.42);
       weatherSystem.setVisible(true);
       weatherSystem.update(dt, elapsedTime, _weatherAnchorVec, currentMapId, renderer);
       const rainWeight = weatherSystem.getRainWeight ? weatherSystem.getRainWeight() : 0.0;
+      const wSpec = getWeatherAtmosphereSpec(currentWeather);
+      const wetFactor = Math.max(wSpec.roadWetness, rainWeight);
+      const sunDir = atmosphere.getSunDirection ? atmosphere.getSunDirection() : null;
+
+      setAsphaltWetness(wetFactor);
+      setAsphaltStandingWater(wSpec.standingWaterMm, wSpec.rainIntensity);
+      setAsphaltLighting(
+        sunDir,
+        atmosphere.sunLight?.color || null,
+        atmosphere.hemiLight?.color || null
+      );
+      setAsphaltPlayerHeadlights(st.position, st.tangent, headLevel);
+      advanceAsphaltRain(dt);
+
+      // Phase 1B LibreCorsa: Progressive Drying Racing-Line, Live Tyre Look & Hood-Cam Windscreen Wipers
+      const liveSpeedKmh = Math.abs(st.speed || 0) * 864.0;
+      const isHighwayTrack = currentRaceMode === 'highway_rush';
+      const trackHalfW = st.halfWidth || 0.02287;
+      racingLineCtrl.setTrackProfile(isHighwayTrack, trackHalfW);
+      racingLineCtrl.update(
+        dt,
+        wetFactor,
+        wSpec.rainIntensity,
+        liveSpeedKmh,
+        (st.lateralOffset || 0) / 0.003388
+      );
+      setAsphaltDryingLine(
+        racingLineCtrl.state.dryingProgress01,
+        racingLineCtrl.state.rubberDensity01,
+        racingLineCtrl.state.roadHalfWidthM,
+        racingLineCtrl.state.grooveOffsetM,
+        isHighwayTrack,
+        st.position
+      );
+
+      const isOffRoadNow = Math.abs(st.lateralOffset || 0) > trackHalfW * 0.96;
+      updatePlayerTyreLook(dt, liveSpeedKmh, Boolean(st.isDrifting), isOffRoadNow, false);
+
+      // Phase 1 Visual Calibration: LibreCorsa volumetric twin headlight cones & wet-road tyre spray (zero-GC)
+      {
+        const todPresetForFx = normalizePhase1TimeOfDay(currentTimeOfDay);
+        const nightFxFactor =
+          todPresetForFx === 'midnight'
+            ? 1.0
+            : todPresetForFx === 'twilight'
+              ? 0.76
+              : todPresetForFx === 'sunset' || todPresetForFx === 'dawn'
+                ? 0.24
+                : 0.0;
+        const pEntry = _headlightEmitters[0];
+        const fx = st.tangent ? st.tangent.x : 0;
+        const fy = st.tangent ? st.tangent.y : 0;
+        const fz = st.tangent ? st.tangent.z : -1;
+        const fLen = Math.hypot(fx, fy, fz) || 1;
+        const nfx = fx / fLen;
+        const nfy = fy / fLen;
+        const nfz = fz / fLen;
+        // Right vector = normalize(forward x up(0,1,0)) = (-fz, 0, fx)
+        const rLen = Math.hypot(-nfz, nfx) || 1;
+        const nrx = -nfz / rLen;
+        const nrz = nfx / rLen;
+
+        pEntry.x = st.position.x;
+        pEntry.y = st.position.y;
+        pEntry.z = st.position.z;
+        pEntry.fx = nfx;
+        pEntry.fy = nfy;
+        pEntry.fz = nfz;
+        pEntry.rx = nrx;
+        pEntry.ry = 0;
+        pEntry.rz = nrz;
+        pEntry.groundY = st.position.y;
+        pEntry.intensity = 1.0;
+        pEntry.halfSpacingM = 0.62;
+        pEntry.forwardOffsetM = 2.08;
+        pEntry.speedMs = liveSpeedKmh / 3.6;
+        pEntry.tailGlow = st.isBraking ? 1.0 : 0.45 + nightFxFactor * 0.45;
+        pEntry.isPlayer = true;
+
+        let activeFxCount = 1;
+        if (civilianTrafficManager && civilianTrafficManager.fillNearestActiveVehicles) {
+          activeFxCount = civilianTrafficManager.fillNearestActiveVehicles(
+            st.position,
+            _headlightEmitters,
+            1,
+            _headlightEmitters.length
+          );
+        }
+
+        const fogDensityNow = scene.fog && typeof scene.fog.density === 'number' ? scene.fog.density : 0.28;
+        const showRaceFx =
+          currentAppScreen === 'RACE' && activeCameraMode !== 2 && !physics.state.crashFrozen;
+        headlightCones.update(
+          _headlightEmitters,
+          activeFxCount,
+          headLevel,
+          wSpec.rainIntensity,
+          nightFxFactor,
+          fogDensityNow,
+          showRaceFx
+        );
+        tyreSpray.update(
+          dt,
+          _headlightEmitters,
+          activeFxCount,
+          wetFactor,
+          wSpec.rainIntensity,
+          nightFxFactor,
+          fogDensityNow,
+          currentAppScreen === 'RACE'
+        );
+      }
+
+      const hoodRainActive =
+        currentAppScreen === 'RACE' &&
+        activeCameraMode === 2 &&
+        wSpec.rainIntensity > 0.04;
+      windscreenWater.setActive(hoodRainActive);
+      if (hoodRainActive || windscreenWater.isActive()) {
+        windscreenWater.update(
+          dt,
+          wSpec.rainIntensity,
+          liveSpeedKmh,
+          st.steerInput || 0,
+          atmosphere.sunLight?.color || null,
+          atmosphere.hemiLight?.color || null
+        );
+      }
+
+      rainFx.setVisible(true);
+      rainFx.setLighting(
+        sunDir,
+        atmosphere.sunLight?.color || null,
+        atmosphere.hemiLight?.intensity || 0.55,
+        headLevel
+      );
+      rainFx.update(dt, camera, st.position, st.tangent, window.innerHeight || 720);
 
       if (activeWorldMap && activeWorldMap.setWetness) {
-        activeWorldMap.setWetness(rainWeight);
+        activeWorldMap.setWetness(wetFactor);
       }
       if (audioSynth.setRainAmbience) {
-        audioSynth.setRainAmbience(currentAppScreen === 'RACE' ? rainWeight : 0.0);
+        audioSynth.setRainAmbience(
+          currentAppScreen === 'RACE' ? Math.max(rainWeight, wSpec.rainIntensity) : 0.0
+        );
       }
 
       if (vfxManager) {
@@ -7141,6 +7565,9 @@ async function initApp() {
         renderer.autoClear = prevAutoClear;
       }
     }
+    if (!isGarageMode && !isHomeOutdoorMode && windscreenWater.isActive()) {
+      windscreenWater.render(renderer);
+    }
 
     // Adaptive FPS Watchdog: reacts within 30 frames when FPS dips below 42 (< 23.8ms),
     // stepping DPR cleanly down to 0.85x floor and activating low-power shadow/detail tier on mobile.
@@ -7164,6 +7591,16 @@ async function initApp() {
             if (atmosphere && atmosphere.setShadowQuality) {
               atmosphere.setShadowQuality('low');
             }
+            physicalSky.setQuality('low');
+            rainFx.setQuality('low');
+            headlightCones.setQualityTier('low');
+            tyreSpray.setQualityTier('low');
+            setAsphaltQuality('low');
+            setCarMaterialQuality('low');
+            setTyreLookQuality('low');
+            showroomStudio.setQuality('low');
+            racingLineCtrl.setQuality('low');
+            windscreenWater.setQuality('low');
           }
         }
         watchdogSamples = 0;

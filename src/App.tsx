@@ -22,6 +22,9 @@ import {
   DriverTitleId,
   DuelFinishOutcome,
   GameState,
+  HIGHWAY_MICRO_BOUNTIES,
+  HighwayBountyRunSummary,
+  HighwayNextGoalProgress,
   MAP_SPECS,
   MISSIONS_LIST,
   MapId,
@@ -100,8 +103,58 @@ const STORAGE_DAILY_STREAK_KEY = 'the_race_3d_daily_streak_v1';
 const STORAGE_APP_SETTINGS_KEY = 'chase_master_settings_v2';
 const STORAGE_DRIVER_PROFILE_KEY = 'chase_master_driver_profile_v1';
 const STORAGE_RIVAL_INBOX_KEY = 'chase_master_rival_inbox_v1';
+const STORAGE_HIGHWAY_BOUNTY_IDX_KEY = 'chase_master_highway_bounty_idx_v1';
 
 const DEFAULT_COINS = 25000;
+
+function computeNextGarageGoal(
+  totalCoins: number,
+  equippedKit: BodyKitSpec,
+  upgrades: CarUpgradeLevels,
+  unlockedKits: BodyKitId[]
+): HighwayNextGoalProgress | null {
+  const safeCoins = Math.max(0, Math.round(totalCoins));
+  const parts: UpgradePartKey[] = ['engine', 'turbo', 'tires', 'nitro'];
+  let cheapestUpgradeCost = Infinity;
+  for (const part of parts) {
+    const cost = getUpgradeCost(upgrades?.[part] ?? 1);
+    if (cost !== null && cost < cheapestUpgradeCost) {
+      cheapestUpgradeCost = cost;
+    }
+  }
+
+  if (Number.isFinite(cheapestUpgradeCost) && cheapestUpgradeCost > 0) {
+    const pct = Math.min(100, Math.round((safeCoins / cheapestUpgradeCost) * 100));
+    return {
+      label: 'Next Upgrade',
+      currentCoins: safeCoins,
+      targetCoins: cheapestUpgradeCost,
+      pct,
+      ready: safeCoins >= cheapestUpgradeCost,
+    };
+  }
+
+  let cheapestCar: BodyKitSpec | null = null;
+  for (const kit of BODY_KITS) {
+    if (unlockedKits.includes(kit.id) || kit.unlockCost <= 0) continue;
+    if (!cheapestCar || kit.unlockCost < cheapestCar.unlockCost) {
+      cheapestCar = kit;
+    }
+  }
+
+  if (cheapestCar) {
+    const pct = Math.min(100, Math.round((safeCoins / cheapestCar.unlockCost) * 100));
+    return {
+      label: `Next Car · ${cheapestCar.name}`,
+      currentCoins: safeCoins,
+      targetCoins: cheapestCar.unlockCost,
+      pct,
+      ready: safeCoins >= cheapestCar.unlockCost,
+    };
+  }
+
+  return null;
+}
 
 function createDefaultRivalThreads(): Record<RivalId, RivalThreadState> {
   const now = Date.now();
@@ -384,7 +437,12 @@ export default function App() {
               parsed.controlMode === 'tilt' || parsed.controlMode === 'gyro'
                 ? 'tilt'
                 : 'touch',
-            autoAccelerate: false,
+            autoAccelerate:
+              typeof parsed.autoAccelerate === 'boolean'
+                ? parsed.autoAccelerate
+                : DEFAULT_APP_SETTINGS.autoAccelerate,
+            transmissionMode:
+              parsed.transmissionMode === 'manual' ? 'manual' : 'auto',
             steeringSensitivity:
               typeof parsed.steeringSensitivity === 'number'
                 ? Math.min(150, Math.max(50, Math.round(parsed.steeringSensitivity)))
@@ -410,6 +468,10 @@ export default function App() {
               typeof parsed.speedLinesAndShake === 'boolean'
                 ? parsed.speedLinesAndShake
                 : DEFAULT_APP_SETTINGS.speedLinesAndShake,
+            dynamicCloudsWeather:
+              typeof parsed.dynamicCloudsWeather === 'boolean'
+                ? parsed.dynamicCloudsWeather
+                : DEFAULT_APP_SETTINGS.dynamicCloudsWeather,
             engineRaceSfxVolume:
               typeof parsed.engineRaceSfxVolume === 'number'
                 ? Math.min(100, Math.max(0, Math.round(parsed.engineRaceSfxVolume)))
@@ -422,6 +484,10 @@ export default function App() {
               typeof parsed.muteAll === 'boolean'
                 ? parsed.muteAll
                 : DEFAULT_APP_SETTINGS.muteAll,
+            radioSpotter:
+              typeof parsed.radioSpotter === 'boolean'
+                ? parsed.radioSpotter
+                : DEFAULT_APP_SETTINGS.radioSpotter,
             hapticVibration:
               typeof parsed.hapticVibration === 'boolean'
                 ? parsed.hapticVibration
@@ -702,11 +768,12 @@ export default function App() {
   const [selectedModeId, setSelectedModeId] = useState<RaceModeId>(() => {
     try {
       const saved = window.localStorage.getItem(STORAGE_MODE_KEY) as RaceModeId | null;
+      if (saved === 'chaos_gauntlet') return 'highway_rush';
       if (saved && RACE_MODES.some((m) => m.id === saved)) return saved;
     } catch {
       // ignore
     }
-    return 'circuit';
+    return 'highway_rush';
   });
 
   // Persistent Post-Race Auto-Rotate Setting
@@ -892,6 +959,44 @@ export default function App() {
     finishRank: 1,
     modeId: 'circuit',
   });
+
+  // Single Active Rotating Highway Rush Micro-Bounty (persisted in localStorage)
+  const [highwayBountyIndex, setHighwayBountyIndex] = useState<number>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_HIGHWAY_BOUNTY_IDX_KEY);
+      if (saved !== null) {
+        const parsed = parseInt(saved, 10);
+        if (!Number.isNaN(parsed) && parsed >= 0) {
+          return parsed % HIGHWAY_MICRO_BOUNTIES.length;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return 0;
+  });
+  const activeHighwayBounty =
+    HIGHWAY_MICRO_BOUNTIES[highwayBountyIndex % HIGHWAY_MICRO_BOUNTIES.length];
+
+  const coinsRef = useRef<number>(coins);
+  coinsRef.current = coins;
+  const equippedKitRef = useRef<BodyKitSpec>(equippedKit);
+  equippedKitRef.current = equippedKit;
+  const carUpgradesMapRef =
+    useRef<Partial<Record<BodyKitId, CarUpgradeLevels>>>(carUpgradesMap);
+  carUpgradesMapRef.current = carUpgradesMap;
+  const unlockedKitsRef = useRef<BodyKitId[]>(unlockedKits);
+  unlockedKitsRef.current = unlockedKits;
+  const highwayBountyIndexRef = useRef<number>(highwayBountyIndex);
+  highwayBountyIndexRef.current = highwayBountyIndex;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_HIGHWAY_BOUNTY_IDX_KEY, String(highwayBountyIndex));
+    } catch {
+      // ignore
+    }
+  }, [highwayBountyIndex]);
 
   // Persist coins
   useEffect(() => {
@@ -1174,7 +1279,7 @@ export default function App() {
     const syncSettingsToEngine = () => {
       const engine = getEngine();
       if (!engine) return false;
-      engine.setAutoGas?.(false);
+      engine.setAutoGas?.(Boolean(appSettings.autoAccelerate));
       engine.setSteeringSensitivity?.(appSettings.steeringSensitivity / 100);
       if (appSettings.controlMode !== 'tilt') {
         engine.setAnalogSteer?.(null);
@@ -1184,6 +1289,7 @@ export default function App() {
       }
       engine.setFrameRateLimit?.(appSettings.frameRateLimit);
       engine.setGraphicsQuality?.(appSettings.graphicsQuality);
+      engine.setDynamicCloudsWeather?.(appSettings.dynamicCloudsWeather);
       engine.setSpeedLinesAndShake?.(appSettings.speedLinesAndShake);
       engine.setHapticsEnabled?.(appSettings.hapticVibration);
       engine.setAudioVolumes?.({
@@ -1556,11 +1662,60 @@ export default function App() {
             ? currentDuel.wager * 2 + (currentDuel.stakeEquippedBadge ? 500 : 0)
             : 0;
         const isTrafficCrash = Boolean(activeMode.id === 'highway_rush' && finishData.trafficCrash);
-        const finalCoinsEarned = isDuelRace
+
+        // Evaluate single active Highway Rush Micro-Bounty & award instant coin bonus on completion
+        let trafficBountySummary: HighwayBountyRunSummary | null = null;
+        let bountyBonusCoins = 0;
+        if (activeMode.id === 'highway_rush') {
+          const curIdx = highwayBountyIndexRef.current % HIGHWAY_MICRO_BOUNTIES.length;
+          const activeBounty = HIGHWAY_MICRO_BOUNTIES[curIdx];
+          let achieved = 0;
+          let unit: 'm' | 'x' | '' = '';
+          if (activeBounty.metric === 'maxCombo') {
+            achieved = Math.max(0, Math.round(finishData.trafficMaxCombo || 0));
+            unit = 'x';
+          } else if (activeBounty.metric === 'distanceM') {
+            achieved = Math.max(0, Math.round(finishData.trafficDistanceM || 0));
+            unit = 'm';
+          } else if (activeBounty.metric === 'oncomingNearMiss') {
+            achieved = Math.max(0, Math.round(finishData.trafficOncomingNearMissCount || 0));
+          } else {
+            achieved = Math.max(0, Math.round(finishData.nearMissCount || 0));
+          }
+          const completed = achieved >= activeBounty.target;
+          if (completed) {
+            bountyBonusCoins = activeBounty.rewardCoins;
+            const nextIdx = (curIdx + 1) % HIGHWAY_MICRO_BOUNTIES.length;
+            highwayBountyIndexRef.current = nextIdx;
+            setHighwayBountyIndex(nextIdx);
+          }
+          trafficBountySummary = {
+            label: activeBounty.label,
+            completed,
+            rewardCoins: activeBounty.rewardCoins,
+            achieved: Math.min(achieved, activeBounty.target),
+            target: activeBounty.target,
+            unit,
+          };
+        }
+
+        const baseFinalCoinsEarned = isDuelRace
           ? duelPayoutCoins
           : isTrafficCrash
             ? Math.max(50, Math.round(finishData.trafficCredits || totalReward))
             : totalReward;
+        const finalCoinsEarned = baseFinalCoinsEarned + bountyBonusCoins;
+
+        const postRunTotalCoins = coinsRef.current + Math.max(0, finalCoinsEarned);
+        const trafficNextGoal =
+          activeMode.id === 'highway_rush'
+            ? computeNextGarageGoal(
+                postRunTotalCoins,
+                equippedKitRef.current,
+                carUpgradesMapRef.current[equippedKitRef.current.id] || DEFAULT_CAR_UPGRADES,
+                unlockedKitsRef.current
+              )
+            : null;
 
         const validRaceLaps = Array.isArray(finishData.lapTimes)
           ? finishData.lapTimes.filter((t) => typeof t === 'number' && Number.isFinite(t) && t > 3.0)
@@ -1937,14 +2092,19 @@ export default function App() {
           trafficFuelOut: Boolean(finishData.trafficFuelOut),
           trafficDistanceM: finishData.trafficDistanceM,
           trafficScore: finishData.trafficScore,
-          trafficCredits: finishData.trafficCredits ?? finalCoinsEarned,
+          trafficCredits: finalCoinsEarned,
           trafficPreviousBestM: finishData.trafficPreviousBestM,
           trafficLostCombo: finishData.trafficLostCombo,
+          trafficMaxCombo: finishData.trafficMaxCombo,
+          trafficOncomingNearMissCount: finishData.trafficOncomingNearMissCount,
+          trafficKmGatesCrossed: finishData.trafficKmGatesCrossed,
           trafficHeatTier: finishData.trafficHeatTier,
           trafficRetentionHook: finishData.trafficRetentionHook || null,
           trafficMode: activeMode.id === 'highway_rush' ? trafficModeKey : undefined,
           trafficBestScore: activeMode.id === 'highway_rush' ? nextModeBestScore : undefined,
           trafficIsNewBestScore: activeMode.id === 'highway_rush' ? isNewTrafficBestScore : undefined,
+          trafficBountySummary,
+          trafficNextGoal,
           rivalStandings: finishData.rivalStandings,
           telemetrySummary,
           duelOutcome,
@@ -2233,10 +2393,9 @@ export default function App() {
           ? EIGHTEEN_TRACKS.find((t) => t.mapId === normalizeMapId(overrideMapId)) || activeTrackEntry
           : activeTrackEntry);
 
-      // Guarantee Highway Rush and Chaos Gauntlet ALWAYS route into one of the 6 Straight 4-Lane
-      // Looping Highways (hw-*) rather than falling back to a curved SlowRoads circuit track.
-      const isHighwayOnlyMode =
-        targetModeId === 'highway_rush' || targetModeId === 'chaos_gauntlet';
+      // Guarantee Highway Rush ALWAYS routes into one of the 6 Straight 4-Lane
+      // Looping Highways (hw-*) rather than falling back to a curved circuit track.
+      const isHighwayOnlyMode = targetModeId === 'highway_rush';
       let targetEntry = rawTargetEntry;
       if (isHighwayOnlyMode && !String(targetEntry?.id || '').startsWith('hw-')) {
         const nextHwId =
@@ -2262,7 +2421,7 @@ export default function App() {
         setSelectedTrackId(targetEntry.id);
       }
       const effectiveTod =
-        resolvedModeConfig.timeOfDayOverride || targetEntry?.timeOfDay || 'day';
+        resolvedModeConfig.timeOfDayOverride || targetEntry?.timeOfDay || 'noon';
       if (engine) {
         const targetTrackId = targetEntry?.id || selectedTrackId;
         const needsStraightHighway = String(targetTrackId).startsWith('hw-');
@@ -2285,7 +2444,8 @@ export default function App() {
         weatherSeedRef.current,
         activeSeason
       );
-      setWeatherMode(autoWeather);
+      const effectiveWeather = resolvedModeConfig.weatherOverride || autoWeather;
+      setWeatherMode(effectiveWeather);
       const nextInitTelemetry: RaceTelemetry = {
         ...latestTelemetryRef.current,
         speedKmh: 0,
@@ -2312,6 +2472,8 @@ export default function App() {
         trafficFuelFrac: 1.0,
         trafficNearMissSeq: 0,
         trafficLastFuelAddSec: 0,
+        trafficLastFuelGainSeq: 0,
+        trafficLastFuelGainLabel: null,
         trafficComboMult: 0,
         finishCelebrationActive: false,
         finishCelebrationRank: 0,
@@ -2319,7 +2481,7 @@ export default function App() {
       latestTelemetryRef.current = nextInitTelemetry;
       setRaceInitialTelemetry(nextInitTelemetry);
       if (engine) {
-        engine.setWeather?.(autoWeather);
+        engine.setWeather?.(effectiveWeather);
         engine.setRaceMode?.(targetModeId, resolvedModeConfig);
         if (targetModeId === 'highway_rush') {
           const hwTrackId = targetEntry?.id || selectedTrackId;
@@ -2787,7 +2949,7 @@ export default function App() {
   const nextMapSpec: MapSpec = autoRotateMaps ? activeMapSpec : completedMapSpec;
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden select-none pointer-events-none">
+    <div className="relative w-screen h-[100dvh] overflow-hidden select-none pointer-events-none bg-transparent">
       {/* STATE 1: SPLASH SCREEN */}
       {gameState === 'SPLASH' && <SplashScreen onComplete={handleSplashComplete} />}
 
@@ -2835,6 +2997,7 @@ export default function App() {
           onSelectMode={handleSelectMode}
           onBack={() => setGameState('MENU')}
           onOpenInbox={() => handleOpenInbox(null)}
+          activeHighwayBounty={activeHighwayBounty}
           onStartRace={(trackId, mapId, modeId, modeConfig) => {
             const matchedTrack =
               EIGHTEEN_TRACKS.find((t) => t.id === trackId) ||
@@ -2914,6 +3077,7 @@ export default function App() {
             resumeCountdownLabel={resumeCountdownLabel}
             onOpenMenu={handleExitRaceToMenu}
             onOpenSettings={handleOpenRaceSettings}
+            onToggleMute={() => handleUpdateSettings({ muteAll: !appSettings.muteAll })}
             onTriggerFinishDemo={handleTriggerFinishDemo}
           />
         </>
@@ -2950,6 +3114,8 @@ export default function App() {
                 trafficComboTimerFrac: 0,
                 trafficNearMissSeq: 0,
                 trafficLastFuelAddSec: 0,
+                trafficLastFuelGainSeq: 0,
+                trafficLastFuelGainLabel: null,
                 trafficNearMissAnimFrac: 0,
                 trafficHeatTier: 1,
                 trafficDistanceM: 0,

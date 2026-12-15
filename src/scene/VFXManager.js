@@ -841,13 +841,19 @@ export function createVFXManager(scene) {
 
     // Match asphalt smoke & dirt-shoulder golden-brown dust to active time-of-day lighting
     let targetLight = 1.0;
-    if (timeOfDay === 'night') {
+    if (timeOfDay === 'midnight' || timeOfDay === 'night') {
       targetLight = 0.42;
       _targetSmokeColor.setHex(0xb8c4d6);
       _targetSmokeShadow.setHex(0x505a6b);
       _targetDustColor.setHex(0xa87d48);
       _targetDustShadow.setHex(0x5c3f1f);
-    } else if (timeOfDay === 'sunset') {
+    } else if (timeOfDay === 'twilight') {
+      targetLight = 0.56;
+      _targetSmokeColor.setHex(0xc8cce0);
+      _targetSmokeShadow.setHex(0x636b84);
+      _targetDustColor.setHex(0xbc8658);
+      _targetDustShadow.setHex(0x6b472b);
+    } else if (timeOfDay === 'sunset' || timeOfDay === 'golden_hour') {
       targetLight = 0.84;
       _targetSmokeColor.setHex(0xf6dfd0);
       _targetSmokeShadow.setHex(0x9e8478);

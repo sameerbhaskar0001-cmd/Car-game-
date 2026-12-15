@@ -26,6 +26,7 @@ interface RaceHUDProps {
   resumeCountdownLabel?: string | null;
   onOpenMenu: () => void;
   onOpenSettings: () => void;
+  onToggleMute?: () => void;
   onTriggerFinishDemo: () => void;
 }
 
@@ -36,6 +37,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
   driverProfile = DEFAULT_DRIVER_PROFILE,
   resumeCountdownLabel = null,
   onOpenSettings,
+  onToggleMute,
 }) => {
   // Decoupled live telemetry state: subscribes directly to the 3D engine at 15Hz
   // so root App.tsx never re-renders during active racing.
@@ -72,9 +74,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
   const activeModeId: RaceModeId = telemetry.modeId || raceMode || 'circuit';
   const hasRivals: boolean = telemetry.modeConfig
     ? Boolean(telemetry.modeConfig.hasRivals)
-    : activeModeId !== 'time_attack' &&
-      activeModeId !== 'highway_rush' &&
-      activeModeId !== 'chaos_gauntlet';
+    : activeModeId !== 'time_attack' && activeModeId !== 'highway_rush';
   const equippedTitleSpec =
     DRIVER_TITLES.find((t) => t.id === driverProfile.equippedTitleId) || DRIVER_TITLES[0];
   const equippedBossBadgeId =
@@ -175,17 +175,18 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
   const rivalTagRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const rivalArrowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // Track near-miss fuel refill popup next to the vertical fuel gauge
+  // Track exact fuel refill popup next to the vertical fuel gauge (+1.6s, +2.2s 2-WAY, +3.0s 5×, +4.0s GATE)
   const lastFuelPopupSeqRef = useRef<number>(0);
   const [fuelGainPopup, setFuelGainPopup] = useState<{
     seq: number;
     amountSec: number;
-    isBonusStreak: boolean;
+    badgeLabel: 'GATE' | '5×' | '2-WAY' | null;
   } | null>(null);
 
   useEffect(() => {
-    const seq = telemetry.trafficNearMissSeq || 0;
+    const seq = telemetry.trafficLastFuelGainSeq ?? telemetry.trafficNearMissSeq ?? 0;
     const addSec = telemetry.trafficLastFuelAddSec || 0;
+    const label = telemetry.trafficLastFuelGainLabel ?? null;
     if (activeModeId !== 'highway_rush' || seq <= 0) {
       if (seq === 0 && lastFuelPopupSeqRef.current !== 0) {
         lastFuelPopupSeqRef.current = 0;
@@ -195,14 +196,19 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
     }
     if (seq !== lastFuelPopupSeqRef.current && addSec > 0.05) {
       lastFuelPopupSeqRef.current = seq;
-      const isBonusStreak = addSec >= 1.85;
-      setFuelGainPopup({ seq, amountSec: addSec, isBonusStreak });
+      setFuelGainPopup({ seq, amountSec: addSec, badgeLabel: label });
       const tid = window.setTimeout(() => {
         setFuelGainPopup((curr) => (curr && curr.seq === seq ? null : curr));
       }, 1180);
       return () => window.clearTimeout(tid);
     }
-  }, [activeModeId, telemetry.trafficNearMissSeq, telemetry.trafficLastFuelAddSec]);
+  }, [
+    activeModeId,
+    telemetry.trafficLastFuelGainSeq,
+    telemetry.trafficNearMissSeq,
+    telemetry.trafficLastFuelAddSec,
+    telemetry.trafficLastFuelGainLabel,
+  ]);
 
   // Always subscribe to per-frame 3D-to-2D roof anchor projection so the player's translucent car tag sticks to the car roof cleanly
   useEffect(() => {
@@ -301,10 +307,10 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between select-none touch-none"
+      className="fixed inset-x-0 top-0 h-[100dvh] z-30 pointer-events-none flex flex-col justify-between select-none touch-none overflow-hidden"
       style={{
         paddingTop: 'max(16px, env(safe-area-inset-top))',
-        paddingBottom: 'max(20px, calc(env(safe-area-inset-bottom) + 12px))',
+        paddingBottom: 'max(26px, calc(env(safe-area-inset-bottom) + 20px))',
         paddingLeft: 'max(16px, env(safe-area-inset-left))',
         paddingRight: 'max(16px, env(safe-area-inset-right))',
       }}
@@ -542,7 +548,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             style={{ touchAction: 'manipulation' }}
             title="Pause & Settings"
             aria-label="Pause and Open Settings"
-            className="w-9 h-9 rounded-xl bg-slate-950/85 border border-white/20 hover:border-cyan-400 text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors"
+            className="w-9 h-9 rounded-xl bg-[#08080a]/90 border border-white/24 hover:border-white hover:bg-white hover:text-black text-white flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors"
           >
             <svg
               viewBox="0 0 24 24"
@@ -553,6 +559,60 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               <rect x="6" y="5" width="4" height="14" rx="1.2" />
               <rect x="14" y="5" width="4" height="14" rx="1.2" />
             </svg>
+          </button>
+
+          {/* Docked Speaker/Mute Audio Toggle cleanly beside Pause (moved off car's right taillight) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
+              if (onToggleMute) {
+                onToggleMute();
+              } else {
+                window.__theRaceEngine?.triggerHornFlash?.();
+              }
+            }}
+            style={{ touchAction: 'manipulation' }}
+            title={appSettings.muteAll ? 'Unmute Audio' : 'Mute Audio'}
+            aria-label={appSettings.muteAll ? 'Unmute Audio' : 'Mute Audio'}
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer shadow-lg active:scale-95 transition-colors ${
+              appSettings.muteAll
+                ? 'bg-white/14 border-white/35 text-white/60 hover:bg-white hover:text-black'
+                : 'bg-[#08080a]/90 border-white/24 hover:border-white hover:bg-white hover:text-black text-white'
+            }`}
+          >
+            {appSettings.muteAll ? (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-4 h-4"
+                aria-hidden="true"
+              >
+                <path d="M11 5L6 9H3v6h3l5 4V5z" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </svg>
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-4 h-4"
+                aria-hidden="true"
+              >
+                <path d="M11 5L6 9H3v6h3l5 4V5z" />
+                <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+              </svg>
+            )}
           </button>
 
           {hasRivals && (
@@ -798,7 +858,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
 
             return (
               <div className="relative flex items-center">
-                {/* Animated Emerald +1.0s / +2.0s Refill Popup Right Next to Vertical Fuel Gauge */}
+                {/* Animated Emerald/White Fuel Refill Popup (+1.6s / +2.2s / +3.0s / +4.0s) Right Next to Vertical Fuel Gauge */}
                 {fuelGainPopup && (
                   <div
                     key={fuelGainPopup.seq}
@@ -806,17 +866,27 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                       animation: 'fuelGaugeGainPop 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards',
                     }}
                     className={`absolute right-full mr-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2.5 py-1 rounded-lg border shadow-lg pointer-events-none flex items-center gap-1 ${
-                      fuelGainPopup.isBonusStreak
-                        ? 'bg-emerald-950/95 border-emerald-300 text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.75)]'
-                        : 'bg-slate-950/95 border-emerald-400/90 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.55)]'
+                      fuelGainPopup.badgeLabel === 'GATE'
+                        ? 'bg-white border-emerald-400 text-black shadow-[0_0_20px_rgba(52,211,153,0.85)]'
+                        : fuelGainPopup.badgeLabel === '5×'
+                          ? 'bg-emerald-950/95 border-emerald-300 text-emerald-200 shadow-[0_0_18px_rgba(16,185,129,0.75)]'
+                          : 'bg-zinc-950/95 border-emerald-400/90 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.55)]'
                     }`}
                   >
                     <span className="font-['Orbitron'] italic font-black text-xs sm:text-sm tabular-nums leading-none">
                       +{fuelGainPopup.amountSec.toFixed(1)}s
                     </span>
-                    {fuelGainPopup.isBonusStreak && (
-                      <span className="font-['Orbitron'] font-bold text-[8px] uppercase tracking-wider text-amber-300 leading-none">
-                        5×
+                    {fuelGainPopup.badgeLabel && (
+                      <span
+                        className={`font-['Orbitron'] font-bold text-[8px] uppercase tracking-wider leading-none ${
+                          fuelGainPopup.badgeLabel === 'GATE'
+                            ? 'text-emerald-700'
+                            : fuelGainPopup.badgeLabel === '5×'
+                              ? 'text-amber-300'
+                              : 'text-cyan-300'
+                        }`}
+                      >
+                        {fuelGainPopup.badgeLabel}
                       </span>
                     )}
                   </div>
@@ -824,7 +894,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
 
                 {/* Vertical Fuel Tube Housing */}
                 <div
-                  className={`w-[42px] sm:w-[46px] rounded-xl bg-slate-950/90 border px-1.5 py-2 flex flex-col items-center gap-1.5 shadow-lg transition-colors duration-150 ${borderClass}`}
+                  className={`w-[40px] sm:w-[44px] rounded-xl bg-[#08080a]/90 border px-1.5 py-1.5 flex flex-col items-center gap-1 shadow-lg transition-colors duration-150 ${borderClass}`}
                   aria-label="Vertical Fuel Gauge"
                 >
                   <svg
@@ -834,7 +904,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                     strokeWidth="2.4"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    className={`w-3.5 h-3.5 shrink-0 ${textClass}`}
+                    className={`w-3 h-3 shrink-0 ${textClass}`}
                     aria-hidden="true"
                   >
                     <path d="M3 22V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v17" />
@@ -843,7 +913,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                   </svg>
 
                   {/* Vertical Bottom-to-Top Fill Tube */}
-                  <div className="relative w-3 sm:w-3.5 h-20 sm:h-24 rounded-full bg-slate-800/95 border border-white/10 overflow-hidden flex items-end p-[1px]">
+                  <div className="relative w-2.5 sm:w-3 h-[58px] lg:h-[78px] rounded-full bg-white/10 border border-white/15 overflow-hidden flex items-end p-[1px]">
                     <div
                       className={`w-full rounded-full transition-[height] duration-75 ease-linear ${fuelBarClass}`}
                       style={{ height: `${Math.round(fuelFrac * 100)}%` }}
@@ -852,7 +922,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
 
                   {/* Live Tabular-Nums Seconds Readout */}
                   <span
-                    className={`font-mono font-extrabold text-[10px] sm:text-[11px] tabular-nums leading-none tracking-tight ${textClass}`}
+                    className={`font-mono font-extrabold text-[9.5px] sm:text-[10px] tabular-nums leading-none tracking-tight ${textClass}`}
                   >
                     {fuelSec.toFixed(1)}s
                   </span>
@@ -1177,24 +1247,29 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
         </div>
       )}
 
-      {/* ASPHALT 9 CLEAN ERGONOMIC MOBILE CONTROLS (100% VISIBLE ABOVE BOTTOM SAFE AREA) */}
+      {/* ERGONOMIC MOBILE CONTROLS — INDEPENDENTLY FIXED ABOVE ANDROID APK SAFE AREA (ZERO CLIPPING) */}
       <div
-        className={`w-full flex items-end justify-between pb-0.5 sm:pb-1 pointer-events-none transition-opacity duration-200 ${
+        className={`fixed z-40 pointer-events-none flex items-end justify-between transition-opacity duration-200 ${
           isFinishCelebration ? 'opacity-0' : 'opacity-100'
         }`}
+        style={{
+          bottom: 'max(28px, calc(env(safe-area-inset-bottom) + 22px))',
+          left: 'max(18px, calc(env(safe-area-inset-left) + 12px))',
+          right: 'max(18px, calc(env(safe-area-inset-right) + 12px))',
+        }}
       >
         {/* BOTTOM-LEFT: Calibrated Tilt Steering Gauge + Center Button | Touch Arrow Buttons */}
         {appSettings.controlMode === 'tilt' ? (
           <div
-            className="pointer-events-auto flex flex-col items-start gap-1.5 px-3 py-2 rounded-2xl bg-slate-950/85 border border-cyan-400/40 shadow-lg select-none"
+            className="pointer-events-auto flex flex-col items-start gap-1.5 px-3 py-2 rounded-2xl bg-[#08080a]/92 border border-white/28 shadow-lg select-none"
             role="status"
             aria-label="Tilt Steering Active"
           >
             <div className="w-28 sm:w-32 flex items-center justify-between gap-2">
-              <span className="font-['Orbitron'] italic font-bold text-[10px] sm:text-xs text-cyan-300 uppercase tracking-wider">
+              <span className="font-['Orbitron'] italic font-bold text-[10px] sm:text-xs text-white uppercase tracking-wider">
                 TILT
               </span>
-              <span className="font-mono text-[10px] text-slate-300 tabular-nums">
+              <span className="font-mono text-[10px] text-zinc-300 tabular-nums">
                 {Math.round(tiltSteerNormalized * 100)}%
               </span>
               <button
@@ -1204,15 +1279,15 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                   recenterTilt();
                 }}
                 style={{ touchAction: 'manipulation' }}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 active:scale-95 border border-white/15 text-[9px] font-semibold text-cyan-300 cursor-pointer"
+                className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-white hover:text-black active:scale-95 border border-white/20 text-[9px] font-semibold text-white cursor-pointer"
               >
                 Center
               </button>
             </div>
-            <div className="w-28 sm:w-32 h-2 rounded-full bg-slate-900 border border-white/15 relative overflow-hidden">
-              <div className="absolute inset-y-0 left-1/2 w-[1px] bg-white/25" />
+            <div className="w-28 sm:w-32 h-2 rounded-full bg-zinc-900 border border-white/18 relative overflow-hidden">
+              <div className="absolute inset-y-0 left-1/2 w-[1px] bg-white/30" />
               <div
-                className="absolute top-0 bottom-0 w-3.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)] transition-transform duration-75"
+                className="absolute top-0 bottom-0 w-3.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.75)] transition-transform duration-75"
                 style={{
                   left: '50%',
                   transform: `translateX(${(tiltSteerNormalized * 50 - 7).toFixed(1)}px)`,
@@ -1222,7 +1297,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           </div>
         ) : (
           <div
-            className="pointer-events-auto flex items-center gap-2 sm:gap-3"
+            className="pointer-events-auto flex items-center gap-2.5 sm:gap-3"
             role="group"
             aria-label="Steering Controls"
           >
@@ -1253,14 +1328,14 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               onMouseUp={() => setDirectionState('left', false)}
               onMouseLeave={() => setDirectionState('left', false)}
               aria-label="Steer Left"
-              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
+              className={`w-14 h-14 sm:w-[72px] sm:h-[72px] rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
                 activeControls.left
-                  ? 'bg-cyan-400/65 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
-                  : 'bg-slate-950/75 border-white/25 text-white/95 shadow-lg'
+                  ? 'bg-white border-white text-black scale-95 shadow-[0_0_22px_rgba(255,255,255,0.65)]'
+                  : 'bg-[#08080a]/88 border-white/30 text-white shadow-lg'
               }`}
             >
               <svg
-                className="w-8 h-8 sm:w-10 sm:h-10"
+                className="w-7 h-7 sm:w-9 sm:h-9"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -1299,14 +1374,14 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               onMouseUp={() => setDirectionState('right', false)}
               onMouseLeave={() => setDirectionState('right', false)}
               aria-label="Steer Right"
-              className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
+              className={`w-14 h-14 sm:w-[72px] sm:h-[72px] rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
                 activeControls.right
-                  ? 'bg-cyan-400/65 border-cyan-200 text-white scale-95 shadow-[0_0_24px_rgba(0,240,255,0.85)]'
-                  : 'bg-slate-950/75 border-white/25 text-white/95 shadow-lg'
+                  ? 'bg-white border-white text-black scale-95 shadow-[0_0_22px_rgba(255,255,255,0.65)]'
+                  : 'bg-[#08080a]/88 border-white/30 text-white shadow-lg'
               }`}
             >
               <svg
-                className="w-8 h-8 sm:w-10 sm:h-10"
+                className="w-7 h-7 sm:w-9 sm:h-9"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -1321,141 +1396,100 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
         )}
 
         {/* BOTTOM-CENTER: SLIM DRIFT CHARGE BAR ONLY IN DRIFT CHALLENGE MODE */}
-        <div className="pointer-events-none flex flex-col items-center gap-1.5 mb-1 sm:mb-1.5">
+        <div className="pointer-events-none flex flex-col items-center gap-1.5 mb-1">
           {activeModeId === 'drift' && telemetry.isDrifting && (
-            <div className="w-28 sm:w-36 h-1.5 rounded-full bg-slate-950/80 border border-white/20 overflow-hidden shadow-md">
+            <div className="w-28 sm:w-36 h-1.5 rounded-full bg-black/85 border border-white/25 overflow-hidden shadow-md">
               <div
-                className={`h-full transition-all duration-75 ${
-                  driftBoostTier >= 3
-                    ? 'bg-gradient-to-r from-fuchsia-500 via-pink-400 to-white'
-                    : driftBoostTier === 2
-                      ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-yellow-200'
-                      : driftBoostTier === 1
-                        ? 'bg-gradient-to-r from-cyan-400 via-sky-300 to-white'
-                        : 'bg-gradient-to-r from-amber-500 to-yellow-300'
-                }`}
+                className="h-full bg-white transition-all duration-75"
                 style={{ width: `${driftFillPct}%` }}
               />
             </div>
           )}
         </div>
 
-        {/* BOTTOM-RIGHT: COMPACT HORN/HIGH-BEAM BUTTON (HIGHWAY RUSH) + METALLIC BRAKE & GAS PEDALS */}
+        {/* BOTTOM-RIGHT: METALLIC MONOCHROME BRAKE & GAS PEDALS (Cleanly unobstructed over car taillights) */}
         <div
-          className="pointer-events-auto flex items-end gap-3 sm:gap-4 pb-0.5 pr-0.5"
+          className="pointer-events-auto flex items-end gap-2.5 sm:gap-3.5"
           role="group"
           aria-label="Driving Pedals"
         >
-          {/* LEFT PEDAL COLUMN: Compact Circular Horn Button cleanly spaced above Brake */}
-          <div className="flex flex-col items-center gap-4 sm:gap-5">
-            {activeModeId === 'highway_rush' && (
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  window.__theRaceEngine?.unlockAudio?.();
-                  window.__theRaceEngine?.triggerHornFlash?.();
-                }}
-                aria-label="Horn"
-                title="Horn (H)"
-                className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border-2 transition-transform duration-75 select-none touch-none cursor-pointer active:scale-90 ${
-                  (telemetry.trafficHornCooldownFrac || 0) > 0.25
-                    ? 'bg-amber-400 border-yellow-100 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.8)] scale-95'
-                    : 'bg-slate-950/90 border-amber-300/70 text-amber-300 shadow-[0_6px_16px_rgba(0,0,0,0.72)]'
-                }`}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="w-5 h-5 sm:w-5.5 sm:h-5.5"
-                  aria-hidden="true"
-                >
-                  {/* Classic Automotive Horn + Sound Waves */}
-                  <path d="M4 10.5v3a1.5 1.5 0 0 0 1.5 1.5H8l6.2 3.4a.8.8 0 0 0 1.2-.7V6.3a.8.8 0 0 0-1.2-.7L8 9H5.5A1.5 1.5 0 0 0 4 10.5z" />
-                  <path d="M18.2 9.2a4 4 0 0 1 0 5.6" />
-                  <path d="M20.4 7a7 7 0 0 1 0 10" />
-                </svg>
-              </button>
-            )}
-
+          {/* LEFT PEDAL COLUMN: Brake Pedal */}
+          <div className="flex flex-col items-center gap-2.5 sm:gap-3.5">
             {/* WIDE METALLIC BRAKE PEDAL (LEFT) */}
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('drift', true);
-              setDirectionState('backward', true);
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('drift', false);
-              setDirectionState('backward', false);
-            }}
-            onTouchCancel={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('drift', false);
-              setDirectionState('backward', false);
-            }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('drift', true);
-              setDirectionState('backward', true);
-            }}
-            onMouseUp={() => setDirectionState('drift', false)}
-            onMouseLeave={() => {
-              setDirectionState('drift', false);
-              setDirectionState('backward', false);
-            }}
-            aria-label="Brake Pedal"
-            className={`relative w-[68px] h-[54px] sm:w-[82px] sm:h-[64px] rounded-xl flex flex-col items-center justify-between py-2 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
-              activeControls.drift || activeControls.backward
-                ? 'bg-gradient-to-b from-rose-500/90 via-rose-700/92 to-slate-900/98 border-rose-300 text-white scale-95 translate-y-0.5 shadow-[0_0_22px_rgba(244,63,94,0.85),inset_0_2px_6px_rgba(255,255,255,0.35)]'
-                : 'bg-gradient-to-b from-slate-300/92 via-slate-400/90 to-slate-700/95 border-slate-200/90 text-slate-900 shadow-[0_6px_16px_rgba(0,0,0,0.65),inset_0_2px_4px_rgba(255,255,255,0.65)]'
-            }`}
-          >
-            {/* Horizontal Metallic Grip Slots */}
-            <div className="w-full flex flex-col gap-1.5 my-auto">
-              <div
-                className={`w-full h-1.5 rounded-full ${
-                  activeControls.drift || activeControls.backward
-                    ? 'bg-rose-950/80 shadow-[0_1px_0_rgba(255,255,255,0.25)]'
-                    : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.55)]'
-                }`}
-              />
-              <div
-                className={`w-full h-1.5 rounded-full ${
-                  activeControls.drift || activeControls.backward
-                    ? 'bg-rose-950/80 shadow-[0_1px_0_rgba(255,255,255,0.25)]'
-                    : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.55)]'
-                }`}
-              />
-              <div
-                className={`w-full h-1.5 rounded-full ${
-                  activeControls.drift || activeControls.backward
-                    ? 'bg-rose-950/80 shadow-[0_1px_0_rgba(255,255,255,0.25)]'
-                    : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.55)]'
-                }`}
-              />
-            </div>
-            <span
-              className={`font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] tracking-wider uppercase leading-none mt-0.5 ${
-                activeControls.drift || activeControls.backward ? 'text-rose-100' : 'text-slate-900'
+            <button
+              type="button"
+              onTouchStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('drift', true);
+                setDirectionState('backward', true);
+              }}
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('drift', false);
+                setDirectionState('backward', false);
+              }}
+              onTouchCancel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('drift', false);
+                setDirectionState('backward', false);
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('drift', true);
+                setDirectionState('backward', true);
+              }}
+              onMouseUp={() => {
+                setDirectionState('drift', false);
+                setDirectionState('backward', false);
+              }}
+              onMouseLeave={() => {
+                setDirectionState('drift', false);
+                setDirectionState('backward', false);
+              }}
+              aria-label="Brake Pedal"
+              className={`relative w-[62px] h-[48px] sm:w-[76px] sm:h-[60px] rounded-xl flex flex-col items-center justify-between py-1.5 px-2 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
+                activeControls.drift || activeControls.backward
+                  ? 'bg-gradient-to-b from-red-500 via-red-700 to-zinc-950 border-red-300 text-white scale-95 translate-y-0.5 shadow-[0_0_20px_rgba(239,68,68,0.75)]'
+                  : 'bg-gradient-to-b from-zinc-200 via-zinc-400 to-zinc-700 border-white/90 text-black shadow-[0_6px_16px_rgba(0,0,0,0.72),inset_0_2px_4px_rgba(255,255,255,0.65)]'
               }`}
             >
-              BRAKE
-            </span>
-          </button>
+              <div className="w-full flex flex-col gap-1 my-auto">
+                <div
+                  className={`w-full h-1 rounded-full ${
+                    activeControls.drift || activeControls.backward
+                      ? 'bg-red-950/80'
+                      : 'bg-zinc-900/85'
+                  }`}
+                />
+                <div
+                  className={`w-full h-1 rounded-full ${
+                    activeControls.drift || activeControls.backward
+                      ? 'bg-red-950/80'
+                      : 'bg-zinc-900/85'
+                  }`}
+                />
+                <div
+                  className={`w-full h-1 rounded-full ${
+                    activeControls.drift || activeControls.backward
+                      ? 'bg-red-950/80'
+                      : 'bg-zinc-900/85'
+                  }`}
+                />
+              </div>
+              <span
+                className={`font-['Orbitron'] italic font-black text-[7.5px] sm:text-[8.5px] tracking-wider uppercase leading-none ${
+                  activeControls.drift || activeControls.backward ? 'text-red-100' : 'text-black'
+                }`}
+              >
+                BRAKE
+              </span>
+            </button>
           </div>
 
           {/* TALL METALLIC ACCELERATOR / GAS PEDAL (RIGHT) */}
@@ -1486,30 +1520,23 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             onMouseUp={() => setDirectionState('forward', false)}
             onMouseLeave={() => setDirectionState('forward', false)}
             aria-label="Accelerator Gas Pedal"
-            className={`relative w-[56px] h-[94px] sm:w-[68px] sm:h-[112px] rounded-xl flex flex-col items-center justify-between py-2.5 px-2.5 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
+            className={`relative w-[52px] h-[82px] sm:w-[64px] sm:h-[104px] rounded-xl flex flex-col items-center justify-between py-2 px-2 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
               activeControls.forward
-                ? 'bg-gradient-to-b from-sky-400/92 via-blue-600/92 to-slate-900/98 border-cyan-200 text-white scale-95 translate-y-0.5 shadow-[0_0_24px_rgba(56,189,248,0.88),inset_0_2px_6px_rgba(255,255,255,0.45)]'
-                : 'bg-gradient-to-b from-slate-200/95 via-slate-400/90 to-slate-700/95 border-white/90 text-slate-900 shadow-[0_8px_20px_rgba(0,0,0,0.7),inset_0_2px_5px_rgba(255,255,255,0.75)]'
+                ? 'bg-white border-white text-black scale-95 translate-y-0.5 shadow-[0_0_24px_rgba(255,255,255,0.85)]'
+                : 'bg-gradient-to-b from-zinc-100 via-zinc-300 to-zinc-600 border-white/95 text-black shadow-[0_8px_20px_rgba(0,0,0,0.75),inset_0_2px_5px_rgba(255,255,255,0.8)]'
             }`}
           >
-            {/* Tall Metallic Accelerator Grip Slots */}
-            <div className="w-full flex flex-col gap-2 my-auto">
+            <div className="w-full flex flex-col gap-1.5 my-auto">
               {[0, 1, 2, 3, 4].map((slotIdx) => (
                 <div
                   key={slotIdx}
-                  className={`w-full h-1.5 rounded-full ${
-                    activeControls.forward
-                      ? 'bg-slate-950/75 shadow-[0_1px_0_rgba(186,230,253,0.4)]'
-                      : 'bg-slate-800/85 shadow-[0_1px_0_rgba(255,255,255,0.6)]'
+                  className={`w-full h-1 rounded-full ${
+                    activeControls.forward ? 'bg-black/75' : 'bg-zinc-900/85'
                   }`}
                 />
               ))}
             </div>
-            <span
-              className={`font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] tracking-widest uppercase leading-none mt-1 ${
-                activeControls.forward ? 'text-cyan-100' : 'text-slate-900'
-              }`}
-            >
+            <span className="font-['Orbitron'] italic font-black text-[7.5px] sm:text-[8.5px] tracking-widest uppercase leading-none text-black">
               GAS
             </span>
           </button>
