@@ -424,13 +424,13 @@ export function buildMicroKart() {
     tailLightGlowPlanes.push(tailGlowPlane);
   }
 
-  // Subtle rear red PointLight with quadratic decay (no bright light blobs washing out the asphalt)
-  const brakeTailLight = new THREE.PointLight(0xff1024, 0.0, 0.022, 2.0);
+  // Subtle rear red PointLight with bounded smooth falloff (zero close-range 1/d^2 blowout at 0.003388 scale)
+  const brakeTailLight = new THREE.PointLight(0xff1024, 0.0, 0.026, 0.0);
   brakeTailLight.position.set(0, 0.0032, -0.0108);
   chassisGroup.add(brakeTailLight);
 
-  // Subtle warm ember light under rear exhaust when sparks emit (quadratic decay)
-  const sparkFireLight = new THREE.PointLight(0xff6818, 0.0, 0.018, 2.0);
+  // Subtle warm ember light under rear exhaust when sparks emit (bounded smooth falloff)
+  const sparkFireLight = new THREE.PointLight(0xff6818, 0.0, 0.022, 0.0);
   sparkFireLight.position.set(0, 0.0028, -0.009);
   chassisGroup.add(sparkFireLight);
 
@@ -511,18 +511,22 @@ export function buildMicroKart() {
   const headlightLenses = [];
   let targetHeadlightLevel = 0.0;
   let currentHeadlightLevel = 0.0;
+  let targetProximityFactor = 1.0;
+  let currentProximityFactor = 1.0;
 
   for (const hx of [-0.0033, 0.0033]) {
     // Do NOT attach procedural BoxGeometry headlight lenses to chassisGroup:
     // every 3D Supercar GLB has its own sculpted built-in flush headlights; procedural boxes caused
     // floating white rectangles above the headlights during crash close-ups & night/rain races.
     const targetObj = new THREE.Object3D();
-    // Aim far down the lane so real SpotLights illuminate ahead crisply without a giant close white blob
-    targetObj.position.set(hx * 1.45, -0.0018, 0.28);
+    // Aim gently downward along the lane ahead (~78m reach) so the road lights cleanly without blinding car trunks
+    targetObj.position.set(hx * 1.35, -0.0032, 0.24);
     chassisGroup.add(targetObj);
 
-    const spot = new THREE.SpotLight(0xf6f9ff, 0.0, 0.52, Math.PI * 0.18, 0.78, 1.45);
-    spot.position.set(hx, 0.0040, 0.0096);
+    // CRITICAL: decay = 0.0 prevents Three.js physical 1/d^n explosion at WORLD_UNITS_PER_METER = 0.003388
+    // (where 3m = 0.01 wu previously caused 540x+ radiance white washout on close-range traffic/rival cars!)
+    const spot = new THREE.SpotLight(0xf2f7ff, 0.0, 0.265, Math.PI * 0.165, 0.86, 0.0);
+    spot.position.set(hx, 0.0038, 0.0094);
     spot.target = targetObj;
     spot.castShadow = false;
     spot.visible = false;
@@ -533,7 +537,7 @@ export function buildMicroKart() {
   function applyHeadlightVisualState() {
     // Twin volumetric shafts are rendered by LibreCorsa `HeadlightCones`; keep real road spotlights only (ZERO box meshes)
     const active = !isOnTurntable && !cockpitRoadOnly && currentHeadlightLevel > 0.02;
-    const spotIntensity = active ? currentHeadlightLevel * 0.34 : 0.0;
+    const spotIntensity = active ? currentHeadlightLevel * 0.44 * currentProximityFactor : 0.0;
     for (let i = 0; i < headlightSpotLights.length; i++) {
       const spot = headlightSpotLights[i];
       if (spot) {
@@ -556,6 +560,14 @@ export function buildMicroKart() {
     targetHeadlightLevel = THREE.MathUtils.clamp(Number(level01) || 0.0, 0.0, 1.0);
     if (snapImmediate) {
       currentHeadlightLevel = targetHeadlightLevel;
+      applyHeadlightVisualState();
+    }
+  }
+
+  function setHeadlightProximityFactor(factor01, snapImmediate = false) {
+    targetProximityFactor = THREE.MathUtils.clamp(Number(factor01) || 1.0, 0.20, 1.0);
+    if (snapImmediate) {
+      currentProximityFactor = targetProximityFactor;
       applyHeadlightVisualState();
     }
   }
@@ -896,11 +908,16 @@ export function buildMicroKart() {
 
     updateWheels(dt, state.speed, steerAngle);
 
-    // Smoothly ramp twin forward headlight beams for Dawn, Sunset & Night driving
+    // Smoothly ramp twin forward headlight beams & close-range anti-washout proximity factor
     currentHeadlightLevel = THREE.MathUtils.lerp(
       currentHeadlightLevel,
       targetHeadlightLevel,
       1.0 - Math.exp(-6.0 * dt)
+    );
+    currentProximityFactor = THREE.MathUtils.lerp(
+      currentProximityFactor,
+      targetProximityFactor,
+      1.0 - Math.exp(-14.0 * dt)
     );
     applyHeadlightVisualState();
 
@@ -1083,6 +1100,17 @@ export function buildMicroKart() {
     );
     if (kartShadowQuad.material) {
       kartShadowQuad.material.opacity = Math.max(0.08, 0.96 * Math.exp(-hopH * 65.0));
+    }
+    if (attachedCosmoCar && attachedCosmoCar.updateContactShadow) {
+      // Dynamic per-wheel weight transfer: braking/dive loads fronts, accel/squat loads rears, roll loads outer tyres
+      const pitchShift = THREE.MathUtils.clamp(smoothChassisPitch * 5.2, -0.34, 0.34);
+      const rollShift = THREE.MathUtils.clamp(smoothBodyRoll * 4.2, -0.32, 0.32);
+      const landBoost = squashFactor * 0.28;
+      const flLoad = THREE.MathUtils.clamp(1.0 + pitchShift - rollShift + landBoost, 0.30, 1.45);
+      const frLoad = THREE.MathUtils.clamp(1.0 + pitchShift + rollShift + landBoost, 0.30, 1.45);
+      const rlLoad = THREE.MathUtils.clamp(1.0 - pitchShift - rollShift + landBoost, 0.30, 1.45);
+      const rrLoad = THREE.MathUtils.clamp(1.0 - pitchShift + rollShift + landBoost, 0.30, 1.45);
+      attachedCosmoCar.updateContactShadow(flLoad, frLoad, rlLoad, rrLoad, hopH, kScaleCurrent);
     }
 
     // 4. Small, Tight Twin Blue Exhaust Flames:
@@ -2190,6 +2218,7 @@ export function buildMicroKart() {
     setParticleQuality,
     setFireLightMultiplier,
     setHeadlightIntensity,
+    setHeadlightProximityFactor,
     setWreckHazardBlink,
     setCockpitRoadOnly,
     setIdleShowroomMode,

@@ -261,13 +261,9 @@ varying vec2 vLc26RoadUv;
 `
       )
       .replace(
-        '#include <uv_vertex>',
-        `#include <uv_vertex>
-#ifdef USE_UV
-  vLc26RoadUv = uv;
-#else
-  vLc26RoadUv = vec2(0.5, 0.0);
-#endif
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vLc26RoadUv = uv;
 `
       )
       .replace(

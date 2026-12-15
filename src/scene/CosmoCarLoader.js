@@ -313,10 +313,10 @@ function buildPlaceholderCarScene() {
  */
 const activeCarRefCounts = new Map();
 
-export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex = null) {
+export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex = null, options = null) {
   const normId = normalizeCarId(carId);
   if (isSupercarId(normId)) {
-    const scInst = await createSupercarInstance(normId, customPaintHex);
+    const scInst = await createSupercarInstance(normId, customPaintHex, options);
     activeCarRefCounts.set(normId, (activeCarRefCounts.get(normId) || 0) + 1);
     const origDispose = scInst.dispose;
     let disposed = false;

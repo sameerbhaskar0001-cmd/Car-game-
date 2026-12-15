@@ -6240,6 +6240,47 @@ export function buildStraightHighwayWorld(
     scene.add(rootGroup);
   }
 
+  // Zero-GC rain occlusion AABB helper for Metropolitan Overpass (-200m) & 52m Tunnel (-480m)
+  const highwayRainOcclusionSpecs =
+    biome.id === 'hw-city'
+      ? [
+          // 22m Downtown Overpass (-200m)
+          {
+            baseZ: -200.0 * WU,
+            halfW: 39.0 * WU,
+            minY: BASE_GROUND_Y - 1.5 * WU,
+            maxY: BASE_GROUND_Y + 9.2 * WU,
+            halfLen: 11.4 * WU,
+          },
+          // 52m Illuminated Metropolitan Tunnel (-480m)
+          {
+            baseZ: -480.0 * WU,
+            halfW: 28.0 * WU,
+            minY: BASE_GROUND_Y - 1.5 * WU,
+            maxY: BASE_GROUND_Y + 9.8 * WU,
+            halfLen: 26.4 * WU,
+          },
+        ]
+      : [];
+
+  function getRainOcclusionZones(outZones) {
+    if (!outZones || highwayRainOcclusionSpecs.length === 0) return 0;
+    let count = 0;
+    for (let i = 0; i < highwayRainOcclusionSpecs.length && count < outZones.length; i++) {
+      const spec = highwayRainOcclusionSpecs[i];
+      const wz = wrapZAroundAnchor(spec.baseZ, lastAnchorZ);
+      const slot = outZones[count];
+      slot.minX = -spec.halfW;
+      slot.maxX = spec.halfW;
+      slot.minY = spec.minY;
+      slot.maxY = spec.maxY;
+      slot.minZ = wz - spec.halfLen;
+      slot.maxZ = wz + spec.halfLen;
+      count++;
+    }
+    return count;
+  }
+
   return {
     mapId: safeMapId,
     trackId: biomeKey,
@@ -6255,6 +6296,7 @@ export function buildStraightHighwayWorld(
     setTimeOfDay,
     getSeason: () => currentSeason,
     getTimeOfDay: () => currentTimeOfDay,
+    getRainOcclusionZones,
     update,
     dispose,
   };

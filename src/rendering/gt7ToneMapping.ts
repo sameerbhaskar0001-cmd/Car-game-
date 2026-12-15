@@ -320,7 +320,7 @@ float gt7EvaluateCurve(float x) {
 
 vec3 gt7ToneMapSdr(vec3 linearRec709) {
 #if __VERSION__ >= 300
-  vec3 safeIn = any(equal(floatBitsToUint(linearRec709) & 0x7f800000u, uvec3(0x7f800000u)))
+  vec3 safeIn = any(equal(floatBitsToUint(linearRec709) & uvec3(0x7f800000u), uvec3(0x7f800000u)))
     ? vec3(0.0)
     : max(linearRec709, vec3(0.0));
 #else

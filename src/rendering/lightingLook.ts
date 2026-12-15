@@ -495,10 +495,10 @@ export const WEATHER_ATMOSPHERE_SPECS: Record<Phase1WeatherMode, WeatherAtmosphe
     hemiIntensityMult: 1.12,
     envIntensityMult: 0.84,
     fogTint: 0x9aa9b8,
-    fogTintMix: 0.56,
-    fogDensityMult: 1.32,
-    fogDensityAdd: 0.04,
-    exposureOffset: -0.02,
+    fogTintMix: 0.34,
+    fogDensityMult: 1.08,
+    fogDensityAdd: 0.012,
+    exposureOffset: -0.01,
     headlightsAutoOn: false,
   },
   light_rain: {
@@ -509,14 +509,14 @@ export const WEATHER_ATMOSPHERE_SPECS: Record<Phase1WeatherMode, WeatherAtmosphe
     roadWetness: 0.78,
     standingWaterMm: 0.95,
     windSpeedMs: 12.5,
-    sunIntensityMult: 0.34,
-    hemiIntensityMult: 0.96,
-    envIntensityMult: 0.78,
+    sunIntensityMult: 0.44,
+    hemiIntensityMult: 1.02,
+    envIntensityMult: 0.84,
     fogTint: 0x6f8398,
-    fogTintMix: 0.64,
-    fogDensityMult: 1.48,
-    fogDensityAdd: 0.065,
-    exposureOffset: -0.04,
+    fogTintMix: 0.38,
+    fogDensityMult: 1.14,
+    fogDensityAdd: 0.018,
+    exposureOffset: -0.02,
     headlightsAutoOn: true,
   },
   heavy_storm: {
@@ -527,14 +527,14 @@ export const WEATHER_ATMOSPHERE_SPECS: Record<Phase1WeatherMode, WeatherAtmosphe
     roadWetness: 1.0,
     standingWaterMm: 2.4,
     windSpeedMs: 19.0,
-    sunIntensityMult: 0.22,
-    hemiIntensityMult: 0.84,
-    envIntensityMult: 0.72,
+    sunIntensityMult: 0.30,
+    hemiIntensityMult: 0.92,
+    envIntensityMult: 0.78,
     fogTint: 0x3b4d63,
-    fogTintMix: 0.76,
-    fogDensityMult: 1.72,
-    fogDensityAdd: 0.10,
-    exposureOffset: -0.06,
+    fogTintMix: 0.46,
+    fogDensityMult: 1.24,
+    fogDensityAdd: 0.032,
+    exposureOffset: -0.04,
     headlightsAutoOn: true,
   },
 };
@@ -625,28 +625,74 @@ export function getHdrGlowConfig(
 
   const streetLampColorHex = isMidnight || isTwilight ? 0xffb866 : 0xffcb84;
 
-  // Enable subtle mobile-safe HDR bloom strictly when dark or raining on Medium/High
-  if (isLow || (!isMidnight && !isTwilight && !isRainy)) {
+  // Enable subtle mobile-safe HDR bloom strictly in Midnight / Twilight on Medium/High.
+  // Keep ALL daytime weather (including Light Rain & Heavy Storm) on razor-sharp direct single-pass WebGL!
+  if (isLow || (!isMidnight && !isTwilight)) {
     return {
       bloomEnabled: false,
-      bloomThreshold: 1.25,
+      bloomThreshold: 1.28,
       bloomStrength: 0.0,
-      bloomRadius: 0.34,
+      bloomRadius: 0.24,
       streetLampStreakIntensity,
       streetLampColorHex,
     };
   }
 
-  const baseStrength = isMidnight ? 0.24 : isTwilight ? 0.20 : 0.16;
+  const baseStrength = isMidnight ? 0.18 : 0.14;
   const qualityMult = isHigh ? 1.0 : 0.82;
 
   return {
     bloomEnabled: true,
-    bloomThreshold: isMidnight ? 1.12 : 1.18,
+    bloomThreshold: isMidnight ? 1.20 : 1.24,
     bloomStrength: Number((baseStrength * qualityMult).toFixed(3)),
-    bloomRadius: isHigh ? 0.42 : 0.34,
+    bloomRadius: isHigh ? 0.28 : 0.22,
     streetLampStreakIntensity,
     streetLampColorHex,
   };
 }
+
+/**
+ * Midnight close-range headlight glare clamp & traffic/rival HDR bloom-protection calibration.
+ * Keeps traffic/rival rear bumpers, paint, and license plates crisp and colorful even at 2m–6m
+ * directly ahead of player headlights in Midnight (strictly below the 1.12 bloom threshold).
+ */
+export const MIDNIGHT_HEADLIGHT_CALIBRATION = {
+  /** Bounded non-exploding SpotLight intensity per beam at full Midnight level (with decay = 0). */
+  spotIntensityPerLamp: 0.44,
+  /** SpotLight smooth cutoff range in world units (~78m at WORLD_UNITS_PER_METER = 0.003388). */
+  spotRangeWu: 0.265,
+  /** Proximity distance (meters) where close-range headlight glare dimming starts. */
+  proximityFadeStartM: 14.0,
+  /** Proximity distance (meters) where close-range headlight dimming reaches its floor. */
+  proximityFadeEndM: 2.8,
+  /** Minimum SpotLight intensity multiplier when bumper-to-bumper behind a vehicle. */
+  proximityMinFactor: 0.24,
+  /** Maximum diffuse+specular HDR luminance allowed on non-emissive traffic/rival paint (< 1.12 bloom). */
+  trafficHdrLuminanceCap: 1.06,
+} as const;
+
+/**
+ * Computes smooth [proximityMinFactor .. 1.0] headlight attenuation based on the closest vehicle
+ * directly ahead in meters so approaching closely behind traffic or rivals in Midnight never
+ * blows out their rear bumper or trunk into pure white.
+ */
+export function computeHeadlightProximityAttenuation(aheadDistanceMeters: number): number {
+  if (!Number.isFinite(aheadDistanceMeters) || aheadDistanceMeters >= MIDNIGHT_HEADLIGHT_CALIBRATION.proximityFadeStartM) {
+    return 1.0;
+  }
+  const span = Math.max(
+    0.5,
+    MIDNIGHT_HEADLIGHT_CALIBRATION.proximityFadeStartM - MIDNIGHT_HEADLIGHT_CALIBRATION.proximityFadeEndM
+  );
+  const t = Math.min(
+    1.0,
+    Math.max(0.0, (aheadDistanceMeters - MIDNIGHT_HEADLIGHT_CALIBRATION.proximityFadeEndM) / span)
+  );
+  const smoothT = t * t * (3.0 - 2.0 * t);
+  return (
+    MIDNIGHT_HEADLIGHT_CALIBRATION.proximityMinFactor +
+    (1.0 - MIDNIGHT_HEADLIGHT_CALIBRATION.proximityMinFactor) * smoothT
+  );
+}
+
 

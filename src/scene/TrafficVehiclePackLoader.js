@@ -1070,15 +1070,16 @@ export async function createTrafficVehicleClone(vehicleId, options = {}) {
       typeof mat.userData?.baseEnvMapIntensity === 'number'
         ? mat.userData.baseEnvMapIntensity
         : isBoxTruck
-          ? 0.44
-          : 1.28;
-    const targetNightEnv = isBoxTruck ? 0.14 : 0.36;
+          ? 0.42
+          : 1.05;
+    // Keep night reflections rich but bounded so traffic paint never washes out to white under headlights
+    const targetNightEnv = isBoxTruck ? 0.14 : 0.34;
     mat.envMapIntensity = THREE.MathUtils.lerp(baseEnv, targetNightEnv, nf);
     if (baseCol) {
-      // Attenuate bright white commercial cargo walls at Night so they shade naturally under streetlights
+      // Attenuate bright white/pastel traffic & cargo panels slightly at Night so close headlights keep color & plates sharp
       const nightAlbedoScale = isBoxTruck
-        ? THREE.MathUtils.lerp(1.0, 0.66, nf)
-        : THREE.MathUtils.lerp(1.0, 0.84, nf);
+        ? THREE.MathUtils.lerp(1.0, 0.60, nf)
+        : THREE.MathUtils.lerp(1.0, 0.76, nf);
       mat.color.copy(baseCol).multiplyScalar(nightAlbedoScale);
     }
   }

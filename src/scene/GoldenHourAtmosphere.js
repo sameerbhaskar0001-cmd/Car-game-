@@ -884,8 +884,8 @@ export function buildGoldenHourAtmosphere(scene) {
       if (todPreset.nightFactor > 0.35) {
         _tintScratch.multiplyScalar(1.0 - todPreset.nightFactor * 0.68);
       }
-      _targetFogCol.lerp(_tintScratch, wSpec.fogTintMix * (isDriftGlb ? 0.45 : 0.72));
-      _targetHemiSky.lerp(_tintScratch, wSpec.fogTintMix * 0.45);
+      _targetFogCol.lerp(_tintScratch, wSpec.fogTintMix * (isDriftGlb ? 0.35 : 0.52));
+      _targetHemiSky.lerp(_tintScratch, wSpec.fogTintMix * 0.35);
     }
     _targetBgCol.copy(_targetFogCol);
 
@@ -897,21 +897,21 @@ export function buildGoldenHourAtmosphere(scene) {
     let targetFogDensity;
     if (isDriftGlb) {
       targetFogDensity = THREE.MathUtils.clamp(
-        todPreset.driftFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 0.28,
-        0.06,
-        0.48
+        todPreset.driftFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 0.16,
+        0.05,
+        0.28
       );
     } else if (isStraightHighway) {
       targetFogDensity = THREE.MathUtils.clamp(
-        todPreset.highwayFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 0.35,
-        0.14,
-        0.85
+        todPreset.highwayFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 0.20,
+        0.10,
+        0.42
       );
     } else {
       targetFogDensity = THREE.MathUtils.clamp(
-        todPreset.circuitFogDensity * wSpec.fogDensityMult + wSpec.fogDensityAdd * 1.4,
-        1.25,
-        2.35
+        todPreset.circuitFogDensity * 0.58 * wSpec.fogDensityMult + wSpec.fogDensityAdd * 0.55,
+        0.38,
+        1.05
       );
     }
 

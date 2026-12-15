@@ -1,265 +1,367 @@
 import * as THREE from 'three';
-import { tagPaintDetail } from './paintFinish';
-import { patchTyreLook } from './tyreLook';
+import {
+  applyAutomotivePaintFinish,
+  isLightCarPaintColor,
+  setPaintEnvironmentMode,
+  untrackPaintMaterial,
+  type CarEnvironmentMode,
+  type PaintFinishKind,
+} from './paintFinish';
+import { applySpecularAa } from './specularAa';
 
 /**
- * Ported Car Material Classification & PBR Shader Pipeline — adapted from LibreCorsa (`ported-car-materials.ts`).
+ * Ported Car Material Pipeline — adapted from LibreCorsa (`ported-car-materials.ts`).
  *
- * Calibrated for Phase 1 Visual Polish:
- *  - Bright/white paint luminance & envMapIntensity damping so light cars (like Viper GTS) never blow out
- *  - Sleek dark neutral reflective automotive glass (zero pink/magenta tint)
- *  - Flush HDR taillight/headlight sheen under GT7 tone mapping (zero protruding boxes)
- *  - Full backward compatibility with `cleanPortedCarMaterial`, `untrackCarMaterial`, and `setCarMaterialQuality`
+ * Deep Upgrade Part 2:
+ *  - Live `CubeCamera` PMREM reflection scaling via `setCarEnvironmentMode('showroom' | 'outdoor')`
+ *    across tracked car paint, windshields, chrome, and rims.
+ *  - Midnight HDR Bloom Protection for traffic & rival vehicles (`isTraffic` or `capHdrLuminance`):
+ *    injects a deterministic soft luminance ceiling (`< 1.06`, strictly below the `1.12` bloom
+ *    threshold) on non-emissive painted/textured vehicle bodies so close-range headlights never
+ *    wash out rear bumpers, paint colors, or license plates into white!
+ *  - Neutral smoked reflective windshields (zero pink tint on Viper GTS).
+ *  - Deterministic `customProgramCacheKey()` on every patched material (zero startup/garage freeze).
  */
 
-export type CarMaterialRoleHint =
+export type CarMaterialRole =
   | 'paint'
   | 'glass'
+  | 'clear_glass'
   | 'tyre'
-  | 'carbon'
-  | 'mirror'
   | 'brushed'
-  | 'taillight'
+  | 'mirror'
+  | 'carbon'
   | 'headlight'
+  | 'taillight'
+  | 'fabric'
   | 'trim'
-  | 'interior'
-  | 'other';
+  | 'generic';
 
-export interface CleanPortedCarMaterialOptions {
-  roleHint?: CarMaterialRoleHint | string;
+export interface CleanCarMaterialOptions {
+  roleHint?: CarMaterialRole;
   anisotropy?: number;
   isTraffic?: boolean;
   isBoxTruck?: boolean;
   enablePaintFlake?: boolean;
+  paintFinish?: PaintFinishKind;
+  /** Protects rival/traffic body paint from exceeding HDR bloom threshold (< 1.12) under close headlights. */
+  capHdrLuminance?: boolean;
 }
 
-const trackedCarMaterials = new Set<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>();
-let currentQualityTier: 'low' | 'medium' | 'high' = 'medium';
-
-const _lumaColor = new THREE.Color();
-
-function inferRole(
-  mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
-  hint?: string
-): CarMaterialRoleHint {
-  if (hint) {
-    const h = hint.toLowerCase();
-    if (h === 'paint' || h === 'body') return 'paint';
-    if (h === 'glass' || h === 'window') return 'glass';
-    if (h === 'tyre' || h === 'tire') return 'tyre';
-    if (h === 'carbon') return 'carbon';
-    if (h === 'mirror') return 'mirror';
-    if (h === 'brushed' || h === 'chrome' || h === 'rim') return 'brushed';
-    if (h === 'taillight' || h === 'brake') return 'taillight';
-    if (h === 'headlight' || h === 'lamp') return 'headlight';
-    if (h === 'trim') return 'trim';
-    if (h === 'interior') return 'interior';
-  }
-  const n = String(mat.name || '').toLowerCase();
-  if (/(tail|brake|glass_red|optics)/i.test(n)) return 'taillight';
-  if (/(headlight|headlamp|drl|hud_leds)/i.test(n)) return 'headlight';
-  if (/(tyre|tire|rubber|padanga)/i.test(n)) return 'tyre';
-  if (/(glass|window|windscreen|windshield)/i.test(n)) return 'glass';
-  if (/(carbon)/i.test(n)) return 'carbon';
-  if (/(mirror)/i.test(n)) return 'mirror';
-  if (/(chrome|rim|alloy|disc|exhaust|metal)/i.test(n)) return 'brushed';
-  if (/(interior|seat|dash|cockpit)/i.test(n)) return 'interior';
-  if (/(trim|grille|plastic|underbody|base_material)/i.test(n)) return 'trim';
-  return 'other';
+interface TrackedCarSurfaceRecord {
+  mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+  showroomEnv: number;
+  outdoorEnv: number;
 }
 
-function applyQualityToTrackedMaterial(
-  mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
-  tier: 'low' | 'medium' | 'high'
+const trackedCarSurfaces = new Map<
+  THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
+  TrackedCarSurfaceRecord
+>();
+let activeCarEnvMode: CarEnvironmentMode = 'showroom';
+let activeCarLiveEnvScale = 1.0;
+
+/**
+ * Switches all tracked player/rival Supercar paint, windshields, chrome, and mirror materials
+ * cleanly between Showroom studio lighting and Outdoor live `CubeCamera` PMREM reflections.
+ */
+export function setCarEnvironmentMode(
+  mode: CarEnvironmentMode,
+  liveEnvScale = 1.0
 ): void {
-  const baseEnv = typeof mat.userData?.lcBaseEnvInt === 'number' ? mat.userData.lcBaseEnvInt : mat.envMapIntensity;
-  const baseClearcoat =
-    typeof mat.userData?.lcBaseClearcoat === 'number'
-      ? mat.userData.lcBaseClearcoat
-      : (mat as THREE.MeshPhysicalMaterial).clearcoat ?? 0;
-
-  const envMult = tier === 'low' ? 0.78 : tier === 'medium' ? 0.94 : 1.0;
-  mat.envMapIntensity = baseEnv * envMult;
-
-  if (mat instanceof THREE.MeshPhysicalMaterial && baseClearcoat > 0) {
-    const prevCc = mat.clearcoat;
-    const nextCc = tier === 'low' ? Math.min(0.55, baseClearcoat) : baseClearcoat;
-    mat.clearcoat = nextCc;
-    // Scalar uniform updates (envMapIntensity, non-zero clearcoat) do NOT require program recompilation!
-    if ((prevCc > 0) !== (nextCc > 0)) {
-      mat.needsUpdate = true;
-    }
+  const clamped = Math.max(0.35, Math.min(1.45, Number(liveEnvScale) || 1.0));
+  setPaintEnvironmentMode(mode, clamped);
+  if (mode === activeCarEnvMode && Math.abs(clamped - activeCarLiveEnvScale) < 0.015) {
+    return;
   }
+  activeCarEnvMode = mode;
+  activeCarLiveEnvScale = clamped;
+  trackedCarSurfaces.forEach((rec) => {
+    rec.mat.envMapIntensity =
+      mode === 'outdoor' ? rec.outdoorEnv * clamped : rec.showroomEnv;
+  });
 }
 
 export function setCarMaterialQuality(tier: 'low' | 'medium' | 'high' | string): void {
   const norm = String(tier || 'medium').toLowerCase();
-  const nextTier = norm === 'low' ? 'low' : norm === 'high' ? 'high' : 'medium';
-  if (nextTier === currentQualityTier) return;
-  currentQualityTier = nextTier;
-  trackedCarMaterials.forEach((mat) => {
-    applyQualityToTrackedMaterial(mat, currentQualityTier);
-  });
+  const scale = norm === 'low' ? 0.80 : norm === 'high' ? 1.05 : 0.94;
+  setCarEnvironmentMode(activeCarEnvMode, scale);
 }
 
 export function untrackCarMaterial(mat: THREE.Material | null | undefined): void {
   if (!mat) return;
-  trackedCarMaterials.delete(mat as THREE.MeshStandardMaterial);
+  untrackPaintMaterial(mat);
+  trackedCarSurfaces.delete(mat as THREE.MeshStandardMaterial);
+}
+
+function registerCarSurfaceEnv(
+  mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial,
+  showroomEnv: number,
+  outdoorEnv: number
+): void {
+  trackedCarSurfaces.set(mat, { mat, showroomEnv, outdoorEnv });
+  mat.envMapIntensity =
+    activeCarEnvMode === 'outdoor' ? outdoorEnv * activeCarLiveEnvScale : showroomEnv;
+}
+
+function isTinyPlaceholderTexture(tex: THREE.Texture | null | undefined): boolean {
+  if (!tex) return false;
+  const img = tex.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number } | undefined;
+  if (!img) return false;
+  const w = img.width || img.naturalWidth || 0;
+  const h = img.height || img.naturalHeight || 0;
+  return w > 0 && h > 0 && w <= 4 && h <= 4;
+}
+
+function setTextureAnisotropy(mat: THREE.MeshStandardMaterial, anisotropy: number): void {
+  const aniso = Math.max(1, Math.min(8, anisotropy));
+  const maps = [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.emissiveMap, mat.aoMap];
+  for (let i = 0; i < maps.length; i++) {
+    const t = maps[i];
+    if (t && typeof t.anisotropy === 'number' && t.anisotropy < aniso) {
+      t.anisotropy = aniso;
+    }
+  }
 }
 
 /**
- * Cleans and upgrades a ported car material (player Supercar or civilian traffic vehicle)
- * using LibreCorsa's PBR classification, bright-albedo clamping, and Specular AA readiness.
+ * Injects a deterministic HDR luminance ceiling (< 1.06, strictly below 1.12 Midnight bloom
+ * threshold) onto non-emissive traffic/rival body paint so close headlights never blow out
+ * rear bumpers, paint colors, or baked license plates into pure white.
  */
-export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial>(
+function applyTrafficHdrBloomGuard(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial): void {
+  if (mat.userData.__lc26TrafficHdrCap) return;
+  mat.userData.__lc26TrafficHdrCap = true;
+
+  const prevOnBefore = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.customProgramCacheKey = () => {
+    const base = prevKey ? prevKey() : '';
+    return base ? `${base}|lc26_traffic_hdrcap_v1` : 'lc26_traffic_hdrcap_v1';
+  };
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevOnBefore) prevOnBefore(shader, renderer);
+    if (shader.fragmentShader.includes('#include <dithering_fragment>')) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        /* glsl */ `
+        {
+          // Soft knee clamp strictly below HDR bloom threshold (1.12) while preserving hue & plates
+          float lc26MaxC = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+          if (lc26MaxC > 1.02) {
+            float lc26Soft = 1.02 + (lc26MaxC - 1.02) / (1.0 + (lc26MaxC - 1.02) * 8.0) * 0.06;
+            gl_FragColor.rgb *= min(1.06, lc26Soft) / max(lc26MaxC, 1e-4);
+          }
+        }
+        #include <dithering_fragment>
+        `
+      );
+    }
+  };
+}
+
+export function classifyCarMaterialRole(name?: string | null): CarMaterialRole {
+  const low = String(name || '').toLowerCase();
+  if (/tail|brake|rear_light|stop_light|stoplight/.test(low)) return 'taillight';
+  if (/headlight|head_light|front_light|drl|runninglight/.test(low)) return 'headlight';
+  if (/tire|tyre|rubber|padanga/.test(low)) return 'tyre';
+  if (/glass_clear|lens|windscreen_clear|headlamp_glass/.test(low)) return 'clear_glass';
+  if (/glass|window|windscreen|windshield|canopy|visor/.test(low)) return 'glass';
+  if (/carbon/.test(low)) return 'carbon';
+  if (/mirror/.test(low)) return 'mirror';
+  if (/chrome|rim|wheel|disc|caliper|exhaust|metal|alloy|steel|brushed/.test(low)) return 'brushed';
+  if (/seat|alcantara|fabric|leather|interior|carpet|stitch/.test(low)) return 'fabric';
+  if (/paint|body|carpaint|chassis|fender|hood|bonnet|door|spoiler|wing|bumper/.test(low)) return 'paint';
+  if (/trim|grille|grill|vent|diffuser|splitter|plastic|rubber_trim/.test(low)) return 'trim';
+  return 'generic';
+}
+
+/**
+ * Cleans and upgrades a car `MeshStandardMaterial` / `MeshPhysicalMaterial` through the
+ * LibreCorsa material pipeline with balanced automotive PBR, Specular-AA, live outdoor PMREM
+ * reflections, and Midnight close-range traffic/rival HDR bloom protection.
+ */
+export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>(
   srcMat: T,
-  options?: CleanPortedCarMaterialOptions
-): T {
-  if (!srcMat || !(srcMat instanceof THREE.MeshStandardMaterial)) {
+  options: CleanCarMaterialOptions = {}
+): THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial {
+  const role = options.roleHint ?? classifyCarMaterialRole(srcMat.name);
+  const anisotropy = options.anisotropy ?? 4;
+  const isTraffic = Boolean(options.isTraffic);
+  const isBoxTruck = Boolean(options.isBoxTruck);
+  const capHdr = Boolean(options.capHdrLuminance || isTraffic);
+
+  // Strip 1x1..4x4 GLB placeholder maps that cause blotchy/grey artifacts on metallic surfaces
+  if (isTinyPlaceholderTexture(srcMat.roughnessMap)) srcMat.roughnessMap = null;
+  if (isTinyPlaceholderTexture(srcMat.metalnessMap)) srcMat.metalnessMap = null;
+  if (isTinyPlaceholderTexture(srcMat.normalMap)) srcMat.normalMap = null;
+  if (isTinyPlaceholderTexture(srcMat.aoMap)) srcMat.aoMap = null;
+
+  setTextureAnisotropy(srcMat, anisotropy);
+
+  // 1. BODY PAINT
+  if (role === 'paint') {
+    if (isTraffic) {
+      let trafficMat: THREE.MeshPhysicalMaterial;
+      if ((srcMat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+        trafficMat = srcMat as THREE.MeshPhysicalMaterial;
+      } else {
+        trafficMat = new THREE.MeshPhysicalMaterial({
+          name: srcMat.name,
+          color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+          map: srcMat.map || null,
+          normalMap: srcMat.normalMap || null,
+          roughnessMap: srcMat.roughnessMap || null,
+          metalnessMap: srcMat.metalnessMap || null,
+          aoMap: srcMat.aoMap || null,
+          metalness: srcMat.metalness ?? 0.42,
+          roughness: srcMat.roughness ?? 0.22,
+          side: srcMat.side ?? THREE.FrontSide,
+        });
+      }
+      // Keep traffic paint albedo gently capped (even with baked diffuse textures!) so close headlights stay crisp
+      if (trafficMat.color) {
+        const maxC = Math.max(trafficMat.color.r, trafficMat.color.g, trafficMat.color.b);
+        const cap = isBoxTruck ? 0.78 : trafficMat.map ? 0.88 : 0.82;
+        if (maxC > cap) trafficMat.color.multiplyScalar(cap / maxC);
+      }
+      trafficMat.clearcoat = isBoxTruck ? 0.18 : 0.78;
+      trafficMat.clearcoatRoughness = isBoxTruck ? 0.40 : 0.12;
+      trafficMat.roughness = Math.max(isBoxTruck ? 0.48 : 0.22, trafficMat.roughness ?? 0.24);
+      trafficMat.metalness = isBoxTruck ? 0.14 : Math.min(0.56, trafficMat.metalness ?? 0.40);
+      trafficMat.envMapIntensity = isBoxTruck ? 0.40 : 0.82;
+      trafficMat.ior = 1.5;
+      applyTrafficHdrBloomGuard(trafficMat);
+      applySpecularAa(trafficMat, { strength: 0.78 });
+      return trafficMat;
+    }
+
+    let phys: THREE.MeshPhysicalMaterial;
+    if ((srcMat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+      phys = srcMat as THREE.MeshPhysicalMaterial;
+    } else {
+      phys = new THREE.MeshPhysicalMaterial({
+        name: srcMat.name,
+        color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
+        map: srcMat.map || null,
+        normalMap: srcMat.normalMap || null,
+        roughnessMap: srcMat.roughnessMap || null,
+        metalnessMap: srcMat.metalnessMap || null,
+        aoMap: srcMat.aoMap || null,
+        metalness: srcMat.metalness ?? 0.56,
+        roughness: srcMat.roughness ?? 0.24,
+        side: srcMat.side ?? THREE.FrontSide,
+      });
+    }
+    applyAutomotivePaintFinish(phys, {
+      finish: options.paintFinish ?? 'metallic',
+      enableFlake: options.enablePaintFlake !== false,
+      isLightPaint: isLightCarPaintColor(phys.color),
+      capHdrLuminance: capHdr,
+    });
+    applySpecularAa(phys, { strength: 0.92 });
+    return phys;
+  }
+
+  // 2. TINTED AUTOMOTIVE GLASS / WINDSHIELD (strictly neutral dark charcoal-slate — ZERO pink/magenta cast!)
+  if (role === 'glass' || role === 'clear_glass') {
+    const isClear = role === 'clear_glass';
+    let glass: THREE.MeshPhysicalMaterial;
+    if ((srcMat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+      glass = srcMat as THREE.MeshPhysicalMaterial;
+    } else {
+      glass = new THREE.MeshPhysicalMaterial({
+        name: srcMat.name,
+        color: new THREE.Color(isClear ? 0x101824 : 0x090d14),
+        side: srcMat.side ?? THREE.FrontSide,
+      });
+    }
+    // Strip warm/pinkish diffuse tints from GLB windshields (fixes Viper GTS pink glass!)
+    glass.color.setHex(isClear ? 0x101824 : 0x090d14);
+    glass.metalness = 0.08;
+    glass.roughness = isClear ? 0.055 : 0.075;
+    glass.clearcoat = 0.92;
+    glass.clearcoatRoughness = 0.05;
+    glass.ior = 1.52;
+    glass.iridescence = 0.0;
+    glass.sheen = 0.0;
+    if (isTraffic) {
+      glass.envMapIntensity = 0.96;
+      applyTrafficHdrBloomGuard(glass);
+    } else {
+      registerCarSurfaceEnv(glass, isClear ? 0.86 : 0.96, isClear ? 1.18 : 1.32);
+    }
+    if (glass.transparent) {
+      glass.opacity = Math.max(isClear ? 0.34 : 0.72, glass.opacity ?? 0.80);
+    }
+    applySpecularAa(glass, { strength: 0.92 });
+    return glass;
+  }
+
+  // 3. PERFORMANCE RUBBER TYRES
+  if (role === 'tyre') {
+    srcMat.color.setHex(0x101318);
+    srcMat.metalness = 0.03;
+    srcMat.roughness = 0.86;
+    srcMat.envMapIntensity = 0.28;
     return srcMat;
   }
 
-  const role = inferRole(srcMat, options?.roleHint);
-  const isTraffic = Boolean(options?.isTraffic);
-  const isBoxTruck = Boolean(options?.isBoxTruck);
-  const aniso = options?.anisotropy ?? 4;
-  const isPhysical = srcMat instanceof THREE.MeshPhysicalMaterial;
-
-  if (srcMat.map) srcMat.map.anisotropy = Math.min(srcMat.map.anisotropy || aniso, aniso);
-  if (srcMat.normalMap) srcMat.normalMap.anisotropy = Math.min(srcMat.normalMap.anisotropy || aniso, aniso);
-
-  switch (role) {
-    case 'paint': {
-      let baseLuma = 0.25;
-      if (srcMat.color && !srcMat.map) {
-        _lumaColor.copy(srcMat.color);
-        baseLuma = _lumaColor.r * 0.2126 + _lumaColor.g * 0.7152 + _lumaColor.b * 0.0722;
-        if (baseLuma > 0.62) {
-          const targetLuma = 0.62 + (baseLuma - 0.62) * 0.42;
-          srcMat.color.multiplyScalar(targetLuma / baseLuma);
-          baseLuma = targetLuma;
-        } else if (!isTraffic && baseLuma > 0.0005 && baseLuma < 0.032) {
-          // Gently lift near-black obsidian/stealth paints (GT-86, Le Mans) so sculpted fenders & creases stay legible
-          const liftFloor = 0.022 + baseLuma * 0.35;
-          srcMat.color.multiplyScalar(liftFloor / baseLuma);
-          baseLuma = liftFloor;
-        }
-      }
-      // Lift env reflection slightly on dark cars while keeping bright white cars damped against wash-out
-      const lumaEnvDamp = THREE.MathUtils.lerp(1.26, 0.76, THREE.MathUtils.smoothstep(baseLuma, 0.06, 0.68));
-      if (isBoxTruck) {
-        srcMat.metalness = Math.min(srcMat.metalness, 0.16);
-        srcMat.roughness = Math.max(srcMat.roughness, 0.46);
-        srcMat.envMapIntensity = Math.min(srcMat.envMapIntensity || 0.55, 0.58);
-      } else {
-        if (baseLuma > 0.52) {
-          srcMat.metalness = Math.min(srcMat.metalness, 0.36);
-          srcMat.roughness = Math.max(srcMat.roughness, 0.22);
-        }
-        srcMat.envMapIntensity = (isTraffic ? 0.88 : 1.12) * lumaEnvDamp;
-        if (isPhysical) {
-          srcMat.clearcoat = isTraffic ? 0.80 : Math.max(srcMat.clearcoat || 0.94, 0.94);
-          srcMat.clearcoatRoughness = isTraffic ? 0.09 : Math.max(srcMat.clearcoatRoughness || 0.055, 0.055);
-          srcMat.ior = 1.52;
-        }
-        if (options?.enablePaintFlake && !isTraffic) {
-          tagPaintDetail(srcMat, { flake: 0.18, peel: 0.05 });
-        }
-      }
-      break;
+  // 4. BRUSHED METAL / RIMS / CHROME / EXHAUST
+  if (role === 'brushed' || role === 'mirror') {
+    const isMirror = role === 'mirror';
+    srcMat.metalness = isMirror ? 0.94 : Math.max(0.76, srcMat.metalness ?? 0.84);
+    srcMat.roughness = isMirror
+      ? 0.07
+      : Math.min(0.28, Math.max(0.14, srcMat.roughness ?? 0.20));
+    if (isTraffic) {
+      srcMat.envMapIntensity = 0.82;
+      applyTrafficHdrBloomGuard(srcMat);
+    } else {
+      registerCarSurfaceEnv(srcMat, isMirror ? 0.96 : 0.88, isMirror ? 1.28 : 1.18);
     }
-
-    case 'glass': {
-      // Sleek dark neutral tinted reflective glass (never pink!)
-      srcMat.color.setHex(isTraffic ? 0x070d16 : 0x050911);
-      if (srcMat.emissive) {
-        srcMat.emissive.setHex(0x000000);
-        srcMat.emissiveIntensity = 0.0;
-      }
-      srcMat.metalness = isTraffic ? 0.16 : 0.12;
-      srcMat.roughness = 0.048;
-      srcMat.envMapIntensity = isTraffic ? 1.15 : 1.32;
-      if (isPhysical) {
-        srcMat.clearcoat = 1.0;
-        srcMat.clearcoatRoughness = 0.03;
-        srcMat.ior = 1.52;
-        srcMat.reflectivity = 0.94;
-        if ('iridescence' in srcMat) srcMat.iridescence = 0.0;
-      }
-      break;
-    }
-
-    case 'tyre': {
-      srcMat.metalness = 0.04;
-      srcMat.roughness = Math.max(srcMat.roughness, 0.72);
-      srcMat.envMapIntensity = isTraffic ? 0.34 : 0.42;
-      patchTyreLook(srcMat);
-      break;
-    }
-
-    case 'carbon': {
-      srcMat.metalness = 0.20;
-      srcMat.roughness = 0.28;
-      srcMat.envMapIntensity = isTraffic ? 0.68 : 0.94;
-      if (isPhysical) {
-        srcMat.clearcoat = 0.88;
-        srcMat.clearcoatRoughness = 0.09;
-      }
-      break;
-    }
-
-    case 'mirror': {
-      srcMat.metalness = 0.96;
-      srcMat.roughness = 0.06;
-      srcMat.envMapIntensity = 1.24;
-      break;
-    }
-
-    case 'brushed': {
-      srcMat.metalness = Math.max(srcMat.metalness, 0.82);
-      srcMat.roughness = THREE.MathUtils.clamp(srcMat.roughness, 0.16, 0.30);
-      srcMat.envMapIntensity = isTraffic ? 0.88 : 1.08;
-      break;
-    }
-
-    case 'taillight':
-    case 'headlight': {
-      srcMat.metalness = 0.08;
-      srcMat.roughness = 0.10;
-      srcMat.envMapIntensity = 0.96;
-      if (isPhysical) {
-        srcMat.clearcoat = 1.0;
-        srcMat.clearcoatRoughness = 0.04;
-      }
-      break;
-    }
-
-    case 'trim': {
-      srcMat.metalness = Math.min(srcMat.metalness, 0.32);
-      srcMat.roughness = Math.max(srcMat.roughness, 0.48);
-      srcMat.envMapIntensity = Math.min(srcMat.envMapIntensity || 0.55, 0.55);
-      break;
-    }
-
-    case 'interior': {
-      srcMat.metalness = 0.04;
-      srcMat.roughness = Math.max(srcMat.roughness, 0.76);
-      srcMat.envMapIntensity = 0.22;
-      break;
-    }
-
-    default: {
-      srcMat.envMapIntensity = Math.min(srcMat.envMapIntensity || 0.78, 0.92);
-      break;
-    }
+    applySpecularAa(srcMat, { strength: 1.0 });
+    return srcMat;
   }
 
-  srcMat.userData = {
-    ...(srcMat.userData || {}),
-    lcBaseEnvInt: srcMat.envMapIntensity,
-    lcBaseClearcoat: isPhysical ? srcMat.clearcoat : 0,
-  };
-  trackedCarMaterials.add(srcMat);
-  applyQualityToTrackedMaterial(srcMat, currentQualityTier);
+  // 5. CARBON FIBER AERO TRIM
+  if (role === 'carbon') {
+    srcMat.metalness = Math.min(0.38, srcMat.metalness ?? 0.30);
+    srcMat.roughness = Math.max(0.24, Math.min(0.36, srcMat.roughness ?? 0.28));
+    if (isTraffic) {
+      srcMat.envMapIntensity = 0.74;
+      applyTrafficHdrBloomGuard(srcMat);
+    } else {
+      registerCarSurfaceEnv(srcMat, 0.78, 1.06);
+    }
+    applySpecularAa(srcMat, { strength: 0.84 });
+    return srcMat;
+  }
+
+  // 6. FLUSH EMISSIVE HEADLIGHTS & TAILLIGHTS (strictly untouched by HDR cap so lamps glow!)
+  if (role === 'headlight' || role === 'taillight') {
+    srcMat.roughness = Math.min(0.14, srcMat.roughness ?? 0.10);
+    srcMat.metalness = Math.min(0.26, srcMat.metalness ?? 0.16);
+    srcMat.envMapIntensity = 0.95;
+    srcMat.toneMapped = true;
+    return srcMat;
+  }
+
+  // 7. INTERIOR FABRIC / ALCANTARA / LEATHER
+  if (role === 'fabric') {
+    srcMat.metalness = 0.02;
+    srcMat.roughness = Math.max(0.78, srcMat.roughness ?? 0.84);
+    srcMat.envMapIntensity = 0.24;
+    return srcMat;
+  }
+
+  // 8. TRIM / GRILLES / GENERIC
+  srcMat.roughness = Math.max(0.34, srcMat.roughness ?? 0.44);
+  srcMat.metalness = Math.min(0.42, srcMat.metalness ?? 0.22);
+  srcMat.envMapIntensity = isTraffic ? 0.56 : 0.68;
+  if (capHdr) {
+    applyTrafficHdrBloomGuard(srcMat);
+  }
+  applySpecularAa(srcMat, { strength: 0.72 });
   return srcMat;
 }

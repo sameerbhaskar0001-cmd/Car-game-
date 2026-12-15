@@ -26,6 +26,7 @@ let globalSpecularAaInstalled = false;
 
 function buildBaseSpecularAaGlsl(strength: number, threshold: number): string {
   return /* glsl */ `
+#if defined( USE_NORMALMAP ) || defined( USE_BUMPMAP )
 {
   // Exact perturbation-only NDF variance (normal - nonPerturbedNormal):
   // preserves razor-sharp clearcoat on smooth curved car panels while killing normal-map shimmer.
@@ -36,6 +37,7 @@ function buildBaseSpecularAaGlsl(strength: number, threshold: number): string {
   float lcSpecAaKernel = min( 2.0 * lcSpecAaVar * ${strength.toFixed(3)}, ${threshold.toFixed(3)} );
   material.roughness = sqrt( clamp( material.roughness * material.roughness + lcSpecAaKernel, 0.0, 1.0 ) );
 }
+#endif
 `;
 }
 

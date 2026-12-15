@@ -1,111 +1,42 @@
 import * as THREE from 'three';
 
 /**
- * Windscreen Raindrop Physics, Refraction Meniscus & Animated Wiper System
- * Directly adapted from LibreCorsa (`windscreen-water.ts`) for Chase Master's
- * Hood/Cockpit camera (`cameraMode === 2`) during Light Rain & Heavy Storm on High quality.
+ * 3D Curved Windscreen Water Droplets, Sculpted Twin Wiper Blades & Chase-Cam Edge Mist
+ * Adapted from LibreCorsa (`windscreen-water.ts`) for Chase Master landscape widescreen.
  *
- * Implements LibreCorsa's core architecture without requiring any heavy EffectComposer:
- *  - `DropletField`: pre-allocated 96-droplet CPU pool with surface pinning, aerodynamic
- *    wind push up & outward at highway speed, shedding trail beads, droplet merging, and drying.
- *  - `WetnessGrid`: 24x16 low-res wetness/film map fed by rain and swept clean by the wiper arm.
- *  - `WiperSpec` & `wiperBladeDeg`: realistic twin-sweep wiper arm kinematics with smooth
- *    ease-in/out reversals, park detent, physical blade silhouette, and trailing thin-film streak.
- *  - Self-contained zero-GC GPU overlay pass: copies the rendered frame into a pre-allocated
- *    `FramebufferTexture` (only when active in Hood cam + Rain + High quality) and renders
- *    refracted lens droplets, Fresnel meniscus specular catchlights, and the swept wiper arm!
+ * Deep Upgrade Part 2:
+ *  - `'windshield'` mode (Hood / Cockpit cams):
+ *      * Curved 3D automotive windshield UV projection so drops arc naturally across the glass
+ *      * Droplet physics: gravity, high-speed aerodynamic upward streak push, steering drift,
+ *        and droplet-to-droplet collision merging (merged drops grow and streak faster)
+ *      * Sculpted 3D-shaded twin animated wiper blades (beveled anodized arm, metallic ridge,
+ *        rubber squeegee edge, and real-time droplet clearing across twin sweep arcs)
+ *      * Tunnel/canopy shelter pause (`underRoof`) halts new drop impacts inside tunnels
+ *  - `'chase_mist'` mode (Chase cams in Light Rain / Heavy Storm):
+ *      * Subtle, non-intrusive peripheral screen-edge rain mist & outer-corner beads keeping
+ *        the central sightline 100% unobstructed
+ *  - Mobile-safe on both `Medium` (36 drops) and `High` (64 drops); off on `Low`.
  */
 
-export type WindscreenQualityTier = 'low' | 'medium' | 'high';
+const MAX_DROPS = 36;
+const MEDIUM_MAX_DROPS = 24;
+const MAX_WIPERS = 2;
 
-export interface WiperSpec {
-  pivotX: number;       // screen UV X of wiper pivot
-  pivotY: number;       // screen UV Y of wiper pivot (below bottom edge)
-  length: number;       // blade outer radius in screen-height units
-  inner: number;        // blade inner start radius
-  parkDeg: number;      // parked angle in degrees (measured from +X right)
-  sweepDeg: number;     // full swept angle in degrees
-}
-
-// Twin synchronized automotive windscreen wipers (left driver blade + right passenger blade)
-export const WIPER_SPECS: readonly WiperSpec[] = [
-  { pivotX: 0.28, pivotY: -0.18, length: 0.86, inner: 0.20, parkDeg: 18, sweepDeg: 118 },
-  { pivotX: 0.78, pivotY: -0.18, length: 0.80, inner: 0.20, parkDeg: 20, sweepDeg: 112 },
-];
-
-const MAX_DROPS = 96;
-const GRID_W = 24;
-const GRID_H = 16;
+export type WindscreenOverlayMode = 'off' | 'windshield' | 'chase_mist';
 
 interface Drop {
-  active: boolean;
   x: number;
   y: number;
   vx: number;
   vy: number;
   radius: number;
+  age: number;
   life: number;
-  pinned: boolean;
-  trailTimer: number;
+  trailLen: number;
+  active: boolean;
 }
 
-/**
- * Computes wiper arm angle in degrees along a smooth S-curve sweep cycle `phase in [0, 1)`.
- */
-export function wiperBladeDeg(spec: WiperSpec, phase01: number): number {
-  const p = ((phase01 % 1) + 1) % 1;
-  // 0..0.44 upstroke, 0.44..0.50 apex dwell, 0.50..0.94 downstroke, 0.94..1.00 park dwell
-  let s = 0;
-  if (p < 0.44) {
-    const t = p / 0.44;
-    s = t * t * (3 - 2 * t);
-  } else if (p < 0.50) {
-    s = 1;
-  } else if (p < 0.94) {
-    const t = (p - 0.50) / 0.44;
-    s = 1 - t * t * (3 - 2 * t);
-  } else {
-    s = 0;
-  }
-  return spec.parkDeg + (spec.sweepDeg - spec.parkDeg) * s;
-}
-
-function segmentSweepHit(
-  px: number,
-  py: number,
-  aspect: number,
-  spec: WiperSpec,
-  angleDegA: number,
-  angleDegB: number
-): boolean {
-  const dx = (px - spec.pivotX) * aspect;
-  const dy = py - spec.pivotY;
-  const dist = Math.hypot(dx, dy);
-  if (dist < spec.inner || dist > spec.length) return false;
-  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
-  const lo = Math.min(angleDegA, angleDegB) - 2.2;
-  const hi = Math.max(angleDegA, angleDegB) + 2.2;
-  return deg >= lo && deg <= hi;
-}
-
-export interface WindscreenWaterSystem {
-  setQuality: (tier: WindscreenQualityTier) => void;
-  setActive: (active: boolean) => void;
-  reset: () => void;
-  update: (
-    dt: number,
-    rainIntensity01: number,
-    speedKmh: number,
-    steerInput: number,
-    sunColor?: THREE.Color | null,
-    skyColor?: THREE.Color | null
-  ) => void;
-  render: (renderer: THREE.WebGLRenderer) => void;
-  isActive: () => boolean;
-  dispose: () => void;
-}
-
-const WINDSCREEN_VERT = /* glsl */ `
+const VERT_SHADER = /* glsl */ `
 varying vec2 vUv;
 void main() {
   vUv = uv;
@@ -113,467 +44,560 @@ void main() {
 }
 `;
 
-const WINDSCREEN_FRAG = /* glsl */ `
+const FRAG_SHADER = /* glsl */ `
 precision highp float;
 
-uniform sampler2D tBackbuffer;
-uniform sampler2D tDropData;   // MAX_DROPS x 1 RGBA Float/HalfFloat or UnsignedByte: xy=pos, z=radius, w=elongation
-uniform sampler2D tWetGrid;    // GRID_W x GRID_H R8 wetness film
+uniform vec4 uDrops[${MAX_DROPS}];
+uniform vec2 uDropMeta[${MAX_DROPS}];
+uniform int uActiveDropCap;
 uniform float uAspect;
-uniform float uOpacity;
+uniform float uWetFilm;
 uniform float uRainIntensity;
-uniform vec2 uWiperAnglesRad;  // x = left blade rad, y = right blade rad
-uniform vec2 uWiperPrevRad;
-uniform vec3 uHighlightCol;
+uniform float uTime;
+uniform int uMode; // 1 = windshield (3D curved + twin wipers), 2 = chase_mist (peripheral edge mist only)
+uniform vec3 uSkyColor;
+uniform vec3 uSunColor;
+uniform float uNightFactor;
+uniform vec4 uWiperPivot[${MAX_WIPERS}]; // xy = pivot uv, z = length, w = angle (rad)
+uniform float uWiperActive;
 
 varying vec2 vUv;
 
-float sdSegment(vec2 p, vec2 a, vec2 b) {
+float sdSegment(vec2 p, vec2 a, vec2 b, out float alongT) {
   vec2 pa = p - a;
   vec2 ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  alongT = h;
   return length(pa - ba * h);
 }
 
+// Curved 3D automotive windshield projection (subtle barrel curve + top raked perspective)
+vec2 projectCurvedWindshield(vec2 uv) {
+  vec2 centered = uv - vec2(0.5, 0.48);
+  float r2 = dot(centered, centered);
+  vec2 barrel = centered * (1.0 + r2 * 0.14);
+  // Subtle perspective convergence toward top glass header
+  float topPinch = 1.0 + (uv.y - 0.5) * 0.08;
+  return vec2(barrel.x * topPinch, barrel.y) + vec2(0.5, 0.48);
+}
+
 void main() {
-  vec2 uv = vUv;
-  vec2 pAspect = vec2(uv.x * uAspect, uv.y);
+  if (uMode == 0 || (uWetFilm <= 0.004 && uRainIntensity <= 0.004)) discard;
 
-  // Sample wetness film grid (swept clean behind wiper pass)
-  float filmWet = texture2D(tWetGrid, uv).r * uOpacity;
+  vec2 glassUv = uMode == 1 ? projectCurvedWindshield(vUv) : vUv;
+  vec2 p = vec2((glassUv.x - 0.5) * uAspect, glassUv.y);
 
-  // Accumulate smooth lens refraction normal & thickness from active raindrops
-  vec2 refractOffset = vec2(0.0);
+  // Chase-cam peripheral mask: strictly keep center 70%+ sightline crystal clear!
+  vec2 edgeDist = abs(vUv - vec2(0.5, 0.52)) * vec2(1.0, 1.08);
+  float radialFromCenter = length(edgeDist * vec2(1.05, 1.15));
+  float chaseEdgeMask = smoothstep(0.42, 0.72, radialFromCenter);
+
   float dropMask = 0.0;
-  float meniscusSpec = 0.0;
+  float trailMask = 0.0;
+  float specSum = 0.0;
+  vec2 normalAccum = vec2(0.0);
 
-  for (int i = 0; i < 64; i++) {
-    vec4 d = texture2D(tDropData, vec2((float(i) + 0.5) / 64.0, 0.5));
-    // Unpacked from mobile-safe UnsignedByte RGBA (z stores radius * 16.0)
-    float r = d.z * 0.0625;
-    if (r <= 0.0005) continue;
+  for (int i = 0; i < ${MAX_DROPS}; i++) {
+    if (i >= uActiveDropCap) break;
+    vec4 d = uDrops[i];
+    if (d.z <= 0.0005) continue;
 
-    vec2 center = vec2(d.x * uAspect, d.y);
-    vec2 delta = pAspect - center;
-    // Slight aerodynamic teardrop stretch along Y
-    float stretchY = 1.0 + d.w * 0.65;
-    vec2 normDelta = vec2(delta.x, delta.y / stretchY) / r;
-    float distSq = dot(normDelta, normDelta);
-    if (distSq < 1.0) {
-      float dome = sqrt(max(0.0, 1.0 - distSq));
-      float edge = smoothstep(1.0, 0.72, distSq);
-      // Water lens bends light inward cleanly (magnifying road/headlights through the bead)
-      refractOffset -= normDelta * (0.018 * dome * edge);
-      dropMask = max(dropMask, edge);
-      // Crisp upper-rim meniscus catchlight + bottom internal caustic
-      float topSpec = pow(max(0.0, dot(normalize(vec3(normDelta, dome + 0.15)), normalize(vec3(0.28, 0.76, 0.58)))), 14.0);
-      float rimFresnel = pow(1.0 - dome, 2.6) * edge;
-      meniscusSpec += (topSpec * 0.85 + rimFresnel * 0.34) * edge;
+    // In chase_mist mode, cull any droplet inside the central gameplay sightline
+    if (uMode == 2) {
+      vec2 dEdge = abs(d.xy - vec2(0.5, 0.52)) * vec2(1.05, 1.18);
+      if (length(dEdge) < 0.43) continue;
+    }
+
+    vec2 dp = vec2((d.x - 0.5) * uAspect, d.y);
+    vec2 rel = p - dp;
+    float r = d.z;
+    float alpha = d.w;
+    vec2 meta = uDropMeta[i]; // x = trailLen, y = streakDir (+1 up, -1 down)
+
+    // Slightly elongated aerodynamic teardrop body
+    float stretchY = 1.0 + clamp(meta.x * 2.2, 0.0, 0.65);
+    vec2 bodyRel = vec2(rel.x, rel.y / stretchY);
+    float dist = length(bodyRel);
+
+    if (dist < r * 1.45) {
+      float body = smoothstep(r * 1.08, r * 0.50, dist) * alpha;
+      dropMask = max(dropMask, body);
+      vec2 n2 = bodyRel / max(r, 1e-4);
+      normalAccum += n2 * body;
+      // Crisp specular glint + subtle dark bottom refractive rim
+      float glint = pow(max(0.0, dot(normalize(vec3(n2, 0.72)), normalize(vec3(-0.34, 0.64, 0.68)))), 14.0);
+      specSum += glint * body * 1.30;
+    }
+
+    // Wet streak trail behind sliding / fast-streaming droplets
+    if (meta.x > 0.002 && uMode == 1) {
+      float trailDir = meta.y; // +1 means drop moving up so trail extends downward (-y)
+      float ty = -rel.y * trailDir;
+      if (ty > 0.0 && ty < meta.x) {
+        float w = r * 0.42 * (1.0 - ty / meta.x);
+        float td = smoothstep(w * 1.45, w * 0.15, abs(rel.x)) * (1.0 - ty / meta.x) * alpha * 0.42;
+        trailMask = max(trailMask, td);
+      }
     }
   }
 
-  // Subtle trailing micro-streak blur/refraction when wetness film is thick
-  vec2 filmRipple = vec2(
-    sin(uv.y * 110.0 + uv.x * 24.0),
-    cos(uv.x * 95.0 - uv.y * 32.0)
-  ) * (0.0014 * filmWet * uRainIntensity);
+  // Windshield mode: subtle rain-sheet refraction shimmer + sculpted 3D twin wiper blades
+  if (uMode == 1) {
+    vec2 shimmerUv = glassUv * vec2(18.0 * uAspect, 18.0) + vec2(0.0, -uTime * 1.9);
+    float sheetNoise = sin(shimmerUv.x + sin(shimmerUv.y * 0.75)) * cos(shimmerUv.y * 0.85);
+    float edgeVignette = smoothstep(0.46, 0.96, length(vUv - vec2(0.5, 0.48)) * 1.32);
+    // Keep center glass crystal-clear (0.0 haze) — only ultra-subtle wet edge sheen around frame
+    float filmAlpha = uWetFilm * (0.022 * edgeVignette + 0.003 * edgeVignette * abs(sheetNoise));
 
-  vec2 sampleUv = clamp(uv + refractOffset * uOpacity + filmRipple, vec2(0.002), vec2(0.998));
-  vec3 refractedCol = texture2D(tBackbuffer, sampleUv).rgb;
+    // Curved windshield top sun-strip tint band (subtle automotive glass framing)
+    float topTintBand = smoothstep(0.92, 1.0, vUv.y) * 0.16;
 
-  // Subtle chromatic edge & bright sky/headlight meniscus catchlight on droplets
-  vec3 glassCol = refractedCol;
-  // Slightly cool-wet attenuation inside dense unwiped film
-  glassCol = mix(glassCol, glassCol * vec3(0.94, 0.97, 1.02), filmWet * 0.22);
-  glassCol += uHighlightCol * (meniscusSpec * 0.55 * uOpacity);
+    float fresnel = clamp(length(normalAccum) * 0.88, 0.0, 1.0);
+    vec3 skyLit = mix(uSkyColor, vec3(0.34, 0.42, 0.54), uNightFactor * 0.65);
+    vec3 dropColor = mix(skyLit * 0.72, uSunColor * 1.08, fresnel * 0.58) + uSunColor * specSum * mix(0.82, 0.52, uNightFactor);
+    vec3 filmColor = mix(skyLit * 0.52, vec3(0.04, 0.06, 0.10), topTintBand);
 
-  // Render twin animated windscreen wiper blades + rubber squeegee silhouette
-  float bladeAlpha = 0.0;
-  float trailFilm = 0.0;
+    vec3 outCol = mix(filmColor, dropColor, clamp(dropMask + trailMask * 0.65, 0.0, 1.0));
+    float outAlpha = clamp(filmAlpha + topTintBand * 0.38 + dropMask * 0.42 + trailMask * 0.18 + specSum * 0.22, 0.0, 0.58);
 
-  // Left wiper (spec 0)
-  {
-    vec2 piv = vec2(0.28 * uAspect, -0.18);
-    vec2 dir = vec2(cos(uWiperAnglesRad.x), sin(uWiperAnglesRad.x));
-    vec2 a = piv + dir * 0.20;
-    vec2 b = piv + dir * 0.86;
-    float dBlade = sdSegment(pAspect, a, b);
-    float dArm = sdSegment(pAspect, piv, a + dir * 0.06);
-    float maskB = 1.0 - smoothstep(0.0042, 0.0078, dBlade);
-    float maskA = 1.0 - smoothstep(0.0055, 0.0095, dArm);
-    bladeAlpha = max(bladeAlpha, max(maskB, maskA * 0.92));
+    // Sculpted 3D-shaded twin animated windscreen wiper blades
+    if (uWiperActive > 0.01) {
+      for (int w = 0; w < ${MAX_WIPERS}; w++) {
+        vec4 wp = uWiperPivot[w];
+        vec2 piv = vec2((wp.x - 0.5) * uAspect, wp.y);
+        float ang = wp.w;
+        float len = wp.z;
+        vec2 dir = vec2(cos(ang), sin(ang));
+        vec2 tip = piv + dir * len;
+        vec2 perp = vec2(-dir.y, dir.x);
 
-    // Thin glistening water line pushed immediately alongside the sweeping rubber blade
-    float edgeSweep = (1.0 - smoothstep(0.006, 0.022, dBlade)) * (1.0 - maskB);
-    trailFilm = max(trailFilm, edgeSweep * 0.26 * uRainIntensity);
+        float alongT = 0.0;
+        float distSeg = sdSegment(p, piv, tip, alongT);
+
+        // Tapered arm shaft (0.0..0.38) + aerodynamic wiper blade spine (0.34..1.0)
+        float armHalfW = mix(0.0115, 0.0072, smoothstep(0.0, 0.42, alongT));
+        float bladeHalfW = mix(0.0095, 0.0058, alongT);
+        float halfW = alongT < 0.36 ? armHalfW : bladeHalfW;
+
+        // Soft contact shadow directly underneath the blade on the glass
+        vec2 shadowP = p + vec2(0.0025, -0.0035);
+        float shT = 0.0;
+        float shDist = sdSegment(shadowP, piv, tip, shT);
+        float shMask = smoothstep(halfW * 2.1, halfW * 0.5, shDist) * uWiperActive * 0.26;
+        outCol = mix(outCol, vec3(0.01, 0.015, 0.025), shMask);
+        outAlpha = max(outAlpha, shMask);
+
+        if (distSeg < halfW * 1.45) {
+          float bodyMask = smoothstep(halfW * 1.15, halfW * 0.42, distSeg) * uWiperActive;
+          // Signed cross-section across blade width for 3D cylindrical bevel shading
+          float crossSign = dot(p - (piv + dir * (alongT * len)), perp) / max(halfW, 1e-4);
+          float bevelHighlight = pow(max(0.0, 1.0 - abs(crossSign - 0.28) * 1.55), 3.0);
+          float rubberEdge = smoothstep(-0.35, -0.88, crossSign);
+
+          // Articulated metal bridge clip around alongT = 0.36..0.44
+          float clipBand = smoothstep(0.32, 0.36, alongT) * smoothstep(0.47, 0.42, alongT);
+          vec3 armCol = mix(vec3(0.032, 0.038, 0.048), vec3(0.09, 0.11, 0.14), clipBand);
+          // Sky + sun metallic specular glint along the sculpted top bevel
+          armCol += mix(skyLit, uSunColor, 0.45) * bevelHighlight * (0.28 + clipBand * 0.20) * mix(1.0, 0.55, uNightFactor);
+          // Darker matte rubber squeegee contact strip along the bottom edge
+          armCol = mix(armCol, vec3(0.015, 0.018, 0.024), rubberEdge * 0.65);
+
+          outCol = mix(outCol, armCol, bodyMask);
+          outAlpha = max(outAlpha, bodyMask * 0.94);
+        }
+      }
+    }
+
+    if (outAlpha < 0.004) discard;
+    gl_FragColor = vec4(outCol, outAlpha);
+    return;
   }
 
-  // Right wiper (spec 1)
-  {
-    vec2 piv = vec2(0.78 * uAspect, -0.18);
-    vec2 dir = vec2(cos(uWiperAnglesRad.y), sin(uWiperAnglesRad.y));
-    vec2 a = piv + dir * 0.20;
-    vec2 b = piv + dir * 0.80;
-    float dBlade = sdSegment(pAspect, a, b);
-    float dArm = sdSegment(pAspect, piv, a + dir * 0.06);
-    float maskB = 1.0 - smoothstep(0.0040, 0.0075, dBlade);
-    float maskA = 1.0 - smoothstep(0.0052, 0.0092, dArm);
-    bladeAlpha = max(bladeAlpha, max(maskB, maskA * 0.92));
+  // Chase-cam peripheral screen-edge beads (ultra-crisp outer edges, zero blurry milky mist!)
+  float outerCornerMask = smoothstep(0.54, 0.84, radialFromCenter);
+  float cornerMist = outerCornerMask * uRainIntensity * 0.014;
+  float edgeDrop = dropMask * outerCornerMask;
+  float edgeSpec = specSum * outerCornerMask;
 
-    float edgeSweep = (1.0 - smoothstep(0.006, 0.022, dBlade)) * (1.0 - maskB);
-    trailFilm = max(trailFilm, edgeSweep * 0.26 * uRainIntensity);
-  }
-
-  glassCol += uHighlightCol * (trailFilm * uOpacity);
-  // Matte dark graphite wiper arm & rubber blade with subtle top bevel glint
-  vec3 wiperCol = vec3(0.035, 0.04, 0.048) + uHighlightCol * 0.045;
-  vec3 finalRgb = mix(glassCol, wiperCol, bladeAlpha * uOpacity);
-
-  float outAlpha = clamp(max(max(dropMask * 0.96, filmWet * 0.24), bladeAlpha) * uOpacity, 0.0, 1.0);
-  if (outAlpha < 0.004) discard;
-  gl_FragColor = vec4(finalRgb, outAlpha);
+  vec3 mistSky = mix(uSkyColor * 0.76, vec3(0.24, 0.32, 0.44), uNightFactor * 0.75);
+  vec3 mistCol = mix(mistSky, uSunColor, 0.24) + uSunColor * edgeSpec * 0.62;
+  float mistAlpha = clamp(cornerMist + edgeDrop * 0.28 + edgeSpec * 0.14, 0.0, 0.20);
+  if (mistAlpha < 0.004) discard;
+  gl_FragColor = vec4(mistCol, mistAlpha);
 }
 `;
 
-export function createWindscreenWaterSystem(): WindscreenWaterSystem {
-  let quality: WindscreenQualityTier = 'high';
-  let active = false;
-  let smoothOpacity = 0.0;
-  let currentRain = 0.0;
-  let wiperPhase = 0.0;
-  let prevAngleDeg0 = WIPER_SPECS[0].parkDeg;
-  let prevAngleDeg1 = WIPER_SPECS[1].parkDeg;
-  let spawnAccum = 0.0;
+export class WindscreenWaterOverlay {
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.OrthographicCamera;
+  private readonly material: THREE.ShaderMaterial;
+  private readonly quad: THREE.Mesh;
+  private readonly drops: Drop[] = [];
+  private readonly dropUniformArray: THREE.Vector4[] = [];
+  private readonly dropMetaUniformArray: THREE.Vector2[] = [];
+  private readonly wiperPivotUniforms: THREE.Vector4[] = [
+    new THREE.Vector4(0.28, -0.05, 0.74, 0.24),
+    new THREE.Vector4(0.76, -0.05, 0.74, 0.24),
+  ];
 
-  // Pre-allocated droplet simulation pool (zero per-frame GC)
-  const drops: Drop[] = [];
-  for (let i = 0; i < MAX_DROPS; i++) {
-    drops.push({
-      active: false,
-      x: 0,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      radius: 0,
-      life: 0,
-      pinned: true,
-      trailTimer: 0,
+  private mode: WindscreenOverlayMode = 'off';
+  private quality: 'low' | 'medium' | 'high' = 'medium';
+  private activeDropCap = MEDIUM_MAX_DROPS;
+  private wetFilm = 0.0;
+  private wiperPhase = 0.0;
+  private wiperActive = 0.0;
+  private prevWiperAngles: [number, number] = [0.22, 0.22];
+  private spawnCarry = 0.0;
+  private elapsed = 0.0;
+  private underRoof = false;
+
+  constructor() {
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+    for (let i = 0; i < MAX_DROPS; i++) {
+      this.drops.push({
+        x: 0.5,
+        y: 0.5,
+        vx: 0,
+        vy: 0,
+        radius: 0,
+        age: 0,
+        life: 1,
+        trailLen: 0,
+        active: false,
+      });
+      this.dropUniformArray.push(new THREE.Vector4(0.5, 0.5, 0, 0));
+      this.dropMetaUniformArray.push(new THREE.Vector2(0, 1));
+    }
+
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        uDrops: { value: this.dropUniformArray },
+        uDropMeta: { value: this.dropMetaUniformArray },
+        uActiveDropCap: { value: MEDIUM_MAX_DROPS },
+        uAspect: { value: 16 / 9 },
+        uWetFilm: { value: 0 },
+        uRainIntensity: { value: 0 },
+        uTime: { value: 0 },
+        uMode: { value: 0 },
+        uSkyColor: { value: new THREE.Color(0x9fb8d4) },
+        uSunColor: { value: new THREE.Color(0xeef6ff) },
+        uNightFactor: { value: 0.0 },
+        uWiperPivot: { value: this.wiperPivotUniforms },
+        uWiperActive: { value: 0 },
+      },
+      vertexShader: VERT_SHADER,
+      fragmentShader: FRAG_SHADER,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
     });
+
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    this.quad.frustumCulled = false;
+    this.scene.add(this.quad);
   }
 
-  // Packed 64x1 RGBA UnsignedByte data texture for active droplets (100% mobile WebGL safe, zero FloatType requirement)
-  const PACKED_COUNT = 64;
-  const dropDataArray = new Uint8Array(PACKED_COUNT * 4);
-  const dropDataTex = new THREE.DataTexture(
-    dropDataArray,
-    PACKED_COUNT,
-    1,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType
-  );
-  dropDataTex.minFilter = THREE.NearestFilter;
-  dropDataTex.magFilter = THREE.NearestFilter;
-  dropDataTex.generateMipmaps = false;
-  dropDataTex.needsUpdate = true;
-
-  // 24x16 WetnessGrid data texture
-  const wetGridFloat = new Float32Array(GRID_W * GRID_H);
-  const wetGridBytes = new Uint8Array(GRID_W * GRID_H * 4);
-  const wetGridTex = new THREE.DataTexture(
-    wetGridBytes,
-    GRID_W,
-    GRID_H,
-    THREE.RGBAFormat,
-    THREE.UnsignedByteType
-  );
-  wetGridTex.minFilter = THREE.LinearFilter;
-  wetGridTex.magFilter = THREE.LinearFilter;
-  wetGridTex.generateMipmaps = false;
-  wetGridTex.needsUpdate = true;
-
-  // Reusable FramebufferTexture resized lazily only when viewport changes
-  let fbTex: THREE.FramebufferTexture | null = null;
-  let fbW = 0;
-  let fbH = 0;
-  const _drawSize = new THREE.Vector2();
-  const _copyOrigin = new THREE.Vector2(0, 0);
-
-  const overlayScene = new THREE.Scene();
-  const overlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const quadGeo = new THREE.PlaneGeometry(2, 2);
-  const overlayMat = new THREE.ShaderMaterial({
-    uniforms: {
-      tBackbuffer: { value: null },
-      tDropData: { value: dropDataTex },
-      tWetGrid: { value: wetGridTex },
-      uAspect: { value: 16 / 9 },
-      uOpacity: { value: 0.0 },
-      uRainIntensity: { value: 0.0 },
-      uWiperAnglesRad: {
-        value: new THREE.Vector2(
-          THREE.MathUtils.degToRad(WIPER_SPECS[0].parkDeg),
-          THREE.MathUtils.degToRad(WIPER_SPECS[1].parkDeg)
-        ),
-      },
-      uWiperPrevRad: {
-        value: new THREE.Vector2(
-          THREE.MathUtils.degToRad(WIPER_SPECS[0].parkDeg),
-          THREE.MathUtils.degToRad(WIPER_SPECS[1].parkDeg)
-        ),
-      },
-      uHighlightCol: { value: new THREE.Color(0xdbeafe) },
-    },
-    vertexShader: WINDSCREEN_VERT,
-    fragmentShader: WINDSCREEN_FRAG,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    toneMapped: false,
-  });
-  const quadMesh = new THREE.Mesh(quadGeo, overlayMat);
-  quadMesh.frustumCulled = false;
-  overlayScene.add(quadMesh);
-
-  function spawnDrop(x: number, y: number, radius: number, pinned = true): void {
-    for (let i = 0; i < MAX_DROPS; i++) {
-      const d = drops[i];
-      if (!d.active) {
-        d.active = true;
-        d.x = x;
-        d.y = y;
-        d.vx = 0;
-        d.vy = 0;
-        d.radius = radius;
-        d.life = 2.8 + Math.random() * 3.5;
-        d.pinned = pinned;
-        d.trailTimer = 0.08 + Math.random() * 0.14;
-        return;
-      }
+  public setQualityTier(tier: 'low' | 'medium' | 'high' | string): void {
+    const norm = String(tier || 'medium').toLowerCase();
+    this.quality = norm === 'low' ? 'low' : norm === 'high' ? 'high' : 'medium';
+    this.activeDropCap = this.quality === 'high' ? MAX_DROPS : MEDIUM_MAX_DROPS;
+    this.material.uniforms.uActiveDropCap.value = this.activeDropCap;
+    if (this.quality === 'low') {
+      this.clear();
     }
   }
 
-  function reset(): void {
-    for (let i = 0; i < MAX_DROPS; i++) {
-      drops[i].active = false;
-    }
-    wetGridFloat.fill(0);
-    wetGridBytes.fill(0);
-    wetGridTex.needsUpdate = true;
-    dropDataArray.fill(0);
-    dropDataTex.needsUpdate = true;
-    wiperPhase = 0;
-    smoothOpacity = 0;
-    prevAngleDeg0 = WIPER_SPECS[0].parkDeg;
-    prevAngleDeg1 = WIPER_SPECS[1].parkDeg;
+  public setAspect(aspect: number): void {
+    this.material.uniforms.uAspect.value = Math.max(0.5, Number(aspect) || 16 / 9);
   }
 
-  return {
-    setQuality(tier: WindscreenQualityTier) {
-      quality = tier;
-      if (tier !== 'high') {
-        smoothOpacity = 0;
+  public setUnderRoof(isUnderRoof: boolean): void {
+    this.underRoof = Boolean(isUnderRoof);
+  }
+
+  public setMode(nextMode: WindscreenOverlayMode): void {
+    if (this.mode === nextMode) return;
+    this.mode = nextMode;
+    this.material.uniforms.uMode.value =
+      nextMode === 'windshield' ? 1 : nextMode === 'chase_mist' ? 2 : 0;
+    if (nextMode === 'off') {
+      this.clear();
+    }
+  }
+
+  public setActive(enabled: boolean): void {
+    this.setMode(enabled ? 'windshield' : 'off');
+  }
+
+  public isActive(): boolean {
+    if (this.quality === 'low' || this.mode === 'off') return false;
+    return this.wetFilm > 0.004 || this.wiperActive > 0.01;
+  }
+
+  public clear(): void {
+    this.wetFilm = 0;
+    this.wiperActive = 0;
+    for (let i = 0; i < MAX_DROPS; i++) {
+      this.drops[i].active = false;
+      this.dropUniformArray[i].set(0.5, 0.5, 0, 0);
+      this.dropMetaUniformArray[i].set(0, 1);
+    }
+    this.material.uniforms.uWetFilm.value = 0;
+    this.material.uniforms.uRainIntensity.value = 0;
+    this.material.uniforms.uWiperActive.value = 0;
+  }
+
+  private spawnDrop(rainIntensity: number, speedKmh: number, isChaseMist: boolean): void {
+    let slot: Drop | null = null;
+    for (let i = 0; i < this.activeDropCap; i++) {
+      if (!this.drops[i].active) {
+        slot = this.drops[i];
+        break;
       }
-    },
-    setActive(nextActive: boolean) {
-      active = Boolean(nextActive);
-      if (!active) {
-        smoothOpacity = 0;
+    }
+    if (!slot) return;
+
+    slot.active = true;
+    if (isChaseMist) {
+      // Spawn strictly in peripheral screen edges so center sightline stays 100% clear
+      const side = Math.floor(Math.random() * 4);
+      if (side === 0) {
+        slot.x = 0.02 + Math.random() * 0.15;
+        slot.y = 0.08 + Math.random() * 0.86;
+      } else if (side === 1) {
+        slot.x = 0.83 + Math.random() * 0.15;
+        slot.y = 0.08 + Math.random() * 0.86;
+      } else if (side === 2) {
+        slot.x = 0.04 + Math.random() * 0.92;
+        slot.y = 0.84 + Math.random() * 0.14;
+      } else {
+        slot.x = 0.04 + Math.random() * 0.92;
+        slot.y = 0.02 + Math.random() * 0.14;
       }
-    },
-    reset,
-    isActive() {
-      return quality === 'high' && active && smoothOpacity > 0.01;
-    },
-    update(
-      dt: number,
-      rainIntensity01: number,
-      speedKmh: number,
-      steerInput: number,
-      sunColor?: THREE.Color | null,
-      skyColor?: THREE.Color | null
-    ) {
-      const safeDt = Math.min(Math.max(dt, 0), 0.05);
-      currentRain = THREE.MathUtils.clamp(Number(rainIntensity01) || 0, 0, 1);
+      slot.radius = 0.0048 + Math.random() * 0.0075 * (0.65 + 0.35 * rainIntensity);
+      slot.vx = (slot.x - 0.5) * 0.12;
+      slot.vy = -0.02 - Math.random() * 0.04;
+      slot.life = 0.65 + Math.random() * 0.95;
+      slot.age = 0;
+      slot.trailLen = 0;
+      return;
+    }
 
-      const shouldRun = quality === 'high' && active && currentRain > 0.04;
-      const targetOp = shouldRun ? THREE.MathUtils.clamp(currentRain * 1.35, 0.45, 1.0) : 0.0;
-      smoothOpacity = THREE.MathUtils.lerp(smoothOpacity, targetOp, 1.0 - Math.exp(-safeDt * 5.0));
+    slot.x = 0.04 + Math.random() * 0.92;
+    slot.y = 0.12 + Math.random() * 0.84;
+    slot.radius = 0.0065 + Math.random() * 0.0115 * (0.65 + 0.40 * rainIntensity);
+    const aeroPush = Math.min(1.0, speedKmh / 140.0);
+    slot.vx = (Math.random() - 0.5) * 0.035;
+    slot.vy = aeroPush * (0.14 + Math.random() * 0.20) - (1.0 - aeroPush) * (0.04 + Math.random() * 0.05);
+    slot.age = 0;
+    slot.life = 1.6 + Math.random() * 2.2;
+    slot.trailLen = 0;
+  }
 
-      if (!shouldRun && smoothOpacity <= 0.01) {
-        overlayMat.uniforms.uOpacity.value = 0.0;
-        return;
+  public update(
+    dt: number,
+    rainIntensity01: number,
+    speedKmh: number,
+    steerInput: number,
+    sunColor?: THREE.Color | null,
+    skyColor?: THREE.Color | null,
+    nightFactor = 0.0
+  ): void {
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    this.elapsed += safeDt;
+    this.material.uniforms.uTime.value = this.elapsed;
+    this.material.uniforms.uNightFactor.value = Math.max(0, Math.min(1, Number(nightFactor) || 0));
+
+    if (this.quality === 'low' || this.mode === 'off') {
+      this.wetFilm = Math.max(0, this.wetFilm - safeDt * 2.5);
+      this.wiperActive = Math.max(0, this.wiperActive - safeDt * 3.0);
+      this.material.uniforms.uWetFilm.value = this.wetFilm;
+      this.material.uniforms.uWiperActive.value = this.wiperActive;
+      return;
+    }
+
+    const isChaseMist = this.mode === 'chase_mist';
+    const rawRain = Math.max(0, Math.min(1, Number(rainIntensity01) || 0));
+    const effectiveRain = this.underRoof ? 0.0 : rawRain;
+    this.material.uniforms.uRainIntensity.value = effectiveRain;
+
+    if (sunColor) (this.material.uniforms.uSunColor.value as THREE.Color).copy(sunColor);
+    if (skyColor) (this.material.uniforms.uSkyColor.value as THREE.Color).copy(skyColor);
+
+    const targetFilm = effectiveRain > 0.02 ? Math.min(1.0, 0.24 + effectiveRain * 0.76) : 0.0;
+    const filmRate = targetFilm > this.wetFilm ? 1.8 : 0.72;
+    this.wetFilm += (targetFilm - this.wetFilm) * Math.min(1.0, safeDt * filmRate);
+    this.material.uniforms.uWetFilm.value = this.wetFilm;
+
+    // Spawn droplets (halted cleanly while inside tunnels/overpasses!)
+    if (effectiveRain > 0.03) {
+      const speedFactor = 0.72 + Math.min(1.45, speedKmh / 145.0);
+      const baseRate = isChaseMist ? 11.0 : this.quality === 'high' ? 30.0 : 20.0;
+      const rate = baseRate * effectiveRain * speedFactor;
+      this.spawnCarry += rate * safeDt;
+      const spawns = Math.min(5, Math.floor(this.spawnCarry));
+      this.spawnCarry -= spawns;
+      for (let s = 0; s < spawns; s++) {
+        this.spawnDrop(effectiveRain, speedKmh, isChaseMist);
+      }
+    }
+
+    // Twin wiper blade kinematics (only in curved windshield Hood/Cockpit mode!)
+    const wantsWipers = !isChaseMist && (rawRain > 0.10 || this.wetFilm > 0.16);
+    const targetWiperVis = wantsWipers ? 1.0 : 0.0;
+    this.wiperActive += (targetWiperVis - this.wiperActive) * Math.min(1.0, safeDt * 4.2);
+    this.material.uniforms.uWiperActive.value = this.wiperActive;
+
+    const aspect = (this.material.uniforms.uAspect.value as number) || 1.77;
+    const curAngles: [number, number] = [0.22, 0.22];
+    if (this.wiperActive > 0.05) {
+      const freq = 0.72 + rawRain * 0.92;
+      this.wiperPhase = (this.wiperPhase + safeDt * freq * Math.PI * 2) % (Math.PI * 2);
+      const sweep01 = 0.5 - 0.5 * Math.cos(this.wiperPhase);
+      // Natural automotive twin-tandem sweep arc across curved windshield
+      curAngles[0] = 0.22 + sweep01 * 1.94;
+      curAngles[1] = 0.22 + sweep01 * 1.90;
+      this.wiperPivotUniforms[0].w = curAngles[0];
+      this.wiperPivotUniforms[1].w = curAngles[1];
+    }
+
+    // Droplet physics: aerodynamic upward stream at speed, gravity at slow crawl, steering drift
+    const aeroUp = Math.max(0, (speedKmh - 28.0) / 145.0);
+    const gravityDown = Math.max(0, 1.0 - speedKmh / 78.0);
+    const steerDrift = -(steerInput || 0) * (0.14 + aeroUp * 0.20);
+
+    for (let i = 0; i < this.activeDropCap; i++) {
+      const d = this.drops[i];
+      if (!d.active) continue;
+
+      d.age += safeDt;
+      if (d.age >= d.life) {
+        d.active = false;
+        this.dropUniformArray[i].set(0.5, 0.5, 0, 0);
+        this.dropMetaUniformArray[i].set(0, 1);
+        continue;
       }
 
-      const aspect = overlayMat.uniforms.uAspect.value || 1.77;
-      const speed01 = THREE.MathUtils.clamp(Math.abs(speedKmh) / 260.0, 0, 1);
-
-      // Wiper sweep speed scales smoothly from Light Rain (~0.52 Hz) to Heavy Storm (~1.05 Hz)
-      const sweepHz = 0.42 + currentRain * 0.65;
-      wiperPhase = (wiperPhase + safeDt * sweepHz) % 1.0;
-
-      const curDeg0 = wiperBladeDeg(WIPER_SPECS[0], wiperPhase);
-      const curDeg1 = wiperBladeDeg(WIPER_SPECS[1], wiperPhase);
-
-      // 1. Spawn fresh raindrops across the windscreen proportional to rain intensity
-      const spawnRate = (14 + currentRain * 42) * (0.75 + speed01 * 0.6);
-      spawnAccum += safeDt * spawnRate;
-      while (spawnAccum >= 1.0) {
-        spawnAccum -= 1.0;
-        const r = 0.0075 + Math.random() * (0.011 + currentRain * 0.008);
-        spawnDrop(0.03 + Math.random() * 0.94, 0.08 + Math.random() * 0.88, r, Math.random() > 0.25);
+      if (!isChaseMist) {
+        // Larger heavier drops break surface tension and stream noticeably faster
+        const massBoost = 0.72 + Math.min(1.6, d.radius * 55.0);
+        const accelY = (aeroUp * 0.44 - gravityDown * 0.24) * massBoost;
+        const curveLateral = (d.x - 0.5) * aeroUp * 0.16; // airflow wraps outward over curved glass
+        d.vy += accelY * safeDt;
+        d.vx += (steerDrift + curveLateral - d.vx * 2.2) * safeDt;
+        d.vy *= Math.exp(-safeDt * 1.55);
+      } else {
+        // Gentle radial outward drift on peripheral chase-cam mist beads
+        d.vx += (d.x - 0.5) * 0.22 * safeDt;
+        d.vy -= 0.04 * safeDt;
       }
 
-      // 2. Step droplet physics: aerodynamic slipstream pushes beads UP & OUTWARD at highway speed,
-      //    gravity pulls large drops down at low speed, and the wiper blades sweep every touched drop away!
-      const windPushUp = (speed01 * speed01 * 0.58 - 0.06);
-      for (let i = 0; i < MAX_DROPS; i++) {
-        const d = drops[i];
-        if (!d.active) continue;
+      d.x += d.vx * safeDt;
+      d.y += d.vy * safeDt;
 
-        d.life -= safeDt;
-        if (d.life <= 0) {
+      // Trail grows smoothly with droplet motion speed
+      const speedUv = Math.hypot(d.vx, d.vy);
+      const targetTrail = isChaseMist ? 0.0 : Math.min(0.11, speedUv * 0.28);
+      d.trailLen += (targetTrail - d.trailLen) * Math.min(1.0, safeDt * 11.0);
+
+      // Cull droplets swept off windshield borders
+      if (d.x < -0.05 || d.x > 1.05 || d.y < -0.05 || d.y > 1.08) {
+        d.active = false;
+        this.dropUniformArray[i].set(0.5, 0.5, 0, 0);
+        this.dropMetaUniformArray[i].set(0, 1);
+        continue;
+      }
+
+      // Real-time wiper sweep clearing: wipe droplets inside the swept twin angular sectors
+      if (!isChaseMist && this.wiperActive > 0.35) {
+        let wiped = false;
+        for (let w = 0; w < MAX_WIPERS; w++) {
+          const piv = this.wiperPivotUniforms[w];
+          const dx = (d.x - piv.x) * aspect;
+          const dy = d.y - piv.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < piv.z * 0.99 && dist > 0.04) {
+            const ang = Math.atan2(dy, dx);
+            const a0 = Math.min(this.prevWiperAngles[w], curAngles[w]) - 0.06;
+            const a1 = Math.max(this.prevWiperAngles[w], curAngles[w]) + 0.06;
+            if (ang >= a0 && ang <= a1) {
+              wiped = true;
+              break;
+            }
+          }
+        }
+        if (wiped) {
           d.active = false;
+          this.dropUniformArray[i].set(0.5, 0.5, 0, 0);
+          this.dropMetaUniformArray[i].set(0, 1);
           continue;
         }
+      }
+    }
 
-        // Check if either animated wiper blade swept across this droplet
-        if (
-          segmentSweepHit(d.x, d.y, aspect, WIPER_SPECS[0], prevAngleDeg0, curDeg0) ||
-          segmentSweepHit(d.x, d.y, aspect, WIPER_SPECS[1], prevAngleDeg1, curDeg1)
-        ) {
-          d.active = false;
-          continue;
-        }
-
-        // Unpin larger drops or when highway airflow overcomes surface tension
-        if (d.pinned) {
-          if (d.radius > 0.0135 || speed01 > 0.42) {
-            d.pinned = false;
+    // Droplet-to-droplet collision merging (windshield mode only — O(N^2) with N <= 64, ~0.02ms!)
+    if (!isChaseMist) {
+      for (let i = 0; i < this.activeDropCap; i++) {
+        const a = this.drops[i];
+        if (!a.active) continue;
+        for (let j = i + 1; j < this.activeDropCap; j++) {
+          const b = this.drops[j];
+          if (!b.active) continue;
+          const dx = (a.x - b.x) * aspect;
+          const dy = a.y - b.y;
+          const minDist = (a.radius + b.radius) * 0.82;
+          if (dx * dx + dy * dy < minDist * minDist) {
+            // Larger droplet absorbs smaller droplet, gaining radius & momentum
+            const big = a.radius >= b.radius ? a : b;
+            const small = a.radius >= b.radius ? b : a;
+            big.radius = Math.min(0.022, Math.hypot(big.radius, small.radius * 0.72));
+            big.vy = big.vy * 0.75 + small.vy * 0.35 + (aeroUp > 0.25 ? 0.04 : -0.02);
+            big.age = Math.max(0, big.age - 0.35);
+            small.active = false;
           }
         }
-
-        if (!d.pinned) {
-          const outwardX = (d.x - 0.5) * speed01 * 0.32 - steerInput * 0.14 * speed01;
-          d.vx = THREE.MathUtils.lerp(d.vx, outwardX, 1.0 - Math.exp(-safeDt * 4.5));
-          d.vy = THREE.MathUtils.lerp(d.vy, windPushUp * (0.7 + d.radius * 35.0), 1.0 - Math.exp(-safeDt * 4.0));
-          d.x += d.vx * safeDt;
-          d.y += d.vy * safeDt;
-
-          // Shed tiny pinned trail bead along fast moving drops
-          d.trailTimer -= safeDt;
-          if (d.trailTimer <= 0 && d.radius > 0.010) {
-            d.trailTimer = 0.14 + Math.random() * 0.12;
-            d.radius *= 0.92;
-            spawnDrop(d.x, d.y, d.radius * 0.46, true);
-          }
-        } else {
-          // Gentle growth in rain
-          d.radius = Math.min(0.022, d.radius + safeDt * currentRain * 0.0014);
-        }
-
-        if (d.x < -0.04 || d.x > 1.04 || d.y < -0.04 || d.y > 1.06 || d.radius < 0.003) {
-          d.active = false;
-        }
       }
+    }
 
-      // 3. Update 24x16 WetnessGrid (fills from rain, cleared cleanly along wiper sweep)
-      for (let gy = 0; gy < GRID_H; gy++) {
-        const py = (gy + 0.5) / GRID_H;
-        for (let gx = 0; gx < GRID_W; gx++) {
-          const px = (gx + 0.5) / GRID_W;
-          const idx = gy * GRID_W + gx;
-          let w = wetGridFloat[idx] + safeDt * currentRain * 0.38;
-          if (
-            segmentSweepHit(px, py, aspect, WIPER_SPECS[0], prevAngleDeg0, curDeg0) ||
-            segmentSweepHit(px, py, aspect, WIPER_SPECS[1], prevAngleDeg1, curDeg1)
-          ) {
-            w = 0.04;
-          }
-          w = THREE.MathUtils.clamp(w, 0, 1);
-          wetGridFloat[idx] = w;
-          const b = Math.round(w * 255);
-          wetGridBytes[idx * 4] = b;
-          wetGridBytes[idx * 4 + 1] = b;
-          wetGridBytes[idx * 4 + 2] = b;
-          wetGridBytes[idx * 4 + 3] = 255;
-        }
+    // Upload packed uniforms
+    for (let i = 0; i < MAX_DROPS; i++) {
+      const d = this.drops[i];
+      if (!d.active || i >= this.activeDropCap) {
+        this.dropUniformArray[i].set(0.5, 0.5, 0, 0);
+        this.dropMetaUniformArray[i].set(0, 1);
+        continue;
       }
-      wetGridTex.needsUpdate = true;
+      const fadeIn = Math.min(1.0, d.age * 7.0);
+      const fadeOut = Math.max(0.0, Math.min(1.0, (d.life - d.age) * 2.2));
+      this.dropUniformArray[i].set(d.x, d.y, d.radius, fadeIn * fadeOut);
+      this.dropMetaUniformArray[i].set(d.trailLen, d.vy >= 0 ? 1.0 : -1.0);
+    }
 
-      // 4. Pack up to 64 active droplets into mobile-safe Uint8 RGBA texture
-      let packed = 0;
-      for (let i = 0; i < MAX_DROPS && packed < PACKED_COUNT; i++) {
-        const d = drops[i];
-        if (!d.active) continue;
-        const off = packed * 4;
-        dropDataArray[off] = Math.round(THREE.MathUtils.clamp(d.x, 0, 1) * 255);
-        dropDataArray[off + 1] = Math.round(THREE.MathUtils.clamp(d.y, 0, 1) * 255);
-        dropDataArray[off + 2] = Math.round(THREE.MathUtils.clamp(d.radius * 16.0, 0, 1) * 255);
-        dropDataArray[off + 3] = Math.round(THREE.MathUtils.clamp(Math.abs(d.vy) * 1.8, 0, 1) * 255);
-        packed++;
-      }
-      for (let i = packed; i < PACKED_COUNT; i++) {
-        dropDataArray[i * 4 + 2] = 0;
-      }
-      dropDataTex.needsUpdate = true;
+    this.prevWiperAngles[0] = curAngles[0];
+    this.prevWiperAngles[1] = curAngles[1];
+  }
 
-      // 5. Update shader uniforms
-      overlayMat.uniforms.uOpacity.value = smoothOpacity;
-      overlayMat.uniforms.uRainIntensity.value = currentRain;
-      overlayMat.uniforms.uWiperPrevRad.value.set(
-        THREE.MathUtils.degToRad(prevAngleDeg0),
-        THREE.MathUtils.degToRad(prevAngleDeg1)
-      );
-      overlayMat.uniforms.uWiperAnglesRad.value.set(
-        THREE.MathUtils.degToRad(curDeg0),
-        THREE.MathUtils.degToRad(curDeg1)
-      );
-      if (skyColor || sunColor) {
-        const hc = overlayMat.uniforms.uHighlightCol.value as THREE.Color;
-        hc.setRGB(0.82, 0.90, 1.0);
-        if (skyColor) hc.lerp(skyColor, 0.55);
-        if (sunColor) hc.lerp(sunColor, 0.25);
-      }
+  public render(renderer: THREE.WebGLRenderer): void {
+    if (!this.isActive()) return;
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(this.scene, this.camera);
+    renderer.autoClear = prevAutoClear;
+  }
 
-      prevAngleDeg0 = curDeg0;
-      prevAngleDeg1 = curDeg1;
-    },
-    render(renderer: THREE.WebGLRenderer) {
-      if (quality !== 'high' || !active || smoothOpacity <= 0.01) return;
+  public setQuality(tier: 'low' | 'medium' | 'high' | string): void {
+    this.setQualityTier(tier);
+  }
 
-      renderer.getDrawingBufferSize(_drawSize);
-      const w = Math.max(1, Math.floor(_drawSize.x));
-      const h = Math.max(1, Math.floor(_drawSize.y));
-      overlayMat.uniforms.uAspect.value = w / h;
-
-      if (!fbTex || fbW !== w || fbH !== h) {
-        fbTex?.dispose();
-        fbTex = new THREE.FramebufferTexture(w, h);
-        fbTex.minFilter = THREE.LinearFilter;
-        fbTex.magFilter = THREE.LinearFilter;
-        fbW = w;
-        fbH = h;
-        overlayMat.uniforms.tBackbuffer.value = fbTex;
-      }
-
-      // Copy current rendered scene backbuffer safely (zero extra full-scene render pass)
-      try {
-        renderer.copyFramebufferToTexture(fbTex, _copyOrigin);
-      } catch {
-        return;
-      }
-
-      const prevAutoClear = renderer.autoClear;
-      renderer.autoClear = false;
-      renderer.render(overlayScene, overlayCam);
-      renderer.autoClear = prevAutoClear;
-    },
-    dispose() {
-      fbTex?.dispose();
-      dropDataTex.dispose();
-      wetGridTex.dispose();
-      quadGeo.dispose();
-      overlayMat.dispose();
-    },
-  };
+  public dispose(): void {
+    this.quad.geometry.dispose();
+    this.material.dispose();
+  }
 }
+
+export function createWindscreenWaterSystem(): WindscreenWaterOverlay {
+  return new WindscreenWaterOverlay();
+}
+

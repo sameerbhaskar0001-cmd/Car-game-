@@ -1,30 +1,25 @@
 import * as THREE from 'three';
+import { WORLD_UNITS_PER_METER } from './worldScale';
 
 /**
- * Grounded Tyre & Under-Chassis Ambient Contact Shadow System
- * Directly adapted from LibreCorsa (`tyre-contact-shadow.ts`) and scaled
- * cleanly to Chase Master's world coordinate system (`WORLD_UNITS_PER_METER = 0.003388`).
+ * Grounded Soft Ambient Contact Shadows + Per-Wheel Suspension Load Attenuation
+ * Adapted from LibreCorsa (`tyre-contact-shadow.ts`) for Chase Master (`WORLD_UNITS_PER_METER = 0.003388`).
  *
- * Implements:
- *  - Soft quadratic-falloff radial tyre contact wedge texture (`shadowTexture`)
- *    with dark rubber patch core + feather penumbra (zero hard oval edges).
- *  - Per-wheel contact-shadow quads (`createTyreContactShadow` + `placeTyreContactShadow`)
- *    lifted by `LIFT_WU = 0.012m * 0.003388` with `polygonOffset` so zero Z-fighting
- *    occurs on sunlit asphalt, wet roads, or the showroom turntable.
- *  - Complete `createVehicleContactShadowRig` combining grounded under-chassis AO +
- *    4 individual tyre-patch wedge shadows for both player Supercars and pooled civilian traffic.
+ * Deep Upgrade Part 2:
+ *  - Tighter, richer under-chassis ambient occlusion core + soft feather penumbra so every car
+ *    sits firmly planted on asphalt and showroom floor with zero floating gap.
+ *  - Per-wheel contact shadow materials (`wheelMaterials[4]`) with `setWheelLoads(fl, fr, rl, rr,
+ *    hopHeightWu, parentScaleY)` responding dynamically to pitch/roll weight transfer (braking
+ *    loads fronts, hard acceleration loads rears, cornering/drifting shifts lateral weight) and
+ *    airborne jump lift!
  */
 
-export const WORLD_UNITS_PER_METER = 0.003388;
+const WU = WORLD_UNITS_PER_METER;
+const CHASSIS_SHADOW_OFFSET_Y = 0.00010;
+const WHEEL_SHADOW_OFFSET_Y = 0.00014;
 
-// LibreCorsa physical metric dimensions converted cleanly to Chase Master world units
-const LIFT_M = 0.014;
-const WEDGE_M = 0.34;
-const SHADOW_OPACITY_CAR = 0.84;
-const SHADOW_OPACITY_TRAFFIC = 0.80;
-
-let sharedTyreShadowTex: THREE.CanvasTexture | null = null;
-let sharedUnderbodyShadowTex: THREE.CanvasTexture | null = null;
+let sharedChassisShadowTex: THREE.CanvasTexture | null = null;
+let sharedWheelContactTex: THREE.CanvasTexture | null = null;
 let sharedUnitQuadGeo: THREE.PlaneGeometry | null = null;
 
 function getSharedUnitQuadGeo(): THREE.PlaneGeometry {
@@ -35,48 +30,8 @@ function getSharedUnitQuadGeo(): THREE.PlaneGeometry {
   return sharedUnitQuadGeo;
 }
 
-/**
- * LibreCorsa procedural quadratic-falloff contact shadow texture for individual tyre patches.
- */
-export function getTyreContactShadowTexture(): THREE.CanvasTexture {
-  if (sharedTyreShadowTex) return sharedTyreShadowTex;
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    const d = img.data;
-    for (let y = 0; y < size; y++) {
-      const ny = (y + 0.5) / size * 2 - 1;
-      for (let x = 0; x < size; x++) {
-        const nx = (x + 0.5) / size * 2 - 1;
-        // Slightly elongated tyre footprint along Z (ny) with tight dark patch core
-        const r = Math.hypot(nx * 1.18, ny * 0.96);
-        const core = Math.max(0, 1 - r);
-        const alpha = Math.pow(core, 1.85) * 0.96;
-        const idx = (y * size + x) * 4;
-        d[idx] = 2;
-        d[idx + 1] = 4;
-        d[idx + 2] = 8;
-        d[idx + 3] = Math.round(THREE.MathUtils.clamp(alpha, 0, 1) * 255);
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  sharedTyreShadowTex = tex;
-  return tex;
-}
-
-/**
- * Soft elliptical under-body ambient-occlusion shadow texture (plants chassis firmly onto asphalt).
- */
-export function getUnderbodyContactShadowTexture(): THREE.CanvasTexture {
-  if (sharedUnderbodyShadowTex) return sharedUnderbodyShadowTex;
+function getSharedChassisShadowTex(): THREE.CanvasTexture {
+  if (sharedChassisShadowTex) return sharedChassisShadowTex;
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -84,206 +39,289 @@ export function getUnderbodyContactShadowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, size, size);
+
+    // 1. Soft atmospheric ambient-occlusion skirt around vehicle silhouette
     ctx.save();
     ctx.translate(128, 128);
-    ctx.scale(0.84, 1.0);
-    const outer = ctx.createRadialGradient(0, 0, 18, 0, 0, 120);
-    outer.addColorStop(0.0, 'rgba(0, 0, 0, 0.95)');
-    outer.addColorStop(0.42, 'rgba(2, 4, 8, 0.84)');
-    outer.addColorStop(0.70, 'rgba(2, 4, 10, 0.44)');
-    outer.addColorStop(0.90, 'rgba(2, 4, 10, 0.12)');
+    ctx.scale(0.84, 1.04);
+    const outer = ctx.createRadialGradient(0, 0, 14, 0, 0, 112);
+    outer.addColorStop(0.0, 'rgba(0, 0, 0, 0.94)');
+    outer.addColorStop(0.46, 'rgba(2, 4, 9, 0.80)');
+    outer.addColorStop(0.74, 'rgba(3, 5, 11, 0.34)');
     outer.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     ctx.fillStyle = outer;
     ctx.beginPath();
-    ctx.arc(0, 0, 120, 0, Math.PI * 2);
+    ctx.arc(0, 0, 112, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
-    // Dense floorpan core under splitter/sills/diffuser
-    const core = ctx.createRadialGradient(0, 0, 10, 0, 0, 74);
-    core.addColorStop(0.0, 'rgba(0, 0, 0, 0.92)');
-    core.addColorStop(0.62, 'rgba(0, 0, 0, 0.62)');
+    // 2. Crisp pitch-dark under-floorpan / splitter / diffuser umbra core
+    ctx.save();
+    ctx.translate(128, 128);
+    ctx.scale(0.60, 0.90);
+    const core = ctx.createRadialGradient(0, 0, 10, 0, 0, 94);
+    core.addColorStop(0.0, 'rgba(0, 0, 0, 0.98)');
+    core.addColorStop(0.60, 'rgba(0, 2, 5, 0.90)');
+    core.addColorStop(0.86, 'rgba(0, 2, 6, 0.36)');
     core.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     ctx.fillStyle = core;
-    ctx.scale(0.76, 1.06);
     ctx.beginPath();
-    ctx.arc(0, 0, 74, 0, Math.PI * 2);
+    ctx.arc(0, 0, 94, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  sharedChassisShadowTex = tex;
+  return tex;
+}
+
+function getSharedWheelContactTex(): THREE.CanvasTexture {
+  if (sharedWheelContactTex) return sharedWheelContactTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.translate(64, 64);
+    ctx.scale(0.74, 1.18);
+    const grad = ctx.createRadialGradient(0, 0, 5, 0, 0, 48);
+    grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.98)');
+    grad.addColorStop(0.45, 'rgba(0, 1, 4, 0.84)');
+    grad.addColorStop(0.78, 'rgba(1, 2, 6, 0.32)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
-  sharedUnderbodyShadowTex = tex;
+  sharedWheelContactTex = tex;
   return tex;
-}
-
-/**
- * Creates a single grounded tyre contact-shadow mesh matching LibreCorsa's `createTyreContactShadow`.
- * Width & patch length are passed in meters and automatically scaled to Chase Master world units.
- */
-export function createTyreContactShadow(
-  tyreWidthM: number,
-  tyreRadiusM: number,
-  worldScale = WORLD_UNITS_PER_METER
-): THREE.Mesh {
-  const mat = new THREE.MeshBasicMaterial({
-    map: getTyreContactShadowTexture(),
-    transparent: true,
-    opacity: SHADOW_OPACITY_CAR,
-    depthWrite: false,
-    fog: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -5,
-    polygonOffsetUnits: -5,
-  });
-  const mesh = new THREE.Mesh(getSharedUnitQuadGeo(), mat);
-  mesh.name = 'TyreContactShadow';
-  mesh.userData.isContactShadow = true;
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
-  mesh.renderOrder = 2;
-
-  const wWu = (tyreWidthM + WEDGE_M * 0.85) * worldScale;
-  const lWu = (tyreRadiusM * 1.95 + WEDGE_M) * worldScale;
-  mesh.scale.set(wWu, 1, lWu);
-  return mesh;
-}
-
-/**
- * Places a single tyre contact-shadow mesh cleanly onto the ground plane below a wheel.
- */
-export function placeTyreContactShadow(
-  mesh: THREE.Mesh,
-  x: number,
-  groundY: number,
-  z: number,
-  headingRad: number,
-  worldScale = WORLD_UNITS_PER_METER
-): void {
-  mesh.position.set(x, groundY + LIFT_M * worldScale, z);
-  mesh.rotation.y = headingRad;
-}
-
-export interface VehicleContactShadowRig {
-  group: THREE.Group;
-  underbodyMesh: THREE.Mesh;
-  tyreMeshes: THREE.Mesh[];
-  materials: THREE.Material[];
-  setVisible: (visible: boolean) => void;
-  setAirborneLift: (hopHeightWu: number, parentScaleY?: number) => void;
-  dispose: () => void;
 }
 
 export interface VehicleContactShadowOptions {
   width: number;
   length: number;
-  wheelOffsets?: Array<[number, number]>;
+  /** Optional [x, z] wheel positions in local vehicle units (ordered FL, FR, RL, RR when 4 provided). */
+  wheelOffsets?: ReadonlyArray<readonly [number, number]>;
   isTraffic?: boolean;
   includePerWheelPads?: boolean;
   opacity?: number;
 }
 
-/**
- * Builds a complete, zero-Z-fighting grounded contact shadow rig (under-chassis AO +
- * 4 soft radial tyre contact patches) scaled to Chase Master's world coordinates.
- * Works identically for AAA Supercars and pooled civilian traffic vehicles.
- */
+export interface VehicleContactShadowRig {
+  group: THREE.Group;
+  chassisMesh: THREE.Mesh;
+  wheelMeshes: THREE.Mesh[];
+  materials: THREE.MeshBasicMaterial[];
+  setOpacity: (opacity01: number) => void;
+  setAirborneLift: (hopHeightWu: number, parentScaleY?: number) => void;
+  /**
+   * Updates per-wheel contact shadow opacity & footprint scale from real-time suspension loads
+   * (`0.0 = unloaded/lifted`, `1.0 = neutral`, `1.4 = heavily compressed`), plus airborne hop lift.
+   */
+  setWheelLoads: (
+    flLoad: number,
+    frLoad: number,
+    rlLoad: number,
+    rrLoad: number,
+    hopHeightWu?: number,
+    parentScaleY?: number
+  ) => void;
+  dispose: () => void;
+}
+
 export function createVehicleContactShadowRig(
-  opts: VehicleContactShadowOptions
+  options: VehicleContactShadowOptions
 ): VehicleContactShadowRig {
-  const width = Math.max(0.004, opts.width);
-  const length = Math.max(0.008, opts.length);
-  const isTraffic = Boolean(opts.isTraffic);
-  const includePerWheelPads = opts.includePerWheelPads !== false;
-  const baseOpacity = opts.opacity ?? (isTraffic ? SHADOW_OPACITY_TRAFFIC : 0.92);
+  const width = Math.max(0.005, options.width);
+  const length = Math.max(0.010, options.length);
+  const isTraffic = Boolean(options.isTraffic);
+  const baseOpacity = Math.max(0.2, Math.min(1.0, options.opacity ?? (isTraffic ? 0.90 : 0.96)));
+  const includeWheels = options.includePerWheelPads !== false;
 
   const group = new THREE.Group();
-  group.name = isTraffic ? 'TrafficContactShadowRig' : 'SupercarContactShadowRig';
-  group.userData.isContactShadow = true;
+  group.name = 'LibreCorsaContactShadowRig';
 
-  const quadGeo = getSharedUnitQuadGeo();
-  const materials: THREE.Material[] = [];
+  const unitQuad = getSharedUnitQuadGeo();
+  const materials: THREE.MeshBasicMaterial[] = [];
 
-  const underMat = new THREE.MeshBasicMaterial({
-    map: getUnderbodyContactShadowTexture(),
+  // 1. Under-chassis soft AO + umbra shadow plane
+  const chassisMat = new THREE.MeshBasicMaterial({
+    map: getSharedChassisShadowTex(),
     transparent: true,
     opacity: baseOpacity,
     depthWrite: false,
     fog: false,
     polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
-  materials.push(underMat);
+  materials.push(chassisMat);
 
-  const underbodyMesh = new THREE.Mesh(quadGeo, underMat);
-  underbodyMesh.name = 'UnderbodyContactShadow';
-  underbodyMesh.userData.isContactShadow = true;
-  underbodyMesh.castShadow = false;
-  underbodyMesh.receiveShadow = false;
-  underbodyMesh.scale.set(width * 1.18, 1, length * 1.12);
-  underbodyMesh.position.set(0, LIFT_M * WORLD_UNITS_PER_METER, 0);
-  underbodyMesh.renderOrder = 1;
-  group.add(underbodyMesh);
+  const chassisW = width * 1.24;
+  const chassisL = length * 1.12;
+  const chassisMesh = new THREE.Mesh(unitQuad, chassisMat);
+  chassisMesh.name = 'ChassisContactAO';
+  chassisMesh.scale.set(chassisW, 1, chassisL);
+  chassisMesh.position.set(0, CHASSIS_SHADOW_OFFSET_Y, 0);
+  chassisMesh.renderOrder = 2;
+  chassisMesh.castShadow = false;
+  chassisMesh.receiveShadow = false;
+  group.add(chassisMesh);
 
-  const tyreMeshes: THREE.Mesh[] = [];
-  if (includePerWheelPads) {
-    const padMat = new THREE.MeshBasicMaterial({
-      map: getTyreContactShadowTexture(),
-      transparent: true,
-      opacity: isTraffic ? 0.78 : 0.94,
-      depthWrite: false,
-      fog: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -5,
-      polygonOffsetUnits: -5,
-    });
-    materials.push(padMat);
+  // 2. Per-wheel elliptical tyre contact-patch AO pads (FL, FR, RL, RR)
+  const wheelMeshes: THREE.Mesh[] = [];
+  const wheelMaterials: THREE.MeshBasicMaterial[] = [];
+  const baseWheelScaleX = Math.max(0.32 * WU, width * 0.25);
+  const baseWheelScaleZ = Math.max(0.68 * WU, length * 0.16);
 
-    const offsets: Array<[number, number]> = opts.wheelOffsets ?? [
-      [-width * 0.42, length * 0.31],
-      [width * 0.42, length * 0.31],
-      [-width * 0.43, -length * 0.30],
-      [width * 0.43, -length * 0.30],
-    ];
+  if (includeWheels) {
+    // Normalize/sort wheel offsets into [FL, FR, RL, RR] order if 4 are provided
+    let offsets: ReadonlyArray<readonly [number, number]> =
+      options.wheelOffsets && options.wheelOffsets.length >= 4
+        ? options.wheelOffsets.slice(0, 4)
+        : [
+            [-width * 0.40, length * 0.30],
+            [+width * 0.40, length * 0.30],
+            [-width * 0.40, -length * 0.30],
+            [+width * 0.40, -length * 0.30],
+          ];
 
-    const padW = width * 0.34;
-    const padL = length * 0.25;
-    const padY = (LIFT_M + 0.005) * WORLD_UNITS_PER_METER;
+    // Sort cleanly so index 0=FL (-x, +z), 1=FR (+x, +z), 2=RL (-x, -z), 3=RR (+x, -z)
+    if (options.wheelOffsets && options.wheelOffsets.length >= 4) {
+      const sorted = [...offsets].sort((a, b) => {
+        const frontA = a[1] >= 0 ? 0 : 1;
+        const frontB = b[1] >= 0 ? 0 : 1;
+        if (frontA !== frontB) return frontA - frontB;
+        return a[0] - b[0];
+      });
+      offsets = sorted;
+    }
+
+    const wheelTex = getSharedWheelContactTex();
+    // For traffic vehicles share 1 wheel material to keep memory tiny; for player/hero cars use 4 individual mats for per-wheel load modulation
+    const sharedTrafficWheelMat = isTraffic
+      ? new THREE.MeshBasicMaterial({
+          map: wheelTex,
+          transparent: true,
+          opacity: baseOpacity * 0.90,
+          depthWrite: false,
+          fog: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        })
+      : null;
+    if (sharedTrafficWheelMat) materials.push(sharedTrafficWheelMat);
 
     for (let i = 0; i < offsets.length; i++) {
-      const pad = new THREE.Mesh(quadGeo, padMat);
-      pad.name = `TyreContactPatch_${i}`;
-      pad.userData.isContactShadow = true;
-      pad.castShadow = false;
-      pad.receiveShadow = false;
-      pad.scale.set(padW, 1, padL);
-      pad.position.set(offsets[i][0], padY, offsets[i][1]);
-      pad.renderOrder = 2;
-      group.add(pad);
-      tyreMeshes.push(pad);
+      const [wx, wz] = offsets[i];
+      const wMat =
+        sharedTrafficWheelMat ||
+        new THREE.MeshBasicMaterial({
+          map: wheelTex,
+          transparent: true,
+          opacity: baseOpacity * 0.94,
+          depthWrite: false,
+          fog: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        });
+      if (!sharedTrafficWheelMat) {
+        materials.push(wMat);
+        wheelMaterials.push(wMat);
+      }
+
+      const wMesh = new THREE.Mesh(unitQuad, wMat);
+      wMesh.name = `WheelContactShadow_${i}`;
+      wMesh.position.set(wx, WHEEL_SHADOW_OFFSET_Y, wz);
+      wMesh.scale.set(baseWheelScaleX, 1, baseWheelScaleZ);
+      wMesh.renderOrder = 3;
+      wMesh.castShadow = false;
+      wMesh.receiveShadow = false;
+      group.add(wMesh);
+      wheelMeshes.push(wMesh);
+    }
+  }
+
+  let currentOpacity = baseOpacity;
+
+  function applyLiftAndLoads(
+    fl: number,
+    fr: number,
+    rl: number,
+    rr: number,
+    hopHeightWu = 0,
+    parentScaleY = 1.0
+  ): void {
+    const hop = Math.max(0, Number(hopHeightWu) || 0);
+    const invScale = 1.0 / Math.max(0.05, Number(parentScaleY) || 1.0);
+    group.position.y = -hop * invScale;
+
+    const hopM = hop / WU;
+    const airFade = Math.exp(-hopM * 0.72);
+    const airSpread = 1.0 + Math.min(0.45, hopM * 0.14);
+
+    // Average suspension load slightly deepens under-chassis AO on landing compression
+    const avgLoad = Math.max(0.2, Math.min(1.5, (fl + fr + rl + rr) * 0.25));
+    const chassisLoadGain = 0.86 + Math.min(0.24, avgLoad * 0.16);
+    chassisMesh.scale.set(chassisW * airSpread, 1, chassisL * airSpread);
+    chassisMat.opacity = Math.max(0.06, Math.min(0.99, currentOpacity * airFade * chassisLoadGain));
+
+    if (wheelMaterials.length === 4 && wheelMeshes.length >= 4) {
+      const loads = [fl, fr, rl, rr];
+      for (let i = 0; i < 4; i++) {
+        const ld = Math.max(0.0, Math.min(1.5, Number(loads[i]) || 0));
+        // Compressed tyre widens/darkens contact patch slightly; unloaded/lifted wheel softens & shrinks
+        const padScale = (0.86 + ld * 0.16) * (1.0 + Math.min(0.25, hopM * 0.10));
+        const padOpacity = Math.max(0.04, Math.min(0.98, currentOpacity * 0.94 * (0.35 + ld * 0.65) * airFade));
+        wheelMeshes[i].scale.set(baseWheelScaleX * padScale, 1, baseWheelScaleZ * padScale);
+        wheelMaterials[i].opacity = padOpacity;
+      }
+    } else if (materials.length > 1) {
+      // Traffic shared wheel material fallback
+      materials[1].opacity = Math.max(0.04, currentOpacity * 0.90 * airFade);
     }
   }
 
   return {
     group,
-    underbodyMesh,
-    tyreMeshes,
+    chassisMesh,
+    wheelMeshes,
     materials,
-    setVisible(visible: boolean) {
-      group.visible = visible;
+    setOpacity(opacity01: number) {
+      currentOpacity = Math.max(0, Math.min(1, Number(opacity01) || 0));
+      chassisMat.opacity = currentOpacity;
+      for (let i = 0; i < wheelMaterials.length; i++) {
+        wheelMaterials[i].opacity = currentOpacity * 0.94;
+      }
+      if (wheelMaterials.length === 0 && materials.length > 1) {
+        materials[1].opacity = currentOpacity * 0.90;
+      }
     },
     setAirborneLift(hopHeightWu: number, parentScaleY = 1.0) {
-      const h = Math.max(0, hopHeightWu);
-      const safeScale = Math.max(0.01, parentScaleY);
-      group.position.y = -h / safeScale;
-      const shrink = 1.0 / (1.0 + h * 90.0);
-      group.scale.set(shrink, 1.0, shrink);
-      const fade = Math.exp(-h * 65.0);
-      underMat.opacity = Math.max(0.06, baseOpacity * fade);
-      if (materials[1] && 'opacity' in materials[1]) {
-        (materials[1] as THREE.MeshBasicMaterial).opacity = Math.max(0.05, (isTraffic ? 0.78 : 0.94) * fade);
-      }
+      applyLiftAndLoads(1.0, 1.0, 1.0, 1.0, hopHeightWu, parentScaleY);
+    },
+    setWheelLoads(
+      flLoad: number,
+      frLoad: number,
+      rlLoad: number,
+      rrLoad: number,
+      hopHeightWu = 0,
+      parentScaleY = 1.0
+    ) {
+      applyLiftAndLoads(flLoad, frLoad, rlLoad, rrLoad, hopHeightWu, parentScaleY);
     },
     dispose() {
       for (let i = 0; i < materials.length; i++) {

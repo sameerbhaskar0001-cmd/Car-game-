@@ -1,279 +1,212 @@
 import * as THREE from 'three';
+import { WORLD_UNITS_PER_METER } from './worldScale';
 
 /**
- * Tyre Water Spray & Mist System — adapted from LibreCorsa (`tyre-spray.ts`).
+ * Wet-Road Tyre Rooster-Tail Spray + Sideward Puddle-Splash Wet Wakes
+ * Adapted from LibreCorsa (`tyre-spray.ts`) for Chase Master (`WORLD_UNITS_PER_METER = 0.003388`).
  *
- * Renders soft, camera-facing procedural mist plumes kicked up behind the player Supercar
- * and nearby traffic vehicles during `Light Rain` and `Heavy Storm`:
- *  - Pre-allocated zero-GC instanced ring pool scaled by Graphics Quality (`Low`/`Medium`/`High`)
- *  - Tileable 64×64 2-octave procedural value-noise puff texture (zero external assets)
- *  - World-scale aligned to Chase Master (`WORLD_UNITS_PER_METER = 0.003388`)
- *  - Rear taillight / brake-light ruby scatter through the mist plume + scene FogExp2 fade
+ * Deep Upgrade Part 2:
+ *  - Rear diffuser mist + rear tyre rooster-tail plumes (speed & wetness scaled)
+ *  - Dedicated low, fast SIDEWARD PUDDLE-SPLASH WET WAKES fanning outward laterally
+ *    (`±3.2 .. 5.8 m/s`) from BOTH front and rear tyres whenever driving across wet roads /
+ *    standing water in `Light Rain` and `Heavy Storm`!
+ *  - Single zero-GC instanced draw call (`MAX_PUFFS = 280`), soft radial FBM mist shader,
+ *    taillight red-glow tinting on rear plumes and crisp silver-white water splash on side wakes.
  */
 
-const WORLD_UNITS_PER_METER = 0.003388;
+const WU = WORLD_UNITS_PER_METER;
+const MAX_PUFFS = 280;
+const MEDIUM_MAX_PUFFS = 180;
+const LOW_MAX_PUFFS = 85;
+const MIN_SPRAY_SPEED_MS = 9.0; // ~32 km/h
 
-export type TyreSprayQualityTier = 'low' | 'medium' | 'high';
-
-const MAX_PARTICLES = 360;
-const BUDGET_BY_QUALITY: Record<TyreSprayQualityTier, number> = {
-  low: 90,
-  medium: 210,
-  high: 360,
-};
-
-const MIN_SPEED_MS = 9.0; // ~32 km/h threshold before tyres lift visible mist
-const FULL_SPEED_MS = 58.0; // ~208 km/h full dense rooster tail
-const GRAVITY_MS2 = 4.2;
-
-export interface TyreSprayVehicleInput {
-  /** World-space vehicle center (WU) */
+export interface TyreSprayVehicle {
   x: number;
   y: number;
   z: number;
-  /** Unit forward direction */
   fx: number;
   fy: number;
   fz: number;
-  /** Unit right direction */
   rx: number;
   ry: number;
   rz: number;
-  /** Road surface Y under this vehicle (WU) */
-  groundY: number;
-  /** Speed in meters/second */
   speedMs: number;
-  /** Brake/taillight glow strength [0..1] */
   tailGlow: number;
-  /** Whether this emitter is the player car (gets full twin rear jets + diffuser rooster tail) */
   isPlayer: boolean;
 }
 
-function buildSprayNoiseTexture(): THREE.DataTexture {
-  const size = 64;
-  const data = new Uint8Array(size * size * 4);
-  const hash = (ix: number, iy: number, period: number, seed: number): number => {
-    const x = ((ix % period) + period) % period;
-    const y = ((iy % period) + period) % period;
-    let h = (x * 374761393 + y * 668265263 + seed * 1442695041) | 0;
-    h = Math.imul(h ^ (h >>> 13), 1274126177);
-    return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-  };
-  const sample = (u: number, v: number, freq: number, seed: number): number => {
-    const fx = u * freq;
-    const fy = v * freq;
-    const x0 = Math.floor(fx);
-    const y0 = Math.floor(fy);
-    const tx = fx - x0;
-    const ty = fy - y0;
-    const sx = tx * tx * (3 - 2 * tx);
-    const sy = ty * ty * (3 - 2 * ty);
-    const a = hash(x0, y0, freq, seed);
-    const b = hash(x0 + 1, y0, freq, seed);
-    const c = hash(x0, y0 + 1, freq, seed);
-    const d = hash(x0 + 1, y0 + 1, freq, seed);
-    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
-  };
-
-  for (let y = 0; y < size; y++) {
-    const v = y / size;
-    for (let x = 0; x < size; x++) {
-      const u = x / size;
-      const n1 = sample(u, v, 4, 17);
-      const n2 = sample(u, v, 8, 53);
-      const val = Math.round((n1 * 0.65 + n2 * 0.35) * 255);
-      const idx = (y * size + x) * 4;
-      data[idx] = val;
-      data[idx + 1] = val;
-      data[idx + 2] = val;
-      data[idx + 3] = 255;
-    }
-  }
-
-  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 const VERT_SHADER = /* glsl */ `
-  attribute vec3 aPos;
-  attribute float aSizeWu;
-  attribute float aOpacity;
-  attribute float aSpin;
-  attribute float aGroundY;
-  attribute float aTailScatter;
+attribute vec3 aPos;
+attribute vec3 aVel;
+attribute vec4 aMeta; // x = age, y = life, z = baseSizeWu, w = opacity
+attribute vec4 aStyle; // x = seed, y = tailGlow, z = wakeFlag (0 = mist plume, 1 = puddle splash wake), w = growRate
 
-  uniform float uWu;
+uniform float uTime;
 
-  varying vec2 vUv;
-  varying float vOpacity;
-  varying float vHeightM;
-  varying float vDistWu;
-  varying float vTailScatter;
+varying vec2 vUv;
+varying float vLifeT;
+varying float vAlpha;
+varying float vSeed;
+varying float vTailGlow;
+varying float vWakeFlag;
 
-  void main() {
+void main() {
+  float age = aMeta.x;
+  float life = max(aMeta.y, 1e-4);
+  float t = clamp(age / life, 0.0, 1.0);
+  if (aMeta.w <= 0.002 || t >= 1.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vUv = uv;
-    vOpacity = aOpacity;
-    vTailScatter = aTailScatter;
-
-    // Extract camera right & up vectors from viewMatrix for zero-allocation camera billboarding
-    vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-    vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-
-    float cs = cos(aSpin);
-    float sn = sin(aSpin);
-    vec2 rotPos = vec2(
-      position.x * cs - position.y * sn,
-      position.x * sn + position.y * cs
-    );
-
-    vec3 worldPos = aPos + (camRight * rotPos.x + camUp * rotPos.y) * aSizeWu;
-    vHeightM = (worldPos.y - aGroundY) / uWu;
-    vDistWu = length(cameraPosition - worldPos);
-
-    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+    vLifeT = 1.0;
+    vAlpha = 0.0;
+    vSeed = 0.0;
+    vTailGlow = 0.0;
+    vWakeFlag = 0.0;
+    return;
   }
+
+  float isWake = aStyle.z;
+  float grow = 1.0 + t * aStyle.w;
+  float size = aMeta.z * grow;
+
+  // Camera-facing billboard quad (wakes stretch subtly wider horizontally like a real splash sheet)
+  vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+
+  float rot = aStyle.x * 6.28318 + age * mix(1.3, 2.6, isWake) * (aStyle.x > 0.5 ? 1.0 : -1.0);
+  float cr = cos(rot);
+  float sr = sin(rot);
+  vec2 q = position.xy;
+  vec2 rq = vec2(q.x * cr - q.y * sr, q.x * sr + q.y * cr);
+
+  float stretchX = mix(1.0, 1.38, isWake);
+  float stretchY = mix(1.0, 0.78, isWake);
+  vec3 worldPos = aPos + camRight * (rq.x * size * stretchX) + camUp * (rq.y * size * stretchY);
+
+  vUv = uv;
+  vLifeT = t;
+  // Crisp fast fade-in, smooth dissipation
+  float env = smoothstep(0.0, mix(0.14, 0.08, isWake), t) * pow(1.0 - t, mix(1.45, 1.85, isWake));
+  vAlpha = aMeta.w * env;
+  vSeed = aStyle.x;
+  vTailGlow = aStyle.y * (1.0 - t * 0.72) * (1.0 - isWake * 0.75);
+  vWakeFlag = isWake;
+
+  gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+}
 `;
 
 const FRAG_SHADER = /* glsl */ `
-  uniform sampler2D uNoiseMap;
-  uniform vec3 uMistColor;
-  uniform vec3 uTailColor;
-  uniform float uFogDensity;
+uniform vec3 uMistColor;
+uniform vec3 uSunColor;
+uniform vec3 uTailColor;
+uniform float uNightFactor;
 
-  varying vec2 vUv;
-  varying float vOpacity;
-  varying float vHeightM;
-  varying float vDistWu;
-  varying float vTailScatter;
+varying vec2 vUv;
+varying float vLifeT;
+varying float vAlpha;
+varying float vSeed;
+varying float vTailGlow;
+varying float vWakeFlag;
 
-  void main() {
-    if (vOpacity <= 0.002) discard;
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
 
-    vec2 centered = vUv * 2.0 - 1.0;
-    float r2 = dot(centered, centered);
-    if (r2 >= 1.0) discard;
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 
-    // Soft radial puff envelope modulated by tileable 2-octave noise
-    float radial = pow(1.0 - r2, 1.65);
-    float noise = texture2D(uNoiseMap, vUv * 1.15).r;
-    float density = radial * mix(0.58, 1.25, noise);
+void main() {
+  if (vAlpha <= 0.003) discard;
 
-    // Feather smoothly right at the asphalt plane so billboard quads never show hard floor cuts
-    float roadFade = smoothstep(-0.04, 0.24, vHeightM);
+  vec2 d = vUv - vec2(0.5);
+  float r = length(d) * 2.0;
+  if (r > 1.0) discard;
 
-    // Scene FogExp2 attenuation in world units
-    float fogFactor = exp(-pow(vDistWu * uFogDensity, 2.0));
+  // Higher-frequency droplet speckle on sideward puddle wakes, softer billowing FBM on rooster-tail
+  float freq = mix(3.4, 5.8, vWakeFlag);
+  vec2 nuv = vUv * freq + vec2(vSeed * 11.3, vLifeT * 1.9);
+  float n = vnoise(nuv) * 0.62 + vnoise(nuv * 2.15 + 3.1) * 0.38;
 
-    float alpha = clamp(density * vOpacity * roadFade * fogFactor, 0.0, 0.62);
-    if (alpha < 0.003) discard;
+  float radial = pow(max(0.0, 1.0 - r), mix(1.65, 1.35, vWakeFlag));
+  float puff = radial * mix(0.54, 1.18, n);
+  float a = clamp(vAlpha * puff, 0.0, 0.44);
+  if (a < 0.004) discard;
 
-    // Subtle ruby-red brake/taillight glow scattering through the wake directly behind the car
-    vec3 col = mix(uMistColor, uTailColor, clamp(vTailScatter * 0.55, 0.0, 0.55));
-    gl_FragColor = vec4(col, alpha);
-  }
+  // Subtle top-lit volumetric puff shading
+  float topLit = clamp(0.55 + (vUv.y - 0.5) * 0.72, 0.15, 1.0);
+  vec3 nightClampMist = mix(uMistColor, vec3(0.32, 0.39, 0.48), uNightFactor * 0.78);
+  vec3 wakeCol = mix(nightClampMist * 1.16, uSunColor * 0.96, mix(0.28, 0.12, uNightFactor));
+  vec3 mistCol = mix(nightClampMist * 0.72, uSunColor * 0.90, topLit * mix(0.45, 0.18, uNightFactor));
+  vec3 col = mix(mistCol, wakeCol, vWakeFlag);
+
+  // Subtle crimson taillight scatter inside the rear rooster-tail plume at night/rain
+  col = mix(col, uTailColor, clamp(vTailGlow * (0.28 + 0.46 * uNightFactor), 0.0, 0.70));
+  // Bound brightness so wet spray never over-blooms in Midnight
+  col = min(col, vec3(0.95));
+
+  gl_FragColor = vec4(col, a);
+}
 `;
 
-export class TyreSpray {
-  readonly mesh: THREE.Mesh;
-  private readonly geometry: THREE.InstancedBufferGeometry;
-  private readonly material: THREE.ShaderMaterial;
-  private readonly noiseTex: THREE.DataTexture;
+export class TyreSpraySystem {
+  public readonly mesh: THREE.InstancedMesh;
+  private readonly mat: THREE.ShaderMaterial;
 
-  private readonly posArr: Float32Array;
-  private readonly sizeArr: Float32Array;
-  private readonly opacityArr: Float32Array;
-  private readonly spinArr: Float32Array;
-  private readonly groundYArr: Float32Array;
-  private readonly tailScatterArr: Float32Array;
+  private readonly posArr = new Float32Array(MAX_PUFFS * 3);
+  private readonly velArr = new Float32Array(MAX_PUFFS * 3);
+  private readonly metaArr = new Float32Array(MAX_PUFFS * 4);
+  private readonly styleArr = new Float32Array(MAX_PUFFS * 4);
 
   private readonly posAttr: THREE.InstancedBufferAttribute;
-  private readonly sizeAttr: THREE.InstancedBufferAttribute;
-  private readonly opacityAttr: THREE.InstancedBufferAttribute;
-  private readonly spinAttr: THREE.InstancedBufferAttribute;
-  private readonly groundYAttr: THREE.InstancedBufferAttribute;
-  private readonly tailScatterAttr: THREE.InstancedBufferAttribute;
+  private readonly velAttr: THREE.InstancedBufferAttribute;
+  private readonly metaAttr: THREE.InstancedBufferAttribute;
+  private readonly styleAttr: THREE.InstancedBufferAttribute;
 
-  // CPU simulation state (parallel typed arrays — zero GC)
-  private readonly px = new Float32Array(MAX_PARTICLES);
-  private readonly py = new Float32Array(MAX_PARTICLES);
-  private readonly pz = new Float32Array(MAX_PARTICLES);
-  private readonly vx = new Float32Array(MAX_PARTICLES);
-  private readonly vy = new Float32Array(MAX_PARTICLES);
-  private readonly vz = new Float32Array(MAX_PARTICLES);
-  private readonly age = new Float32Array(MAX_PARTICLES);
-  private readonly life = new Float32Array(MAX_PARTICLES);
-  private readonly startSizeWu = new Float32Array(MAX_PARTICLES);
-  private readonly endSizeWu = new Float32Array(MAX_PARTICLES);
-  private readonly baseAlpha = new Float32Array(MAX_PARTICLES);
-  private readonly spin = new Float32Array(MAX_PARTICLES);
-  private readonly spinRate = new Float32Array(MAX_PARTICLES);
-  private readonly groundY = new Float32Array(MAX_PARTICLES);
-  private readonly tailGlow = new Float32Array(MAX_PARTICLES);
-
-  private readonly wu: number;
-  private budget = BUDGET_BY_QUALITY.medium;
+  private activeBudget = MEDIUM_MAX_PUFFS;
   private cursor = 0;
-  private spawnAccumPlayer = 0;
-  private spawnAccumTraffic = 0;
-  private rngState = 0x51a7c3d1;
+  private emitCarry = 0;
+  private wakeCarry = 0;
+  private elapsed = 0;
+  private rng = 4201337;
 
-  constructor(worldUnitsPerMeter = WORLD_UNITS_PER_METER) {
-    this.wu = worldUnitsPerMeter;
-    this.noiseTex = buildSprayNoiseTexture();
-
-    const quad = new THREE.PlaneGeometry(1, 1);
-    const instGeo = new THREE.InstancedBufferGeometry();
-    instGeo.index = quad.index;
-    instGeo.attributes.position = quad.attributes.position;
-    instGeo.attributes.uv = quad.attributes.uv;
-    quad.dispose();
-
-    this.posArr = new Float32Array(MAX_PARTICLES * 3);
-    this.sizeArr = new Float32Array(MAX_PARTICLES);
-    this.opacityArr = new Float32Array(MAX_PARTICLES);
-    this.spinArr = new Float32Array(MAX_PARTICLES);
-    this.groundYArr = new Float32Array(MAX_PARTICLES);
-    this.tailScatterArr = new Float32Array(MAX_PARTICLES);
-
+  constructor() {
+    const geo = new THREE.PlaneGeometry(1, 1);
     this.posAttr = new THREE.InstancedBufferAttribute(this.posArr, 3);
-    this.sizeAttr = new THREE.InstancedBufferAttribute(this.sizeArr, 1);
-    this.opacityAttr = new THREE.InstancedBufferAttribute(this.opacityArr, 1);
-    this.spinAttr = new THREE.InstancedBufferAttribute(this.spinArr, 1);
-    this.groundYAttr = new THREE.InstancedBufferAttribute(this.groundYArr, 1);
-    this.tailScatterAttr = new THREE.InstancedBufferAttribute(this.tailScatterArr, 1);
+    this.velAttr = new THREE.InstancedBufferAttribute(this.velArr, 3);
+    this.metaAttr = new THREE.InstancedBufferAttribute(this.metaArr, 4);
+    this.styleAttr = new THREE.InstancedBufferAttribute(this.styleArr, 4);
 
     this.posAttr.setUsage(THREE.DynamicDrawUsage);
-    this.sizeAttr.setUsage(THREE.DynamicDrawUsage);
-    this.opacityAttr.setUsage(THREE.DynamicDrawUsage);
-    this.spinAttr.setUsage(THREE.DynamicDrawUsage);
-    this.groundYAttr.setUsage(THREE.DynamicDrawUsage);
-    this.tailScatterAttr.setUsage(THREE.DynamicDrawUsage);
+    this.velAttr.setUsage(THREE.DynamicDrawUsage);
+    this.metaAttr.setUsage(THREE.DynamicDrawUsage);
+    this.styleAttr.setUsage(THREE.DynamicDrawUsage);
 
-    instGeo.setAttribute('aPos', this.posAttr);
-    instGeo.setAttribute('aSizeWu', this.sizeAttr);
-    instGeo.setAttribute('aOpacity', this.opacityAttr);
-    instGeo.setAttribute('aSpin', this.spinAttr);
-    instGeo.setAttribute('aGroundY', this.groundYAttr);
-    instGeo.setAttribute('aTailScatter', this.tailScatterAttr);
-    instGeo.instanceCount = 0;
+    geo.setAttribute('aPos', this.posAttr);
+    geo.setAttribute('aVel', this.velAttr);
+    geo.setAttribute('aMeta', this.metaAttr);
+    geo.setAttribute('aStyle', this.styleAttr);
 
-    this.geometry = instGeo;
-    this.material = new THREE.ShaderMaterial({
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uMistColor: { value: new THREE.Color(0x9fb2c6) },
+        uSunColor: { value: new THREE.Color(0xdbe8f5) },
+        uTailColor: { value: new THREE.Color(0xe62030) },
+        uNightFactor: { value: 0.0 },
+      },
       vertexShader: VERT_SHADER,
       fragmentShader: FRAG_SHADER,
-      uniforms: {
-        uWu: { value: worldUnitsPerMeter },
-        uNoiseMap: { value: this.noiseTex },
-        uMistColor: { value: new THREE.Color(0xc8d4e0) },
-        uTailColor: { value: new THREE.Color(0xff2d24) },
-        uFogDensity: { value: 0.28 },
-      },
       transparent: true,
       depthWrite: false,
       depthTest: true,
@@ -281,240 +214,233 @@ export class TyreSpray {
       toneMapped: true,
     });
 
-    this.mesh = new THREE.Mesh(instGeo, this.material);
-    this.mesh.name = 'TyreWaterSprayInstanced';
+    this.mesh = new THREE.InstancedMesh(geo, this.mat, MAX_PUFFS);
+    this.mesh.name = 'LibreCorsaTyreSprayAndWakes';
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 5;
+    this.mesh.renderOrder = 15;
     this.mesh.visible = false;
+
+    const identity = new THREE.Matrix4();
+    for (let i = 0; i < MAX_PUFFS; i++) {
+      this.mesh.setMatrixAt(i, identity);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   private rand(): number {
-    let x = this.rngState | 0;
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    this.rngState = x;
-    return ((x >>> 0) % 10000) * 0.0001;
+    this.rng = (this.rng * 1664525 + 1013904223) >>> 0;
+    return this.rng / 4294967296;
   }
 
-  setQualityTier(tier: TyreSprayQualityTier): void {
-    this.budget = BUDGET_BY_QUALITY[tier] ?? BUDGET_BY_QUALITY.medium;
-    if (this.cursor >= this.budget) this.cursor = 0;
+  public setQualityTier(tier: 'low' | 'medium' | 'high' | string): void {
+    const norm = String(tier || 'medium').toLowerCase();
+    this.activeBudget =
+      norm === 'low' ? LOW_MAX_PUFFS : norm === 'high' ? MAX_PUFFS : MEDIUM_MAX_PUFFS;
   }
 
-  clear(): void {
-    this.age.fill(0);
-    this.life.fill(0);
+  public clear(): void {
+    for (let i = 0; i < MAX_PUFFS; i++) {
+      this.metaArr[i * 4 + 3] = 0.0;
+    }
+    this.metaAttr.needsUpdate = true;
     this.mesh.visible = false;
-    this.geometry.instanceCount = 0;
   }
 
   private spawnPuff(
-    x: number,
-    y: number,
-    z: number,
+    px: number,
+    py: number,
+    pz: number,
     vx: number,
     vy: number,
     vz: number,
-    lifeSec: number,
-    startM: number,
-    endM: number,
-    alpha: number,
-    groundY: number,
-    tailGlow: number
+    life: number,
+    baseSizeWu: number,
+    opacity: number,
+    tailGlow: number,
+    isWake: number,
+    growRate: number
   ): void {
-    const i = this.cursor;
-    this.cursor = (this.cursor + 1) % this.budget;
+    const i = this.cursor % this.activeBudget;
+    this.cursor = (this.cursor + 1) % this.activeBudget;
 
-    this.px[i] = x;
-    this.py[i] = y;
-    this.pz[i] = z;
-    this.vx[i] = vx;
-    this.vy[i] = vy;
-    this.vz[i] = vz;
-    this.age[i] = 0;
-    this.life[i] = lifeSec;
-    this.startSizeWu[i] = startM * this.wu;
-    this.endSizeWu[i] = endM * this.wu;
-    this.baseAlpha[i] = alpha;
-    this.spin[i] = this.rand() * Math.PI * 2;
-    this.spinRate[i] = (this.rand() - 0.5) * 2.4;
-    this.groundY[i] = groundY;
-    this.tailGlow[i] = tailGlow;
+    const i3 = i * 3;
+    const i4 = i * 4;
+    this.posArr[i3 + 0] = px;
+    this.posArr[i3 + 1] = py;
+    this.posArr[i3 + 2] = pz;
+
+    this.velArr[i3 + 0] = vx;
+    this.velArr[i3 + 1] = vy;
+    this.velArr[i3 + 2] = vz;
+
+    this.metaArr[i4 + 0] = 0.0;
+    this.metaArr[i4 + 1] = life;
+    this.metaArr[i4 + 2] = baseSizeWu;
+    this.metaArr[i4 + 3] = opacity;
+
+    this.styleArr[i4 + 0] = this.rand();
+    this.styleArr[i4 + 1] = tailGlow;
+    this.styleArr[i4 + 2] = isWake;
+    this.styleArr[i4 + 3] = growRate;
   }
 
-  update(
+  public update(
     dt: number,
-    vehicles: readonly TyreSprayVehicleInput[],
+    vehicles: readonly TyreSprayVehicle[],
     vehicleCount: number,
-    roadWetness: number,
-    rainIntensity: number,
+    wetness01: number,
+    rainIntensity01: number,
     nightFactor: number,
-    fogDensity: number,
-    visible: boolean
+    _fogDensity: number,
+    visible: boolean,
+    standingWaterMm = 0.0
   ): void {
-    if (!visible || (roadWetness <= 0.25 && rainIntensity <= 0.05)) {
-      if (this.mesh.visible) this.clear();
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    this.elapsed += safeDt;
+    this.mat.uniforms.uTime.value = this.elapsed;
+    this.mat.uniforms.uNightFactor.value = nightFactor;
+
+    if (!visible) {
+      this.mesh.visible = false;
       return;
     }
 
-    const clampedDt = Math.min(Math.max(dt, 0.001), 0.05);
-    const sprayStrength = THREE.MathUtils.clamp(
-      Math.max(rainIntensity, (roadWetness - 0.25) * 1.15),
-      0,
-      1
-    );
-    const wu = this.wu;
+    const wet = Math.max(0, Math.min(1, wetness01));
+    const rain = Math.max(0, Math.min(1, rainIntensity01));
+    const waterDepth01 = Math.min(1.0, Math.max(wet * 0.72, standingWaterMm / 1.8));
+    const sprayFactor = Math.max(wet * 0.85, rain);
 
-    // Tint mist realistically by time of day (silver-grey by day, dark slate-blue at night)
-    const mistCol = this.material.uniforms.uMistColor.value as THREE.Color;
-    const dayLum = THREE.MathUtils.lerp(0.76, 0.22, nightFactor);
-    mistCol.setRGB(dayLum * 0.92, dayLum * 0.97, dayLum * 1.05);
-    this.material.uniforms.uFogDensity.value = Math.max(0.02, fogDensity);
+    // Update sky/ambient tint for wet mist
+    const mistCol = this.mat.uniforms.uMistColor.value as THREE.Color;
+    const bright = 0.78 - nightFactor * 0.44 - rain * 0.10;
+    mistCol.setRGB(bright * 0.88, bright * 0.94, bright);
 
-    // 1. Emit new puffs from player + nearest moving traffic cars
-    const playerRate = (38 + sprayStrength * 85) * (this.budget / BUDGET_BY_QUALITY.high);
-    const trafficRate = (12 + sprayStrength * 28) * (this.budget / BUDGET_BY_QUALITY.high);
+    // 1. Emit rear rooster-tail mist plumes + sideward puddle-splash wet wakes
+    if (sprayFactor > 0.16 && vehicleCount > 0) {
+      const budgetRatio = this.activeBudget / MAX_PUFFS;
+      for (let vIdx = 0; vIdx < vehicleCount; vIdx++) {
+        const v = vehicles[vIdx];
+        if (!v || v.speedMs < MIN_SPRAY_SPEED_MS) continue;
 
-    for (let vIdx = 0; vIdx < vehicleCount; vIdx++) {
-      const v = vehicles[vIdx];
-      if (!v || v.speedMs < MIN_SPEED_MS) continue;
-
-      const speedFrac = THREE.MathUtils.clamp(
-        (v.speedMs - MIN_SPEED_MS) / (FULL_SPEED_MS - MIN_SPEED_MS),
-        0,
-        1
-      );
-      if (speedFrac <= 0.01) continue;
-
-      if (v.isPlayer) {
-        this.spawnAccumPlayer += clampedDt * playerRate * speedFrac;
-        const count = Math.min(10, Math.floor(this.spawnAccumPlayer));
-        this.spawnAccumPlayer -= count;
-
-        for (let k = 0; k < count; k++) {
-          const modeRoll = this.rand();
-          const side = modeRoll < 0.42 ? -1 : modeRoll < 0.84 ? 1 : 0; // L rear wheel, R rear wheel, or center diffuser rooster-tail
-          const latM = side === 0 ? (this.rand() - 0.5) * 1.15 : side * (0.78 + (this.rand() - 0.5) * 0.24);
-          const backM = side === 0 ? 2.15 + this.rand() * 0.45 : 1.55 + this.rand() * 0.45;
-          const upM = side === 0 ? 0.28 + this.rand() * 0.24 : 0.14 + this.rand() * 0.22;
-
-          // Mist trails behind the car with slight upward rooster-tail lift and outward wake curl
-          const trailingSpeedMs = v.speedMs * (0.48 + this.rand() * 0.16);
-          const liftMs = (side === 0 ? 1.85 : 1.15) + speedFrac * (side === 0 ? 2.1 : 1.2) + this.rand() * 0.7;
-          const lateralMs = (side === 0 ? (this.rand() - 0.5) * 1.4 : side * (0.55 + this.rand() * 0.85));
-
-          const sx = v.x - v.fx * (backM * wu) + v.rx * (latM * wu);
-          const sy = v.groundY + upM * wu;
-          const sz = v.z - v.fz * (backM * wu) + v.rz * (latM * wu);
-
-          const svx = (v.fx * trailingSpeedMs + v.rx * lateralMs) * wu;
-          const svy = liftMs * wu;
-          const svz = (v.fz * trailingSpeedMs + v.rz * lateralMs) * wu;
-
-          const startM = side === 0 ? 0.72 + this.rand() * 0.35 : 0.48 + this.rand() * 0.28;
-          const endM = startM + (1.65 + speedFrac * 1.85);
-          const lifeSec = 0.26 + this.rand() * 0.24;
-          const alpha = (0.14 + sprayStrength * 0.24) * (0.55 + speedFrac * 0.45);
-
-          this.spawnPuff(sx, sy, sz, svx, svy, svz, lifeSec, startM, endM, alpha, v.groundY, v.tailGlow);
-        }
-      } else {
-        this.spawnAccumTraffic += clampedDt * trafficRate * speedFrac;
-        const count = Math.min(3, Math.floor(this.spawnAccumTraffic));
-        this.spawnAccumTraffic -= count;
+        const speedNorm = Math.min(1.0, (v.speedMs - MIN_SPRAY_SPEED_MS) / 52.0);
+        // A. Rear tyre rooster-tail + diffuser vortex mist
+        const baseRate = (v.isPlayer ? 44 : 20) * budgetRatio * sprayFactor * (0.35 + 0.65 * speedNorm);
+        this.emitCarry += baseRate * safeDt;
+        const count = Math.min(4, Math.floor(this.emitCarry));
+        this.emitCarry -= count;
 
         for (let k = 0; k < count; k++) {
           const side = this.rand() < 0.5 ? -1 : 1;
-          const latM = side * (0.76 + (this.rand() - 0.5) * 0.22);
-          const backM = 1.65 + this.rand() * 0.4;
-          const upM = 0.18 + this.rand() * 0.2;
+          const isCenterDiffuser = this.rand() < 0.24;
+          const latOffM = isCenterDiffuser ? (this.rand() - 0.5) * 0.55 : side * (0.76 + (this.rand() - 0.5) * 0.18);
+          const rearOffM = -(1.98 + this.rand() * 0.42);
+          const heightM = 0.18 + this.rand() * 0.24;
 
-          const trailingSpeedMs = v.speedMs * 0.45;
-          const liftMs = 1.1 + speedFrac * 1.3;
-          const lateralMs = side * (0.45 + this.rand() * 0.55);
+          const px = v.x + v.fx * (rearOffM * WU) + v.rx * (latOffM * WU);
+          const py = v.y + heightM * WU;
+          const pz = v.z + v.fz * (rearOffM * WU) + v.rz * (latOffM * WU);
 
-          const sx = v.x - v.fx * (backM * wu) + v.rx * (latM * wu);
-          const sy = v.groundY + upM * wu;
-          const sz = v.z - v.fz * (backM * wu) + v.rz * (latM * wu);
+          const backSpeedMs = v.speedMs * (0.28 + this.rand() * 0.22);
+          const outLatMs = (isCenterDiffuser ? (this.rand() - 0.5) * 1.4 : side * (0.9 + this.rand() * 1.3));
+          const upMs = 1.4 + speedNorm * 2.2 + this.rand() * 0.9;
 
-          const svx = (v.fx * trailingSpeedMs + v.rx * lateralMs) * wu;
-          const svy = liftMs * wu;
-          const svz = (v.fz * trailingSpeedMs + v.rz * lateralMs) * wu;
+          const vx = (-v.fx * backSpeedMs + v.rx * outLatMs) * WU;
+          const vy = upMs * WU;
+          const vz = (-v.fz * backSpeedMs + v.rz * outLatMs) * WU;
 
-          const startM = 0.55 + this.rand() * 0.25;
-          const endM = startM + 1.85;
-          const lifeSec = 0.28 + this.rand() * 0.22;
-          const alpha = (0.12 + sprayStrength * 0.20) * (0.5 + speedFrac * 0.5);
+          const life = 0.34 + speedNorm * 0.26 + this.rand() * 0.18;
+          const sizeWu = (0.58 + speedNorm * 0.52 + this.rand() * 0.24) * WU;
+          const opacity = (v.isPlayer ? 0.28 : 0.22) * sprayFactor * (0.45 + 0.55 * speedNorm);
 
-          this.spawnPuff(sx, sy, sz, svx, svy, svz, lifeSec, startM, endM, alpha, v.groundY, v.tailGlow);
+          this.spawnPuff(px, py, pz, vx, vy, vz, life, sizeWu, opacity, v.tailGlow, 0.0, 2.35);
+        }
+
+        // B. Sideward Puddle-Splash Wet Wakes (low, fast outward-fanning water ribbons from front & rear tyres!)
+        if (waterDepth01 > 0.42 && (v.isPlayer || vIdx <= 2)) {
+          const wakeRate = (v.isPlayer ? 36 : 14) * budgetRatio * waterDepth01 * (0.40 + 0.60 * speedNorm);
+          this.wakeCarry += wakeRate * safeDt;
+          const wakeCount = Math.min(4, Math.floor(this.wakeCarry));
+          this.wakeCarry -= wakeCount;
+
+          for (let w = 0; w < wakeCount; w++) {
+            const side = this.rand() < 0.5 ? -1 : 1;
+            const isFrontAxle = this.rand() < 0.54;
+            const longOffM = isFrontAxle ? 1.32 + (this.rand() - 0.5) * 0.25 : -1.42 + (this.rand() - 0.5) * 0.25;
+            const latOffM = side * (0.88 + this.rand() * 0.14);
+            const heightM = 0.08 + this.rand() * 0.10;
+
+            const px = v.x + v.fx * (longOffM * WU) + v.rx * (latOffM * WU);
+            const py = v.y + heightM * WU;
+            const pz = v.z + v.fz * (longOffM * WU) + v.rz * (latOffM * WU);
+
+            // Fast outward-fanning lateral spray sheet + rearward slipstream sweep
+            const outSplashMs = side * (3.2 + speedNorm * 2.6 + this.rand() * 1.1);
+            const backSlipMs = v.speedMs * (0.14 + this.rand() * 0.14);
+            const upSplashMs = 1.05 + speedNorm * 1.45 + this.rand() * 0.65;
+
+            const vx = (-v.fx * backSlipMs + v.rx * outSplashMs) * WU;
+            const vy = upSplashMs * WU;
+            const vz = (-v.fz * backSlipMs + v.rz * outSplashMs) * WU;
+
+            const life = 0.22 + speedNorm * 0.14 + this.rand() * 0.09;
+            const sizeWu = (0.38 + speedNorm * 0.34 + this.rand() * 0.16) * WU;
+            const opacity = (v.isPlayer ? 0.34 : 0.24) * waterDepth01 * (0.48 + 0.52 * speedNorm);
+
+            this.spawnPuff(px, py, pz, vx, vy, vz, life, sizeWu, opacity, 0.0, 1.0, 1.55);
+          }
         }
       }
     }
 
-    // 2. Integrate live puffs and pack active instances tightly
-    const gravWu = GRAVITY_MS2 * wu;
-    const drag = Math.exp(-clampedDt * 2.6);
-    let activeCount = 0;
+    // 2. Integrate active mist puffs & puddle-splash wakes
+    let anyAlive = false;
+    const mistDrag = Math.exp(-safeDt * 2.5);
+    const wakeDrag = Math.exp(-safeDt * 3.8);
+    const mistGrav = -1.65 * WU * safeDt;
+    const wakeGrav = -5.40 * WU * safeDt;
 
-    for (let i = 0; i < this.budget; i++) {
-      const l = this.life[i];
-      if (l <= 0) continue;
+    for (let i = 0; i < this.activeBudget; i++) {
+      const i4 = i * 4;
+      const op = this.metaArr[i4 + 3];
+      if (op <= 0.002) continue;
 
-      const a = this.age[i] + clampedDt;
-      if (a >= l) {
-        this.life[i] = 0;
+      const age = this.metaArr[i4 + 0] + safeDt;
+      const life = this.metaArr[i4 + 1];
+      if (age >= life) {
+        this.metaArr[i4 + 3] = 0.0;
         continue;
       }
-      this.age[i] = a;
+      this.metaArr[i4 + 0] = age;
 
-      this.vx[i] *= drag;
-      this.vz[i] *= drag;
-      this.vy[i] = (this.vy[i] - gravWu * clampedDt) * drag;
+      const isWake = this.styleArr[i4 + 2] > 0.5;
+      const drag = isWake ? wakeDrag : mistDrag;
+      const grav = isWake ? wakeGrav : mistGrav;
 
-      this.px[i] += this.vx[i] * clampedDt;
-      this.py[i] = Math.max(this.groundY[i] + 0.05 * wu, this.py[i] + this.vy[i] * clampedDt);
-      this.pz[i] += this.vz[i] * clampedDt;
-      this.spin[i] += this.spinRate[i] * clampedDt;
+      const i3 = i * 3;
+      this.velArr[i3 + 0] *= drag;
+      this.velArr[i3 + 1] = this.velArr[i3 + 1] * drag + grav;
+      this.velArr[i3 + 2] *= drag;
 
-      const t = a / l;
-      const fadeIn = Math.min(1.0, t * 5.0);
-      const fadeOut = (1.0 - t) * (1.0 - t);
-      const curAlpha = this.baseAlpha[i] * fadeIn * fadeOut;
-      if (curAlpha <= 0.002) continue;
-
-      const i3 = activeCount * 3;
-      this.posArr[i3 + 0] = this.px[i];
-      this.posArr[i3 + 1] = this.py[i];
-      this.posArr[i3 + 2] = this.pz[i];
-      this.sizeArr[activeCount] = this.startSizeWu[i] + (this.endSizeWu[i] - this.startSizeWu[i]) * Math.sqrt(t);
-      this.opacityArr[activeCount] = curAlpha;
-      this.spinArr[activeCount] = this.spin[i];
-      this.groundYArr[activeCount] = this.groundY[i];
-      this.tailScatterArr[activeCount] = this.tailGlow[i] * (1.0 - t * 0.65);
-      activeCount++;
+      this.posArr[i3 + 0] += this.velArr[i3 + 0] * safeDt;
+      this.posArr[i3 + 1] += this.velArr[i3 + 1] * safeDt;
+      this.posArr[i3 + 2] += this.velArr[i3 + 2] * safeDt;
+      anyAlive = true;
     }
 
-    if (activeCount === 0) {
-      this.mesh.visible = false;
-      this.geometry.instanceCount = 0;
-      return;
+    this.mesh.count = this.activeBudget;
+    this.mesh.visible = anyAlive;
+    if (anyAlive) {
+      this.posAttr.needsUpdate = true;
+      this.metaAttr.needsUpdate = true;
+      this.styleAttr.needsUpdate = true;
     }
-
-    this.posAttr.needsUpdate = true;
-    this.sizeAttr.needsUpdate = true;
-    this.opacityAttr.needsUpdate = true;
-    this.spinAttr.needsUpdate = true;
-    this.groundYAttr.needsUpdate = true;
-    this.tailScatterAttr.needsUpdate = true;
-
-    this.geometry.instanceCount = activeCount;
-    this.mesh.visible = true;
   }
 
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.dispose();
-    this.noiseTex.dispose();
+  public dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mat.dispose();
   }
 }
+
+export { TyreSpraySystem as TyreSpray };
+

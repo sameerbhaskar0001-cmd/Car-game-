@@ -1,380 +1,442 @@
 import * as THREE from 'three';
+import { WORLD_UNITS_PER_METER } from './worldScale';
 
 /**
- * Pooled GPU-Animated Rain Streak System
- * Directly adapted from LibreCorsa (`rain-fx.ts`) for Chase Master's world scale
- * (`WORLD_UNITS_PER_METER = 0.003388`):
+ * GPU Instanced Falling Rain Streaks with Canopy / Tunnel / Overpass Occlusion
+ * Adapted from LibreCorsa (`rain-fx.ts`) for Chase Master (`WORLD_UNITS_PER_METER = 0.003388`).
  *
- * - Single `InstancedBufferGeometry` mesh with pre-allocated pool (ZERO per-frame GC!)
- * - Quality-tiered streak budgets:
- *     low:    700  (minimal lightweight streaks)
- *     medium: 2800 (balanced mobile 60 FPS rain)
- *     high:   4800 (dense cinematic storm)
- * - Dual-box camera-following volume (near 26x14x26m + 30% far 80x30x80m sheets)
- * - Velocity-aligned streaks (combine 9 m/s drop terminal speed + wind + camera/car speed)
- * - Pixel-angle anti-aliasing (`uPixelAngle`) so streaks stay crisp without pixel-crawling
- * - Forward-scattered sun & player headlight beam illumination
+ * Deep Upgrade Part 2:
+ *  - Finer, translucent, motion-stretched raindrops whose angle, length, and opacity respond
+ *    smoothly to player speed (`carSpeedMs`), wind, and Light Rain vs Heavy Storm intensity.
+ *  - Calibrated night-sky damping (`uNightFactor`) prevents bright white glare streaks against
+ *    dark Midnight skies while keeping gentle silver headlight & streetlamp scatter.
+ *  - Up to 8 GPU AABB canopy/tunnel/overpass occlusion boxes (`setOcclusionZones`) with soft
+ *    1.4m portal feathering so rain automatically clips/hides underneath covered structures!
  */
 
-export type RainQualityTier = 'low' | 'medium' | 'high';
+const WU = WORLD_UNITS_PER_METER;
+export const MAX_RAIN_OCCLUSION_ZONES = 8;
 
-export const RAIN_STREAK_BUDGET: Record<RainQualityTier, number> = {
-  low: 700,
-  medium: 2800,
-  high: 4800,
-};
+const BOX_HALF_X_M = 21.0;
+const BOX_HALF_Y_M = 13.0;
+const BOX_HALF_Z_M = 24.0;
+const BOX_SIZE_X = BOX_HALF_X_M * 2 * WU;
+const BOX_SIZE_Y = BOX_HALF_Y_M * 2 * WU;
+const BOX_SIZE_Z = BOX_HALF_Z_M * 2 * WU;
 
-// Chase Master coordinate scale
-const WU = 0.003388;
+const FALL_SPEED_M = 10.6;
+const STREAK_TIME_S = 0.044;
+const DROP_HALF_WIDTH_M = 0.00082; // Finer, realistic raindrop streak half-width
 
-const BOX_NEAR_M = [26, 14, 26] as const;
-const BOX_FAR_M = [80, 30, 80] as const;
-const FAR_SHARE = 0.30;
-const FALL_SPEED_MS = 9.2;
-const DROP_LENGTH_M = 0.55;
-const DROP_HALF_WIDTH_M = 0.0012;
-const FADE_OUTER_M = 1.6;
-const FADE_INNER_M = 0.55;
-const STREAK_LIGHT = 0.92;
-const BEAM_FORWARD_SCATTER = 0.55;
+const BASE_RAIN_ALPHA = 0.14;
+const HEAVY_RAIN_ALPHA = 0.25;
+const HEADLIGHT_SCATTER_GAIN = 1.15; // Soft non-glaring headlight scatter in Midnight
 
-export interface RainFxHandle {
-  readonly mesh: THREE.Mesh;
-  setQuality: (tier: RainQualityTier) => void;
-  setIntensity: (rain01: number, windSpeedMs?: number) => void;
-  setLighting: (
-    sunDir: THREE.Vector3 | null,
-    sunCol: THREE.Color | null,
-    skyLum: number,
-    headlightOn01: number
-  ) => void;
-  setVisible: (visible: boolean) => void;
-  update: (
-    dt: number,
-    camera: THREE.PerspectiveCamera,
-    playerPos?: THREE.Vector3 | null,
-    playerForward?: THREE.Vector3 | null,
-    rendererHeightPx?: number
-  ) => void;
-  dispose: () => void;
+const MIN_RAIN_CAM_DIST_M = 1.65;
+const MAX_RAIN_CAM_DIST_M = 28.0;
+
+export interface RainOcclusionZone {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
 }
 
-function mulberry32(seed: number): () => number {
-  let a = seed | 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const VERT_SHADER = /* glsl */ `
+attribute vec3 aOffset;
+attribute float aSpeed;
+attribute float aPhase;
 
-const RAIN_VERTEX_SHADER = /* glsl */ `
-attribute vec3 aSeed;
-attribute float aKind;
-
-uniform vec3 uCamPos;
-uniform vec3 uCamVel;
-uniform vec3 uWindVel;
-uniform vec3 uBoxNear;
-uniform vec3 uBoxFar;
+uniform vec3 uAnchor;
+uniform vec3 uBoxSize;
+uniform vec3 uBoxHalf;
 uniform float uTime;
 uniform float uFallSpeed;
-uniform float uLength;
+uniform float uStreakTime;
+uniform vec2 uWindXZ;
+uniform vec3 uCarVel;
+uniform float uCarSpeedMs;
 uniform float uHalfWidth;
 uniform float uPixelAngle;
-uniform float uFadeInner;
-uniform float uFadeOuter;
+uniform float uMinDist;
+uniform float uMaxDist;
 uniform float uIntensity;
-uniform vec3 uSunDir;
-uniform vec3 uSunCol;
-uniform float uSkyLum;
-uniform float uHeadlightOn;
+uniform float uWuPerMeter;
+uniform int uOccludeCount;
+uniform vec3 uOccludeMin[${MAX_RAIN_OCCLUSION_ZONES}];
+uniform vec3 uOccludeMax[${MAX_RAIN_OCCLUSION_ZONES}];
+
+varying vec2 vQuadUv;
+varying float vFade;
+varying float vHeadlightLit;
+varying float vPhase;
+
 uniform vec3 uCarPos;
 uniform vec3 uCarFwd;
-
-varying vec2 vUv;
-varying float vAlpha;
-varying vec3 vColor;
+uniform float uHeadlights;
 
 void main() {
-  vUv = uv;
-  bool isFar = aKind > 0.5;
-  vec3 box = isFar ? uBoxFar : uBoxNear;
-  float speedJitter = 0.84 + 0.32 * fract(aSeed.x * 13.7 + aSeed.y * 7.3);
+  float fallDist = uTime * uFallSpeed * aSpeed;
+  float windX = uTime * uWindXZ.x * (0.78 + 0.40 * aPhase);
+  float windZ = uTime * uWindXZ.y * (0.78 + 0.40 * aPhase);
 
-  // Drop velocity in world units/sec (gravity + wind)
-  vec3 dropVel = vec3(uWindVel.x, -uFallSpeed * speedJitter, uWindVel.z);
+  vec3 local = aOffset + vec3(windX, -fallDist, windZ);
+  vec3 rel = mod(local - uAnchor + uBoxHalf, uBoxSize) - uBoxHalf;
+  vec3 worldCenter = uAnchor + rel;
 
-  // Wrap rain volume seamlessly around the moving camera in GPU space (zero CPU loop!)
-  vec3 worldBase = aSeed * box + dropVel * uTime;
-  vec3 local = mod(worldBase - uCamPos, box) - box * 0.5;
-  vec3 center = uCamPos + local;
-
-  // Relative velocity of raindrop vs moving camera creates realistic high-speed slanted streaks
-  vec3 relVel = dropVel - uCamVel * 0.65;
-  float relSpeed = max(length(relVel), 1e-5);
-  vec3 axis = relVel / relSpeed;
-
-  vec3 toCam = uCamPos - center;
-  float dist = max(length(toCam), 1e-5);
-  vec3 viewDir = toCam / dist;
-
-  // Ribbon side vector perpendicular to streak direction & camera view ray
-  vec3 side = cross(axis, viewDir);
-  float sideLen = length(side);
-  side = sideLen > 1e-4 ? (side / sideLen) : vec3(1.0, 0.0, 0.0);
-
-  // Pixel-angle floor guarantees crisp anti-aliased streaks at all distances (LibreCorsa rain-fx.ts)
-  float minHalfW = max(uHalfWidth, dist * uPixelAngle * 0.78);
-  float widthRatio = uHalfWidth / minHalfW;
-  float streakLen = uLength * clamp(relSpeed / max(uFallSpeed, 1e-5), 0.75, 2.8) * (isFar ? 1.45 : 1.0);
-
-  vec3 worldPos = center + side * (position.x * minHalfW * 2.0) + axis * (position.y * streakLen);
-
-  // Soft edge fade near box boundaries and right in front of the lens
-  vec3 edge = 1.0 - abs(local) / (box * 0.5);
-  float boxFade = smoothstep(0.0, 0.18, min(edge.x, min(edge.y, edge.z)));
-  float lensFade = smoothstep(uFadeInner, uFadeOuter, dist);
-  float farFade = isFar ? smoothstep(box.x * 0.48, box.x * 0.16, dist) * 0.55 : 1.0;
-
-  // Sun forward scattering + ambient sky illumination
-  float sunCos = max(0.0, dot(-viewDir, normalize(uSunDir)));
-  vec3 litCol = vec3(0.74, 0.84, 0.96) * max(0.24, uSkyLum) + uSunCol * (pow(sunCos, 5.0) * 0.45);
-
-  // Headlight beam illumination in front of the player car (makes night & storm rain pop!)
-  if (uHeadlightOn > 0.05) {
-    vec3 fromCar = center - uCarPos;
-    float ahead = dot(fromCar, uCarFwd);
-    float coneDist = max(0.0, ahead);
-    if (coneDist > 0.002 && coneDist < 0.24) {
-      vec3 perp = fromCar - uCarFwd * ahead;
-      float rNorm = length(perp) / (0.006 + coneDist * 0.36);
-      float beamCone = exp(-rNorm * rNorm * 1.4) * exp(-coneDist * 9.5);
-      litCol += vec3(1.0, 0.98, 0.92) * (beamCone * uHeadlightOn * ${BEAM_FORWARD_SCATTER.toFixed(2)} * 2.4);
+  // Test against active tunnel / overpass / canopy occlusion AABBs with 1.4m soft portal feather
+  float canopyMask = 1.0;
+  float feather = 1.4 * uWuPerMeter;
+  for (int i = 0; i < ${MAX_RAIN_OCCLUSION_ZONES}; i++) {
+    if (i >= uOccludeCount) break;
+    vec3 bMin = uOccludeMin[i];
+    vec3 bMax = uOccludeMax[i];
+    // Signed distance inside box (negative inside, positive outside)
+    vec3 dLo = bMin - worldCenter;
+    vec3 dHi = worldCenter - bMax;
+    float outside = max(max(max(dLo.x, dHi.x), max(dLo.y, dHi.y)), max(dLo.z, dHi.z));
+    if (outside <= 0.0) {
+      canopyMask = 0.0;
+      break;
+    } else if (outside < feather) {
+      canopyMask *= smoothstep(0.0, feather, outside);
     }
   }
 
-  vColor = litCol * ${STREAK_LIGHT.toFixed(2)};
-  vAlpha = clamp(boxFade * lensFade * farFade * sqrt(widthRatio) * uIntensity * (isFar ? 0.48 : 0.74), 0.0, 0.85);
+  if (canopyMask <= 0.01) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vFade = 0.0;
+    vHeadlightLit = 0.0;
+    vQuadUv = uv;
+    vPhase = aPhase;
+    return;
+  }
+
+  // Relative motion streak vector: wind + falling velocity + aerodynamic car slipstream stretch
+  float speedStretch = 1.0 + clamp(uCarSpeedMs / 55.0, 0.0, 1.15);
+  vec3 dropVel = vec3(uWindXZ.x, -uFallSpeed * aSpeed, uWindXZ.y) - uCarVel * 0.42;
+  vec3 streakVec = dropVel * (uStreakTime * (0.68 + 0.38 * uIntensity) * mix(0.88, 1.18, aPhase) * speedStretch);
+
+  vec3 toCam = cameraPosition - worldCenter;
+  float dist = length(toCam);
+  vec3 viewDir = toCam / max(dist, 1e-5);
+
+  vec3 streakDir = normalize(streakVec + vec3(0.0, -1e-6, 0.0));
+  vec3 sideAxis = cross(streakDir, viewDir);
+  float sideLen = length(sideAxis);
+  sideAxis = sideLen > 1e-4 ? sideAxis / sideLen : vec3(1.0, 0.0, 0.0);
+
+  // Fine sub-pixel-aware streak half-width (never fat artificial lines on mobile!)
+  float minHalfW = max(uHalfWidth, dist * uPixelAngle * 0.52);
+  float halfW = minHalfW * mix(0.75, 1.15, aPhase);
+
+  vec3 worldPos = worldCenter
+    + sideAxis * (position.x * halfW * 2.0)
+    + streakVec * position.y;
+
+  vQuadUv = uv;
+  vPhase = aPhase;
+
+  // Distance & box-boundary fade (prevents pops near the windshield or far horizon)
+  float nearFade = smoothstep(uMinDist, uMinDist * 2.25, dist);
+  float farFade = 1.0 - smoothstep(uMaxDist * 0.58, uMaxDist, dist);
+  vec3 normRel = abs(rel) / max(uBoxHalf, vec3(1e-5));
+  float boxFade = 1.0 - smoothstep(0.74, 0.99, max(normRel.x, max(normRel.y, normRel.z)));
+  vFade = nearFade * farFade * boxFade * canopyMask;
+
+  // Soft headlight cone scatter ahead of player car (clamped so Midnight drops never glare white)
+  vec3 fromCar = worldCenter - uCarPos;
+  float fwdDist = dot(fromCar, uCarFwd);
+  float latDist = length(fromCar - uCarFwd * fwdDist);
+  float coneR = max(0.004, fwdDist * 0.34);
+  float inCone = smoothstep(0.005, 0.022, fwdDist)
+    * (1.0 - smoothstep(0.045, 0.135, fwdDist))
+    * (1.0 - smoothstep(coneR * 0.52, coneR * 1.18, latDist));
+  vHeadlightLit = inCone * uHeadlights;
 
   gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
 }
 `;
 
-const RAIN_FRAGMENT_SHADER = /* glsl */ `
-varying vec2 vUv;
-varying float vAlpha;
-varying vec3 vColor;
+const FRAG_SHADER = /* glsl */ `
+uniform vec3 uSkyTint;
+uniform vec3 uSunTint;
+uniform float uAlpha;
+uniform float uNightFactor;
+
+varying vec2 vQuadUv;
+varying float vFade;
+varying float vHeadlightLit;
+varying float vPhase;
 
 void main() {
-  if (vAlpha < 0.005) discard;
-  // Soft tapered teardrop profile along streak length & crisp cross-section
-  float across = smoothstep(0.5, 0.06, abs(vUv.x - 0.5));
-  float along = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.18, vUv.y);
-  float alpha = across * along * vAlpha;
-  if (alpha < 0.004) discard;
-  gl_FragColor = vec4(vColor, alpha);
+  if (vFade <= 0.004 || uAlpha <= 0.002) discard;
+
+  // Tapered teardrop cross-section: razor-thin glowing core with soft feathered tail
+  float across = 1.0 - abs(vQuadUv.x * 2.0 - 1.0);
+  across = pow(clamp(across, 0.0, 1.0), 1.65);
+  float along = smoothstep(0.0, 0.24, vQuadUv.y) * smoothstep(1.0, 0.42, vQuadUv.y);
+  // Subtle droplet bead slightly brighter near the leading bottom tip
+  float bead = 0.78 + 0.38 * smoothstep(0.55, 0.12, vQuadUv.y);
+
+  // Night-calibrated translucent silver-slate color: avoids harsh white glare against Midnight skies
+  vec3 dayCol = mix(uSkyTint, uSunTint, 0.28 + 0.18 * vPhase);
+  vec3 nightAmbientCol = vec3(0.28, 0.34, 0.44);
+  vec3 baseCol = mix(dayCol, nightAmbientCol, uNightFactor * 0.82);
+
+  // Soft warm-silver scatter inside headlight beam (bounded < 0.92 so drops never trigger bloom!)
+  vec3 headCol = vec3(0.76, 0.83, 0.92);
+  vec3 col = baseCol * mix(0.68, 0.38, uNightFactor) + headCol * (vHeadlightLit * ${HEADLIGHT_SCATTER_GAIN.toFixed(2)} * 0.44);
+  col = min(col, vec3(0.90));
+
+  float nightAlphaDamp = mix(1.0, 0.62, uNightFactor);
+  float a = uAlpha * vFade * across * along * bead * (nightAlphaDamp + vHeadlightLit * 0.58);
+  a = clamp(a, 0.0, 0.36);
+  if (a < 0.004) discard;
+
+  gl_FragColor = vec4(col, a);
 }
 `;
 
-export function createRainFx(scene?: THREE.Scene | null): RainFxHandle {
-  const maxDrops = RAIN_STREAK_BUDGET.high;
+export class RainFx {
+  public readonly mesh: THREE.InstancedMesh;
+  private readonly material: THREE.ShaderMaterial;
+  private readonly maxInstances: number;
+  private readonly prevCarPos = new THREE.Vector3();
+  private readonly carVel = new THREE.Vector3();
+  private readonly occludeMinArr: THREE.Vector3[];
+  private readonly occludeMaxArr: THREE.Vector3[];
+  private hasPrevCarPos = false;
+  private rainIntensity = 0.0;
+  private windSpeedMs = 6.0;
+  private qualityCap = 1.0;
+  private elapsed = 0.0;
+  private nightFactor = 0.0;
 
-  // Base unit quad for each instanced raindrop streak
-  const baseQuad = new THREE.PlaneGeometry(1, 1);
-  const geo = new THREE.InstancedBufferGeometry();
-  geo.index = baseQuad.index;
-  geo.attributes.position = baseQuad.attributes.position;
-  geo.attributes.uv = baseQuad.attributes.uv;
+  constructor(maxInstances = 2000) {
+    this.maxInstances = maxInstances;
+    this.occludeMinArr = Array.from({ length: MAX_RAIN_OCCLUSION_ZONES }, () => new THREE.Vector3());
+    this.occludeMaxArr = Array.from({ length: MAX_RAIN_OCCLUSION_ZONES }, () => new THREE.Vector3());
 
-  const seeds = new Float32Array(maxDrops * 3);
-  const kinds = new Float32Array(maxDrops);
-  const rand = mulberry32(20260711);
+    const quad = new THREE.PlaneGeometry(1, 1);
+    const offsets = new Float32Array(maxInstances * 3);
+    const speeds = new Float32Array(maxInstances);
+    const phases = new Float32Array(maxInstances);
 
-  for (let i = 0; i < maxDrops; i++) {
-    seeds[i * 3 + 0] = rand();
-    seeds[i * 3 + 1] = rand();
-    seeds[i * 3 + 2] = rand();
-    kinds[i] = rand() < FAR_SHARE ? 1.0 : 0.0;
-  }
+    let seed = 918273645;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
 
-  geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 3));
-  geo.setAttribute('aKind', new THREE.InstancedBufferAttribute(kinds, 1));
-  geo.instanceCount = RAIN_STREAK_BUDGET.medium;
-
-  const uniforms: Record<string, THREE.IUniform> = {
-    uCamPos: { value: new THREE.Vector3() },
-    uCamVel: { value: new THREE.Vector3() },
-    uWindVel: { value: new THREE.Vector3(2.2 * WU, 0, 1.1 * WU) },
-    uBoxNear: { value: new THREE.Vector3(BOX_NEAR_M[0] * WU, BOX_NEAR_M[1] * WU, BOX_NEAR_M[2] * WU) },
-    uBoxFar: { value: new THREE.Vector3(BOX_FAR_M[0] * WU, BOX_FAR_M[1] * WU, BOX_FAR_M[2] * WU) },
-    uTime: { value: 0.0 },
-    uFallSpeed: { value: FALL_SPEED_MS * WU },
-    uLength: { value: DROP_LENGTH_M * WU },
-    uHalfWidth: { value: DROP_HALF_WIDTH_M * WU },
-    uPixelAngle: { value: 0.0012 },
-    uFadeInner: { value: FADE_INNER_M * WU },
-    uFadeOuter: { value: FADE_OUTER_M * WU },
-    uIntensity: { value: 0.0 },
-    uSunDir: { value: new THREE.Vector3(0.3, 0.5, -0.8).normalize() },
-    uSunCol: { value: new THREE.Color(0xfff5e0) },
-    uSkyLum: { value: 0.65 },
-    uHeadlightOn: { value: 0.0 },
-    uCarPos: { value: new THREE.Vector3() },
-    uCarFwd: { value: new THREE.Vector3(0, 0, -1) },
-  };
-
-  const mat = new THREE.ShaderMaterial({
-    uniforms,
-    vertexShader: RAIN_VERTEX_SHADER,
-    fragmentShader: RAIN_FRAGMENT_SHADER,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    side: THREE.DoubleSide,
-    blending: THREE.NormalBlending,
-    fog: false,
-  });
-
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'LibreCorsaRainFx';
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 16;
-  mesh.visible = false;
-
-  if (scene) {
-    scene.add(mesh);
-  }
-
-  let currentBudget = RAIN_STREAK_BUDGET.medium;
-  let targetIntensity = 0.0;
-  let currentIntensity = 0.0;
-  let targetWindMs = 10.0;
-  let globalVisible = true;
-  let rainTime = 0.0;
-  let hasPrevCam = false;
-  const _prevCamPos = new THREE.Vector3();
-  const _camVelScratch = new THREE.Vector3();
-
-  function setQuality(tier: RainQualityTier): void {
-    currentBudget = RAIN_STREAK_BUDGET[tier] ?? RAIN_STREAK_BUDGET.medium;
-    syncInstanceCount();
-  }
-
-  function syncInstanceCount(): void {
-    // Scale active streak instances smoothly with rain intensity so Light Rain uses fewer draws than Heavy Storm
-    const activeFrac = THREE.MathUtils.clamp(0.35 + currentIntensity * 0.65, 0.0, 1.0);
-    geo.instanceCount = Math.max(0, Math.floor(currentBudget * activeFrac));
-  }
-
-  function setIntensity(rain01: number, windSpeedMs = 11.0): void {
-    targetIntensity = THREE.MathUtils.clamp(Number(rain01) || 0, 0, 1);
-    targetWindMs = Math.max(0, Number(windSpeedMs) || 0);
-  }
-
-  function setLighting(
-    sunDir: THREE.Vector3 | null,
-    sunCol: THREE.Color | null,
-    skyLum: number,
-    headlightOn01: number
-  ): void {
-    if (sunDir) (uniforms.uSunDir.value as THREE.Vector3).copy(sunDir).normalize();
-    if (sunCol) (uniforms.uSunCol.value as THREE.Color).copy(sunCol);
-    uniforms.uSkyLum.value = THREE.MathUtils.clamp(skyLum, 0.15, 1.25);
-    uniforms.uHeadlightOn.value = THREE.MathUtils.clamp(headlightOn01, 0, 1);
-  }
-
-  function setVisible(visible: boolean): void {
-    globalVisible = Boolean(visible);
-    if (!globalVisible) {
-      mesh.visible = false;
-      hasPrevCam = false;
+    for (let i = 0; i < maxInstances; i++) {
+      offsets[i * 3 + 0] = (rand() - 0.5) * BOX_SIZE_X;
+      offsets[i * 3 + 1] = (rand() - 0.5) * BOX_SIZE_Y;
+      offsets[i * 3 + 2] = (rand() - 0.5) * BOX_SIZE_Z;
+      speeds[i] = 0.80 + rand() * 0.42;
+      phases[i] = rand();
     }
+
+    quad.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offsets, 3));
+    quad.setAttribute('aSpeed', new THREE.InstancedBufferAttribute(speeds, 1));
+    quad.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        uAnchor: { value: new THREE.Vector3() },
+        uBoxSize: { value: new THREE.Vector3(BOX_SIZE_X, BOX_SIZE_Y, BOX_SIZE_Z) },
+        uBoxHalf: { value: new THREE.Vector3(BOX_SIZE_X * 0.5, BOX_SIZE_Y * 0.5, BOX_SIZE_Z * 0.5) },
+        uTime: { value: 0 },
+        uFallSpeed: { value: FALL_SPEED_M * WU },
+        uStreakTime: { value: STREAK_TIME_S },
+        uWindXZ: { value: new THREE.Vector2(1.4 * WU, 0.8 * WU) },
+        uCarVel: { value: new THREE.Vector3() },
+        uCarSpeedMs: { value: 0.0 },
+        uHalfWidth: { value: DROP_HALF_WIDTH_M * WU },
+        uPixelAngle: { value: 0.0012 },
+        uMinDist: { value: MIN_RAIN_CAM_DIST_M * WU },
+        uMaxDist: { value: MAX_RAIN_CAM_DIST_M * WU },
+        uIntensity: { value: 0.0 },
+        uWuPerMeter: { value: WU },
+        uOccludeCount: { value: 0 },
+        uOccludeMin: { value: this.occludeMinArr },
+        uOccludeMax: { value: this.occludeMaxArr },
+        uCarPos: { value: new THREE.Vector3() },
+        uCarFwd: { value: new THREE.Vector3(0, 0, -1) },
+        uHeadlights: { value: 0.0 },
+        uSkyTint: { value: new THREE.Color(0x9ab0c8) },
+        uSunTint: { value: new THREE.Color(0xc8d8e8) },
+        uAlpha: { value: 0.0 },
+        uNightFactor: { value: 0.0 },
+      },
+      vertexShader: VERT_SHADER,
+      fragmentShader: FRAG_SHADER,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      toneMapped: true,
+    });
+
+    this.mesh = new THREE.InstancedMesh(quad, this.material, maxInstances);
+    this.mesh.name = 'LibreCorsaRainFx';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 22;
+    this.mesh.visible = false;
+
+    const identity = new THREE.Matrix4();
+    for (let i = 0; i < maxInstances; i++) {
+      this.mesh.setMatrixAt(i, identity);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  function update(
+  public setQualityTier(tier: 'low' | 'medium' | 'high' | string): void {
+    const norm = String(tier || 'medium').toLowerCase();
+    this.qualityCap = norm === 'low' ? 0.40 : norm === 'high' ? 1.0 : 0.72;
+  }
+
+  public setWeather(rainIntensity01: number, windSpeedMs = 8.0): void {
+    this.rainIntensity = Math.max(0, Math.min(1, Number(rainIntensity01) || 0));
+    this.windSpeedMs = Math.max(0, Number(windSpeedMs) || 6.0);
+    const windAng = 0.62;
+    const crossWind = this.windSpeedMs * 0.24 * WU;
+    (this.material.uniforms.uWindXZ.value as THREE.Vector2).set(
+      Math.cos(windAng) * crossWind,
+      Math.sin(windAng) * crossWind
+    );
+    this.material.uniforms.uIntensity.value = this.rainIntensity;
+    this.material.uniforms.uAlpha.value =
+      this.rainIntensity > 0.01
+        ? BASE_RAIN_ALPHA + (HEAVY_RAIN_ALPHA - BASE_RAIN_ALPHA) * this.rainIntensity
+        : 0.0;
+
+    const activeCount = Math.floor(
+      this.maxInstances * this.qualityCap * Math.pow(this.rainIntensity, 0.78)
+    );
+    this.mesh.count = activeCount;
+    this.mesh.visible = activeCount > 0;
+  }
+
+  /**
+   * Passes up to 8 active tunnel / overpass / canopy world-space AABBs (zero-GC).
+   * Rain streaks inside these volumes smoothly clip/vanish with 1.4m portal feathering.
+   */
+  public setOcclusionZones(zones: readonly RainOcclusionZone[] | null, count?: number): void {
+    if (!zones || zones.length === 0) {
+      this.material.uniforms.uOccludeCount.value = 0;
+      return;
+    }
+    const n = Math.min(
+      MAX_RAIN_OCCLUSION_ZONES,
+      typeof count === 'number' ? Math.max(0, Math.min(count, zones.length)) : zones.length
+    );
+    for (let i = 0; i < n; i++) {
+      const z = zones[i];
+      if (!z) continue;
+      this.occludeMinArr[i].set(z.minX, z.minY, z.minZ);
+      this.occludeMaxArr[i].set(z.maxX, z.maxY, z.maxZ);
+    }
+    this.material.uniforms.uOccludeCount.value = n;
+  }
+
+  public setLighting(
+    sunDir: THREE.Vector3 | null,
+    sunColor: THREE.Color | null,
+    ambientIntensity = 0.55,
+    headlightLevel = 0.0,
+    nightFactor = 0.0
+  ): void {
+    this.nightFactor = Math.max(0, Math.min(1, Number(nightFactor) || 0));
+    const elev = sunDir ? Math.max(0, sunDir.y) : 0.3;
+    const dayBlend = Math.min(1, elev * 2.2) * Math.min(1, ambientIntensity * 1.15);
+    const skyTint = this.material.uniforms.uSkyTint.value as THREE.Color;
+    skyTint.setRGB(
+      0.32 + dayBlend * 0.42,
+      0.38 + dayBlend * 0.42,
+      0.48 + dayBlend * 0.36
+    );
+    const sunTint = this.material.uniforms.uSunTint.value as THREE.Color;
+    if (sunColor) {
+      sunTint.copy(sunColor).lerp(skyTint, 0.48);
+    } else {
+      sunTint.copy(skyTint);
+    }
+    this.material.uniforms.uHeadlights.value = Math.max(0, Math.min(1, headlightLevel));
+    this.material.uniforms.uNightFactor.value = this.nightFactor;
+  }
+
+  public setVisible(visible: boolean): void {
+    this.mesh.visible = visible && this.mesh.count > 0;
+  }
+
+  public update(
     dt: number,
     camera: THREE.PerspectiveCamera,
-    playerPos?: THREE.Vector3 | null,
-    playerForward?: THREE.Vector3 | null,
-    rendererHeightPx = 720
+    carPos?: THREE.Vector3 | null,
+    carFwd?: THREE.Vector3 | null,
+    viewportHeightPx = 720
   ): void {
-    if (!globalVisible) {
-      mesh.visible = false;
-      return;
+    if (!this.mesh.visible || this.rainIntensity <= 0.01) return;
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    this.elapsed += safeDt;
+    this.material.uniforms.uTime.value = this.elapsed;
+
+    // Anchor rain volume slightly ahead of camera so drops continuously fill the windscreen
+    const anchor = this.material.uniforms.uAnchor.value as THREE.Vector3;
+    anchor.copy(camera.position);
+    if (carFwd) {
+      anchor.addScaledVector(carFwd, 6.5 * WU);
     }
 
-    const safeDt = Math.min(Math.max(dt, 0.001), 0.08);
-    const dampT = 1.0 - Math.exp(-safeDt * 4.5);
-    currentIntensity = THREE.MathUtils.lerp(currentIntensity, targetIntensity, dampT);
-
-    if (currentIntensity < 0.005) {
-      mesh.visible = false;
-      hasPrevCam = false;
-      return;
-    }
-
-    mesh.visible = true;
-    rainTime = (rainTime + safeDt) % 1000.0;
-    uniforms.uTime.value = rainTime;
-    uniforms.uIntensity.value = currentIntensity;
-    syncInstanceCount();
-
-    const camPos = camera.position;
-    if (hasPrevCam) {
-      _camVelScratch.subVectors(camPos, _prevCamPos).divideScalar(safeDt);
-      // Guard against teleports / race restarts creating giant streak spikes
-      const maxSpeedWu = 120.0 * WU;
-      const vLen = _camVelScratch.length();
-      if (vLen > maxSpeedWu) {
-        _camVelScratch.multiplyScalar(maxSpeedWu / vLen);
+    if (carPos) {
+      (this.material.uniforms.uCarPos.value as THREE.Vector3).copy(carPos);
+      if (this.hasPrevCarPos) {
+        this.carVel.subVectors(carPos, this.prevCarPos).divideScalar(safeDt);
+        // Clamp velocity spikes across teleports/respawns
+        const maxVelWu = 95.0 * WU;
+        const speedWu = this.carVel.length();
+        if (speedWu > maxVelWu) {
+          this.carVel.multiplyScalar(maxVelWu / speedWu);
+        }
+        (this.material.uniforms.uCarVel.value as THREE.Vector3).copy(this.carVel);
+        this.material.uniforms.uCarSpeedMs.value = Math.min(95.0, speedWu / WU);
       }
-      (uniforms.uCamVel.value as THREE.Vector3).lerp(_camVelScratch, 0.35);
+      this.prevCarPos.copy(carPos);
+      this.hasPrevCarPos = true;
     } else {
-      (uniforms.uCamVel.value as THREE.Vector3).set(0, 0, 0);
-      hasPrevCam = true;
-    }
-    _prevCamPos.copy(camPos);
-    (uniforms.uCamPos.value as THREE.Vector3).copy(camPos);
-
-    // Crosswind vector scaled to Chase Master world units
-    (uniforms.uWindVel.value as THREE.Vector3).set(
-      targetWindMs * 0.24 * WU,
-      0,
-      targetWindMs * 0.14 * WU
-    );
-
-    if (playerPos) {
-      (uniforms.uCarPos.value as THREE.Vector3).copy(playerPos);
-    } else {
-      (uniforms.uCarPos.value as THREE.Vector3).copy(camPos);
-    }
-    if (playerForward) {
-      (uniforms.uCarFwd.value as THREE.Vector3).copy(playerForward).normalize();
+      (this.material.uniforms.uCarVel.value as THREE.Vector3).set(0, 0, 0);
+      this.material.uniforms.uCarSpeedMs.value = 0.0;
     }
 
-    const fovRad = ((camera.fov || 54) * Math.PI) / 180;
-    const hPx = Math.max(240, rendererHeightPx || window.innerHeight || 720);
-    uniforms.uPixelAngle.value = (2.0 * Math.tan(fovRad * 0.5)) / hPx;
+    if (carFwd) {
+      (this.material.uniforms.uCarFwd.value as THREE.Vector3).copy(carFwd).normalize();
+    }
+
+    const fovRad = THREE.MathUtils.degToRad(camera.fov || 55);
+    const pxAngle = (2.0 * Math.tan(fovRad * 0.5)) / Math.max(240, viewportHeightPx);
+    this.material.uniforms.uPixelAngle.value = pxAngle;
   }
 
-  function dispose(): void {
-    geo.dispose();
-    baseQuad.dispose();
-    mat.dispose();
-    if (mesh.parent) {
-      mesh.parent.remove(mesh);
-    }
+  public setQuality(tier: 'low' | 'medium' | 'high' | string): void {
+    this.setQualityTier(tier);
   }
 
-  return {
-    mesh,
-    setQuality,
-    setIntensity,
-    setLighting,
-    setVisible,
-    update,
-    dispose,
-  };
+  public setIntensity(rainIntensity01: number, windSpeedMs = 8.0): void {
+    this.setWeather(rainIntensity01, windSpeedMs);
+  }
+
+  public dispose(): void {
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+  }
 }
+
+export function createRainFx(scene: THREE.Scene, maxInstances = 2000): RainFx {
+  const fx = new RainFx(maxInstances);
+  scene.add(fx.mesh);
+  return fx;
+}
+

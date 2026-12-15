@@ -732,7 +732,8 @@ function matchesAny(str, matchers) {
  * Instantiates an AAA high-poly supercar compatible with MicroKartBuilder's
  * Cosmo/Supercar interface: { carId, assemblyRoot, spinWheels, steerFrontWheels, setPaint, setBraking, dispose }
  */
-export async function createSupercarInstance(carId, customPaintHex = null) {
+export async function createSupercarInstance(carId, customPaintHex = null, options = null) {
+  const isRival = Boolean(options && options.isRival);
   const key = String(carId || 'v12_goblin').trim().toLowerCase();
   const cfg = SUPERCAR_CATALOG[key] || SUPERCAR_CATALOG.v12_goblin;
   if (cfg.packVehicleId) {
@@ -1146,6 +1147,7 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
           anisotropy: getMaxPbrAnisotropy(),
           isTraffic: false,
           enablePaintFlake: roleHint === 'paint',
+          capHdrLuminance: isRival,
         });
         if (upgraded !== prevMat) {
           const trimIdx = trimVentMaterials.indexOf(prevMat);
@@ -2316,6 +2318,9 @@ export async function createSupercarInstance(carId, customPaintHex = null) {
     setSpoiler,
     setUpgrades,
     setBraking,
+    updateContactShadow(fl, fr, rl, rr, hopHeightWu = 0, parentScaleY = 1.0) {
+      contactShadowRig.setWheelLoads(fl, fr, rl, rr, hopHeightWu, parentScaleY);
+    },
     dispose() {
       for (let i = 0; i < ownedGeometries.length; i++) {
         ownedGeometries[i]?.dispose?.();

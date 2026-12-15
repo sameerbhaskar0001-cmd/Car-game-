@@ -914,9 +914,10 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   // Strictly gate snow ONLY to actual Snow/Glacier tracks (sr-winter-dawn, sr-winter-day, or legacy canyon);
   // NEVER show snow caps on Spring, Summer, Autumn, Sunset, Dusk, Desert, City, or Night tracks!
   function isActualSnowTrack(seasonKey = currentSeason, todKey = currentTimeOfDay) {
+    const todBucket = toLegacyTodBucket(normalizeTimeOfDayMode(todKey));
     if (safeMapId === 'canyon') return true;
     if (safeMapId === 'city' || safeMapId === 'desert' || safeMapId === 'coast') return false;
-    if (todKey === 'sunset' || todKey === 'night') return false;
+    if (todBucket === 'sunset' || todBucket === 'night') return false;
     if (activeTrackId === 'sr-winter-sunset' || activeTrackId === 'sr-winter-night') return false;
     return seasonKey === 'winter';
   }
@@ -1202,12 +1203,13 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   //    Strictly biome-accurate distant mountain colors & zero fake white snow caps on non-snow tracks!
   // -------------------------------------------------------------------------
   function computeBiomeSeasonPalette(seasonKey = currentSeason, todKey = currentTimeOfDay) {
-    const snowActive = isActualSnowTrack(seasonKey, todKey);
+    const todBucket = toLegacyTodBucket(normalizeTimeOfDayMode(todKey));
+    const snowActive = isActualSnowTrack(seasonKey, todBucket);
     const effSeasonKey = snowActive ? 'winter' : seasonKey === 'winter' ? 'autumn' : seasonKey;
     const sPal = SEASON_PALETTES[effSeasonKey] || SEASON_PALETTES.summer;
 
     // 1. Night tracks: Dark midnight-blue city & mountain silhouettes
-    if (todKey === 'night' || (safeMapId === 'city' && !snowActive)) {
+    if (todBucket === 'night' || (safeMapId === 'city' && !snowActive)) {
       return {
         grassA: new THREE.Color(0x0a1526),
         grassB: new THREE.Color(0x10213b),
@@ -1220,7 +1222,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     }
 
     // 2. Sunset / Dusk tracks (and Desert Canyon): Warm golden-terracotta peaks & sienna ridges
-    if (todKey === 'sunset' || safeMapId === 'desert') {
+    if (todBucket === 'sunset' || safeMapId === 'desert') {
       const isDesert = safeMapId === 'desert';
       return {
         grassA: new THREE.Color(isDesert ? 0x6e351a : 0x3b4d24),
@@ -2127,9 +2129,11 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   if (biome.hasOcean) {
     const oceanGeo = trackGeo(new THREE.PlaneGeometry(7.2, 7.2, 1, 1));
     oceanGeo.rotateX(-Math.PI / 2);
+    const oceanSkyPreset =
+      SLOWROADS_SKY_PRESETS[toLegacyTodBucket(currentTimeOfDay)] || SLOWROADS_SKY_PRESETS.day;
     oceanUniforms = {
       uTime: { value: 0.0 },
-      uSunDir: { value: SLOWROADS_SKY_PRESETS[currentTimeOfDay].sunDir.clone() },
+      uSunDir: { value: oceanSkyPreset.sunDir.clone() },
     };
     const oceanMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -2351,14 +2355,15 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         envMapIntensity: 0.90,
       })
     );
+    const legacyLampTod = toLegacyTodBucket(currentTimeOfDay);
     const isLitTod =
-      currentTimeOfDay === 'night' || currentTimeOfDay === 'sunset' || currentTimeOfDay === 'dawn';
+      legacyLampTod === 'night' || legacyLampTod === 'sunset' || legacyLampTod === 'dawn';
     const lampGlowHex = biome.hasHighwayLights ? 0x38bdf8 : 0xffd584;
     lampMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: isLitTod ? 0xfff7ed : 0x1e293b,
         emissive: new THREE.Color(lampGlowHex),
-        emissiveIntensity: currentTimeOfDay === 'night' ? 3.8 : isLitTod ? 1.9 : 0.0,
+        emissiveIntensity: legacyLampTod === 'night' ? 3.8 : isLitTod ? 1.9 : 0.0,
         roughness: 0.25,
         metalness: 0.2,
         toneMapped: false,
@@ -2375,9 +2380,9 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
           uConeColor: { value: new THREE.Color(lampGlowHex) },
           uConeOpacity: {
             value:
-              currentTimeOfDay === 'night'
+              legacyLampTod === 'night'
                 ? 0.16
-                : currentTimeOfDay === 'sunset' || currentTimeOfDay === 'dawn'
+                : legacyLampTod === 'sunset' || legacyLampTod === 'dawn'
                   ? 0.085
                   : 0.0,
           },
@@ -2476,11 +2481,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
         metalness: 0.12,
       })
     );
+    const legacyBollardTod = toLegacyTodBucket(currentTimeOfDay);
     reflBandMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xff4d4f,
         emissive: new THREE.Color(0xff3b30),
-        emissiveIntensity: currentTimeOfDay === 'night' ? 3.2 : currentTimeOfDay === 'sunset' ? 1.85 : 0.85,
+        emissiveIntensity: legacyBollardTod === 'night' ? 3.2 : legacyBollardTod === 'sunset' ? 1.85 : 0.85,
         roughness: 0.22,
         toneMapped: false,
       })
@@ -2526,11 +2532,12 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     // Pure optical-flow speed sense at 220-300 KMH in 1 single GPU draw call!
     const catEyeGeo = trackGeo(new THREE.BoxGeometry(0.00072, 0.00028, 0.00145));
     catEyeGeo.translate(0, 0.00018, 0);
+    const legacyCatEyeTod = toLegacyTodBucket(currentTimeOfDay);
     const catEyeMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xfef3c7,
-        emissive: new THREE.Color(currentTimeOfDay === 'night' ? 0x38bdf8 : 0xfbbf24),
-        emissiveIntensity: currentTimeOfDay === 'night' ? 3.6 : currentTimeOfDay === 'sunset' ? 2.4 : 1.35,
+        emissive: new THREE.Color(legacyCatEyeTod === 'night' ? 0x38bdf8 : 0xfbbf24),
+        emissiveIntensity: legacyCatEyeTod === 'night' ? 3.6 : legacyCatEyeTod === 'sunset' ? 2.4 : 1.35,
         roughness: 0.18,
         metalness: 0.1,
         toneMapped: false,
@@ -3109,10 +3116,11 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
 
   const _tmpCol = new THREE.Color();
   function applyForestSeasonColors(seasonKey, todKey = currentTimeOfDay) {
-    const actualSnow = isActualSnowTrack(seasonKey, todKey);
+    const todBucket = toLegacyTodBucket(normalizeTimeOfDayMode(todKey));
+    const actualSnow = isActualSnowTrack(seasonKey, todBucket);
     const effectiveSeasonKey =
       seasonKey === 'winter' && !actualSnow
-        ? todKey === 'sunset'
+        ? todBucket === 'sunset'
           ? 'autumn'
           : 'summer'
         : seasonKey;
@@ -3180,7 +3188,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
   // -------------------------------------------------------------------------
   // 9. ATMOSPHERIC HORIZON SKY DOME (Tone-Mapped & sRGB-Synced to FogExp2!)
   // -------------------------------------------------------------------------
-  const initSky = SLOWROADS_SKY_PRESETS[currentTimeOfDay] || SLOWROADS_SKY_PRESETS.day;
+  const initSky = SLOWROADS_SKY_PRESETS[toLegacyTodBucket(currentTimeOfDay)] || SLOWROADS_SKY_PRESETS.day;
   const initHorizonCol = computeSlowRoadsHorizonColor(currentTimeOfDay, currentSeason, new THREE.Color());
   const skyUniforms = {
     uZenithColor: { value: initSky.zenith.clone() },
@@ -3628,6 +3636,79 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     scene.add(rootGroup);
   }
 
+  // Precompute static AABB occlusion boxes for any covered landmark spans (tunnel, overpass, skybridge)
+  const circuitRainOcclusionZones = [];
+  if (Array.isArray(samples) && samples.length > 0) {
+    let activeType = null;
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity,
+      minZ = Infinity,
+      maxZ = -Infinity;
+    const flushZone = () => {
+      if (!activeType || !Number.isFinite(minX)) return;
+      const padXZ = activeType === 'tunnel' ? 0.032 : 0.028;
+      circuitRainOcclusionZones.push({
+        minX: minX - padXZ,
+        maxX: maxX + padXZ,
+        minY: minY - 0.008,
+        maxY: maxY + 0.034,
+        minZ: minZ - padXZ,
+        maxZ: maxZ + padXZ,
+      });
+      activeType = null;
+      minX = Infinity;
+      maxX = -Infinity;
+      minY = Infinity;
+      maxY = -Infinity;
+      minZ = Infinity;
+      maxZ = -Infinity;
+    };
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      const zType =
+        s && (s.landmarkZone === 'tunnel' || s.landmarkZone === 'overpass' || s.landmarkZone === 'skybridge')
+          ? s.landmarkZone
+          : null;
+      if (zType) {
+        if (activeType && activeType !== zType) flushZone();
+        activeType = zType;
+        const pos = s.position || s.center;
+        if (!pos) continue;
+        const px = Array.isArray(pos) ? pos[0] : pos.x;
+        const py = Array.isArray(pos) ? pos[1] : pos.y;
+        const pz = Array.isArray(pos) ? pos[2] : pos.z;
+        if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) continue;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+        if (pz < minZ) minZ = pz;
+        if (pz > maxZ) maxZ = pz;
+      } else if (activeType) {
+        flushZone();
+      }
+    }
+    flushZone();
+  }
+
+  function getRainOcclusionZones(outZones) {
+    if (!outZones || circuitRainOcclusionZones.length === 0) return 0;
+    const n = Math.min(outZones.length, circuitRainOcclusionZones.length);
+    for (let i = 0; i < n; i++) {
+      const src = circuitRainOcclusionZones[i];
+      const dst = outZones[i];
+      dst.minX = src.minX;
+      dst.maxX = src.maxX;
+      dst.minY = src.minY;
+      dst.maxY = src.maxY;
+      dst.minZ = src.minZ;
+      dst.maxZ = src.maxZ;
+    }
+    return n;
+  }
+
   return {
     mapId: safeMapId,
     rootGroup,
@@ -3641,6 +3722,7 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
     setTimeOfDay,
     getSeason: () => currentSeason,
     getTimeOfDay: () => currentTimeOfDay,
+    getRainOcclusionZones,
     update,
     dispose,
   };

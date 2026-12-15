@@ -220,7 +220,7 @@ export function buildDriftGlbWorld(splineData, scene, initialEnv = null) {
   //    Instead, a low, dark pine-forest horizon treeline with natural canopy undulation
   //    that blends softly into the horizon sky mist.
   // -------------------------------------------------------------------------
-  const initSky = DRIFT_SKY_PRESETS[currentTimeOfDay] || DRIFT_SKY_PRESETS.day;
+  const initSky = DRIFT_SKY_PRESETS[toLegacyTodBucket(currentTimeOfDay)] || DRIFT_SKY_PRESETS.day;
   const sharedSunDirUniform = { value: initSky.sunDir.clone() };
   const innerSkirtR = 216 * glbScale;
   const outerSkirtR = 5.6;

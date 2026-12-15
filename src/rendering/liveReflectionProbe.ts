@@ -5,15 +5,14 @@ import { metersToWorldUnits } from './worldScale';
  * Time-Sliced Live CubeCamera Reflection Probe (60 FPS Mobile Safe) —
  * LibreCorsa Deep Upgrade Part 1.
  *
- * Renders strictly 1 cube face per frame into a reusable WebGLCubeRenderTarget
- * (`128px` on Low/Medium, `256px` on High) and converts the completed cubemap into
- * a PMREM environment texture every 6th captured face using a single reusable
- * `PMREMGenerator` — zero synchronous 6-face spikes, zero per-frame allocations.
- *
- * Smart culling temporarily hides non-environment dynamic actors (player vehicle,
- * traffic, rivals, rain streaks, tyre spray, headlight cones, VFX particles) so
- * the probe captures only sky, clouds, terrain/mountains, tunnels, streetlamps,
- * and road geometry.
+ * Key mobile stability guarantees:
+ *  - 100% LAZY GPU allocation: zero CubeRenderTarget or PMREMGenerator allocation
+ *    during `initApp()` or Lobby/Garage boot; allocates only on first outdoor race frame.
+ *  - Uses `UnsignedByteType` on mobile WebGL2 for 100% universal cube-face FBO & linear
+ *    filtering compatibility across Adreno/Mali/Apple GPUs (`HalfFloatType` on desktop only
+ *    when both `EXT_color_buffer_float` and `OES_texture_half_float_linear` are present).
+ *  - Strictly 1 cube face per frame (`128px` Low/Medium, `256px` High) with fault-isolated
+ *    `try/catch` fallback so a driver quirk can never stall or black-screen the renderer.
  */
 
 export type ProbeQualityTier = 'low' | 'medium' | 'high';
@@ -25,23 +24,17 @@ export interface LiveReflectionProbeOptions {
   nearMeters?: number;
   /** CubeCamera far clip in world units (default 14.0 wu, beyond physical sky dome). */
   farWorldUnits?: number;
+  /** Prefer 8-bit render targets on mobile GPUs for guaranteed cube FBO completeness. */
+  isMobile?: boolean;
   /** Optional provider returning objects to hide during probe face capture. */
   getExcludedObjects?: () => Array<THREE.Object3D | null | undefined>;
 }
 
 export interface LiveReflectionProbeController {
-  readonly cubeCamera: THREE.CubeCamera;
+  readonly cubeCamera: THREE.CubeCamera | null;
   setQuality(tier: ProbeQualityTier | string): void;
   setEnabled(enabled: boolean): void;
-  /**
-   * Marks the probe stale (e.g. Time of Day, Weather, or Track switch) so it refreshes
-   * rapidly across the next few frames (2 faces/frame burst -> 3 frames total, zero stall).
-   */
   invalidate(burst?: boolean): void;
-  /**
-   * Advances time-sliced 1-face-per-frame cubemap capture at `(x, y, z)` (world units).
-   * Returns the latest live PMREM texture (or null until the first 6 faces finish).
-   */
   update(
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
@@ -62,27 +55,20 @@ export function createLiveReflectionProbe(
   const heightWu = metersToWorldUnits(options.heightMeters ?? 1.35);
   const nearWu = metersToWorldUnits(options.nearMeters ?? 3.2);
   const farWu = options.farWorldUnits ?? 14.0;
+  const isMobile = Boolean(options.isMobile);
   const getExcludedObjects = options.getExcludedObjects;
-
-  const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
-  const supportsHalfFloat =
-    isWebGL2 &&
-    (Boolean(renderer.extensions?.has?.('EXT_color_buffer_half_float')) ||
-      Boolean(renderer.extensions?.has?.('EXT_color_buffer_float')));
-  const rtType = supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
   let quality: ProbeQualityTier = 'medium';
   let resolution = 128;
-  let frameStride = 2; // 1 face every 2 frames on medium (full refresh every 12 frames)
+  let frameStride = 2;
   let enabled = true;
+  let disabledByError = false;
 
-  let cubeRT = createCubeTarget(resolution, rtType);
-  let cubeCamera = new THREE.CubeCamera(nearWu, farWu, cubeRT);
-  cubeCamera.name = 'LiveReflectionProbeCubeCamera';
-
-  let pmremGenerator = new THREE.PMREMGenerator(renderer);
-  pmremGenerator.compileCubemapShader();
-
+  // Lazy GPU resources — created only on first outdoor update()!
+  let rtType: THREE.TextureDataType | null = null;
+  let cubeRT: THREE.WebGLCubeRenderTarget | null = null;
+  let cubeCamera: THREE.CubeCamera | null = null;
+  let pmremGenerator: THREE.PMREMGenerator | null = null;
   let pmremRT: THREE.WebGLRenderTarget | null = null;
   let liveEnvTexture: THREE.Texture | null = null;
 
@@ -93,36 +79,85 @@ export function createLiveReflectionProbe(
   let hasCompletedInitialPass = false;
 
   const lastCaptureOrigin = new THREE.Vector3(1e6, 1e6, 1e6);
-  const minMoveThresholdWu = metersToWorldUnits(10.0); // Refresh when car travels >10m
+  const minMoveThresholdWu = metersToWorldUnits(10.0);
   const periodicRefreshFrames = 48;
   let framesSinceLastBake = 0;
 
-  // Reusable visibility backup arrays (zero per-frame allocations)
   const hiddenRefs: THREE.Object3D[] = [];
   const prevVisFlags: boolean[] = [];
 
-  function createCubeTarget(size: number, type: THREE.TextureDataType): THREE.WebGLCubeRenderTarget {
+  function resolveRenderTargetType(activeRenderer: THREE.WebGLRenderer): THREE.TextureDataType {
+    if (isMobile) {
+      return THREE.UnsignedByteType;
+    }
+    try {
+      const isWebGL2 = Boolean(activeRenderer.capabilities?.isWebGL2);
+      const hasFloatColor = Boolean(activeRenderer.extensions?.has?.('EXT_color_buffer_float'));
+      const hasHalfLinear = Boolean(
+        activeRenderer.extensions?.has?.('OES_texture_half_float_linear')
+      );
+      return isWebGL2 && hasFloatColor && hasHalfLinear
+        ? THREE.HalfFloatType
+        : THREE.UnsignedByteType;
+    } catch {
+      return THREE.UnsignedByteType;
+    }
+  }
+
+  function createCubeTarget(
+    size: number,
+    type: THREE.TextureDataType
+  ): THREE.WebGLCubeRenderTarget {
     const rt = new THREE.WebGLCubeRenderTarget(size, {
       type,
       generateMipmaps: false,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
     });
-    rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
+    rt.texture.colorSpace =
+      type === THREE.HalfFloatType ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
     return rt;
+  }
+
+  function ensureInitialized(activeRenderer: THREE.WebGLRenderer): boolean {
+    if (disabledByError) return false;
+    if (cubeRT && cubeCamera && pmremGenerator) return true;
+    try {
+      rtType = resolveRenderTargetType(activeRenderer);
+      cubeRT = createCubeTarget(resolution, rtType);
+      cubeCamera = new THREE.CubeCamera(nearWu, farWu, cubeRT);
+      cubeCamera.name = 'LiveReflectionProbeCubeCamera';
+      pmremGenerator = new THREE.PMREMGenerator(activeRenderer);
+      return true;
+    } catch (err) {
+      console.warn('[LiveReflectionProbe] Lazy init failed; falling back to static env:', err);
+      disabledByError = true;
+      return false;
+    }
   }
 
   function rebuildCubeTarget(newSize: number): void {
     if (newSize === resolution) return;
     resolution = newSize;
-    const oldRT = cubeRT;
-    cubeRT = createCubeTarget(resolution, rtType);
-    cubeCamera = new THREE.CubeCamera(nearWu, farWu, cubeRT);
-    cubeCamera.name = 'LiveReflectionProbeCubeCamera';
-    oldRT.dispose();
-    nextFaceIndex = 0;
-    dirty = true;
-    burstFacesRemaining = 6;
+    if (!cubeRT || rtType === null) {
+      nextFaceIndex = 0;
+      dirty = true;
+      burstFacesRemaining = 6;
+      return;
+    }
+    try {
+      const oldRT = cubeRT;
+      cubeRT = createCubeTarget(resolution, rtType);
+      cubeCamera = new THREE.CubeCamera(nearWu, farWu, cubeRT);
+      cubeCamera.name = 'LiveReflectionProbeCubeCamera';
+      oldRT.dispose();
+      nextFaceIndex = 0;
+      dirty = true;
+      burstFacesRemaining = 6;
+    } catch (err) {
+      console.warn('[LiveReflectionProbe] Resize failed; disabling live probe:', err);
+      disabledByError = true;
+    }
   }
 
   function captureSingleFace(
@@ -130,6 +165,7 @@ export function createLiveReflectionProbe(
     scene: THREE.Scene,
     faceIdx: number
   ): void {
+    if (!cubeCamera || !cubeRT) return;
     const faceCamera = cubeCamera.children[faceIdx] as THREE.PerspectiveCamera | undefined;
     if (!faceCamera) return;
 
@@ -159,8 +195,8 @@ export function createLiveReflectionProbe(
       cubeCamera.updateMatrixWorld(true);
       activeRenderer.xr.enabled = false;
       activeRenderer.shadowMap.autoUpdate = false;
-      // Keep linear HDR intensities inside the cubemap so PMREM reflections retain sun/lamp punch
-      activeRenderer.toneMapping = THREE.NoToneMapping;
+      activeRenderer.toneMapping =
+        rtType === THREE.HalfFloatType ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
       activeRenderer.autoClear = true;
       activeRenderer.setRenderTarget(cubeRT, faceIdx);
       activeRenderer.render(scene, faceCamera);
@@ -180,6 +216,7 @@ export function createLiveReflectionProbe(
   }
 
   function bakePmrem(): void {
+    if (!pmremGenerator || !cubeRT) return;
     const nextPmrem = pmremGenerator.fromCubemap(cubeRT.texture);
     const prevPmrem = pmremRT;
     pmremRT = nextPmrem;
@@ -203,11 +240,11 @@ export function createLiveReflectionProbe(
         rebuildCubeTarget(128);
       } else if (norm === 'high' || norm === 'ultra') {
         quality = 'high';
-        frameStride = 1; // 1 face every frame -> full 360° every 6 frames
-        rebuildCubeTarget(256);
+        frameStride = 1;
+        rebuildCubeTarget(isMobile ? 128 : 256);
       } else {
         quality = 'medium';
-        frameStride = 1; // 1 face every frame at 128px -> full 360° every 6 frames (mobile sweet spot!)
+        frameStride = 1;
         rebuildCubeTarget(128);
       }
     },
@@ -220,7 +257,8 @@ export function createLiveReflectionProbe(
       burstFacesRemaining = burst ? 6 : 0;
     },
     update(activeRenderer, scene, x, y, z) {
-      if (!enabled) return liveEnvTexture;
+      if (!enabled || disabledByError) return liveEnvTexture;
+      if (!ensureInitialized(activeRenderer)) return null;
 
       frameCounter++;
       framesSinceLastBake++;
@@ -231,7 +269,6 @@ export function createLiveReflectionProbe(
       const dz = z - lastCaptureOrigin.z;
       const movedEnough = dx * dx + dy * dy + dz * dz >= minMoveThresholdWu * minMoveThresholdWu;
 
-      // Start a new 6-face cycle if dirty, moved far enough, or sky clouds drifted enough
       const shouldStep =
         dirty ||
         nextFaceIndex > 0 ||
@@ -243,52 +280,68 @@ export function createLiveReflectionProbe(
         return liveEnvTexture;
       }
 
-      // On non-burst steady driving, honor frameStride on Low quality
       if (!dirty && burstFacesRemaining <= 0 && frameCounter % frameStride !== 0) {
         return liveEnvTexture;
       }
 
-      if (nextFaceIndex === 0) {
-        cubeCamera.position.set(x, probeY, z);
-        lastCaptureOrigin.set(x, probeY, z);
-      }
-
-      // Strictly 1 face per frame normally; 2 faces/frame only during TOD/weather invalidation burst
-      // (completes full 360° refresh in 3 frames = ~50ms with zero main-thread hitch).
-      const facesThisFrame = burstFacesRemaining > 0 && quality !== 'low' ? 2 : 1;
-      for (let step = 0; step < facesThisFrame; step++) {
-        captureSingleFace(activeRenderer, scene, nextFaceIndex);
-        nextFaceIndex++;
-        if (burstFacesRemaining > 0) burstFacesRemaining--;
-        if (nextFaceIndex >= 6) {
-          nextFaceIndex = 0;
-          dirty = false;
-          bakePmrem();
-          break;
+      try {
+        if (nextFaceIndex === 0 && cubeCamera) {
+          cubeCamera.position.set(x, probeY, z);
+          lastCaptureOrigin.set(x, probeY, z);
         }
+
+        const facesThisFrame = burstFacesRemaining > 0 && quality !== 'low' && !isMobile ? 2 : 1;
+        for (let step = 0; step < facesThisFrame; step++) {
+          captureSingleFace(activeRenderer, scene, nextFaceIndex);
+          nextFaceIndex++;
+          if (burstFacesRemaining > 0) burstFacesRemaining--;
+          if (nextFaceIndex >= 6) {
+            nextFaceIndex = 0;
+            dirty = false;
+            bakePmrem();
+            break;
+          }
+        }
+      } catch (err) {
+        console.warn('[LiveReflectionProbe] Capture error; disabling live probe safely:', err);
+        disabledByError = true;
+        return null;
       }
 
       return liveEnvTexture;
     },
     getEnvTexture() {
-      return liveEnvTexture;
+      return disabledByError ? null : liveEnvTexture;
     },
     getResolution() {
       return resolution;
     },
     handleContextRestored() {
       try {
-        pmremGenerator.dispose();
+        if (pmremGenerator) pmremGenerator.dispose();
       } catch {
         // ignore lost context disposal
       }
-      pmremGenerator = new THREE.PMREMGenerator(renderer);
-      pmremGenerator.compileCubemapShader();
+      pmremGenerator = null;
       if (pmremRT) {
-        pmremRT.dispose();
+        try {
+          pmremRT.dispose();
+        } catch {
+          // ignore
+        }
         pmremRT = null;
       }
+      if (cubeRT) {
+        try {
+          cubeRT.dispose();
+        } catch {
+          // ignore
+        }
+        cubeRT = null;
+      }
+      cubeCamera = null;
       liveEnvTexture = null;
+      disabledByError = false;
       dirty = true;
       nextFaceIndex = 0;
       burstFacesRemaining = 6;
@@ -299,8 +352,15 @@ export function createLiveReflectionProbe(
         pmremRT = null;
       }
       liveEnvTexture = null;
-      cubeRT.dispose();
-      pmremGenerator.dispose();
+      if (cubeRT) {
+        cubeRT.dispose();
+        cubeRT = null;
+      }
+      if (pmremGenerator) {
+        pmremGenerator.dispose();
+        pmremGenerator = null;
+      }
+      cubeCamera = null;
     },
   };
 }

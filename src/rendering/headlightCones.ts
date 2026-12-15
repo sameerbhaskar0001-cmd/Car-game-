@@ -1,350 +1,340 @@
 import * as THREE from 'three';
+import { WORLD_UNITS_PER_METER } from './worldScale';
 
 /**
- * Volumetric Headlight Cones — adapted from LibreCorsa (`headlight-cones.ts`).
+ * Volumetric twin headlight beam cones — adapted from LibreCorsa (`headlight-cones.ts`)
+ * for Chase Master (`WORLD_UNITS_PER_METER = 0.003388`).
  *
- * Replaces giant blurry road light blobs with crisp, twin forward atmospheric headlight beams
- * on dark and wet/rainy roads. Scaled accurately to Chase Master's `WORLD_UNITS_PER_METER`
- * (`0.003388`) with zero per-frame allocations and Graphics Quality tier budgets.
+ * Deep Upgrade Part 2 (Midnight Close-Range Glare Calibration):
+ *  - Strictly hidden in bright daytime (Dawn/Morning/Noon/Golden Hour/Sunset in Clear/Overcast).
+ *    Only active in Twilight, Midnight, Light Rain, or Heavy Storm.
+ *  - Supports per-emitter `maxReachM` so when approaching closely behind a traffic or rival car,
+ *    the volumetric beam clips cleanly BEFORE that car's rear bumper — eliminating additive
+ *    white glare washout on close-range bumpers & license plates.
+ *  - Smooth near-range anti-washout damping & soft grazing-angle edge fade.
+ *  - Zero-GC instanced single draw call (`MAX_CONES = 12`).
  */
 
-const WORLD_UNITS_PER_METER = 0.003388;
+const WU = WORLD_UNITS_PER_METER;
+const MAX_CONES = 12;
 
-/** Maximum instanced cars supported (player + nearest traffic/rival cars -> 2 shafts per car). */
-const MAX_CARS = 5;
-const MAX_INSTANCES = MAX_CARS * 2;
+const BASE_CONE_LENGTH_M = 20.0;
+const BASE_CONE_HALF_WIDTH_M = 2.05;
+const BASE_CONE_HALF_HEIGHT_M = 0.96;
+const BASE_LAMP_HEIGHT_M = 0.62;
+const BEAM_TILT_RAD = 0.044;
 
-/** Physical dimensions of each headlight shaft in meters (converted to WU on GPU/geometry). */
-const SHAFT_MAX_M = 20.0;
-const SHAFT_HALF_ANGLE = 0.145; // Crisp narrow automotive low-beam cone (~16.6° full width)
-const SHAFT_FLATNESS = 0.34; // Flattened vertically like real dipped-beam headlamps
-const SHAFT_PITCH_DOWN = 0.068; // Slight downward aim onto asphalt ahead
-const LAMP_HALF_SPACING_M = 0.62;
-const LAMP_HEIGHT_M = 0.56;
-const LAMP_FORWARD_OFFSET_M = 2.08;
-const SHAFT_SIDES = 18;
-const SHAFT_RINGS = 10;
-
-export type HeadlightConeQualityTier = 'low' | 'medium' | 'high';
-
-export interface HeadlightConeEmitter {
-  /** World-space vehicle center position (in WU) */
+export interface HeadlightEmitter {
   x: number;
   y: number;
   z: number;
-  /** World-space unit forward direction */
   fx: number;
   fy: number;
   fz: number;
-  /** World-space unit right direction */
   rx: number;
   ry: number;
   rz: number;
-  /** Ground height under vehicle (in WU) for clean road-grazing feathering */
-  groundY: number;
-  /** Relative beam intensity [0..1.4] (1.0 = player, 0.55 = traffic) */
   intensity: number;
-  /** Optional custom half-spacing in meters (defaults to 0.62m) */
-  halfSpacingM?: number;
-  /** Optional custom forward bumper offset in meters (defaults to 2.08m) */
-  forwardOffsetM?: number;
+  halfSpacingM: number;
+  forwardOffsetM: number;
+  /** Optional dynamic reach limit in meters (clips cone before an obstacle/traffic bumper ahead). */
+  maxReachM?: number;
 }
 
-const VERT_SHADER = /* glsl */ `
-  attribute vec3 aOrigin;
-  attribute vec3 aForward;
-  attribute vec3 aRight;
-  attribute float aReachM;
-  attribute float aIntensity;
-  attribute float aGroundY;
-
-  uniform float uWu;
-
-  varying float vAlong;
-  varying float vFacing;
-  varying float vHeightM;
-  varying float vDistWu;
-  varying float vIntensity;
-
-  void main() {
-    // Geometry local space: z in [0..1] along beam, xy is unit ring scaled by cone angle * z
-    float along = position.z;
-    float distM = along * aReachM;
-    float radiusM = (0.095 + distM * ${SHAFT_HALF_ANGLE.toFixed(4)});
-    float rxM = position.x * radiusM;
-    float ryM = position.y * radiusM * ${SHAFT_FLATNESS.toFixed(4)};
-
-    vec3 fwd = normalize(aForward);
-    vec3 rgt = normalize(aRight);
-    vec3 upv = normalize(cross(rgt, fwd));
-
-    // Pitch beam subtly downward toward the asphalt
-    vec3 aimedFwd = normalize(fwd - upv * ${SHAFT_PITCH_DOWN.toFixed(4)});
-    vec3 aimedUp = normalize(cross(rgt, aimedFwd));
-
-    vec3 worldPos = aOrigin
-      + aimedFwd * (distM * uWu)
-      + rgt * (rxM * uWu)
-      + aimedUp * (ryM * uWu);
-
-    // Outward cone surface normal for clean soft-silhouette edge roll-off
-    vec3 localN = normalize(vec3(position.x, position.y / ${SHAFT_FLATNESS.toFixed(4)}, -${SHAFT_HALF_ANGLE.toFixed(4)}));
-    vec3 worldN = normalize(rgt * localN.x + aimedUp * localN.y + aimedFwd * localN.z);
-    vec3 viewDir = normalize(cameraPosition - worldPos);
-
-    vAlong = along;
-    vFacing = abs(dot(worldN, viewDir));
-    vHeightM = (worldPos.y - aGroundY) / uWu;
-    vDistWu = length(cameraPosition - worldPos);
-    vIntensity = aIntensity;
-
-    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
-  }
-`;
-
-const FRAG_SHADER = /* glsl */ `
-  uniform vec3 uBeamColor;
-  uniform float uGlobalGain;
-  uniform float uFogDensity;
-
-  varying float vAlong;
-  varying float vFacing;
-  varying float vHeightM;
-  varying float vDistWu;
-  varying float vIntensity;
-
-  void main() {
-    if (vIntensity <= 0.001 || uGlobalGain <= 0.001) discard;
-
-    // Soft entry right off the headlamp lens (avoids hard lens cut) + smooth inverse-power tail decay
-    float entry = smoothstep(0.0, 0.14, vAlong);
-    float tail = pow(max(0.0, 1.0 - vAlong), 2.35);
-
-    // Extra-soft cylindrical edge fade so beams look like natural atmospheric shafts (zero sharp triangles)
-    float silhouette = pow(clamp(vFacing, 0.0, 1.0), 2.25);
-
-    // Prevent harsh clipping where the bottom of the cone grazes the asphalt
-    float groundFeather = smoothstep(0.0, 0.46, vHeightM);
-
-    // Match scene FogExp2 attenuation in world units
-    float fogFactor = exp(-pow(vDistWu * uFogDensity, 2.0));
-
-    float alpha = entry * tail * silhouette * groundFeather * fogFactor * vIntensity * uGlobalGain;
-    if (alpha < 0.002) discard;
-
-    // Slightly warmer crisp core near the lamp transitioning to cool xenon-white along throw
-    vec3 col = mix(uBeamColor * 1.12, uBeamColor * 0.88, vAlong);
-    gl_FragColor = vec4(col * alpha, alpha);
-  }
-`;
-
-function buildUnitConeGeometry(): THREE.BufferGeometry {
-  const ringVerts = SHAFT_SIDES + 1;
-  const vertCount = (SHAFT_RINGS + 1) * ringVerts;
-  const positions = new Float32Array(vertCount * 3);
+function buildConeGeometry(): THREE.BufferGeometry {
+  const segs = 12;
+  const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
-  let ptr = 0;
-  for (let r = 0; r <= SHAFT_RINGS; r++) {
-    const along = r / SHAFT_RINGS;
-    for (let s = 0; s <= SHAFT_SIDES; s++) {
-      const a = (s / SHAFT_SIDES) * Math.PI * 2;
-      positions[ptr++] = Math.cos(a);
-      positions[ptr++] = Math.sin(a);
-      positions[ptr++] = along;
-    }
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    // Near ring (at lamp lens)
+    positions.push(ca * 0.14 * WU, sa * 0.09 * WU, 0);
+    uvs.push(i / segs, 0);
+    // Far ring (along local +Z)
+    positions.push(
+      ca * BASE_CONE_HALF_WIDTH_M * WU,
+      sa * BASE_CONE_HALF_HEIGHT_M * WU,
+      BASE_CONE_LENGTH_M * WU
+    );
+    uvs.push(i / segs, 1);
   }
 
-  for (let r = 0; r < SHAFT_RINGS; r++) {
-    for (let s = 0; s < SHAFT_SIDES; s++) {
-      const a = r * ringVerts + s;
-      const b = a + 1;
-      const c = a + ringVerts;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, b, c, c, b, d);
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
+  geo.computeVertexNormals();
   return geo;
 }
 
-export class HeadlightCones {
-  readonly mesh: THREE.Mesh;
-  private readonly geometry: THREE.InstancedBufferGeometry;
-  private readonly material: THREE.ShaderMaterial;
+const VERT_SHADER = /* glsl */ `
+attribute vec3 aOrigin;
+attribute vec3 aForward;
+attribute vec3 aRight;
+attribute float aStrength;
+attribute float aReachNorm;
 
+varying float vAlong;
+varying float vEdge;
+varying float vStrength;
+varying float vCamDist;
+varying float vReachNorm;
+
+void main() {
+  if (aStrength <= 0.001) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vAlong = 0.0;
+    vEdge = 0.0;
+    vStrength = 0.0;
+    vCamDist = 100.0;
+    vReachNorm = 1.0;
+    return;
+  }
+
+  vec3 f = normalize(aForward);
+  vec3 r = normalize(aRight);
+  vec3 u = normalize(cross(f, r));
+
+  // Slight downward beam pitch so shafts kiss the wet/dark asphalt cleanly
+  vec3 beamF = normalize(f - u * ${Math.sin(BEAM_TILT_RAD).toFixed(4)});
+  vec3 beamU = normalize(cross(beamF, r));
+
+  // Shorten geometry cleanly when a vehicle is close ahead so the cone never penetrates its trunk
+  float reachScale = clamp(aReachNorm, 0.10, 1.0);
+  vec3 localPos = vec3(
+    position.x * mix(0.42, 1.0, reachScale),
+    position.y * mix(0.45, 1.0, reachScale),
+    position.z * reachScale
+  );
+
+  vec3 worldPos = aOrigin + r * localPos.x + beamU * localPos.y + beamF * localPos.z;
+  vec3 worldNormal = normalize(r * normal.x + beamU * normal.y + beamF * normal.z);
+
+  vec3 toCam = cameraPosition - worldPos;
+  vCamDist = length(toCam);
+  vec3 viewDir = toCam / max(vCamDist, 1e-5);
+
+  vAlong = uv.y;
+  vEdge = abs(dot(worldNormal, viewDir));
+  vStrength = aStrength;
+  vReachNorm = reachScale;
+
+  gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+}
+`;
+
+const FRAG_SHADER = /* glsl */ `
+uniform vec3 uBeamColor;
+uniform float uGlobalGain;
+uniform float uMinCamDist;
+uniform float uMaxCamDist;
+
+varying float vAlong;
+varying float vEdge;
+varying float vStrength;
+varying float vCamDist;
+varying float vReachNorm;
+
+void main() {
+  if (vStrength <= 0.001 || uGlobalGain <= 0.001) discard;
+
+  // Soft onset right outside the lamp + gentle quadratic tail fade (prevents close-range glare spike)
+  float onset = smoothstep(0.03, 0.24, vAlong);
+  float tail = pow(max(0.0, 1.0 - vAlong), 2.15);
+  // Extra soft tip feather when clipped short by a car directly ahead
+  float clipSoft = smoothstep(1.0, 0.72, vAlong);
+  float axial = onset * tail * mix(clipSoft, 1.0, smoothstep(0.35, 0.85, vReachNorm));
+
+  // Soft grazing silhouette edge — zero hard geometric triangle or ribbon borders
+  float edge = pow(clamp(vEdge, 0.0, 1.0), 1.85);
+
+  // Fade cleanly if camera is right inside the beam or far away
+  float nearCam = smoothstep(uMinCamDist, uMinCamDist * 2.8, vCamDist);
+  float farCam = 1.0 - smoothstep(uMaxCamDist * 0.55, uMaxCamDist, vCamDist);
+
+  // When beam is compressed closely behind a car ahead, damp luminance so rear bumper stays rich
+  float closeDamp = mix(0.32, 1.0, smoothstep(0.14, 0.72, vReachNorm));
+
+  // Calibrated subtle volumetric haze alpha — strictly below bloom washout threshold
+  float alpha = axial * edge * nearCam * farCam * vStrength * uGlobalGain * closeDamp * 0.068;
+  if (alpha < 0.002) discard;
+
+  vec3 col = mix(uBeamColor, uBeamColor * 0.84, vAlong) * (0.96 - 0.16 * vAlong);
+  gl_FragColor = vec4(col, min(alpha, 0.16));
+}
+`;
+
+export class HeadlightCones {
+  public readonly mesh: THREE.InstancedMesh;
+  private readonly origins = new Float32Array(MAX_CONES * 3);
+  private readonly forwards = new Float32Array(MAX_CONES * 3);
+  private readonly rights = new Float32Array(MAX_CONES * 3);
+  private readonly strengths = new Float32Array(MAX_CONES);
+  private readonly reachNorms = new Float32Array(MAX_CONES);
   private readonly originAttr: THREE.InstancedBufferAttribute;
   private readonly forwardAttr: THREE.InstancedBufferAttribute;
   private readonly rightAttr: THREE.InstancedBufferAttribute;
-  private readonly reachAttr: THREE.InstancedBufferAttribute;
-  private readonly intensityAttr: THREE.InstancedBufferAttribute;
-  private readonly groundYAttr: THREE.InstancedBufferAttribute;
+  private readonly strengthAttr: THREE.InstancedBufferAttribute;
+  private readonly reachNormAttr: THREE.InstancedBufferAttribute;
+  private readonly mat: THREE.ShaderMaterial;
+  private qualityGain = 1.0;
 
-  private maxActiveCars = 3;
-
-  constructor(worldUnitsPerMeter = WORLD_UNITS_PER_METER) {
-    const baseGeo = buildUnitConeGeometry();
-    const instGeo = new THREE.InstancedBufferGeometry();
-    instGeo.index = baseGeo.index;
-    instGeo.attributes.position = baseGeo.attributes.position;
-    baseGeo.dispose();
-
-    this.originAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
-    this.forwardAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
-    this.rightAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES * 3), 3);
-    this.reachAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES), 1);
-    this.intensityAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES), 1);
-    this.groundYAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_INSTANCES), 1);
-
+  constructor() {
+    const geo = buildConeGeometry();
+    this.originAttr = new THREE.InstancedBufferAttribute(this.origins, 3);
+    this.forwardAttr = new THREE.InstancedBufferAttribute(this.forwards, 3);
+    this.rightAttr = new THREE.InstancedBufferAttribute(this.rights, 3);
+    this.strengthAttr = new THREE.InstancedBufferAttribute(this.strengths, 1);
+    this.reachNormAttr = new THREE.InstancedBufferAttribute(this.reachNorms, 1);
     this.originAttr.setUsage(THREE.DynamicDrawUsage);
     this.forwardAttr.setUsage(THREE.DynamicDrawUsage);
     this.rightAttr.setUsage(THREE.DynamicDrawUsage);
-    this.reachAttr.setUsage(THREE.DynamicDrawUsage);
-    this.intensityAttr.setUsage(THREE.DynamicDrawUsage);
-    this.groundYAttr.setUsage(THREE.DynamicDrawUsage);
+    this.strengthAttr.setUsage(THREE.DynamicDrawUsage);
+    this.reachNormAttr.setUsage(THREE.DynamicDrawUsage);
 
-    instGeo.setAttribute('aOrigin', this.originAttr);
-    instGeo.setAttribute('aForward', this.forwardAttr);
-    instGeo.setAttribute('aRight', this.rightAttr);
-    instGeo.setAttribute('aReachM', this.reachAttr);
-    instGeo.setAttribute('aIntensity', this.intensityAttr);
-    instGeo.setAttribute('aGroundY', this.groundYAttr);
-    instGeo.instanceCount = 0;
+    geo.setAttribute('aOrigin', this.originAttr);
+    geo.setAttribute('aForward', this.forwardAttr);
+    geo.setAttribute('aRight', this.rightAttr);
+    geo.setAttribute('aStrength', this.strengthAttr);
+    geo.setAttribute('aReachNorm', this.reachNormAttr);
 
-    this.geometry = instGeo;
-    this.material = new THREE.ShaderMaterial({
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uBeamColor: { value: new THREE.Color(0xedf4ff) },
+        uGlobalGain: { value: 0.0 },
+        uMinCamDist: { value: 1.9 * WU },
+        uMaxCamDist: { value: 115.0 * WU },
+      },
       vertexShader: VERT_SHADER,
       fragmentShader: FRAG_SHADER,
-      uniforms: {
-        uWu: { value: worldUnitsPerMeter },
-        uBeamColor: { value: new THREE.Color(0xf6f9ff) },
-        uGlobalGain: { value: 0.0 },
-        uFogDensity: { value: 0.28 },
-      },
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
       toneMapped: true,
     });
 
-    this.mesh = new THREE.Mesh(instGeo, this.material);
-    this.mesh.name = 'HeadlightConesInstanced';
+    this.mesh = new THREE.InstancedMesh(geo, this.mat, MAX_CONES);
+    this.mesh.name = 'LibreCorsaHeadlightCones';
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 6;
+    this.mesh.renderOrder = 14;
     this.mesh.visible = false;
+
+    const identity = new THREE.Matrix4();
+    for (let i = 0; i < MAX_CONES; i++) {
+      this.mesh.setMatrixAt(i, identity);
+      this.reachNorms[i] = 1.0;
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  setQualityTier(tier: HeadlightConeQualityTier): void {
-    if (tier === 'low') this.maxActiveCars = 1;
-    else if (tier === 'medium') this.maxActiveCars = 3;
-    else this.maxActiveCars = MAX_CARS;
+  public setQualityTier(tier: 'low' | 'medium' | 'high' | string): void {
+    const norm = String(tier || 'medium').toLowerCase();
+    this.qualityGain = norm === 'low' ? 0.0 : norm === 'high' ? 1.0 : 0.78;
   }
 
-  /**
-   * Updates all twin headlight beams in place (zero per-frame allocations).
-   * Automatically scales beam visibility by darkness, rain/mist scatter, and Graphics Quality.
-   */
-  update(
-    emitters: readonly HeadlightConeEmitter[],
-    activeCount: number,
+  public update(
+    emitters: readonly HeadlightEmitter[],
+    emitterCount: number,
     headlightLevel: number,
     rainIntensity: number,
     nightFactor: number,
     fogDensity: number,
     visible: boolean
   ): void {
-    // Strictly hide/disable volumetric headlight cones during bright daytime presets
-    // (Dawn, Morning, Noon, Golden Hour, Sunset in Clear or Overcast weather).
-    // Only render subtle atmospheric cones in Twilight, Midnight, Light Rain, or Heavy Storm.
-    const isDarkOrRain = nightFactor >= 0.55 || rainIntensity >= 0.20;
-    if (!visible || !isDarkOrRain || activeCount <= 0 || headlightLevel <= 0.08) {
+    const isDarkOrRainy = nightFactor >= 0.45 || rainIntensity >= 0.25;
+    if (!visible || this.qualityGain <= 0.01 || headlightLevel <= 0.08 || !isDarkOrRainy) {
       this.mesh.visible = false;
-      this.geometry.instanceCount = 0;
+      this.mat.uniforms.uGlobalGain.value = 0.0;
       return;
     }
 
-    // Soft, restrained volumetric scatter: stronger in Midnight darkness & Heavy Storm mist, never harsh white triangles
-    const darkFactor = THREE.MathUtils.clamp(nightFactor * 0.85 + rainIntensity * 0.55, 0.08, 1.0);
-    const globalGain = headlightLevel * (0.045 + darkFactor * 0.115);
-    const reachM = SHAFT_MAX_M * (0.76 + nightFactor * 0.24 - rainIntensity * 0.10);
+    // Smooth atmospheric scatter: calm in Midnight (never blows out close cars), subtly fuller in rain/mist
+    const airScatter =
+      nightFactor * 0.62 +
+      rainIntensity * 0.56 +
+      Math.min(1.0, Math.max(0.0, (fogDensity - 0.18) * 1.45)) * 0.34;
+    const globalGain = Math.min(1.05, airScatter * headlightLevel * this.qualityGain);
+    if (globalGain <= 0.025 || emitterCount <= 0) {
+      this.mesh.visible = false;
+      this.mat.uniforms.uGlobalGain.value = 0.0;
+      return;
+    }
 
-    this.material.uniforms.uGlobalGain.value = globalGain;
-    this.material.uniforms.uFogDensity.value = Math.max(0.02, fogDensity);
-
-    // Subtle cool-white xenon tint in rain, warm-white halogen-LED blend at night
-    const beamCol = this.material.uniforms.uBeamColor.value as THREE.Color;
+    // Cooler xenon-white in Midnight, subtly warmer golden-white in rain/twilight
+    const beamCol = this.mat.uniforms.uBeamColor.value as THREE.Color;
     beamCol.setRGB(
-      1.0 - rainIntensity * 0.05,
-      0.97 - rainIntensity * 0.01,
-      0.92 + rainIntensity * 0.08
+      0.93 + rainIntensity * 0.03,
+      0.95 + nightFactor * 0.01,
+      1.0 - rainIntensity * 0.08
     );
+    this.mat.uniforms.uGlobalGain.value = globalGain;
 
-    const wu = this.material.uniforms.uWu.value as number;
-    const carsToDraw = Math.min(activeCount, this.maxActiveCars, MAX_CARS);
-    const origArr = this.originAttr.array as Float32Array;
-    const fwdArr = this.forwardAttr.array as Float32Array;
-    const rgtArr = this.rightAttr.array as Float32Array;
-    const reachArr = this.reachAttr.array as Float32Array;
-    const intArr = this.intensityAttr.array as Float32Array;
-    const gndArr = this.groundYAttr.array as Float32Array;
-
-    let inst = 0;
-    for (let i = 0; i < carsToDraw; i++) {
+    let slot = 0;
+    const maxCars = Math.min(emitterCount, Math.floor(MAX_CONES / 2));
+    for (let i = 0; i < maxCars; i++) {
       const e = emitters[i];
-      if (!e || e.intensity <= 0.01) continue;
+      if (!e || e.intensity <= 0.02) continue;
 
-      const halfSpanWu = (e.halfSpacingM ?? LAMP_HALF_SPACING_M) * wu;
-      const fwdOffWu = (e.forwardOffsetM ?? LAMP_FORWARD_OFFSET_M) * wu;
-      const lampHeightWu = LAMP_HEIGHT_M * wu;
-      const carReachM = e.intensity >= 0.85 ? reachM : reachM * 0.72;
+      const halfSpanWu = e.halfSpacingM * WU;
+      const fwdOffWu = e.forwardOffsetM * WU;
+      const lampH = BASE_LAMP_HEIGHT_M * WU;
+      const reachM =
+        typeof e.maxReachM === 'number' && Number.isFinite(e.maxReachM)
+          ? Math.max(2.0, Math.min(BASE_CONE_LENGTH_M, e.maxReachM))
+          : BASE_CONE_LENGTH_M;
+      const reachNorm = reachM / BASE_CONE_LENGTH_M;
 
       for (let side = -1; side <= 1; side += 2) {
-        const i3 = inst * 3;
-        origArr[i3 + 0] = e.x + e.fx * fwdOffWu + e.rx * (side * halfSpanWu);
-        origArr[i3 + 1] = e.groundY + lampHeightWu;
-        origArr[i3 + 2] = e.z + e.fz * fwdOffWu + e.rz * (side * halfSpanWu);
+        if (slot >= MAX_CONES) break;
+        const j = slot * 3;
+        this.origins[j + 0] = e.x + e.fx * fwdOffWu + e.rx * (side * halfSpanWu);
+        this.origins[j + 1] = e.y + lampH + e.fy * fwdOffWu;
+        this.origins[j + 2] = e.z + e.fz * fwdOffWu + e.rz * (side * halfSpanWu);
 
-        // Slight inward toe convergence (~2.5°) so twin beams frame the lane crisply without overlapping at the bumper
-        const toe = -side * 0.028;
-        fwdArr[i3 + 0] = e.fx + e.rx * toe;
-        fwdArr[i3 + 1] = e.fy;
-        fwdArr[i3 + 2] = e.fz + e.rz * toe;
+        this.forwards[j + 0] = e.fx;
+        this.forwards[j + 1] = e.fy;
+        this.forwards[j + 2] = e.fz;
 
-        rgtArr[i3 + 0] = e.rx;
-        rgtArr[i3 + 1] = e.ry;
-        rgtArr[i3 + 2] = e.rz;
+        this.rights[j + 0] = e.rx;
+        this.rights[j + 1] = e.ry;
+        this.rights[j + 2] = e.rz;
 
-        reachArr[inst] = carReachM;
-        intArr[inst] = e.intensity;
-        gndArr[inst] = e.groundY;
-        inst++;
+        this.strengths[slot] = e.intensity;
+        this.reachNorms[slot] = reachNorm;
+        slot++;
       }
     }
 
-    if (inst === 0) {
-      this.mesh.visible = false;
-      this.geometry.instanceCount = 0;
-      return;
+    for (let s = slot; s < MAX_CONES; s++) {
+      this.strengths[s] = 0.0;
+      this.reachNorms[s] = 1.0;
     }
 
+    this.mesh.count = slot;
+    this.mesh.visible = slot > 0;
     this.originAttr.needsUpdate = true;
     this.forwardAttr.needsUpdate = true;
     this.rightAttr.needsUpdate = true;
-    this.reachAttr.needsUpdate = true;
-    this.intensityAttr.needsUpdate = true;
-    this.groundYAttr.needsUpdate = true;
-
-    this.geometry.instanceCount = inst;
-    this.mesh.visible = true;
+    this.strengthAttr.needsUpdate = true;
+    this.reachNormAttr.needsUpdate = true;
   }
 
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.dispose();
+  public dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mat.dispose();
   }
 }

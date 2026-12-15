@@ -1,345 +1,391 @@
 import * as THREE from 'three';
 
 /**
- * Automotive Paint Finish & Clearcoat — adapted from LibreCorsa (`paint-finish.ts`).
+ * Automotive Clearcoat & Metallic Flake Paint Pipeline — adapted from LibreCorsa (`paint-finish.ts`).
  *
- * Calibrated for GT7 Filmic Tone Mapping + Specular AA:
- *  - Bright/white paint luminance protection so light cars (like Viper GTS) preserve crisp body
- *    panel creases without blowing out
- *  - Exports `resolveGaragePaintFinish` and `tagPaintDetail` consumed by `SupercarLoader.js`
- *    plus `applyPaintFinishToMaterial` & `getSharedMetallicFlakeNormalMap`
+ * Deep Upgrade Part 2:
+ *  - Calibrated for both Showroom twin-softbox lighting AND Outdoor live `CubeCamera` PMREM
+ *    reflections (`setPaintEnvironmentMode('showroom' | 'outdoor', liveEnvScale)`), so car roofs,
+ *    hoods, and trunks reflect passing clouds, tunnels, and streetlamps dynamically on track
+ *    while staying crisp and non-washed-out in the Garage & Lobby.
+ *  - Stable deterministic `customProgramCacheKey()` (zero shader recompile stutter on car switch).
+ *  - Safe white/light-paint calibration (prevents overexposure on Viper GTS & Phantom P1).
  */
 
-export type PaintFinishKind = 'metallic' | 'gloss' | 'pearl' | 'matte' | 'satin' | 'carbon';
+export type PaintFinishKind = 'metallic' | 'solid' | 'matte' | 'pearl' | 'chrome';
+export type CarEnvironmentMode = 'showroom' | 'outdoor';
 
-export interface PaintFinishSpec {
-  readonly kind: PaintFinishKind;
-  readonly metalness: number;
-  readonly roughness: number;
-  readonly clearcoat: number;
-  readonly clearcoatRoughness: number;
-  readonly ior: number;
-  readonly envMapIntensity: number;
-  readonly iridescence: number;
-  readonly iridescenceIOR: number;
-  readonly flake: number;
-  readonly peel: number;
-  readonly sheen: number;
-  readonly sheenRoughness: number;
-  readonly flakeNormalScale: number;
+export interface PaintFinishOptions {
+  finish?: PaintFinishKind;
+  enableFlake?: boolean;
+  isLightPaint?: boolean;
+  /** Optional HDR luminance cap for rival/traffic painted bodies (< 1.12 bloom threshold). */
+  capHdrLuminance?: boolean;
 }
 
-export const METALLIC_PAINT: PaintFinishSpec = {
-  kind: 'metallic',
-  metalness: 0.64,
-  roughness: 0.23,
-  clearcoat: 1.0,
-  clearcoatRoughness: 0.058,
-  ior: 1.52,
-  envMapIntensity: 1.08,
-  iridescence: 0.0,
-  iridescenceIOR: 1.5,
-  flake: 0.24,
-  peel: 0.06,
-  sheen: 0.0,
-  sheenRoughness: 0.5,
-  flakeNormalScale: 0.028,
-};
+interface TrackedPaintRecord {
+  mat: THREE.MeshPhysicalMaterial;
+  baseShowroomEnv: number;
+  baseOutdoorEnv: number;
+  baseShowroomClearcoat: number;
+  baseOutdoorClearcoat: number;
+}
 
-export const GLOSS_SUPERCAR_PAINT: PaintFinishSpec = {
-  kind: 'gloss',
-  metalness: 0.28,
-  roughness: 0.19,
-  clearcoat: 1.0,
-  clearcoatRoughness: 0.048,
-  ior: 1.52,
-  envMapIntensity: 1.02,
-  iridescence: 0.0,
-  iridescenceIOR: 1.5,
-  flake: 0.10,
-  peel: 0.05,
-  sheen: 0.0,
-  sheenRoughness: 0.4,
-  flakeNormalScale: 0.014,
-};
+const trackedPaintMaterials = new Map<THREE.MeshPhysicalMaterial, TrackedPaintRecord>();
+let currentEnvMode: CarEnvironmentMode = 'showroom';
+let currentLiveEnvScale = 1.0;
 
-export const PEARL_PAINT: PaintFinishSpec = {
-  kind: 'pearl',
-  metalness: 0.52,
-  roughness: 0.22,
-  clearcoat: 1.0,
-  clearcoatRoughness: 0.052,
-  ior: 1.54,
-  envMapIntensity: 1.06,
-  iridescence: 0.28,
-  iridescenceIOR: 1.62,
-  flake: 0.28,
-  peel: 0.06,
-  sheen: 0.18,
-  sheenRoughness: 0.36,
-  flakeNormalScale: 0.032,
-};
+let sharedFlakeNormalMap: THREE.DataTexture | null = null;
 
-export const SATIN_PAINT: PaintFinishSpec = {
-  kind: 'satin',
-  metalness: 0.46,
-  roughness: 0.38,
-  clearcoat: 0.34,
-  clearcoatRoughness: 0.24,
-  ior: 1.48,
-  envMapIntensity: 0.84,
-  iridescence: 0.0,
-  iridescenceIOR: 1.5,
-  flake: 0.16,
-  peel: 0.08,
-  sheen: 0.12,
-  sheenRoughness: 0.55,
-  flakeNormalScale: 0.018,
-};
-
-export const MATTE_PAINT: PaintFinishSpec = {
-  kind: 'matte',
-  metalness: 0.18,
-  roughness: 0.64,
-  clearcoat: 0.08,
-  clearcoatRoughness: 0.48,
-  ior: 1.45,
-  envMapIntensity: 0.58,
-  iridescence: 0.0,
-  iridescenceIOR: 1.45,
-  flake: 0.0,
-  peel: 0.04,
-  sheen: 0.18,
-  sheenRoughness: 0.72,
-  flakeNormalScale: 0.0,
-};
-
-export const CARBON_PAINT: PaintFinishSpec = {
-  kind: 'carbon',
-  metalness: 0.22,
-  roughness: 0.28,
-  clearcoat: 0.92,
-  clearcoatRoughness: 0.082,
-  ior: 1.52,
-  envMapIntensity: 0.96,
-  iridescence: 0.0,
-  iridescenceIOR: 1.5,
-  flake: 0.08,
-  peel: 0.05,
-  sheen: 0.0,
-  sheenRoughness: 0.5,
-  flakeNormalScale: 0.0,
-};
-
-let cachedFlakeNormalTex: THREE.CanvasTexture | null = null;
-
-export function getSharedMetallicFlakeNormalMap(): THREE.CanvasTexture | null {
-  if (cachedFlakeNormalTex) return cachedFlakeNormalTex;
-  if (typeof document === 'undefined') return null;
+function getSharedMetallicFlakeNormalMap(): THREE.DataTexture {
+  if (sharedFlakeNormalMap) return sharedFlakeNormalMap;
 
   const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  const img = ctx.createImageData(size, size);
-  const data = img.data;
-  let seed = 0x9e3779b9;
+  const data = new Uint8Array(size * size * 4);
+  let seed = 13374209;
   const nextRand = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 
   for (let i = 0; i < size * size; i++) {
-    const nx = (nextRand() - 0.5) * 0.30;
-    const ny = (nextRand() - 0.5) * 0.30;
+    const nx = (nextRand() - 0.5) * 0.24;
+    const ny = (nextRand() - 0.5) * 0.24;
     const nz = Math.sqrt(Math.max(0.01, 1.0 - nx * nx - ny * ny));
-    const idx = i * 4;
-    data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-    data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-    data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-    data[idx + 3] = 255;
+    data[i * 4 + 0] = Math.round((nx * 0.5 + 0.5) * 255);
+    data[i * 4 + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+    data[i * 4 + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+    data[i * 4 + 3] = 255;
   }
-  ctx.putImageData(img, 0, 0);
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 16);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.colorSpace = THREE.NoColorSpace;
-  tex.anisotropy = 4;
   tex.needsUpdate = true;
-  cachedFlakeNormalTex = tex;
+
+  sharedFlakeNormalMap = tex;
   return tex;
 }
 
-export function resolvePaintFinishSpec(
-  finishHint?: string | null,
-  colorHex?: number | null
-): PaintFinishSpec {
-  const hint = String(finishHint || '').toLowerCase();
-  if (hint.includes('carbon')) return CARBON_PAINT;
-  if (hint.includes('matte') || hint.includes('stealth')) return MATTE_PAINT;
-  if (hint.includes('satin')) return SATIN_PAINT;
-  if (hint.includes('pearl') || hint.includes('iridesc') || hint.includes('chameleon')) {
-    return PEARL_PAINT;
-  }
-  if (hint.includes('gloss') || hint.includes('solid')) return GLOSS_SUPERCAR_PAINT;
-  if (hint.includes('metal') || hint.includes('chrome') || hint.includes('silver')) {
-    return METALLIC_PAINT;
-  }
+export function isLightCarPaintColor(color: THREE.Color | null | undefined): boolean {
+  if (!color) return false;
+  const luma = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+  return luma > 0.52;
+}
 
-  if (typeof colorHex === 'number') {
-    const c = new THREE.Color(colorHex);
-    const luma = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
-    const maxC = Math.max(c.r, c.g, c.b);
-    const minC = Math.min(c.r, c.g, c.b);
-    const sat = maxC > 0.001 ? (maxC - minC) / maxC : 0;
-    if (luma > 0.72 && sat < 0.16) return GLOSS_SUPERCAR_PAINT;
-    if (sat > 0.55 && luma > 0.18) return GLOSS_SUPERCAR_PAINT;
+function applyModeToRecord(rec: TrackedPaintRecord): void {
+  const m = rec.mat;
+  if (currentEnvMode === 'outdoor') {
+    m.envMapIntensity = rec.baseOutdoorEnv * currentLiveEnvScale;
+    m.clearcoat = rec.baseOutdoorClearcoat;
+  } else {
+    m.envMapIntensity = rec.baseShowroomEnv;
+    m.clearcoat = rec.baseShowroomClearcoat;
   }
-  return METALLIC_PAINT;
 }
 
 /**
- * Resolves a Garage swatch finish object or string hint into calibrated clearcoat PBR scalars
- * consumed directly by `SupercarLoader.js`.
+ * Switches all tracked automotive paint materials smoothly between Showroom studio softboxes
+ * and Outdoor live `CubeCamera` PMREM reflections (zero shader recompiles!).
  */
-export function resolveGaragePaintFinish(
-  finishSpec?:
-    | string
-    | {
-        finish?: string;
-        type?: string;
-        metalness?: number;
-        roughness?: number;
-        clearcoat?: number;
-        clearcoatRoughness?: number;
-        envMapIntensity?: number;
-        iridescence?: number;
-        iridescenceIOR?: number;
-        flake?: number;
-        peel?: number;
-      }
-    | null
-): PaintFinishSpec {
-  if (!finishSpec) return METALLIC_PAINT;
-  if (typeof finishSpec === 'string') {
-    return resolvePaintFinishSpec(finishSpec, null);
-  }
-  const base = resolvePaintFinishSpec(finishSpec.finish || finishSpec.type || null, null);
-  return {
-    ...base,
-    metalness: typeof finishSpec.metalness === 'number' ? Math.min(finishSpec.metalness, 0.78) : base.metalness,
-    roughness: typeof finishSpec.roughness === 'number' ? Math.max(finishSpec.roughness, 0.16) : base.roughness,
-    clearcoat: typeof finishSpec.clearcoat === 'number' ? finishSpec.clearcoat : base.clearcoat,
-    clearcoatRoughness:
-      typeof finishSpec.clearcoatRoughness === 'number'
-        ? Math.max(finishSpec.clearcoatRoughness, 0.045)
-        : base.clearcoatRoughness,
-    envMapIntensity:
-      typeof finishSpec.envMapIntensity === 'number'
-        ? Math.min(finishSpec.envMapIntensity, 1.12)
-        : base.envMapIntensity,
-    iridescence: typeof finishSpec.iridescence === 'number' ? Math.min(finishSpec.iridescence, 0.35) : base.iridescence,
-    iridescenceIOR: typeof finishSpec.iridescenceIOR === 'number' ? finishSpec.iridescenceIOR : base.iridescenceIOR,
-    flake: typeof finishSpec.flake === 'number' ? finishSpec.flake : base.flake,
-    peel: typeof finishSpec.peel === 'number' ? finishSpec.peel : base.peel,
-  };
-}
-
-/**
- * Tags a painted car material with subtle metallic flake micro-normal detail (allocated once).
- */
-export function tagPaintDetail(
-  mat: THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial,
-  opts?: { flake?: number; peel?: number }
+export function setPaintEnvironmentMode(
+  mode: CarEnvironmentMode,
+  liveEnvScale = 1.0
 ): void {
-  if (!mat) return;
-  const flake = THREE.MathUtils.clamp(opts?.flake ?? 0.18, 0, 1);
-  const peel = THREE.MathUtils.clamp(opts?.peel ?? 0.06, 0, 1);
-  mat.userData = {
-    ...(mat.userData || {}),
-    paintDetail: { flake, peel },
-  };
-  if (flake > 0.05 && !mat.normalMap) {
-    const flakeTex = getSharedMetallicFlakeNormalMap();
-    if (flakeTex) {
-      mat.normalMap = flakeTex;
-      const scale = 0.015 + flake * 0.045;
-      mat.normalScale.set(scale, scale);
-    }
+  const clampedScale = Math.max(0.35, Math.min(1.45, Number(liveEnvScale) || 1.0));
+  if (mode === currentEnvMode && Math.abs(clampedScale - currentLiveEnvScale) < 0.015) {
+    return;
   }
+  currentEnvMode = mode;
+  currentLiveEnvScale = clampedScale;
+  trackedPaintMaterials.forEach((rec) => {
+    applyModeToRecord(rec);
+  });
 }
 
-const _tmpColor = new THREE.Color();
+export function untrackPaintMaterial(mat: THREE.Material | null | undefined): void {
+  if (!mat) return;
+  trackedPaintMaterials.delete(mat as THREE.MeshPhysicalMaterial);
+}
 
-export function applyPaintFinishToMaterial(
+/**
+ * Applies calibrated automotive metallic flake, dual-lobe clearcoat depth, and crisp
+ * environment reflection balance to a car body `MeshPhysicalMaterial`.
+ */
+export function applyAutomotivePaintFinish(
   mat: THREE.MeshPhysicalMaterial,
-  spec: PaintFinishSpec,
-  options?: {
-    preserveExistingNormalMap?: boolean;
-    envScale?: number;
-    qualityTier?: 'low' | 'medium' | 'high';
-  }
+  options: PaintFinishOptions = {}
 ): THREE.MeshPhysicalMaterial {
-  const quality = options?.qualityTier ?? 'high';
-  const envScale = options?.envScale ?? 1.0;
+  const finish = options.finish ?? 'metallic';
+  const isLight = options.isLightPaint ?? isLightCarPaintColor(mat.color);
+  const enableFlake =
+    options.enableFlake !== false &&
+    (finish === 'metallic' || finish === 'pearl');
+  const capHdr = Boolean(options.capHdrLuminance);
 
-  let baseLuma = 0.25;
-  if (mat.color) {
-    _tmpColor.copy(mat.color);
-    baseLuma = _tmpColor.r * 0.2126 + _tmpColor.g * 0.7152 + _tmpColor.b * 0.0722;
-    if (baseLuma > 0.62) {
-      const targetLuma = 0.62 + (baseLuma - 0.62) * 0.42;
-      mat.color.multiplyScalar(targetLuma / baseLuma);
-      baseLuma = targetLuma;
-    } else if (baseLuma > 0.0005 && baseLuma < 0.032) {
-      const liftFloor = 0.022 + baseLuma * 0.35;
-      mat.color.multiplyScalar(liftFloor / baseLuma);
-      baseLuma = liftFloor;
+  // Calibrate bright white / pearl / silver paints so panel lines never wash out under GT7 tone mapping
+  if (isLight && mat.color && !mat.map) {
+    const maxCh = Math.max(mat.color.r, mat.color.g, mat.color.b);
+    if (maxCh > 0.78) {
+      mat.color.multiplyScalar(0.78 / maxCh);
     }
   }
 
-  const lumaEnvDamp = THREE.MathUtils.lerp(1.24, 0.76, THREE.MathUtils.smoothstep(baseLuma, 0.06, 0.68));
-  const metalnessDamp = baseLuma > 0.52 ? 0.55 : 1.0;
+  let baseShowroomEnv = 0.74;
+  let baseOutdoorEnv = 1.06;
+  let baseShowroomClearcoat = 0.88;
+  let baseOutdoorClearcoat = 0.96;
 
-  const hadNormalMap = Boolean(mat.normalMap);
-  const hadClearcoat = mat.clearcoat > 0;
-  const hadSheen = 'sheen' in mat ? mat.sheen > 0 : false;
-
-  mat.metalness = spec.metalness * metalnessDamp;
-  mat.roughness = baseLuma > 0.52 ? Math.max(spec.roughness, 0.22) : spec.roughness;
-  mat.clearcoat = quality === 'low' ? Math.min(0.65, spec.clearcoat) : spec.clearcoat;
-  mat.clearcoatRoughness =
-    quality === 'low' ? Math.max(0.10, spec.clearcoatRoughness) : spec.clearcoatRoughness;
-  mat.ior = spec.ior;
-  mat.envMapIntensity = spec.envMapIntensity * envScale * lumaEnvDamp;
-
-  if ('sheen' in mat) {
-    mat.sheen = spec.sheen;
-    mat.sheenRoughness = spec.sheenRoughness;
+  if (finish === 'matte') {
+    mat.metalness = Math.min(0.28, Math.max(0.08, mat.metalness ?? 0.16));
+    mat.roughness = Math.max(0.56, mat.roughness ?? 0.62);
+    baseShowroomClearcoat = 0.08;
+    baseOutdoorClearcoat = 0.10;
+    mat.clearcoatRoughness = 0.58;
+    baseShowroomEnv = isLight ? 0.40 : 0.50;
+    baseOutdoorEnv = isLight ? 0.52 : 0.64;
+  } else if (finish === 'chrome') {
+    mat.metalness = 0.96;
+    mat.roughness = 0.10;
+    baseShowroomClearcoat = 0.40;
+    baseOutdoorClearcoat = 0.55;
+    mat.clearcoatRoughness = 0.07;
+    baseShowroomEnv = 0.86;
+    baseOutdoorEnv = 1.18;
+  } else if (finish === 'solid') {
+    mat.metalness = Math.min(0.22, mat.metalness ?? 0.14);
+    mat.roughness = Math.max(0.18, Math.min(0.32, mat.roughness ?? 0.22));
+    baseShowroomClearcoat = isLight ? 0.78 : 0.90;
+    baseOutdoorClearcoat = isLight ? 0.88 : 0.98;
+    mat.clearcoatRoughness = 0.09;
+    baseShowroomEnv = isLight ? 0.56 : 0.76;
+    baseOutdoorEnv = isLight ? 0.84 : 1.08;
+  } else if (finish === 'pearl') {
+    mat.metalness = Math.max(0.42, Math.min(0.68, mat.metalness ?? 0.54));
+    mat.roughness = Math.max(0.19, Math.min(0.30, mat.roughness ?? 0.23));
+    baseShowroomClearcoat = isLight ? 0.80 : 0.94;
+    baseOutdoorClearcoat = isLight ? 0.92 : 1.0;
+    mat.clearcoatRoughness = 0.075;
+    mat.iridescence = Math.max(mat.iridescence ?? 0, 0.24);
+    mat.iridescenceIOR = 1.38;
+    baseShowroomEnv = isLight ? 0.58 : 0.80;
+    baseOutdoorEnv = isLight ? 0.86 : 1.14;
+  } else {
+    // Rich automotive metallic basecoat + glossy clearcoat (works cleanly on dark & silver/white cars alike)
+    mat.metalness = isLight
+      ? Math.max(0.36, Math.min(0.56, mat.metalness ?? 0.46))
+      : Math.max(0.48, Math.min(0.76, mat.metalness ?? 0.62));
+    mat.roughness = Math.max(0.20, Math.min(0.32, mat.roughness ?? 0.24));
+    baseShowroomClearcoat = isLight ? 0.78 : 0.92;
+    baseOutdoorClearcoat = isLight ? 0.90 : 1.0;
+    mat.clearcoatRoughness = isLight ? 0.11 : 0.08;
+    baseShowroomEnv = isLight ? 0.56 : 0.78;
+    baseOutdoorEnv = isLight ? 0.86 : 1.14;
   }
 
-  if (
-    quality !== 'low' &&
-    spec.flakeNormalScale > 0 &&
-    !options?.preserveExistingNormalMap &&
-    !mat.normalMap
-  ) {
-    const flakeTex = getSharedMetallicFlakeNormalMap();
-    if (flakeTex) {
-      mat.normalMap = flakeTex;
-      mat.normalScale.set(spec.flakeNormalScale, spec.flakeNormalScale);
-    }
+  // If this is a rival/traffic painted car, keep outdoor env slightly calmer so close headlights never blow it out
+  if (capHdr) {
+    baseOutdoorEnv = Math.min(baseOutdoorEnv, isLight ? 0.72 : 0.88);
   }
 
-  const hasNormalMap = Boolean(mat.normalMap);
-  const hasClearcoat = mat.clearcoat > 0;
-  const hasSheen = 'sheen' in mat ? mat.sheen > 0 : false;
-  if (hadNormalMap !== hasNormalMap || hadClearcoat !== hasClearcoat || hadSheen !== hasSheen) {
-    mat.needsUpdate = true;
+  mat.ior = 1.5;
+  if ('reflectivity' in mat) {
+    mat.reflectivity = isLight ? 0.66 : 0.86;
   }
+
+  // Subtle automotive micro-flake normal map (only when source mesh does not already carry a bespoke normalMap)
+  if (enableFlake && !mat.normalMap) {
+    mat.normalMap = getSharedMetallicFlakeNormalMap();
+    const strength = isLight ? 0.045 : 0.075;
+    mat.normalScale.set(strength, strength);
+  }
+
+  // Register for smooth Showroom <-> Outdoor live CubeCamera PMREM env switching
+  const rec: TrackedPaintRecord = {
+    mat,
+    baseShowroomEnv,
+    baseOutdoorEnv,
+    baseShowroomClearcoat,
+    baseOutdoorClearcoat,
+  };
+  trackedPaintMaterials.set(mat, rec);
+  applyModeToRecord(rec);
+
+  // Inject deterministic subtle clearcoat flop + optional HDR luminance ceiling (< 1.06)
+  if (!mat.userData.__lc26PaintPatched) {
+    mat.userData.__lc26PaintPatched = true;
+    const prevOnBefore = mat.onBeforeCompile;
+    const prevKey = mat.customProgramCacheKey
+      ? mat.customProgramCacheKey.bind(mat)
+      : null;
+
+    const cacheKeySuffix = capHdr ? 'lc26_paint_v3_hdrcap' : 'lc26_paint_v3';
+    mat.customProgramCacheKey = () => {
+      const base = prevKey ? prevKey() : '';
+      return base ? `${base}|${cacheKeySuffix}` : cacheKeySuffix;
+    };
+
+    mat.onBeforeCompile = (shader, renderer) => {
+      if (prevOnBefore) prevOnBefore(shader, renderer);
+
+      // Subtle automotive metallic flop: slightly deeper, richer basecoat saturation at grazing angles
+      const flopSnippet = /* glsl */ `
+        #include <color_fragment>
+        #ifndef FLAT_SHADED
+        {
+          float lc26NdotV = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
+          float lc26Flop = mix(0.84, 1.03, pow(lc26NdotV, 0.58));
+          diffuseColor.rgb *= lc26Flop;
+        }
+        #endif
+      `;
+      if (shader.fragmentShader.includes('#include <color_fragment>')) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          flopSnippet
+        );
+      }
+
+      // Optional HDR bloom-protection luminance ceiling for rival/traffic bodies (< 1.06)
+      if (capHdr && shader.fragmentShader.includes('#include <dithering_fragment>')) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <dithering_fragment>',
+          /* glsl */ `
+          {
+            float lc26Luma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            if (lc26Luma > 1.04) {
+              float lc26Compressed = 1.04 + (lc26Luma - 1.04) * 0.08;
+              gl_FragColor.rgb *= min(1.06, lc26Compressed) / max(lc26Luma, 1e-4);
+            }
+          }
+          #include <dithering_fragment>
+          `
+        );
+      }
+    };
+  }
+
   return mat;
 }
+
+export interface GaragePaintFinishSpec {
+  finish?: string;
+  metalness?: number;
+  roughness?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  iridescence?: number;
+  iridescenceIOR?: number;
+  envMapIntensity?: number;
+  flake?: number;
+  peel?: number;
+}
+
+export interface ResolvedGaragePaintFinish {
+  clearcoat: number;
+  clearcoatRoughness: number;
+  roughness: number;
+  metalness: number;
+  iridescence: number;
+  iridescenceIOR: number;
+  envMapIntensity: number;
+  flake: number;
+  peel: number;
+}
+
+/**
+ * Resolves a Garage paint finish preset (gloss/metallic/pearl/matte/chrome) into
+ * balanced GT7-ready PBR parameters with live Showroom/Outdoor reflection headroom.
+ */
+export function resolveGaragePaintFinish(
+  finishSpec?: GaragePaintFinishSpec | null
+): ResolvedGaragePaintFinish {
+  const kind = String(finishSpec?.finish || 'metallic').toLowerCase();
+  if (kind === 'matte' || kind === 'satin') {
+    return {
+      clearcoat: finishSpec?.clearcoat ?? (kind === 'satin' ? 0.22 : 0.08),
+      clearcoatRoughness: finishSpec?.clearcoatRoughness ?? (kind === 'satin' ? 0.42 : 0.62),
+      roughness: finishSpec?.roughness ?? (kind === 'satin' ? 0.44 : 0.62),
+      metalness: finishSpec?.metalness ?? 0.22,
+      iridescence: finishSpec?.iridescence ?? 0.0,
+      iridescenceIOR: finishSpec?.iridescenceIOR ?? 1.4,
+      envMapIntensity: finishSpec?.envMapIntensity ?? 0.56,
+      flake: finishSpec?.flake ?? 0.04,
+      peel: finishSpec?.peel ?? 0.02,
+    };
+  }
+  if (kind === 'chrome') {
+    return {
+      clearcoat: finishSpec?.clearcoat ?? 0.48,
+      clearcoatRoughness: finishSpec?.clearcoatRoughness ?? 0.06,
+      roughness: finishSpec?.roughness ?? 0.10,
+      metalness: finishSpec?.metalness ?? 0.96,
+      iridescence: finishSpec?.iridescence ?? 0.08,
+      iridescenceIOR: finishSpec?.iridescenceIOR ?? 1.5,
+      envMapIntensity: finishSpec?.envMapIntensity ?? 1.04,
+      flake: finishSpec?.flake ?? 0.02,
+      peel: finishSpec?.peel ?? 0.01,
+    };
+  }
+  if (kind === 'pearl' || kind === 'chameleon' || kind === 'iridescent') {
+    return {
+      clearcoat: finishSpec?.clearcoat ?? 0.96,
+      clearcoatRoughness: finishSpec?.clearcoatRoughness ?? 0.07,
+      roughness: finishSpec?.roughness ?? 0.22,
+      metalness: finishSpec?.metalness ?? 0.58,
+      iridescence: finishSpec?.iridescence ?? 0.45,
+      iridescenceIOR: finishSpec?.iridescenceIOR ?? 1.42,
+      envMapIntensity: finishSpec?.envMapIntensity ?? 0.92,
+      flake: finishSpec?.flake ?? 0.24,
+      peel: finishSpec?.peel ?? 0.04,
+    };
+  }
+  // Default rich metallic / gloss supercar finish
+  return {
+    clearcoat: finishSpec?.clearcoat ?? 0.94,
+    clearcoatRoughness: finishSpec?.clearcoatRoughness ?? 0.08,
+    roughness: finishSpec?.roughness ?? 0.22,
+    metalness: finishSpec?.metalness ?? 0.58,
+    iridescence: finishSpec?.iridescence ?? 0.0,
+    iridescenceIOR: finishSpec?.iridescenceIOR ?? 1.5,
+    envMapIntensity: finishSpec?.envMapIntensity ?? 0.88,
+    flake: finishSpec?.flake ?? 0.18,
+    peel: finishSpec?.peel ?? 0.05,
+  };
+}
+
+/**
+ * Tags a painted car material with metallic micro-flake/peel detail and updates its
+ * Showroom <-> Outdoor live CubeCamera reflection tracking record.
+ */
+export function tagPaintDetail(
+  mat: THREE.MeshPhysicalMaterial,
+  detail: { flake?: number; peel?: number } = {}
+): THREE.MeshPhysicalMaterial {
+  const flake = Math.max(0, Math.min(0.45, Number(detail.flake ?? 0.16)));
+  if (flake > 0.02 && !mat.normalMap) {
+    mat.normalMap = getSharedMetallicFlakeNormalMap();
+  }
+  if (mat.normalMap === sharedFlakeNormalMap) {
+    const s = flake * 0.36;
+    mat.normalScale.set(s, s);
+  }
+  const baseShowroomEnv = Math.min(1.05, Math.max(0.42, mat.envMapIntensity || 0.78));
+  const baseOutdoorEnv = Math.min(1.26, baseShowroomEnv * 1.32);
+  const rec: TrackedPaintRecord = {
+    mat,
+    baseShowroomEnv,
+    baseOutdoorEnv,
+    baseShowroomClearcoat: mat.clearcoat ?? 0.90,
+    baseOutdoorClearcoat: Math.min(1.0, (mat.clearcoat ?? 0.90) + 0.06),
+  };
+  trackedPaintMaterials.set(mat, rec);
+  applyModeToRecord(rec);
+  return mat;
+}
+

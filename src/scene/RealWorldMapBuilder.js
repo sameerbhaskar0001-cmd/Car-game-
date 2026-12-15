@@ -18,6 +18,7 @@ import {
 import { buildSlowRoadsWorld } from './SlowRoadsWorldBuilder.js';
 import { buildDriftGlbWorld } from './DriftGlbWorldBuilder.js';
 import { buildStraightHighwayWorld, isStraightHighwayId } from './StraightHighwayBuilder.js';
+import { normalizePhase1TimeOfDay, toLegacyTodBucket } from '../rendering/lightingLook';
 
 /**
  * Custom 3D Track & AAA Multi-Layered 3D Environment Builder (6 Distinct World Circuits)
@@ -2983,21 +2984,22 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
   }
 
   function setTimeOfDay(timeMode = 'day') {
-    currentTimeOfDay = String(timeMode || 'day').toLowerCase();
+    currentTimeOfDay = normalizePhase1TimeOfDay(timeMode);
+    const todBucket = toLegacyTodBucket(currentTimeOfDay);
     if (skyMat && skyMat.uniforms) {
-      if (currentTimeOfDay === 'night') {
+      if (todBucket === 'night') {
         skyMat.uniforms.uTopColor?.value.setHex(0x030712);
         skyMat.uniforms.uMidColor?.value.setHex(0x08142c);
         skyMat.uniforms.uBottomColor?.value.setHex(0x0d1d38);
         skyMat.uniforms.uSunColor?.value.setHex(0x8bb4f2);
         if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 1.0;
-      } else if (currentTimeOfDay === 'sunset') {
+      } else if (todBucket === 'sunset') {
         skyMat.uniforms.uTopColor?.value.setHex(0x241942);
         skyMat.uniforms.uMidColor?.value.setHex(0x9c4856);
         skyMat.uniforms.uBottomColor?.value.setHex(0xe58d52);
         skyMat.uniforms.uSunColor?.value.setHex(0xff8c42);
         if (skyMat.uniforms.uStarsIntensity) skyMat.uniforms.uStarsIntensity.value = 0.06;
-      } else if (currentTimeOfDay === 'dawn') {
+      } else if (todBucket === 'dawn') {
         skyMat.uniforms.uTopColor?.value.setHex(0x2c4a6f);
         skyMat.uniforms.uMidColor?.value.setHex(0x7c98b3);
         skyMat.uniforms.uBottomColor?.value.setHex(0xd8cec7);
