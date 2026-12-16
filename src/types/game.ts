@@ -357,6 +357,10 @@ export function getNextRotatedMapId(currentId: MapId): MapId {
 }
 
 export type BodyKitId =
+  | 'gtr_18'
+  | 'velocity_v12'
+  | 'hyper_01'
+  | 'titan_ss_70'
   | 'v12_goblin'
   | 'apex_g82'
   | 'solstice_ie'
@@ -912,6 +916,118 @@ export const BODY_KITS: BodyKitSpec[] = [
     },
     unlockCost: 500000,
     unlockCareerLevel: 30,
+  },
+  {
+    id: 'titan_ss_70',
+    name: 'TITAN SS 70',
+    subtitle: 'Apex Muscle Tier',
+    fullLabel: 'TITAN SS 70',
+    tag: 'APEX MUSCLE',
+    category: 'SUPERCAR',
+    tier: 'S',
+    description: 'Brutal big-block apex muscle legend engineered for earth-shaking launch torque, ruthless straight-line highway velocity, and wide-tire drift control.',
+    modelFile: '/models/supercars/chevelle_ss.glb',
+    primaryColor: '#b91c1c',
+    accentColor: '#f8fafc',
+    badgeColor: '#ef4444',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 96,
+      acceleration: 99,
+      handling: 91,
+      drift: 98,
+    },
+    physics: {
+      topSpeedMultiplier: 1.18,
+      accelMultiplier: 1.21,
+      handlingMultiplier: 1.13,
+    },
+    unlockCost: 440000,
+  },
+  {
+    id: 'hyper_01',
+    name: 'HYPER 01',
+    subtitle: 'Precision Track Tier',
+    fullLabel: 'HYPER 01',
+    tag: 'PRECISION TRACK',
+    category: 'HYPERCAR',
+    tier: 'S',
+    description: 'Razor-sharp rear-engine track weapon with surgical turn-in balance, ceramic brakes, high-revving flat-six howl, and relentless apex stability.',
+    modelFile: '/models/supercars/porsche_911.glb',
+    primaryColor: '#cbd5e1',
+    accentColor: '#f97316',
+    badgeColor: '#38bdf8',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 97,
+      acceleration: 98,
+      handling: 100,
+      drift: 96,
+    },
+    physics: {
+      topSpeedMultiplier: 1.19,
+      accelMultiplier: 1.19,
+      handlingMultiplier: 1.21,
+    },
+    unlockCost: 520000,
+  },
+  {
+    id: 'velocity_v12',
+    name: 'VELOCITY',
+    subtitle: 'V12 Hyper Tier',
+    fullLabel: 'VELOCITY',
+    tag: 'V12 HYPER TIER',
+    category: 'HYPERCAR',
+    tier: 'S',
+    description: 'Low-slung naturally aspirated V12 wedge hypercar sculpted for 380+ KM/H highway dominance with razor aero intakes and screaming top-end nitro thrust.',
+    modelFile: '/models/supercars/lamborghini_aventador.glb',
+    primaryColor: '#d90429',
+    accentColor: '#f59e0b',
+    badgeColor: '#f59e0b',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 100,
+      acceleration: 99,
+      handling: 97,
+      drift: 95,
+    },
+    physics: {
+      topSpeedMultiplier: 1.22,
+      accelMultiplier: 1.20,
+      handlingMultiplier: 1.18,
+    },
+    unlockCost: 580000,
+  },
+  {
+    id: 'gtr_18',
+    name: 'GTR 18',
+    subtitle: 'Hyper Track Tier',
+    fullLabel: 'GTR 18',
+    tag: 'HYPER TRACK TIER',
+    category: 'HYPERCAR',
+    tier: 'S',
+    description: 'Ultimate twin-turbo hybrid track hypercar with full carbon monocoque aero, towering GT wing downforce, and unmatched nitro acceleration.',
+    modelFile: '/models/supercars/mclaren_p1_gtr.glb',
+    primaryColor: '#f97316',
+    accentColor: '#0f172a',
+    badgeColor: '#fb923c',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 100,
+      acceleration: 100,
+      handling: 100,
+      drift: 97,
+    },
+    physics: {
+      topSpeedMultiplier: 1.23,
+      accelMultiplier: 1.22,
+      handlingMultiplier: 1.21,
+    },
+    unlockCost: 650000,
   },
 ];
 

@@ -1656,6 +1656,10 @@ export function buildMicroKart() {
   let prewarmQueue = [];
   const DEFAULT_PREWARM_CAR_IDS = [
     'scion_gt',
+    'gtr_18',
+    'velocity_v12',
+    'hyper_01',
+    'titan_ss_70',
     'lemans_proto',
     'razor_f82',
     'solstice_ie',

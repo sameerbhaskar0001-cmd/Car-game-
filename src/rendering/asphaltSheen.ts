@@ -50,7 +50,11 @@ export interface AsphaltSheenUniforms {
   uLc26AheadTailPos: { value: THREE.Vector3 };
   uLc26AheadTailIntensity: { value: number };
   uLc26QualityLevel: { value: number };
+  uLc26LampPositions: { value: THREE.Vector3[] };
+  uLc26LampCount: { value: number };
 }
+
+export const MAX_ASPHALT_STREETLAMPS = 8;
 
 export const sharedAsphaltSheenUniforms: AsphaltSheenUniforms = {
   uLc26Wetness: { value: 0.0 },
@@ -74,7 +78,32 @@ export const sharedAsphaltSheenUniforms: AsphaltSheenUniforms = {
   uLc26AheadTailPos: { value: new THREE.Vector3(0, 0, 0) },
   uLc26AheadTailIntensity: { value: 0.0 },
   uLc26QualityLevel: { value: 1.0 },
+  uLc26LampPositions: {
+    value: Array.from({ length: MAX_ASPHALT_STREETLAMPS }, () => new THREE.Vector3()),
+  },
+  uLc26LampCount: { value: 0 },
 };
+
+export function setAsphaltStreetLampPositions(
+  positions: ReadonlyArray<THREE.Vector3> | null | undefined,
+  count?: number
+): void {
+  if (!positions || positions.length === 0) {
+    sharedAsphaltSheenUniforms.uLc26LampCount.value = 0;
+    return;
+  }
+  const safeCount = Math.min(
+    MAX_ASPHALT_STREETLAMPS,
+    typeof count === 'number' ? Math.max(0, count) : positions.length
+  );
+  const targetArr = sharedAsphaltSheenUniforms.uLc26LampPositions.value;
+  for (let i = 0; i < safeCount; i++) {
+    if (positions[i]) {
+      targetArr[i].copy(positions[i]);
+    }
+  }
+  sharedAsphaltSheenUniforms.uLc26LampCount.value = safeCount;
+}
 
 export function setAsphaltQuality(tier: 'low' | 'medium' | 'high' | string): void {
   const norm = String(tier || 'medium').toLowerCase();
@@ -244,6 +273,8 @@ export function applyAsphaltSheen<T extends THREE.MeshStandardMaterial>(
     shader.uniforms.uLc26AheadTailPos = sharedAsphaltSheenUniforms.uLc26AheadTailPos;
     shader.uniforms.uLc26AheadTailIntensity = sharedAsphaltSheenUniforms.uLc26AheadTailIntensity;
     shader.uniforms.uLc26QualityLevel = sharedAsphaltSheenUniforms.uLc26QualityLevel;
+    shader.uniforms.uLc26LampPositions = sharedAsphaltSheenUniforms.uLc26LampPositions;
+    shader.uniforms.uLc26LampCount = sharedAsphaltSheenUniforms.uLc26LampCount;
 
     // Animated volumetric cloud shadows synchronized with physicalSky.ts
     shader.uniforms.uLc26CloudShadowTex = sharedCloudShadowUniforms.uLc26CloudShadowTex;
@@ -303,6 +334,8 @@ uniform vec3 uLc26StreetLampColor;
 uniform vec3 uLc26AheadTailPos;
 uniform float uLc26AheadTailIntensity;
 uniform float uLc26QualityLevel;
+uniform vec3 uLc26LampPositions[8];
+uniform int uLc26LampCount;
 uniform sampler2D uLc26CloudShadowTex;
 uniform vec2 uLc26CloudShadowOffset;
 uniform float uLc26CloudShadowScale;
@@ -458,21 +491,34 @@ roughnessFactor = mix(lc26WetRough, max(lc26WetRough, lc26MinFarRough), lc26Shim
     gl_FragColor.rgb += uLc26SunColor * lc26SunSpec * (1.0 - uLc26RainIntensity * 0.55);
   }
 
-  // 3. Anisotropic vertical GGX specular streaks from road-edge streetlamps on wet tarmac!
+  // 3. Anisotropic vertical GGX specular streaks from active streetlamps (or periodic spacing fallback)
   if (uLc26Wetness > 0.14 && uLc26StreetLampIntensity > 0.05) {
-    float lampSpacingM = 38.0;
-    float alongCoordM = lc26RoadMeters.y;
-    float nearestZ = (floor(alongCoordM / lampSpacingM + 0.5)) * lampSpacingM;
-    float dzLamp = abs(alongCoordM - nearestZ);
-    // Elongated longitudinal wet reflection streak stretched toward viewer, narrow laterally
-    float lampSideX = lc26TrackHalfM * 0.92;
-    float dxL = abs(lc26LatMeters + lampSideX);
-    float dxR = abs(lc26LatMeters - lampSideX);
-    float dxMin = min(dxL, dxR);
-    float latTight = exp(-pow(dxMin / mix(2.2, 1.35, lc26PuddleMask), 2.0));
-    float longStretch = exp(-pow(dzLamp / mix(8.5, 14.5, lc26PuddleMask), 2.0));
+    float lampStreak = 0.0;
     float streakRipple = 0.85 + 0.30 * sin(lc26RoadMeters.y * 2.4 + lc26RippleGrad.y * 28.0);
-    float lampStreak = latTight * longStretch * streakRipple * lc26Fresnel * lc26WetBoost * (0.36 + 0.64 * lc26PuddleMask);
+    if (uLc26LampCount > 0) {
+      for (int li = 0; li < 8; li++) {
+        if (li >= uLc26LampCount) break;
+        vec2 lampXZ = uLc26LampPositions[li].xz * uMetersPerUnit;
+        float dxL = abs(lc26RoadMeters.x - lampXZ.x);
+        float dzL = abs(lc26RoadMeters.y - lampXZ.y);
+        float latTight = exp(-pow(dxL / mix(3.4, 2.2, lc26PuddleMask), 2.0));
+        float longStretch = exp(-pow(dzL / mix(10.5, 17.0, lc26PuddleMask), 2.0));
+        lampStreak += latTight * longStretch;
+      }
+      lampStreak = clamp(lampStreak, 0.0, 1.35) * streakRipple * lc26Fresnel * lc26WetBoost * (0.42 + 0.58 * lc26PuddleMask);
+    } else {
+      float lampSpacingM = 38.0;
+      float alongCoordM = lc26RoadMeters.y;
+      float nearestZ = (floor(alongCoordM / lampSpacingM + 0.5)) * lampSpacingM;
+      float dzLamp = abs(alongCoordM - nearestZ);
+      float lampSideX = lc26TrackHalfM * 0.92;
+      float dxL = abs(lc26LatMeters + lampSideX);
+      float dxR = abs(lc26LatMeters - lampSideX);
+      float dxMin = min(dxL, dxR);
+      float latTight = exp(-pow(dxMin / mix(2.2, 1.35, lc26PuddleMask), 2.0));
+      float longStretch = exp(-pow(dzLamp / mix(8.5, 14.5, lc26PuddleMask), 2.0));
+      lampStreak = latTight * longStretch * streakRipple * lc26Fresnel * lc26WetBoost * (0.36 + 0.64 * lc26PuddleMask);
+    }
     gl_FragColor.rgb += uLc26StreetLampColor * lampStreak * uLc26StreetLampIntensity * 0.88;
   }
 

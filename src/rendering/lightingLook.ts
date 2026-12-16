@@ -614,20 +614,23 @@ export function getHdrGlowConfig(
   const isRainy = safeWeather === 'light_rain' || safeWeather === 'heavy_storm';
 
   const streetLampStreakIntensity = isMidnight
-    ? 1.15
+    ? 1.25
     : isTwilight
-      ? 0.92
+      ? 1.02
       : isSunsetOrDawn
-        ? 0.52
+        ? 0.62
         : isRainy
-          ? 0.42
+          ? 0.58
           : 0.0;
 
-  const streetLampColorHex = isMidnight || isTwilight ? 0xffb866 : 0xffcb84;
+  const streetLampColorHex = isMidnight || isTwilight ? 0xffb866 : isRainy ? 0xcfe4ff : 0xffcb84;
 
-  // Enable subtle mobile-safe HDR bloom strictly in Midnight / Twilight on Medium/High.
-  // Keep ALL daytime weather (including Light Rain & Heavy Storm) on razor-sharp direct single-pass WebGL!
-  if (isLow || (!isMidnight && !isTwilight)) {
+  // Keep Low quality strictly on single-pass direct WebGL for locked 60 FPS, and keep clear/overcast
+  // bright daytime (Dawn/Morning/Noon/Golden Hour) on crisp direct single-pass WebGL with zero sky haze.
+  const enableSelectiveBloom =
+    !isLow && (isMidnight || isTwilight || safeTod === 'sunset' || isRainy);
+
+  if (!enableSelectiveBloom) {
     return {
       bloomEnabled: false,
       bloomThreshold: 1.28,
@@ -638,14 +641,32 @@ export function getHdrGlowConfig(
     };
   }
 
-  const baseStrength = isMidnight ? 0.18 : 0.14;
-  const qualityMult = isHigh ? 1.0 : 0.82;
+  // Selective HDR bloom calibrated to GT7 tone mapping & < 1.06 traffic/rival paint luminance cap:
+  // thresholds 1.16–1.26 guarantee ONLY true emissive taillights, brake lights, nitro exhaust flames,
+  // streetlamps, and gantry beacons bloom onto wet tarmac while paint & sky stay sharp.
+  const baseStrength = isMidnight
+    ? (isRainy ? 0.26 : 0.22)
+    : isTwilight
+      ? (isRainy ? 0.22 : 0.18)
+      : safeTod === 'sunset'
+        ? 0.16
+        : safeWeather === 'heavy_storm'
+          ? 0.17
+          : 0.13;
+  const qualityMult = isHigh ? 1.0 : 0.80;
+  const bloomThreshold = isMidnight
+    ? 1.16
+    : isTwilight
+      ? 1.20
+      : safeTod === 'sunset'
+        ? 1.24
+        : 1.25;
 
   return {
     bloomEnabled: true,
-    bloomThreshold: isMidnight ? 1.20 : 1.24,
+    bloomThreshold,
     bloomStrength: Number((baseStrength * qualityMult).toFixed(3)),
-    bloomRadius: isHigh ? 0.28 : 0.22,
+    bloomRadius: isHigh ? 0.34 : 0.24,
     streetLampStreakIntensity,
     streetLampColorHex,
   };

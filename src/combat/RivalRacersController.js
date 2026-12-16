@@ -148,6 +148,10 @@ export function createRivalRacersController(splineData, scene) {
   // repeating the same car or color from the previous match).
   // -------------------------------------------------------------------------
   const RIVAL_CAR_POOL = [
+    { id: 'gtr_18', name: 'GTR 18' },
+    { id: 'velocity_v12', name: 'VELOCITY' },
+    { id: 'hyper_01', name: 'HYPER 01' },
+    { id: 'titan_ss_70', name: 'TITAN SS 70' },
     { id: 'lemans_proto', name: 'LE MANS HYPER-X' },
     { id: 'apex_g82', name: 'SHADOW R35' },
     { id: 'razor_f82', name: 'BLAZE M4' },

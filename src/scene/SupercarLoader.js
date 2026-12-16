@@ -247,6 +247,144 @@ export const SUPERCAR_CATALOG = {
     darkUnderbodyMatchers: ['undercarriage', 'bottom'],
     debadgeMaterialMatchers: [],
   },
+  gtr_18: {
+    id: 'gtr_18',
+    modelFile: '/models/supercars/mclaren_p1_gtr.glb',
+    defaultPaintHex: '#f97316', // Papaya Track Orange metallic (preserves stock race livery by default; Garage recolors cleanly!)
+    preserveTextureWhenDefaultPaint: true,
+    paintMetalness: 0.84,
+    paintRoughness: 0.14,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.04,
+    targetLength: 0.0218,
+    stanceWidthScale: 1.04,
+    stanceHeightScale: 0.99,
+    yawOffsetRad: Math.PI, // headlights at -Z, wing/taillights at +Z -> rotate PI to +Z forward
+    wheelNodeNames: {
+      fl: 'wheel_fl',
+      fr: 'wheel_fr',
+      rl: 'wheel_rl',
+      rr: 'wheel_rr',
+    },
+    bodyMaterialMatchers: ['main_body', 'wing'],
+    texturedBodyMatchers: [],
+    matteTrimMatchers: [
+      'vents',
+      'plastic',
+      'headlight_inside_black',
+      'headlight_inside',
+      'tail_light_black',
+      'tail_light_inside',
+      'interior',
+      'back_extra_1',
+      'back_extra_2',
+      'bck_extra_4',
+      'back_extra_5_nitro',
+      'back_extra_6',
+      'tire_logo',
+    ],
+    clearGlassMaterialMatchers: ['headlight_glass', 'headlight_inside_glass', 'tail_light_glass'],
+    glassMaterialMatchers: ['windshieldwindows'],
+    headlightMaterialMatchers: ['headlight_light', 'headlight_inside_strips'],
+    taillightMaterialMatchers: ['tail_light_light1', 'tail_light_light2', 'tail_light_light13', 'back_extra_3_lights'],
+    brakeRotorMatchers: ['disk', 'disk_circles', 'brake'],
+    darkUnderbodyMatchers: [],
+    debadgeMaterialMatchers: [],
+  },
+  velocity_v12: {
+    id: 'velocity_v12',
+    modelFile: '/models/supercars/lamborghini_aventador.glb',
+    defaultPaintHex: '#d90429', // Deep Rosso Corsa metallic (clean high-contrast clearcoat!)
+    paintMetalness: 0.84,
+    paintRoughness: 0.14,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.042,
+    targetLength: 0.0220,
+    stanceWidthScale: 1.04,
+    stanceHeightScale: 0.99,
+    yawOffsetRad: Math.PI / 2, // nose faces -X in source GLB -> rotate +PI/2 to +Z forward
+    wheelSpinAxis: 'z', // source axle lies along local Z when nose faces -X
+    wheelSpinSign: 1,
+    hiddenNodeMatchers: ['shadow_plane'], // remove huge 34.5m baked shadow plane BEFORE Box3 grounding
+    debadgeNodeMatchers: ['obj_badge_hood', 'obj_emblem_rear'], // clean copyright-safe hood/rear deck
+    wheelNodeNames: {
+      fl: 'Obj_DiscRotor_FL',
+      fr: 'Obj_DiscRotor_FR',
+      rl: 'Obj_DiscRotor_RL',
+      rr: 'Obj_DiscRotor_RR',
+    },
+    bodyMaterialMatchers: ['mt_body', 'mt_mirrorcover'],
+    texturedBodyMatchers: [],
+    matteTrimMatchers: ['mt_abs_black_mat', 'mt_abs_black_gloss', 'mt_metal_black_glossy', 'mt_interior_black'],
+    clearGlassMaterialMatchers: ['mt_glass_translucent'],
+    glassMaterialMatchers: ['mt_windscreens'],
+    headlightMaterialMatchers: ['mt_light_emissive'],
+    taillightMaterialMatchers: ['mt_reflector_bl', 'mt_reflector_tl', 'mt_reflector_rl'],
+    brakeRotorMatchers: ['mt_brakecaliper'],
+    darkUnderbodyMatchers: [],
+    debadgeMaterialMatchers: [],
+  },
+  hyper_01: {
+    id: 'hyper_01',
+    modelFile: '/models/supercars/porsche_911.glb',
+    defaultPaintHex: '#cbd5e1', // GT Silver Precision Metallic
+    paintMetalness: 0.80,
+    paintRoughness: 0.15,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.042,
+    targetLength: 0.0212,
+    stanceWidthScale: 1.04,
+    stanceHeightScale: 0.99,
+    yawOffsetRad: Math.PI, // front bumper at -Z, rear at +Z -> rotate PI to +Z forward
+    wheelNodeNames: {
+      fl: 'wheel_fl',
+      fr: 'wheel_fr',
+      rl: 'wheel_rl',
+      rr: 'wheel_rr',
+    },
+    bodyMaterialMatchers: ['paint'],
+    texturedBodyMatchers: [],
+    matteTrimMatchers: ['full_black', 'plastic'],
+    clearGlassMaterialMatchers: ['glass', 'coat'],
+    glassMaterialMatchers: ['window'],
+    headlightMaterialMatchers: ['lights'],
+    taillightMaterialMatchers: ['tex_shiny'],
+    brakeRotorMatchers: ['material.001'],
+    alloyMaterialMatchers: ['silver'],
+    darkUnderbodyMatchers: [],
+    debadgeMaterialMatchers: ['logo', 'license'],
+  },
+  titan_ss_70: {
+    id: 'titan_ss_70',
+    modelFile: '/models/supercars/chevelle_ss.glb',
+    defaultPaintHex: '#b91c1c', // Deep Apex Muscle Crimson (preserves racing stripes stock; Garage recolors cleanly!)
+    preserveTextureWhenDefaultPaint: true,
+    paintMetalness: 0.78,
+    paintRoughness: 0.16,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.048,
+    targetLength: 0.0222,
+    stanceWidthScale: 1.03,
+    stanceHeightScale: 0.99,
+    yawOffsetRad: Math.PI, // front bumper at -Z, rear bumper at +Z -> rotate PI to +Z forward
+    wheelNodeNames: {
+      fl: 'wheel_fl',
+      fr: 'wheel_fr',
+      rl: 'wheel_rl',
+      rr: 'wheel_rr',
+    },
+    bodyMaterialMatchers: ['carpaint'],
+    texturedBodyMatchers: ['light'],
+    matteTrimMatchers: ['ext_plsatic', 'int_plastic', 'int_leather', 'int_cloth', 'int_t'],
+    tyreMaterialMatchers: ['material_12'],
+    clearGlassMaterialMatchers: ['ligth_glass'],
+    glassMaterialMatchers: ['window', 'int_glass'],
+    headlightMaterialMatchers: [],
+    taillightMaterialMatchers: [],
+    brakeRotorMatchers: [],
+    darkUnderbodyMatchers: ['under'],
+    debadgeMaterialMatchers: [],
+  },
   street_hatchback: {
     id: 'street_hatchback',
     packVehicleId: 'street_hatchback',
@@ -778,6 +916,26 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   modelContainer.add(yawPivot);
 
   const clonedScene = gltf.scene.clone(true);
+  // Remove unwanted baked shadow planes or OEM emblem nodes BEFORE measuring alignedBox
+  // (Box3.setFromObject still includes invisible nodes unless detached from the hierarchy!)
+  if (
+    (cfg.hiddenNodeMatchers && cfg.hiddenNodeMatchers.length > 0) ||
+    (cfg.debadgeNodeMatchers && cfg.debadgeNodeMatchers.length > 0)
+  ) {
+    const nodesToRemove = [];
+    clonedScene.traverse((node) => {
+      if (!node || node === clonedScene) return;
+      if (
+        matchesAny(node.name, cfg.hiddenNodeMatchers) ||
+        matchesAny(node.name, cfg.debadgeNodeMatchers)
+      ) {
+        nodesToRemove.push(node);
+      }
+    });
+    for (let r = 0; r < nodesToRemove.length; r++) {
+      nodesToRemove[r].parent?.remove(nodesToRemove[r]);
+    }
+  }
   yawPivot.add(clonedScene);
 
   // Measure world bounds AFTER yaw alignment so X=width, Y=height, Z=length
@@ -1036,8 +1194,11 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           toneMapped: true,
           side: srcMat.side ?? THREE.FrontSide,
         });
-      } else if (matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga'])) {
-        // Rich dark vulcanized rubber tyres across all 9 cars (never pale or washed out!)
+      } else if (
+        matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga']) ||
+        matchesAny(mName, cfg.tyreMaterialMatchers)
+      ) {
+        // Rich dark vulcanized rubber tyres across all cars (never pale or washed out!)
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
           color: new THREE.Color(0x0e1116),
@@ -1068,7 +1229,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           envMapIntensity: 1.15,
           side: srcMat.side ?? THREE.FrontSide,
         });
-      } else if (matchesAny(mName, ['chrome', 'metal', 'rim', 'disc', 'wheel', 'exhaust'])) {
+      } else if (
+        matchesAny(mName, ['chrome', 'metal', 'rim', 'disc', 'wheel', 'exhaust']) ||
+        matchesAny(mName, cfg.alloyMaterialMatchers)
+      ) {
         if (isKaiju && matchesAny(mName, ['rim', 'wheel', 'rk_chrome'])) {
           // Deep Stealth Satin-Black Alloy Rims on APEX GT-86 'KAIJU' (paired with thin crimson outer rim line)
           upgraded = new THREE.MeshStandardMaterial({
@@ -1131,13 +1295,15 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
               ? 'clear_glass'
               : matchesAny(mName, cfg.glassMaterialMatchers)
                 ? 'glass'
-                : matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga'])
+                : matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga']) ||
+                    matchesAny(mName, cfg.tyreMaterialMatchers)
                   ? 'tyre'
                   : matchesAny(mName, ['carbon'])
                     ? 'carbon'
                     : matchesAny(mName, ['mirror'])
                       ? 'mirror'
-                      : matchesAny(mName, ['chrome', 'metal', 'rim', 'disc', 'wheel', 'exhaust'])
+                      : matchesAny(mName, ['chrome', 'metal', 'rim', 'disc', 'wheel', 'exhaust']) ||
+                          matchesAny(mName, cfg.alloyMaterialMatchers)
                         ? 'brushed'
                         : undefined;
       if (upgraded && (upgraded.isMeshStandardMaterial || upgraded.isMeshPhysicalMaterial)) {
@@ -2019,17 +2185,29 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   let activeSpoilerId = 'spoiler0';
   let activeUpgrades = { engine: 1, turbo: 1, tires: 1, nitro: 1 };
   const wheelRadius = Math.max(0.0011, 0.35 * scaleY);
+  const wheelSpinAxis =
+    cfg.wheelSpinAxis || (Math.abs(Math.sin(cfg.yawOffsetRad ?? 0)) > 0.5 ? 'z' : 'x');
   const spinSign =
-    Math.abs(Math.cos(cfg.yawOffsetRad ?? 0)) > 0.5 && Math.cos(cfg.yawOffsetRad ?? 0) < 0 ? -1 : 1;
+    typeof cfg.wheelSpinSign === 'number'
+      ? cfg.wheelSpinSign
+      : Math.abs(Math.cos(cfg.yawOffsetRad ?? 0)) > 0.5 && Math.cos(cfg.yawOffsetRad ?? 0) < 0
+        ? -1
+        : 1;
 
   function spinWheels(distDelta) {
     if (Math.abs(distDelta) < 1e-7) return;
     const angleDelta = (distDelta / wheelRadius) * spinSign;
     wheelRotX = (wheelRotX + angleDelta) % (Math.PI * 200);
-    for (let i = 0; i < wheelRecords.length; i++) {
-      wheelRecords[i].spinPivot.rotation.x = wheelRotX;
+    if (wheelSpinAxis === 'z') {
+      for (let i = 0; i < wheelRecords.length; i++) {
+        wheelRecords[i].spinPivot.rotation.z = wheelRotX;
+      }
+    } else {
+      for (let i = 0; i < wheelRecords.length; i++) {
+        wheelRecords[i].spinPivot.rotation.x = wheelRotX;
+      }
     }
-    const customAngle = (distDelta / wheelRadius);
+    const customAngle = distDelta / wheelRadius;
     for (let i = 0; i < rimSpinPivots.length; i++) {
       rimSpinPivots[i].rotation.x = (rimSpinPivots[i].rotation.x + customAngle) % (Math.PI * 200);
     }

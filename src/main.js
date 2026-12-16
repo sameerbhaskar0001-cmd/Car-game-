@@ -55,8 +55,14 @@ import {
   setAsphaltDryingLine,
   setAsphaltLighting,
   setAsphaltPlayerHeadlights,
+  setAsphaltStreetLampPositions,
+  MAX_ASPHALT_STREETLAMPS,
   advanceAsphaltRain,
 } from './rendering/asphaltSheen';
+import {
+  createCinematicGradePass,
+  updateCinematicGradePass,
+} from './rendering/nitroPostFx';
 import {
   computeAutoHeadlightLevel,
   computeHeadlightProximityAttenuation,
@@ -625,7 +631,9 @@ async function initApp() {
   // BokehPass, or FXAAShader at boot or during normal direct WebGL racing (~60–110 MB VRAM saved).
   let composer = null;
   let bokehPass = null;
+  let sparkRenderPass = null;
   let bloomPass = null;
+  let cinematicGradePass = null;
   let fxaaPass = null;
   const postPassState = {
     bokehEnabled: false,
@@ -733,6 +741,11 @@ async function initApp() {
     }
     composer.addPass(bokehPass);
 
+    sparkRenderPass = new RenderPass(sparkScene, camera);
+    sparkRenderPass.clear = false;
+    sparkRenderPass.enabled = false;
+    composer.addPass(sparkRenderPass);
+
     bloomPass = new UnrealBloomPass(
       new THREE.Vector2(
         Math.max(1, Math.floor(window.innerWidth * 0.5)),
@@ -745,6 +758,9 @@ async function initApp() {
     bloomPass.enabled = postPassState.bloomEnabled;
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
+
+    cinematicGradePass = createCinematicGradePass();
+    composer.addPass(cinematicGradePass);
 
     fxaaPass = new ShaderPass(FXAAShader);
     const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -879,6 +895,10 @@ async function initApp() {
   let civilianTrafficManager = null;
   let liveReflectionProbe = null;
   const _aheadTailPosVec = new THREE.Vector3();
+  const _activeStreetLampPositions = Array.from(
+    { length: MAX_ASPHALT_STREETLAMPS },
+    () => new THREE.Vector3()
+  );
 
   function syncPhase1Environment(snapImmediate = false) {
     const tod = normalizePhase1TimeOfDay(currentTimeOfDay);
@@ -7015,6 +7035,15 @@ async function initApp() {
       const sunDir = atmosphere.getSunDirection ? atmosphere.getSunDirection() : null;
       const hdrGlowNow = getHdrGlowConfig(currentTimeOfDay, currentWeather, currentGraphicsQuality);
 
+      let activeLampCount = 0;
+      if (activeWorldMap && activeWorldMap.getActiveStreetLampPositions) {
+        activeLampCount =
+          activeWorldMap.getActiveStreetLampPositions(
+            _activeStreetLampPositions,
+            MAX_ASPHALT_STREETLAMPS
+          ) || 0;
+      }
+      setAsphaltStreetLampPositions(_activeStreetLampPositions, activeLampCount);
       setAsphaltWetness(wetFactor);
       setAsphaltStandingWater(wSpec.standingWaterMm, wSpec.rainIntensity);
       setAsphaltLighting(
@@ -7779,10 +7808,25 @@ async function initApp() {
       !isHomeOutdoorMode &&
       !gpuLowPowerTier &&
       (postPassState.bokehEnabled ||
-        (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.08));
+        (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.05));
     if (usePostComposer) {
       try {
-        ensurePostComposer().render();
+        const activeComposer = ensurePostComposer();
+        if (sparkRenderPass) {
+          sparkRenderPass.enabled =
+            !postPassState.bokehEnabled &&
+            Boolean(microKart && microKart.sparkPoints && microKart.sparkPoints.visible);
+        }
+        const liveSpeedRatio = Math.min(1, Math.abs(physics.state.speed || 0) / 0.42);
+        updateCinematicGradePass(
+          cinematicGradePass,
+          currentTimeOfDay,
+          currentWeather,
+          currentGraphicsQuality,
+          liveSpeedRatio,
+          (physics.state.boostActive || 0) > 0
+        );
+        activeComposer.render();
       } catch (composerErr) {
         console.warn('[Render] PostComposer fallback to direct WebGL render:', composerErr);
         postPassState.bloomEnabled = false;

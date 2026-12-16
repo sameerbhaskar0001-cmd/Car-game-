@@ -2,6 +2,15 @@ import * as THREE from 'three';
 import { WORLD_UNITS_PER_METER, BASE_GROUND_Y } from './WorldTrackRegistry.js';
 import { createAtmosphericSkyEngine } from './AtmosphericSkyEngine.js';
 import { applyAsphaltSheen } from '../rendering/asphaltSheen';
+import {
+  nitroHash2d,
+  createInterstateGantrySignTexture,
+} from '../rendering/nitroHighwayPbr';
+import {
+  buildNitroGuardrailReflectors,
+  buildNitroHighwayOverpasses,
+  collectWrappedStreetLampPositions,
+} from './nitroHighwayProps';
 import { normalizePhase1TimeOfDay, toLegacyTodBucket } from '../rendering/lightingLook';
 import { populatePineMeadowWorld } from './PineMeadowEnvironment.js';
 import { populateSnowVillageWorld } from './SnowVillageEnvironment.js';
@@ -88,7 +97,44 @@ function getCachedBiomeHighwayTextures(biome) {
     asphaltRoughTex,
     asphaltNormalTex,
     biomeTerrainTex: createBiomeTerrainTexture(biome),
-    signBoardTex: biome.hasSignGantries ? createHighwayGantrySignTexture(biome) : null,
+    signBoardTex: biome.hasSignGantries
+      ? createInterstateGantrySignTexture(
+          biome.id === 'hw-city'
+            ? '95'
+            : biome.id === 'hw-canyon'
+              ? '40'
+              : biome.id === 'hw-pine'
+                ? '70'
+                : biome.id === 'hw-snow'
+                  ? '90'
+                  : biome.id === 'hw-desert'
+                    ? '15'
+                    : '101',
+          biome.id === 'hw-city'
+            ? 'METRO EXPRESSWAY'
+            : biome.id === 'hw-canyon'
+              ? 'RED CANYON VIADUCT'
+              : biome.id === 'hw-pine'
+                ? 'ALPINE TIMBERLINE'
+                : biome.id === 'hw-snow'
+                  ? 'GLACIER SUMMIT PASS'
+                  : biome.id === 'hw-desert'
+                    ? 'MOJAVE SOLAR RUN'
+                    : 'PACIFIC CAUSEWAY',
+          biome.id === 'hw-city'
+            ? 'DOWNTOWN EXIT · 1.2 KM'
+            : biome.id === 'hw-canyon'
+              ? 'STEEL ARCH BRIDGE · 0.8 KM'
+              : biome.id === 'hw-pine'
+                ? 'TIMBERLINE PASS · 1.5 KM'
+                : biome.id === 'hw-snow'
+                  ? 'ALPINE TUNNEL · 1.0 KM'
+                  : biome.id === 'hw-desert'
+                    ? 'SOLAR VALLEY · 1.4 KM'
+                    : 'HARBOR BAY · 1.1 KM',
+          biome.id === 'hw-city' || biome.id === 'hw-snow' ? 'blue' : 'green'
+        )
+      : null,
   };
   cachedActiveBiomeTextures = { biomeId: biome.id, textures: nextTextures };
   return nextTextures;
@@ -1145,8 +1191,10 @@ function createFourLaneHighwayAsphaltMaps(biome) {
     const isRumbleY = y % 16 < 6;
     for (let x = 0; x < nSize; x++) {
       const u = x / nSize;
-      // Subtle fine-grained asphalt texture (eliminates coarse gravel / bubble-wrap look at grazing camera angles!)
-      let h = (nRand() - 0.5) * (isCity ? 0.09 : 0.12);
+      // Fine-grained mineral asphalt aggregate + Sobel-friendly micro-heightfield (zero coarse bubble-wrap)
+      const detNoise = nitroHash2d(x, y) - 0.5;
+      const medNoise = nitroHash2d(x >> 2, y >> 2) - 0.5;
+      let h = (nRand() - 0.5) * (isCity ? 0.08 : 0.10) + detNoise * 0.06 + medNoise * 0.04;
       // Longitudinal paving seams at lane dividers
       if (Math.abs(u - 0.272) < 0.004 || Math.abs(u - 0.728) < 0.004) {
         h -= isCity ? 0.16 : 0.22;
@@ -3973,6 +4021,8 @@ export function buildStraightHighwayWorld(
     ? sharedTexSet.coolLampPoolTex
     : sharedTexSet.warmLampPoolTex;
 
+  const activeStreetLampRecords = [];
+
   if (biome.hasStreetlights) {
     const isNightInit = currentTimeOfDay === 'night';
     const isWarmPoolActive = isCobraLampBiome
@@ -4217,6 +4267,64 @@ export function buildStraightHighwayWorld(
         if (isDisposed || !pack || !pack.parts || pack.parts.length === 0) return;
         registerNormalizedGlbAssembly(pack.parts, lampGlbPlacements, false, { minClearanceM: 12.8 });
       });
+    }
+
+    // Track actual streetlamp luminaire positions for live wet-tarmac anisotropic reflections
+    for (let li = 0; li < lampGlbPlacements.length; li++) {
+      const lp = lampGlbPlacements[li];
+      activeStreetLampRecords.push({
+        x: lp.x * 0.84,
+        y: lp.y + 8.6 * WU,
+        baseZ: lp.z,
+      });
+    }
+  }
+
+  // --- 4C-2. NITRO HIGHWAY GUARDRAIL CHEVRON REFLECTORS & OVERPASS BRIDGES ---
+  const reflectorAvoidChecks = [];
+  if (biome.id === 'hw-city') {
+    reflectorAvoidChecks.push(
+      (zM) => Math.abs(zM - -200.0) < 16.0,
+      (zM) => Math.abs(zM - -480.0) < 32.0,
+      (zM) => Math.abs(zM - -860.0) < 88.0
+    );
+  } else if (biome.id === 'hw-canyon') {
+    reflectorAvoidChecks.push(
+      (zM) => Math.abs(zM - -190.0) < 62.0,
+      (zM) => Math.abs(zM - -790.0) < 62.0
+    );
+  }
+  const chevronBuild = buildNitroGuardrailReflectors({
+    roadHalfWidthWu,
+    totalWindowWu: TOTAL_WINDOW_WU,
+    baseGroundY: BASE_GROUND_Y,
+    qualityTier: initialEnv?.graphicsQuality || 'medium',
+    avoidZChecks: reflectorAvoidChecks,
+  });
+  for (let g = 0; g < chevronBuild.geometries.length; g++) trackGeo(chevronBuild.geometries[g]);
+  for (let m = 0; m < chevronBuild.materials.length; m++) trackMat(chevronBuild.materials[m]);
+  if (chevronBuild.placements.length > 0) {
+    registerWrappedInstances(chevronBuild.mesh, chevronBuild.placements, false, {
+      minClearanceM: 9.6,
+    });
+  }
+
+  const overpassBuild = buildNitroHighwayOverpasses({
+    biomeId: biome.id,
+    roadWidthWu,
+    baseGroundY: BASE_GROUND_Y,
+    isNightInit: currentTimeOfDay === 'night',
+    lightsActiveInit: Boolean(initPal.lightsActive),
+  });
+  if (overpassBuild) {
+    for (let g = 0; g < overpassBuild.geometries.length; g++) trackGeo(overpassBuild.geometries[g]);
+    for (let m = 0; m < overpassBuild.materials.length; m++) trackMat(overpassBuild.materials[m]);
+    for (let r = 0; r < overpassBuild.reactiveMaterials.length; r++) {
+      reactiveEmissiveMaterials.push(overpassBuild.reactiveMaterials[r]);
+    }
+    for (let b = 0; b < overpassBuild.batches.length; b++) {
+      const batch = overpassBuild.batches[b];
+      registerWrappedInstances(batch.mesh, batch.placements, false, batch.options);
     }
   }
 
@@ -6240,7 +6348,7 @@ export function buildStraightHighwayWorld(
     scene.add(rootGroup);
   }
 
-  // Zero-GC rain occlusion AABB helper for Metropolitan Overpass (-200m) & 52m Tunnel (-480m)
+  // Zero-GC rain occlusion AABB helper for tunnels, overpasses & bridges across highways
   const highwayRainOcclusionSpecs =
     biome.id === 'hw-city'
       ? [
@@ -6261,7 +6369,9 @@ export function buildStraightHighwayWorld(
             halfLen: 26.4 * WU,
           },
         ]
-      : [];
+      : overpassBuild?.occlusionSpecs
+        ? [...overpassBuild.occlusionSpecs]
+        : [];
 
   function getRainOcclusionZones(outZones) {
     if (!outZones || highwayRainOcclusionSpecs.length === 0) return 0;
@@ -6281,6 +6391,16 @@ export function buildStraightHighwayWorld(
     return count;
   }
 
+  function getActiveStreetLampPositions(outPositions, maxCount = 8) {
+    return collectWrappedStreetLampPositions(
+      activeStreetLampRecords,
+      lastAnchorZ,
+      wrapZAroundAnchor,
+      outPositions,
+      maxCount
+    );
+  }
+
   return {
     mapId: safeMapId,
     trackId: biomeKey,
@@ -6297,6 +6417,7 @@ export function buildStraightHighwayWorld(
     getSeason: () => currentSeason,
     getTimeOfDay: () => currentTimeOfDay,
     getRainOcclusionZones,
+    getActiveStreetLampPositions,
     update,
     dispose,
   };
