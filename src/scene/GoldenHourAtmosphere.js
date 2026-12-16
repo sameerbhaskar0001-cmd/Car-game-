@@ -669,7 +669,7 @@ export function buildGoldenHourAtmosphere(scene) {
     }
 
     if (bloomPass) {
-      bloomPass.strength = Math.min(settings.bloomStrength ?? 0.03, 0.05);
+      bloomPass.strength = Math.min(settings.bloomStrength ?? 0.03, 0.145);
       bloomPass.radius = 0.18;
       bloomPass.threshold = 1.15;
     }

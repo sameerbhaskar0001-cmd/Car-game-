@@ -26,10 +26,10 @@ const BOX_SIZE_Z = BOX_HALF_Z_M * 2 * WU;
 
 const FALL_SPEED_M = 10.6;
 const STREAK_TIME_S = 0.044;
-const DROP_HALF_WIDTH_M = 0.00082; // Finer, realistic raindrop streak half-width
+const DROP_HALF_WIDTH_M = 0.00145;
 
-const BASE_RAIN_ALPHA = 0.14;
-const HEAVY_RAIN_ALPHA = 0.25;
+const BASE_RAIN_ALPHA = 0.22;
+const HEAVY_RAIN_ALPHA = 0.48;
 const HEADLIGHT_SCATTER_GAIN = 1.15; // Soft non-glaring headlight scatter in Midnight
 
 const MIN_RAIN_CAM_DIST_M = 1.65;
@@ -193,7 +193,7 @@ void main() {
 
   float nightAlphaDamp = mix(1.0, 0.62, uNightFactor);
   float a = uAlpha * vFade * across * along * bead * (nightAlphaDamp + vHeadlightLit * 0.58);
-  a = clamp(a, 0.0, 0.36);
+  a = clamp(a, 0.0, 0.48);
   if (a < 0.004) discard;
 
   gl_FragColor = vec4(col, a);

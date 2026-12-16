@@ -2466,6 +2466,7 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
   const photogrammetryGroup = new THREE.Group();
   photogrammetryGroup.name = 'PhotogrammetryHeroProps';
   rootGroup.add(photogrammetryGroup);
+  let photogrammetryDensity = 1.0;
 
   const heroDummy = new THREE.Object3D();
 
@@ -2479,6 +2480,8 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
         mat = opts.materialOverride(part.material, part.name);
       }
       const inst = new THREE.InstancedMesh(part.geometry, mat, placements.length);
+      inst.userData.baseInstanceCount = placements.length;
+      inst.count = Math.floor(placements.length * photogrammetryDensity);
       inst.castShadow = Boolean(opts.castShadow);
       inst.receiveShadow = true;
       for (let i = 0; i < placements.length; i++) {
@@ -2846,8 +2849,23 @@ export function buildSnowGlbWorldScene(mapId = 'canyon', splineData, scene, init
     });
   }
 
-  function setDetailLevel(lowPowerMode = false) {
-    photogrammetryGroup.visible = !lowPowerMode;
+  function setDetailLevel(quality = false) {
+    const density =
+      typeof quality === 'string'
+        ? quality === 'low'
+          ? 0.55
+          : quality === 'medium'
+            ? 0.8
+            : 1.0
+        : quality
+          ? 0.55
+          : 1.0;
+    photogrammetryDensity = density;
+    photogrammetryGroup.visible = true;
+    photogrammetryGroup.traverse((obj) => {
+      if (!obj.isInstancedMesh || !obj.userData?.baseInstanceCount) return;
+      obj.count = Math.floor(obj.userData.baseInstanceCount * density);
+    });
   }
 
   function update(elapsedTime) {

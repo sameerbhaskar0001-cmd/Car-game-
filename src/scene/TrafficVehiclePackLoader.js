@@ -227,7 +227,30 @@ function loadGlbWithFallbackUrls(urls) {
     for (let i = 0; i < urls.length; i++) {
       try {
         const gltf = await new Promise((resolve, reject) => {
-          loader.load(urls[i], resolve, undefined, reject);
+          let settled = false;
+          let request;
+          const timeout = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            request?.abort?.();
+            reject(new Error(`Timed out loading ${urls[i]} after 10000ms`));
+          }, 10000);
+          request = loader.load(
+            urls[i],
+            (value) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timeout);
+              resolve(value);
+            },
+            undefined,
+            (error) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timeout);
+              reject(error);
+            }
+          );
         });
         return gltf;
       } catch (err) {

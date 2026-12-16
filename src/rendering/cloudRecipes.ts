@@ -272,7 +272,7 @@ export function getCloudQualityBudget(tier: 'low' | 'medium' | 'high' | string):
     return {
       layers: 1,
       octaves: 2,
-      rayMarchSteps: 0, // Crisp 2D atmospheric sky + sun/moon disc + fast 1-tap veil
+      rayMarchSteps: 8,
       sunShadowSamples: 0,
       cloudShadowsEnabled: false,
     };
@@ -281,7 +281,7 @@ export function getCloudQualityBudget(tier: 'low' | 'medium' | 'high' | string):
     return {
       layers: 3,
       octaves: 4,
-      rayMarchSteps: 16, // 16-step volumetric ray-march + animated road cloud shadow modulation
+      rayMarchSteps: 24,
       sunShadowSamples: 2,
       cloudShadowsEnabled: true,
     };
@@ -289,7 +289,7 @@ export function getCloudQualityBudget(tier: 'low' | 'medium' | 'high' | string):
   return {
     layers: 2,
     octaves: 3,
-    rayMarchSteps: 8, // 8-step volumetric ray-march with Beer-Lambert + Henyey-Greenstein silver lining
+    rayMarchSteps: 16,
     sunShadowSamples: 1,
     cloudShadowsEnabled: false,
   };

@@ -784,7 +784,30 @@ export function loadSupercarGlb(carId) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const gltf = await new Promise((resolve, reject) => {
-          loader.load(cfg.modelFile, resolve, undefined, reject);
+          let settled = false;
+          let request;
+          const timeout = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            request?.abort?.();
+            reject(new Error(`Timed out loading ${cfg.modelFile} after 10000ms`));
+          }, 10000);
+          request = loader.load(
+            cfg.modelFile,
+            (value) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timeout);
+              resolve(value);
+            },
+            undefined,
+            (error) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timeout);
+              reject(error);
+            }
+          );
         });
         if (key === 'lemans_proto' && gltf?.scene) {
           bakeLemansProtoNormalsOnce(gltf.scene);
@@ -903,6 +926,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   const assemblyRoot = new THREE.Group();
   assemblyRoot.name = `Supercar_${key}`;
+  assemblyRoot.visible = false;
 
   const modelContainer = new THREE.Group();
   modelContainer.name = `SupercarContainer_${key}`;
@@ -1085,7 +1109,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         // Flush HDR taillight & brake-light lens (zero protruding boxes; soft GT7 filmic red glow!)
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(0xdc0c1f),
+          color: new THREE.Color(0x6b040d),
           emissive: new THREE.Color(0xff0b1c),
           emissiveIntensity: 2.8,
           roughness: 0.09,
@@ -2454,8 +2478,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   function setBraking(isBraking, nightFactor = 0.0) {
     const nf = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
     // Rich HDR crimson running light & vivid brake flare under GT7 tone mapping (flush lens + soft radial halo, zero boxes)
-    const cruiseEmissive = 2.6 + nf * 2.1;
-    const targetEmissive = isBraking ? 5.6 + nf * 2.4 : cruiseEmissive;
+    const cruiseEmissive = 2.2;
+    const targetEmissive = isBraking ? 4.8 : cruiseEmissive;
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       rearBrakeMaterials[i].emissiveIntensity = targetEmissive;
     }

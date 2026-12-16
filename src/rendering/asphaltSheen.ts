@@ -480,6 +480,7 @@ roughnessFactor = mix(lc26WetRough, max(lc26WetRough, lc26MinFarRough), lc26Shim
 
   // 1. Localized glossy puddle sky sheen (clean dark tarmac contrast between puddles)
   float lc26WetBoost = uLc26Wetness * (1.0 - lc26ShimmerT * 0.74) * (1.0 - lc26DryingMask * 0.65);
+  vec3 lc26BaseRoadColor = gl_FragColor.rgb;
   float lc26PuddleSheen = lc26Fresnel * lc26WetBoost * (0.045 + 0.25 * lc26PuddleMask);
   gl_FragColor.rgb += uLc26SkyReflectCol * lc26PuddleSheen;
 
@@ -555,6 +556,10 @@ roughnessFactor = mix(lc26WetRough, max(lc26WetRough, lc26MinFarRough), lc26Shim
       gl_FragColor.rgb += vec3(0.95, 0.97, 1.0) * lc26BeamPower * 0.64;
     }
   }
+  vec3 lc26AddedRoadLight = max(gl_FragColor.rgb - lc26BaseRoadColor, vec3(0.0));
+  float lc26AddedEnergy = max(max(lc26AddedRoadLight.r, lc26AddedRoadLight.g), lc26AddedRoadLight.b);
+  float lc26EnergyScale = 0.42 / (0.42 + lc26AddedEnergy);
+  gl_FragColor.rgb = lc26BaseRoadColor + lc26AddedRoadLight * lc26EnergyScale;
 }
 #include <dithering_fragment>`
       );

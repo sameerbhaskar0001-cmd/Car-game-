@@ -3514,6 +3514,7 @@ export function buildStraightHighwayWorld(
   const dummy = new THREE.Object3D();
   // Dynamic instances whose Z coordinates wrap within the 1200m active window
   const wrappedInstancedEntries = [];
+  let roadPropDensity = 1.0;
   // Track emissive materials so Dawn / Day / Sunset / Night transitions update them dynamically
   const reactiveEmissiveMaterials = [];
   let isDisposed = false;
@@ -3603,6 +3604,7 @@ export function buildStraightHighwayWorld(
     // Keep shadow pass strictly off ALL roadside environment InstancedMesh batches for mobile GPU budget
     instMesh.castShadow = false;
     instMesh.receiveShadow = false;
+    instMesh.count = Math.floor(placements.length * roadPropDensity);
     landmarksGroup.add(instMesh);
     const lastZs = new Float32Array(placements.length);
     wrappedInstancedEntries.push({ instMesh, placements, lastZs, defaultCastShadow: false });
@@ -6226,11 +6228,23 @@ export function buildStraightHighwayWorld(
     roadMat.metalness = THREE.MathUtils.lerp(baseMetal, 0.20, currentWetness);
   }
 
-  function setDetailLevel(lowPower = false) {
-    isLowPower = Boolean(lowPower);
+  function setDetailLevel(quality = false) {
+    const density =
+      typeof quality === 'string'
+        ? quality === 'low'
+          ? 0.55
+          : quality === 'medium'
+            ? 0.8
+            : 1.0
+        : quality
+          ? 0.55
+          : 1.0;
+    roadPropDensity = density;
+    isLowPower = density < 0.8;
     landmarksGroup.visible = true;
     for (let i = 0; i < wrappedInstancedEntries.length; i++) {
       const entry = wrappedInstancedEntries[i];
+      entry.instMesh.count = Math.floor(entry.placements.length * density);
       entry.instMesh.castShadow = false;
       entry.instMesh.receiveShadow = false;
     }

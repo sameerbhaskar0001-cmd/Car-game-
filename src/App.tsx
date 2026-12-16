@@ -300,9 +300,11 @@ function loadDriverProfileState(): DriverProfileState {
         ? parsed.equippedPlateStyleId
         : 'classic_white';
     const equippedUnderbodyId: UnderbodyNeonId =
-      parsed.equippedUnderbodyId && unlockedUnderbodyIds.includes(parsed.equippedUnderbodyId)
+      parsed.equippedUnderbodyId &&
+      parsed.equippedUnderbodyId !== 'electric_cyan' &&
+      unlockedUnderbodyIds.includes(parsed.equippedUnderbodyId)
         ? parsed.equippedUnderbodyId
-        : 'electric_cyan';
+        : 'none';
 
     const claimedAchievementIds = Array.isArray(parsed.claimedAchievementIds)
       ? Array.from(
@@ -1419,7 +1421,7 @@ export default function App() {
   useEffect(() => {
     const plateText = driverProfile.plateText || driverProfile.driverName || 'RACER';
     const plateStyleId = driverProfile.equippedPlateStyleId || 'classic_white';
-    const underbodyId = driverProfile.equippedUnderbodyId || 'electric_cyan';
+    const underbodyId = driverProfile.equippedUnderbodyId || 'none';
     const cosmeticsKey = `${plateText}|${plateStyleId}|${underbodyId}`;
 
     const syncCosmetics = () => {

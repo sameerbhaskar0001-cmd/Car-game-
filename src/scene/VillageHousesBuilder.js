@@ -654,8 +654,14 @@ export function buildRoadsideVillageHouses(splineData, parentGroup, options = {}
       mode === 'night' ? 3.2 : mode === 'sunset' ? 2.1 : mode === 'dawn' ? 1.55 : 0.32;
   }
 
-  function setDetailLevel(lowPower) {
-    const activeCount = lowPower ? Math.ceil(placements.length * 0.65) : placements.length;
+  function setDetailLevel(quality) {
+    const density =
+      typeof quality === 'number'
+        ? THREE.MathUtils.clamp(quality, 0.0, 1.0)
+        : quality
+          ? 0.65
+          : 1.0;
+    const activeCount = Math.ceil(placements.length * density);
     for (const im of instancedMeshes) {
       im.count = activeCount;
     }

@@ -374,46 +374,32 @@ export function createRearLicensePlateMesh(plateW = 0.00255, plateH = 0.00080) {
 }
 
 /**
- * Creates the lightweight ground-projected soft-edged Underbody Neon Glow plane.
+ * Creates optional ground-projected twin side-skirt underglow rails.
  */
 export function createUnderbodyNeonController() {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
-  canvas.height = 256;
+  canvas.height = 64;
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    ctx.clearRect(0, 0, 256, 256);
-
-    // 1. Soft wide outer underglow halo around the chassis perimeter
-    ctx.save();
-    ctx.translate(128, 128);
-    ctx.scale(0.84, 1.08);
-    const outerGrad = ctx.createRadialGradient(0, 0, 18, 0, 0, 114);
-    outerGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.72)');
-    outerGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.95)');
-    outerGrad.addColorStop(0.72, 'rgba(255, 255, 255, 0.42)');
-    outerGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-    ctx.fillStyle = outerGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, 114, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // 2. Intense side-skirt and bumper neon tube concentration
-    ctx.save();
-    ctx.translate(128, 128);
-    ctx.scale(0.64, 0.92);
-    const coreGrad = ctx.createRadialGradient(0, 0, 26, 0, 0, 92);
-    coreGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.35)');
-    coreGrad.addColorStop(0.62, 'rgba(255, 255, 255, 0.98)');
-    coreGrad.addColorStop(0.88, 'rgba(255, 255, 255, 0.40)');
-    coreGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-    ctx.fillStyle = coreGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, 92, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const across = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    across.addColorStop(0.0, 'rgba(255,255,255,0)');
+    across.addColorStop(0.35, 'rgba(255,255,255,0.42)');
+    across.addColorStop(0.5, 'rgba(255,255,255,0.92)');
+    across.addColorStop(0.65, 'rgba(255,255,255,0.42)');
+    across.addColorStop(1.0, 'rgba(255,255,255,0)');
+    const along = ctx.createLinearGradient(0, 0, canvas.width, 0);
+    along.addColorStop(0.0, 'rgba(255,255,255,0)');
+    along.addColorStop(0.12, 'rgba(255,255,255,1)');
+    along.addColorStop(0.88, 'rgba(255,255,255,1)');
+    along.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = across;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = along;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
 
   const neonTex = new THREE.CanvasTexture(canvas);
@@ -422,7 +408,7 @@ export function createUnderbodyNeonController() {
     map: neonTex,
     color: new THREE.Color('#22D3EE'),
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.42,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     fog: false,
@@ -432,18 +418,26 @@ export function createUnderbodyNeonController() {
     polygonOffsetUnits: -3,
   });
 
-  const neonMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.0152, 0.0244), neonMat);
-  neonMesh.name = 'UnderbodyNeonGlowQuad';
-  neonMesh.rotation.x = -Math.PI / 2;
+  const railGeometry = new THREE.PlaneGeometry(0.00072, 0.0152);
+  const neonMesh = new THREE.Group();
+  neonMesh.name = 'UnderbodyNeonSideRails';
+  for (const side of [-1, 1]) {
+    const rail = new THREE.Mesh(railGeometry, neonMat);
+    rail.name = side < 0 ? 'UnderbodyNeonLeftRail' : 'UnderbodyNeonRightRail';
+    rail.rotation.x = -Math.PI / 2;
+    rail.position.set(side * 0.0039, 0, -0.0001);
+    rail.renderOrder = 2;
+    rail.castShadow = false;
+    rail.receiveShadow = false;
+    neonMesh.add(rail);
+  }
   neonMesh.position.set(0, 0.00018, -0.0001);
-  neonMesh.renderOrder = 2;
-  neonMesh.castShadow = false;
-  neonMesh.receiveShadow = false;
+  neonMesh.visible = false;
 
-  let currentUnderbodyId = 'electric_cyan';
-  let isEnabled = true;
+  let currentUnderbodyId = 'none';
+  let isEnabled = false;
 
-  function setUnderbodyNeonId(underbodyId = 'electric_cyan') {
+  function setUnderbodyNeonId(underbodyId = 'none') {
     currentUnderbodyId = underbodyId || 'none';
     const hex = UNDERBODY_COLOR_MAP[currentUnderbodyId] || null;
     if (!hex) {

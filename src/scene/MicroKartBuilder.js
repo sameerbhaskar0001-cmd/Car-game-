@@ -118,6 +118,24 @@ export function buildMicroKart() {
     sCtx.restore();
   }
 
+  // Soft rectangular chassis shadow gives the car a planted footprint without a colored halo.
+  sCtx.save();
+  sCtx.filter = 'blur(12px)';
+  sCtx.fillStyle = 'rgba(0, 0, 0, 0.54)';
+  sCtx.beginPath();
+  sCtx.moveTo(55, 74);
+  sCtx.lineTo(201, 74);
+  sCtx.quadraticCurveTo(216, 74, 216, 89);
+  sCtx.lineTo(216, 167);
+  sCtx.quadraticCurveTo(216, 182, 201, 182);
+  sCtx.lineTo(55, 182);
+  sCtx.quadraticCurveTo(40, 182, 40, 167);
+  sCtx.lineTo(40, 89);
+  sCtx.quadraticCurveTo(40, 74, 55, 74);
+  sCtx.closePath();
+  sCtx.fill();
+  sCtx.restore();
+
   const kartShadowTex = new THREE.CanvasTexture(shadowCanvas);
   const kartShadowQuad = new THREE.Mesh(
     new THREE.PlaneGeometry(0.0158, 0.0236),
@@ -1376,7 +1394,7 @@ export function buildMicroKart() {
   let attachedCosmoCar = null;
   const cachedCosmoCars = new Map();
   const inflightCosmoLoads = new Map();
-  let cosmoLoadReqId = 0;
+  let activePreviewRequestId = 0;
   let s64LazyLoaderFn = null;
   let s64LazyLoadRequested = false;
 
@@ -1788,7 +1806,7 @@ export function buildMicroKart() {
     // Instant synchronous O(1) visibility switch when car model is already pre-instantiated & cached!
     const cached = cachedCosmoCars.get(targetCarId);
     if (cached) {
-      cosmoLoadReqId++;
+      activePreviewRequestId++;
       pendingAttachCarId = null;
       pendingAttachPromise = null;
       touchGarageCarLru(targetCarId, cached);
@@ -1813,14 +1831,14 @@ export function buildMicroKart() {
       return pendingAttachPromise;
     }
 
-    const reqId = ++cosmoLoadReqId;
+    const reqId = ++activePreviewRequestId;
     pendingAttachCarId = targetCarId;
     emitCarLoadState(true, targetCarId);
 
     const loadTask = (async () => {
       try {
         const cosmoInstance = await getOrCreateCachedCosmoCar(targetCarId, resolvedPaint);
-        if (reqId !== cosmoLoadReqId) {
+        if (reqId !== activePreviewRequestId) {
           // Keep the pre-instantiated model cached & hidden for instant future switches!
           cosmoInstance.assemblyRoot.visible = false;
           return cosmoInstance;
@@ -1838,15 +1856,14 @@ export function buildMicroKart() {
           currentUpgradeLevels
         );
         syncActiveCarVisibility();
-        emitCarLoadState(false, targetCarId);
         return cosmoInstance;
       } catch (err) {
-        if (reqId === cosmoLoadReqId) {
-          emitCarLoadState(false, targetCarId);
-        }
         console.warn('attachCosmoCar error:', err);
       } finally {
-        if (pendingAttachCarId === targetCarId) {
+        if (reqId === activePreviewRequestId) {
+          emitCarLoadState(false, targetCarId);
+        }
+        if (reqId === activePreviewRequestId && pendingAttachCarId === targetCarId) {
           pendingAttachCarId = null;
           pendingAttachPromise = null;
         }
@@ -2184,7 +2201,7 @@ export function buildMicroKart() {
   function setDriverProfileCosmetics({
     plateText = 'RACER',
     plateStyleId = 'classic_white',
-    underbodyId = 'electric_cyan',
+    underbodyId = 'none',
   } = {}) {
     drawLicensePlateCanvas(plateText, plateStyleId);
     underbodyNeon.setUnderbodyNeonId(underbodyId);

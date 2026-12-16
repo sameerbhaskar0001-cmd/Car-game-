@@ -7,11 +7,11 @@ import * as THREE from 'three';
  *  - Broad, soft twin overhead rectangular studio softbox strips (offset left/right so ZERO
  *    vertical white oval `|` hotspot appears on the showroom floor)
  *  - Satin-matte dark architectural studio floor sheen instead of harsh mirror glare
- *  - Balanced exposure (`0.92`) & environment intensity (`0.76`) so bright white/silver Supercars
+ *  - Balanced exposure (`1.02`) & environment intensity (`0.76`) so bright white/silver Supercars
  *    like Viper GTS retain crisp body panel lines without blowing out
  */
 
-export const SHOWROOM_HALL_EXPOSURE = 0.92;
+export const SHOWROOM_HALL_EXPOSURE = 1.02;
 export const SHOWROOM_ENV_INTENSITY = 0.76;
 
 export interface ShowroomStudioRig {
@@ -79,8 +79,7 @@ export function buildShowroomStudioEnv(renderer: THREE.WebGLRenderer): THREE.Tex
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  // Wider PMREM sigma (0.052) guarantees smooth automotive reflections with zero harsh hotspots
-  const rt = pmrem.fromScene(studio, 0.052);
+  const rt = pmrem.fromScene(studio, 0.018);
   pmrem.dispose();
 
   boxGeo.dispose();

@@ -651,6 +651,10 @@ async function initApp() {
     const rtSize = renderer.getDrawingBufferSize(new THREE.Vector2());
     composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
     composer.renderTarget2.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
+    if (renderer.capabilities.isWebGL2 && currentGraphicsQuality !== 'low') {
+      composer.renderTarget1.samples = 4;
+      composer.renderTarget2.samples = 4;
+    }
 
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
@@ -935,6 +939,9 @@ async function initApp() {
 
   const microKart = buildMicroKart();
   microKart.kartRoot.scale.setScalar(0.49);
+  const playerNightFill = new THREE.PointLight(0x789bff, 0.0, 0.036, 1.8);
+  playerNightFill.position.set(0.0, 0.0065, 0.0015);
+  microKart.kartRoot.add(playerNightFill);
   if (microKart.setHeadlightIntensity) {
     microKart.setHeadlightIntensity(getHeadlightLevelForTimeOfDay(currentTimeOfDay), true);
   }
@@ -1278,27 +1285,27 @@ async function initApp() {
   showroomOverheadDirLight.shadow.radius = 2.6;
   showroomGroup.add(showroomOverheadDirLight);
 
-  // 1b. Soft Broad Overhead Fill (heavily softened from 1.45 -> 0.22 so ZERO bright white oval appears on floor or white hoods!)
-  const showroomOverheadSculptSpot = new THREE.SpotLight(0xf2f7ff, 0.22, 0.18, Math.PI * 0.42, 0.96, 1.2);
+  // 1b. Soft Broad Overhead Fill, balanced to avoid bright floor or hood hotspots.
+  const showroomOverheadSculptSpot = new THREE.SpotLight(0xf2f7ff, 0.42, 0.18, Math.PI * 0.42, 0.96, 1.2);
   showroomOverheadSculptSpot.position.set(0.004, 0.056, 0.008);
   showroomOverheadSculptSpot.target = showroomLightTarget;
   showroomOverheadSculptSpot.castShadow = false;
   showroomGroup.add(showroomOverheadSculptSpot);
 
   // 2. Front-Left Balanced Neutral Studio Key Light
-  const showroomKeyLight = new THREE.DirectionalLight(0xedf4ff, 0.46);
+  const showroomKeyLight = new THREE.DirectionalLight(0xedf4ff, 0.85);
   showroomKeyLight.position.set(-0.028, 0.030, 0.034);
   showroomKeyLight.target = showroomLightTarget;
   showroomGroup.add(showroomKeyLight);
 
   // 3. Left Cool-Slate Architectural Fill Light
-  const showroomFillLight = new THREE.DirectionalLight(0x88b4e2, 0.36);
+  const showroomFillLight = new THREE.DirectionalLight(0x88b4e2, 0.58);
   showroomFillLight.position.set(-0.036, 0.020, 0.010);
   showroomFillLight.target = showroomLightTarget;
   showroomGroup.add(showroomFillLight);
 
   // 4. Right Rear Warm-Champagne Studio Rim Light (sculpts roofline, fenders & spoiler cleanly)
-  const showroomRimLight = new THREE.DirectionalLight(0xffd6a6, 0.82);
+  const showroomRimLight = new THREE.DirectionalLight(0xffd6a6, 1.35);
   showroomRimLight.position.set(0.032, 0.022, -0.028);
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
@@ -5008,8 +5015,8 @@ async function initApp() {
       season: currentSeason,
       timeOfDay: currentTimeOfDay,
     });
-    if ((isSoftwareGl || gpuLowPowerTier) && activeWorldMap.setDetailLevel) {
-      activeWorldMap.setDetailLevel(true);
+    if (activeWorldMap.setDetailLevel) {
+      activeWorldMap.setDetailLevel(isSoftwareGl || gpuLowPowerTier ? 'low' : currentGraphicsQuality);
     }
     if (currentAppScreen === 'RACE' && !String(currentTrackId || '').startsWith('hw-')) {
       ensureTrafficLightGlbLoaded();
@@ -5236,7 +5243,7 @@ async function initApp() {
       settings.bloomStrength = 0.0;
       settings.dofStrength = 0.0;
       qualityEnvScale = 0.55;
-      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(true);
+      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(normalized);
     } else if (normalized === 'medium') {
       renderer.shadowMap.enabled = !isSoftwareGl;
       qualityMaxDpr = isSoftwareGl || isScreenshotUrl
@@ -5244,13 +5251,13 @@ async function initApp() {
         : Math.min(rawDpr, isMobileDevice ? 1.25 : 1.35);
       postPassState.fxaaEnabled = true;
       postPassState.bloomEnabled = true;
-      postPassState.bloomStrength = 0.025;
+      postPassState.bloomStrength = 0.085;
       postPassState.bokehEnabled = false;
       settings.visualQuality = 'performance';
-      settings.bloomStrength = 0.025;
+      settings.bloomStrength = 0.085;
       settings.dofStrength = 0.0;
       qualityEnvScale = 0.85;
-      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(false);
+      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(normalized);
     } else {
       renderer.shadowMap.enabled = !isSoftwareGl;
       qualityMaxDpr = isSoftwareGl || isScreenshotUrl
@@ -5258,18 +5265,23 @@ async function initApp() {
         : Math.min(rawDpr, isMobileDevice ? 1.5 : 1.75);
       postPassState.fxaaEnabled = true;
       postPassState.bloomEnabled = true;
-      postPassState.bloomStrength = 0.04;
+      postPassState.bloomStrength = 0.145;
       postPassState.bokehEnabled = false;
       settings.visualQuality = 'ultra';
-      settings.bloomStrength = 0.04;
+      settings.bloomStrength = 0.145;
       settings.dofStrength = 0.0;
       qualityEnvScale = 1.0;
-      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(false);
+      if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(normalized);
     }
     if (fxaaPass) fxaaPass.enabled = postPassState.fxaaEnabled;
     if (bloomPass) {
       bloomPass.enabled = postPassState.bloomEnabled;
       bloomPass.strength = postPassState.bloomStrength;
+    }
+    if (composer && renderer.capabilities.isWebGL2) {
+      const samples = normalized === 'low' ? 0 : 4;
+      composer.renderTarget1.samples = samples;
+      composer.renderTarget2.samples = samples;
     }
     if (bokehPass) bokehPass.enabled = postPassState.bokehEnabled;
     if (atmosphere && atmosphere.setShadowQuality) {
@@ -5306,6 +5318,9 @@ async function initApp() {
     setScreen(screen) {
       const prev = currentAppScreen;
       currentAppScreen = screen;
+      if (screen !== 'RACE') {
+        playerNightFill.intensity = 0.0;
+      }
       if (screen !== 'SPLASH' && !backgroundPrewarmStarted && window.__theRaceFirstFrameRendered) {
         startBackgroundPrewarmPipeline(160);
       }
@@ -5916,7 +5931,7 @@ async function initApp() {
         renderer.setPixelRatio(targetDpr);
       }
       if (typeof newSettings.bloomStrength === 'number') {
-        const clampedBloom = Math.min(Math.max(0, newSettings.bloomStrength), 0.05);
+        const clampedBloom = Math.min(Math.max(0, newSettings.bloomStrength), 0.145);
         settings.bloomStrength = clampedBloom;
         postPassState.bloomStrength = clampedBloom;
         postPassState.bloomThreshold = Math.max(postPassState.bloomThreshold, 1.05);
@@ -7126,9 +7141,13 @@ async function initApp() {
               : todPresetForFx === 'sunset' || todPresetForFx === 'dawn'
                 ? 0.24
                 : 0.0;
+        const speedFill = THREE.MathUtils.clamp(liveSpeedKmh / 220.0, 0.0, 1.0);
+        const cameraDistance = camera.position.distanceTo(st.position);
+        const cameraFill = THREE.MathUtils.clamp(cameraDistance / 0.035, 0.55, 1.0);
+        playerNightFill.intensity = nightFxFactor * (0.12 + speedFill * 0.06) * cameraFill;
 
         // Bind live outdoor CubeCamera PMREM clearcoat scaling cleanly to player Supercars
-        const outdoorCarEnvScale = (0.76 + (1.0 - nightFxFactor) * 0.34) * qualityEnvScale;
+        const outdoorCarEnvScale = (0.82 + (1.0 - nightFxFactor) * 0.34) * qualityEnvScale;
         setCarEnvironmentMode('outdoor', outdoorCarEnvScale);
 
         const pEntry = _headlightEmitters[0];
@@ -7808,7 +7827,7 @@ async function initApp() {
       !isHomeOutdoorMode &&
       !gpuLowPowerTier &&
       (postPassState.bokehEnabled ||
-        (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.05));
+        (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.01));
     if (usePostComposer) {
       try {
         const activeComposer = ensurePostComposer();

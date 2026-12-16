@@ -34,7 +34,30 @@ export function loadCosmoGlb(carId) {
   const p = (async () => {
     try {
       const gltf = await new Promise((resolve, reject) => {
-        gltfLoader.load(url, resolve, undefined, reject);
+        let settled = false;
+        let request;
+        const timeout = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          request?.abort?.();
+          reject(new Error(`Timed out loading ${url} after 10000ms`));
+        }, 10000);
+        request = gltfLoader.load(
+          url,
+          (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            resolve(value);
+          },
+          undefined,
+          (error) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            reject(error);
+          }
+        );
       });
       rawGlbCache.set(normId, gltf);
       return gltf;
@@ -42,7 +65,30 @@ export function loadCosmoGlb(carId) {
       try {
         await new Promise((r) => setTimeout(r, 200));
         const gltf = await new Promise((resolve, reject) => {
-          gltfLoader.load(url, resolve, undefined, reject);
+          let settled = false;
+          let request;
+          const timeout = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            request?.abort?.();
+            reject(new Error(`Timed out loading ${url} after 10000ms`));
+          }, 10000);
+          request = gltfLoader.load(
+            url,
+            (value) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timeout);
+              resolve(value);
+            },
+            undefined,
+            (error) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timeout);
+              reject(error);
+            }
+          );
         });
         rawGlbCache.set(normId, gltf);
         return gltf;

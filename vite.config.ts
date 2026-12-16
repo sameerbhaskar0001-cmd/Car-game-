@@ -30,15 +30,22 @@ function fetchGstaticModelsOnBuild(): Plugin {
       await Promise.all(
         GLB_FILES.map(async (file) => {
           const url = `${GSTATIC_MODELS_BASE}/${file}`;
-          const res = await fetch(url);
-          if (!res.ok) {
-            throw new Error(`Failed to fetch ${url}: ${res.status} ${res.statusText}`);
+          try {
+            const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+            if (!res.ok) {
+              throw new Error(`${res.status} ${res.statusText}`);
+            }
+            const buffer = Buffer.from(await res.arrayBuffer());
+            await Promise.all([
+              fs.writeFile(path.join(assetsModelsDir, file), buffer),
+              fs.writeFile(path.join(apiModelsDir, file), buffer),
+            ]);
+          } catch (error) {
+            console.warn(
+              `[build] Could not package ${file}; the runtime will try its configured remote fallback:`,
+              error
+            );
           }
-          const buffer = Buffer.from(await res.arrayBuffer());
-          await Promise.all([
-            fs.writeFile(path.join(assetsModelsDir, file), buffer),
-            fs.writeFile(path.join(apiModelsDir, file), buffer),
-          ]);
         })
       );
     },

@@ -2692,7 +2692,7 @@ export const DEFAULT_DRIVER_PROFILE: DriverProfileState = {
   avatarId: 'helmet',
   equippedTitleId: 'street_rookie',
   equippedPlateStyleId: 'classic_white',
-  equippedUnderbodyId: 'electric_cyan',
+  equippedUnderbodyId: 'none',
   unlockedTitleIds: ['street_rookie'],
   unlockedPlateStyleIds: ['classic_white'],
   unlockedUnderbodyIds: ['none', 'electric_cyan'],

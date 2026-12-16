@@ -20,9 +20,9 @@ import { bindWorldScaleUniforms } from './worldScale';
  *
  * Calibrated for landscape widescreen driving FOV (`54°`, `16:9`–`20:9`) at
  * `WORLD_UNITS_PER_METER = 0.003388`:
- *  - `Low`    : Crisp 2D Rayleigh/Mie atmospheric sky + sun/moon disc + 1-tap lookup sky veil
- *  - `Medium` : 8-step volumetric ray-march with Beer-Lambert transmittance + Henyey-Greenstein silver lining
- *  - `High`   : 16-step volumetric ray-march + sun-direction self-shadowing + animated road cloud shadows
+ *  - `Low`    : 8-step volumetric ray-march without cloud shadows
+ *  - `Medium` : 16-step volumetric ray-march with Beer-Lambert transmittance
+ *  - `High`   : 24-step volumetric ray-march + sun-direction self-shadowing + animated road cloud shadows
  */
 
 export interface CloudShadowUniforms {

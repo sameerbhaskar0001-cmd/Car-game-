@@ -14,7 +14,7 @@ import {
  * - Subtle filmic S-curve contrast & split-tone shadow/highlight grade for Midnight, Twilight,
  *   Sunset, and Wet Rainstorm tracks (zero milky washout, center corridor stays razor-sharp)
  * - Peripheral high-speed radial velocity blur & subtle nitro edge pulse on Medium/High
- * - Strict mobile DPR cap (<= 1.75) and quality-budgeted prop/bloom/shadow densities
+ * - Strict mobile DPR cap (<= 1.5) and quality-budgeted prop/bloom/shadow densities
  */
 export interface NitroQualityProfile {
   readonly id: 'low' | 'medium' | 'high';
@@ -33,12 +33,12 @@ export interface NitroQualityProfile {
 export const NITRO_QUALITY_PROFILES: Record<'low' | 'medium' | 'high', NitroQualityProfile> = {
   low: {
     id: 'low',
-    maxMobileDpr: 1.15,
+    maxMobileDpr: 1.0,
     maxDesktopDpr: 1.35,
     bloomStrengthScale: 0.0,
     useColorGrade: false,
     motionBlurStrength: 0.0,
-    propDensityScale: 0.52,
+    propDensityScale: 0.55,
     streetlightIntervalMult: 1.5,
     gantryIntervalMult: 1.5,
     overpassIntervalMult: 1.6,
@@ -46,12 +46,12 @@ export const NITRO_QUALITY_PROFILES: Record<'low' | 'medium' | 'high', NitroQual
   },
   medium: {
     id: 'medium',
-    maxMobileDpr: 1.5,
+    maxMobileDpr: 1.25,
     maxDesktopDpr: 1.75,
     bloomStrengthScale: 0.84,
     useColorGrade: true,
     motionBlurStrength: 0.14,
-    propDensityScale: 0.78,
+    propDensityScale: 0.8,
     streetlightIntervalMult: 1.15,
     gantryIntervalMult: 1.15,
     overpassIntervalMult: 1.2,
@@ -59,7 +59,7 @@ export const NITRO_QUALITY_PROFILES: Record<'low' | 'medium' | 'high', NitroQual
   },
   high: {
     id: 'high',
-    maxMobileDpr: 1.75,
+    maxMobileDpr: 1.5,
     maxDesktopDpr: 2.0,
     bloomStrengthScale: 1.0,
     useColorGrade: true,

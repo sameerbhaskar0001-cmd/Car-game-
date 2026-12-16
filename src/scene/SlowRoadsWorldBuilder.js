@@ -3495,26 +3495,36 @@ export function buildSlowRoadsWorld(mapId = 'coast', splineData, scene, initialE
       syncSkyTargets();
     }
 
-    function setDetailLevel(lowPower) {
-      isLowPower = Boolean(lowPower);
+    function setDetailLevel(quality) {
+      const density =
+        typeof quality === 'string'
+          ? quality === 'low'
+            ? 0.55
+            : quality === 'medium'
+              ? 0.8
+              : 1.0
+          : quality
+            ? 0.55
+            : 1.0;
+      isLowPower = density < 0.8;
       if (pineTrunkInst && pineCanopyInst) {
-        const c = isLowPower ? Math.floor(pinePlacements.length * 0.55) : pinePlacements.length;
+        const c = Math.floor(pinePlacements.length * density);
         pineTrunkInst.count = c;
         pineCanopyInst.count = c;
       }
       if (decidTrunkInst && decidCanopyInst) {
-        const c = isLowPower ? Math.floor(decidPlacements.length * 0.55) : decidPlacements.length;
+        const c = Math.floor(decidPlacements.length * density);
         decidTrunkInst.count = c;
         decidCanopyInst.count = c;
       }
       if (bushInst) {
-        bushInst.count = isLowPower ? Math.floor(bushPlacements.length * 0.50) : bushPlacements.length;
+        bushInst.count = Math.floor(bushPlacements.length * density);
       }
       if (grassTuftInst) {
-        grassTuftInst.count = isLowPower ? Math.floor(grassTuftPlacements.length * 0.45) : grassTuftPlacements.length;
+        grassTuftInst.count = Math.floor(grassTuftPlacements.length * density);
       }
       if (villageHouses && villageHouses.setDetailLevel) {
-        villageHouses.setDetailLevel(isLowPower);
+        villageHouses.setDetailLevel(density);
       }
     }
 
