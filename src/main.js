@@ -6067,9 +6067,12 @@ async function initApp() {
 
     if (isGarageMode || isHomeOutdoorMode) {
       // PHASE 1B LIBRECORSA STUDIO SHOWROOM (RoomEnvironment PMREM + Flank Cove Highlights + Epoxy Floor Pool)
-      if (!isSoftwareGl && Math.abs(currentPixelRatio - qualityMaxDpr) > 0.02) {
-        currentPixelRatio = qualityMaxDpr;
-        renderer.setPixelRatio(currentPixelRatio);
+      if (!isSoftwareGl) {
+        const showroomTargetDpr = Math.min(window.devicePixelRatio || 1, isMobileDevice ? 2.5 : 2);
+        if (Math.abs(currentPixelRatio - showroomTargetDpr) > 0.02) {
+          currentPixelRatio = showroomTargetDpr;
+          renderer.setPixelRatio(currentPixelRatio);
+        }
       }
       const activeStudioEnv = showroomStudio.studioEnvTexture || fallbackStudioEnvTex;
       if (scene.environment !== activeStudioEnv) {
@@ -6169,7 +6172,7 @@ async function initApp() {
 
       orbitControls.enabled = false;
       const isPortraitScreen = camera.aspect < 0.95;
-      const targetShowroomFov = isPortraitScreen ? 42.5 : 34.0;
+      const targetShowroomFov = isPortraitScreen ? 42.5 : 31.0;
       if (Math.abs(camera.fov - targetShowroomFov) > 0.2) {
         camera.fov = targetShowroomFov;
         camera.updateProjectionMatrix();
@@ -6199,14 +6202,14 @@ async function initApp() {
         // Elevated, tighter Garage landscape framing: clear elevated angle & closer stance above drawers
         if (garageDrawerOpen) {
           if (garageFocusPart === 'spoiler') {
-            _showroomCamTarget.set(0.0006, 0.0990 + heightLift * 0.48, 0.220 + 0.0420 * spanScale);
+            _showroomCamTarget.set(0.0006, 0.0990 + heightLift * 0.48, 0.220 + 0.0315 * spanScale);
             _showroomLookTarget.set(0.0, 0.0868 + heightLift * 0.42, 0.220);
           } else {
-            _showroomCamTarget.set(0.0003, 0.0974 + heightLift * 0.48, 0.220 + 0.0382 * spanScale);
+            _showroomCamTarget.set(0.0003, 0.0974 + heightLift * 0.48, 0.220 + 0.02865 * spanScale);
             _showroomLookTarget.set(0.0, 0.0856 + heightLift * 0.42, 0.220);
           }
         } else {
-          _showroomCamTarget.set(0.0, 0.0968 + heightLift * 0.48, 0.220 + 0.0292 * spanScale);
+          _showroomCamTarget.set(0.0, 0.0968 + heightLift * 0.48, 0.220 + 0.0219 * spanScale);
           _showroomLookTarget.set(0.0, 0.0890 + heightLift * 0.44, 0.220);
         }
       }
@@ -6280,7 +6283,13 @@ async function initApp() {
       if (audioSynth.stopEngine) audioSynth.stopEngine();
       return;
     } else {
-      lastStageMode = 'RACE';
+      if (lastStageMode !== 'RACE') {
+        lastStageMode = 'RACE';
+        if (!isSoftwareGl && Math.abs(currentPixelRatio - qualityMaxDpr) > 0.02) {
+          currentPixelRatio = qualityMaxDpr;
+          renderer.setPixelRatio(currentPixelRatio);
+        }
+      }
       if (hdriManager) hdriManager.setShowroomBoost(false);
       const customTodEnv = getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
       const activeLiveProbeEnv = liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
