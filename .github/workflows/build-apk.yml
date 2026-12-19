@@ -32,6 +32,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: gradle
 
       - name: Accept Android SDK Licenses
         run: |
@@ -53,6 +54,8 @@ jobs:
           echo "org.gradle.parallel=true" >> gradle.properties
           echo "android.useAndroidX=true" >> gradle.properties
           echo "android.enableJetifier=true" >> gradle.properties
+          grep -q '^org.gradle.internal.http.connectionTimeout=' gradle.properties || echo "org.gradle.internal.http.connectionTimeout=60000" >> gradle.properties
+          grep -q '^org.gradle.internal.http.socketTimeout=' gradle.properties || echo "org.gradle.internal.http.socketTimeout=60000" >> gradle.properties
           chmod +x gradlew
           ./gradlew clean
 
