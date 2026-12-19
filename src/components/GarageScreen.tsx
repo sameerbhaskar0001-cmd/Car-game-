@@ -141,6 +141,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   );
 
   const dragXRef = useRef<number | null>(null);
+  const dragPointerIdRef = useRef<number | null>(null);
 
   const activeKit =
     BODY_KITS.find((k) => k.id === selectedKitId) || BODY_KITS[0];
@@ -289,7 +290,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     };
   }, []);
 
-  // Prioritize outward neighbors (+1, -1, +2, -2, ...) dynamically so switching '<' or '>' is 0ms instant!
+  // Prioritize outward neighbors (+1, -1, +2, -2, ...) dynamically after settling so rapid '<' / '>' taps stay 0ms responsive!
   useEffect(() => {
     const orderedIds: BodyKitId[] = [];
     const seen = new Set<BodyKitId>();
@@ -305,7 +306,19 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       pushIdx(currentIndex + step);
       pushIdx(currentIndex - step);
     }
-    window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
+    const prewarmTimer = window.setTimeout(() => {
+      window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
+    }, 360);
+    const nextCarId = orderedIds[1];
+    const prefetchTimer = nextCarId
+      ? window.setTimeout(() => {
+          window.__theRaceEngine?.prefetchCar?.(nextCarId);
+        }, 420)
+      : 0;
+    return () => {
+      window.clearTimeout(prewarmTimer);
+      if (prefetchTimer) window.clearTimeout(prefetchTimer);
+    };
   }, [currentIndex]);
 
   const showToast = (text: string, tone: 'error' | 'success' = 'error') => {
@@ -742,21 +755,49 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       {/* 2. SPACIOUS HERO-FIRST 360° 3D CAR SHOWROOM STAGE */}
       <div
         className="flex-1 w-full pointer-events-auto relative flex items-center justify-between cursor-grab active:cursor-grabbing min-h-[100px]"
+        style={{ touchAction: 'none' }}
         onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
           dragXRef.current = e.clientX;
+          dragPointerIdRef.current = e.pointerId;
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignore synthetic event capture failure
+          }
+          window.__theRaceEngine?.setShowroomDragging?.(true);
         }}
         onPointerMove={(e) => {
-          if (dragXRef.current !== null) {
-            const dx = e.clientX - dragXRef.current;
-            dragXRef.current = e.clientX;
-            window.__theRaceEngine?.rotateShowroom?.(dx * 0.012);
+          if (dragXRef.current === null) return;
+          if (dragPointerIdRef.current !== null && e.pointerId !== dragPointerIdRef.current) return;
+          const dx = e.clientX - dragXRef.current;
+          if (dx === 0) return;
+          dragXRef.current = e.clientX;
+          window.__theRaceEngine?.rotateShowroom?.(dx * 0.012);
+        }}
+        onPointerUp={(e) => {
+          if (dragPointerIdRef.current !== null && e.pointerId !== dragPointerIdRef.current) return;
+          dragXRef.current = null;
+          dragPointerIdRef.current = null;
+          try {
+            if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // Ignore release error
           }
+          window.__theRaceEngine?.setShowroomDragging?.(false);
         }}
-        onPointerUp={() => {
+        onPointerCancel={(e) => {
+          if (dragPointerIdRef.current !== null && e.pointerId !== dragPointerIdRef.current) return;
           dragXRef.current = null;
+          dragPointerIdRef.current = null;
+          window.__theRaceEngine?.setShowroomDragging?.(false);
         }}
-        onPointerCancel={() => {
+        onLostPointerCapture={() => {
           dragXRef.current = null;
+          dragPointerIdRef.current = null;
+          window.__theRaceEngine?.setShowroomDragging?.(false);
         }}
       >
         {/* Ultra-Compact Low-Profile Top-Left Stat Card (Monochrome B&W) */}
@@ -1020,7 +1061,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         }
                       }}
                       style={{ touchAction: 'manipulation' }}
-                      className={`px-2.5 py-2 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-all ${
+                      className={`px-2.5 py-2 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-colors ${
                         isSelectedCard
                           ? 'bg-emerald-950/40 border-emerald-400/80 shadow-[0_0_14px_rgba(52,211,153,0.18)]'
                           : 'bg-slate-900/78 border-white/10 hover:border-white/25'
@@ -1164,7 +1205,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     )
                   }
                   style={{ touchAction: 'manipulation' }}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer active:scale-95 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
                     coins >= pendingBuyItem.cost
                       ? 'bg-gradient-to-r from-amber-400 to-yellow-300 border-amber-100 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.45)]'
                       : 'bg-slate-900/90 border-rose-400/50 text-rose-200'
@@ -1200,7 +1241,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => handleSelectOrPreviewPaint(null)}
                     style={{ touchAction: 'manipulation' }}
-                    className={`w-[78px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-between gap-1 cursor-pointer transition-all shrink-0 ${
+                    className={`w-[78px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-between gap-1 cursor-pointer transition-colors shrink-0 ${
                       previewPaintId === null
                         ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
                         : 'bg-slate-900/75 border-white/10 hover:border-white/25'
@@ -1247,7 +1288,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           }
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`w-[86px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-between gap-1 cursor-pointer transition-all shrink-0 ${
+                        className={`w-[86px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-between gap-1 cursor-pointer transition-colors shrink-0 ${
                           isSelected
                             ? isOwned
                               ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
@@ -1311,7 +1352,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           }
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`px-3 py-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-all shrink-0 ${
+                        className={`px-3 py-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors shrink-0 ${
                           isSelected
                             ? isOwned
                               ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
@@ -1373,7 +1414,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           }
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`px-2.5 sm:px-3.5 py-2 rounded-xl border flex flex-col items-start gap-0.5 cursor-pointer transition-all min-w-0 shrink-0 ${
+                        className={`px-2.5 sm:px-3.5 py-2 rounded-xl border flex flex-col items-start gap-0.5 cursor-pointer transition-colors min-w-0 shrink-0 ${
                           isSelected
                             ? isOwned
                               ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
@@ -1422,7 +1463,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               aria-pressed={isNightMode}
               title={isNightMode ? 'Day Mode' : 'Night Mode'}
               style={{ touchAction: 'manipulation' }}
-              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all shadow-lg ${
+              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors shadow-lg ${
                 isNightMode
                   ? 'bg-white text-black border-white hover:bg-zinc-200'
                   : 'bg-[#08080a]/92 border-white/18 text-zinc-200 hover:border-cyan-400/60 hover:text-white'
@@ -1460,7 +1501,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   onClick={() => handleTabClick(tab.id)}
                   aria-expanded={isActive}
                   style={{ touchAction: 'manipulation' }}
-                  className={`h-9 sm:h-10 px-2.5 sm:px-6 rounded-full text-[11px] sm:text-sm font-semibold border transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-lg ${
+                  className={`h-9 sm:h-10 px-2.5 sm:px-6 rounded-full text-[11px] sm:text-sm font-semibold border transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-lg ${
                     isActive
                       ? 'bg-white border-cyan-400 text-black font-bold shadow-[0_0_18px_rgba(56,189,248,0.32)]'
                       : 'bg-[#08080a]/92 border-white/18 text-zinc-200 hover:border-cyan-400/60 hover:text-white'
@@ -1480,7 +1521,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={handleUnlockOrEquip}
                 style={{ touchAction: 'manipulation' }}
-                className={`h-9 sm:h-10 px-2.5 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-[10px] sm:text-sm tracking-wide sm:tracking-wider uppercase border transition-all active:scale-95 whitespace-nowrap flex items-center gap-1 sm:gap-2 cursor-pointer shadow-lg ${
+                className={`h-9 sm:h-10 px-2.5 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-[10px] sm:text-sm tracking-wide sm:tracking-wider uppercase border transition-colors active:scale-95 whitespace-nowrap flex items-center gap-1 sm:gap-2 cursor-pointer shadow-lg ${
                   canAfford
                     ? 'bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-amber-100 text-black shadow-[0_0_20px_rgba(251,191,36,0.35)]'
                     : 'bg-[#08080a]/92 border-rose-400/45 text-zinc-200 hover:border-rose-400/80'

@@ -2080,6 +2080,7 @@ export interface TheRaceEngineBridge {
   setGarageNightMode?: (on: boolean) => boolean;
   getGarageNightMode?: () => boolean;
   rotateShowroom?: (deltaRad: number) => void;
+  setShowroomDragging?: (active: boolean) => void;
   setTouchControl: (
     dir: 'left' | 'right' | 'forward' | 'backward' | 'drift',
     isDown: boolean

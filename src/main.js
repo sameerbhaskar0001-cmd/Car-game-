@@ -949,17 +949,43 @@ async function initApp() {
   if (microKart.driftSmokeMesh) {
     scene.add(microKart.driftSmokeMesh);
   }
+  let pendingCarCompileRafId = 0;
+  let pendingCarCompileToken = 0;
   if (microKart.setOnCarAttachedCallback) {
     microKart.setOnCarAttachedCallback((carId) => {
       if (!carId || compiledCarIds.has(carId)) return;
-      if (currentAppScreen === 'GARAGE') {
-        try {
-          renderer.compile(scene, camera);
-          compiledCarIds.add(carId);
-        } catch (_compileErr) {
-          // Safe fallback if WebGL compile fails on constrained driver
-        }
+      if (currentAppScreen !== 'GARAGE') return;
+      const token = ++pendingCarCompileToken;
+      if (pendingCarCompileRafId) {
+        cancelAnimationFrame(pendingCarCompileRafId);
       }
+      pendingCarCompileRafId = requestAnimationFrame(() => {
+        pendingCarCompileRafId = 0;
+        if (
+          token !== pendingCarCompileToken ||
+          currentAppScreen !== 'GARAGE' ||
+          compiledCarIds.has(carId)
+        ) {
+          return;
+        }
+        if (typeof renderer.compileAsync === 'function') {
+          renderer
+            .compileAsync(scene, camera)
+            .then(() => {
+              compiledCarIds.add(carId);
+            })
+            .catch(() => {
+              // Safe fallback if async WebGL compile fails on constrained driver
+            });
+        } else {
+          try {
+            renderer.compile(scene, camera);
+            compiledCarIds.add(carId);
+          } catch (_compileErr) {
+            // Safe fallback if WebGL compile fails on constrained driver
+          }
+        }
+      });
     });
   }
 
@@ -1370,10 +1396,13 @@ async function initApp() {
 
   let garageNightMode = false;
   let garageNightMix = 0.0; // 0 = Day, 1 = Night (smooth 0.4s lerp)
+  let prevGarageNightMix = 0.0;
   let pendingShowroomRotateDelta = 0.0;
+  let isShowroomDragging = false;
+  let turntableAutoSpinBlend = 1.0;
+  let showroomAtmosphereDirty = true;
   let statsPanelRectDirty = true;
   let cachedStatsPanelRight = 200;
-  let lastStatsMeasureMs = 0;
   let lastViewOffsetX = 0;
   const compiledCarIds = new Set();
 
@@ -1393,8 +1422,7 @@ async function initApp() {
       }
       return;
     }
-    const nowMs = performance.now();
-    if (statsPanelRectDirty || nowMs - lastStatsMeasureMs > 600) {
+    if (statsPanelRectDirty) {
       const panelEl = document.querySelector('[data-garage-stats-panel="true"]');
       if (panelEl) {
         const rect = panelEl.getBoundingClientRect();
@@ -1403,7 +1431,6 @@ async function initApp() {
       } else {
         cachedStatsPanelRight = 200;
       }
-      lastStatsMeasureMs = nowMs;
     }
     const targetShiftX = THREE.MathUtils.clamp(cachedStatsPanelRight * 0.5, 0, w * 0.28);
     if (Math.abs(targetShiftX - lastViewOffsetX) > 0.5) {
@@ -5514,11 +5541,16 @@ async function initApp() {
         } else {
           if (screen === 'GARAGE') {
             garageFocusPart = 'default';
+            statsPanelRectDirty = true;
           } else if (screen === 'MENU' && prev !== 'MENU') {
             turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
             turntableDragVel = 0.0;
+            pendingShowroomRotateDelta = 0.0;
+            turntableAutoSpinBlend = 1.0;
+            isShowroomDragging = false;
             manualTurntableCooldown = 0.0;
           }
+          showroomAtmosphereDirty = true;
           if (prev === 'RACE' || prev === 'GAMEOVER') {
             physics.resetToStart();
           }
@@ -5749,6 +5781,9 @@ async function initApp() {
           civilianTrafficManager.setVehicleFuelSpec(fuelSpec);
         }
       }
+      if (currentAppScreen === 'GARAGE') {
+        statsPanelRectDirty = true;
+      }
       showroomPreviewBounce = 1.0;
     },
     prefetchCar(kitId) {
@@ -5776,6 +5811,9 @@ async function initApp() {
       }
       if (microKart.setCustomParts) {
         microKart.setCustomParts(parts);
+      }
+      if (currentAppScreen === 'GARAGE') {
+        statsPanelRectDirty = true;
       }
       showroomPreviewBounce = 1.0;
     },
@@ -5809,6 +5847,14 @@ async function initApp() {
       if (typeof deltaRad === 'number' && !Number.isNaN(deltaRad)) {
         pendingShowroomRotateDelta += deltaRad;
         manualTurntableCooldown = 1.6;
+      }
+    },
+    setShowroomDragging(active) {
+      isShowroomDragging = Boolean(active);
+      if (isShowroomDragging) {
+        manualTurntableCooldown = 1.6;
+      } else if (Math.abs(pendingShowroomRotateDelta) < 0.0005 && Math.abs(turntableDragVel) < 0.12) {
+        turntableDragVel = 0.0;
       }
     },
     setTouchControl(dir, isDown) {
@@ -6152,7 +6198,13 @@ async function initApp() {
     if (isRenderLoopPaused || externalUiPaused) return;
     if (!isScreenshotMode && targetFpsLimit <= 60) {
       const nowFrameMs = performance.now();
-      if (lastRenderedFrameMs > 0 && nowFrameMs - lastRenderedFrameMs < 14.2) {
+      const isShowroomScreen =
+        currentAppScreen === 'GARAGE' ||
+        currentAppScreen === 'MENU' ||
+        currentAppScreen === 'SPLASH' ||
+        currentAppScreen === 'MISSIONS';
+      const minIntervalMs = isShowroomScreen ? 12.2 : 14.2;
+      if (lastRenderedFrameMs > 0 && nowFrameMs - lastRenderedFrameMs < minIntervalMs) {
         scheduleNextFrame();
         return;
       }
@@ -6173,6 +6225,8 @@ async function initApp() {
         currentAppScreen === 'MISSIONS');
 
     if (isGarageMode || isHomeOutdoorMode) {
+      const stageKey = isGarageMode ? 'GARAGE' : 'HOME';
+      const stageChanged = lastStageMode !== stageKey;
       // PHASE 1B LIBRECORSA STUDIO SHOWROOM (RoomEnvironment PMREM + Flank Cove Highlights + Epoxy Floor Pool)
       if (!isSoftwareGl) {
         const showroomTargetDpr = Math.min(window.devicePixelRatio || 1, isMobileDevice ? 2.5 : 2);
@@ -6185,12 +6239,12 @@ async function initApp() {
       if (scene.environment !== activeStudioEnv) {
         scene.environment = activeStudioEnv;
       }
-      if (hdriManager) hdriManager.setShowroomBoost(true);
-      renderer.toneMapping = isGt7ToneMappingInstalled()
-        ? THREE.CustomToneMapping
-        : THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = SHOWROOM_HALL_EXPOSURE;
-      scene.environmentIntensity = SHOWROOM_ENV_INTENSITY * qualityEnvScale;
+      if (stageChanged || showroomAtmosphereDirty) {
+        if (hdriManager) hdriManager.setShowroomBoost(true);
+        renderer.toneMapping = isGt7ToneMappingInstalled()
+          ? THREE.CustomToneMapping
+          : THREE.ACESFilmicToneMapping;
+      }
       if (microKart.setWreckHazardBlink) microKart.setWreckHazardBlink(false, false);
       postPassState.bloomThreshold = 1.35;
       postPassState.bloomStrength =
@@ -6209,35 +6263,54 @@ async function initApp() {
       if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = false;
       if (vfxManager) vfxManager.setVisible(false);
 
-      if (pendingShowroomRotateDelta !== 0.0) {
-        turntableAngle += pendingShowroomRotateDelta;
-        turntableDragVel = THREE.MathUtils.clamp(pendingShowroomRotateDelta * 26.0, -7.5, 7.5);
-        pendingShowroomRotateDelta = 0.0;
-      }
-      if (Math.abs(turntableDragVel) > 0.001) {
-        turntableAngle += turntableDragVel * dt;
-        turntableDragVel *= Math.exp(-dt * 4.5);
+      // Frame-rate-independent damped drag follow + dt-normalized release inertia + smooth auto-spin fade-in
+      if (Math.abs(pendingShowroomRotateDelta) > 0.00001) {
+        const dragFollowAlpha = 1.0 - Math.exp(-dt * 28.0);
+        const dragStep = pendingShowroomRotateDelta * dragFollowAlpha;
+        turntableAngle += dragStep;
+        pendingShowroomRotateDelta -= dragStep;
+        const instVel = THREE.MathUtils.clamp(dragStep / Math.max(dt, 0.008), -7.5, 7.5);
+        const velSmoothAlpha = 1.0 - Math.exp(-dt * 18.0);
+        turntableDragVel += (instVel - turntableDragVel) * velSmoothAlpha;
       } else {
-        turntableDragVel = 0.0;
+        pendingShowroomRotateDelta = 0.0;
+        if (isShowroomDragging) {
+          // If user pauses finger on glass, bleed velocity quickly so lifting doesn't cause phantom spin
+          turntableDragVel *= Math.exp(-dt * 14.0);
+        } else if (Math.abs(turntableDragVel) > 0.001) {
+          turntableAngle += turntableDragVel * dt;
+          turntableDragVel *= Math.exp(-dt * 3.4);
+        } else {
+          turntableDragVel = 0.0;
+        }
+      }
+
+      if (isShowroomDragging) {
+        manualTurntableCooldown = 1.6;
       }
 
       if (isGarageMode) {
         if (manualTurntableCooldown > 0) {
           manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
+          turntableAutoSpinBlend = Math.max(0.0, turntableAutoSpinBlend - dt * 6.0);
         } else if (garageFocusPart === 'spoiler') {
+          turntableAutoSpinBlend = 0.0;
           const SPOILER_SHOWCASE_TURNTABLE_ANGLE = -Math.PI * 0.94;
           const rawDiff = SPOILER_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
           const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-          turntableAngle += wrappedDiff * Math.min(1.0, dt * 4.2);
+          turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.2));
         } else {
-          turntableAngle += dt * 0.34;
+          turntableAutoSpinBlend = Math.min(1.0, turntableAutoSpinBlend + dt * 1.35);
+          turntableAngle += dt * 0.34 * turntableAutoSpinBlend;
         }
       } else {
         // In Home Lobby: hold crisp 38-deg hero angle with gentle slow turntable glide (or hold swipe momentum)
         if (manualTurntableCooldown > 0) {
           manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
+          turntableAutoSpinBlend = Math.max(0.0, turntableAutoSpinBlend - dt * 6.0);
         } else {
-          turntableAngle += dt * 0.055;
+          turntableAutoSpinBlend = Math.min(1.0, turntableAutoSpinBlend + dt * 1.35);
+          turntableAngle += dt * 0.055 * turntableAutoSpinBlend;
         }
       }
       showroomPlatform.rotation.y = turntableAngle;
@@ -6343,8 +6416,7 @@ async function initApp() {
         _showroomCamTarget.lerp(_upgradeFocusWorldPt, punchEnv * 0.40);
       }
 
-      const stageKey = isGarageMode ? 'GARAGE' : 'HOME';
-      if (lastStageMode !== stageKey) {
+      if (stageChanged) {
         camCurrentPos.copy(_showroomCamTarget);
         camCurrentLookAt.copy(_showroomLookTarget);
         lastStageMode = stageKey;
@@ -6370,7 +6442,7 @@ async function initApp() {
       tyreSpray.clear();
       if (ghostManager) ghostManager.ghostRoot.visible = false;
       if (audioSynth.setRainAmbience) audioSynth.setRainAmbience(0.0);
-      if (atmosphere.applyMapAtmospherePreset) {
+      if ((stageChanged || showroomAtmosphereDirty) && atmosphere.applyMapAtmospherePreset) {
         atmosphere.applyMapAtmospherePreset(
           currentMapId,
           true,
@@ -6382,6 +6454,7 @@ async function initApp() {
           currentTimeOfDay,
           currentSeason
         );
+        showroomAtmosphereDirty = false;
       }
       // Smooth 0.4s Showroom Night Mode lerp (shared between Garage and Lobby; strictly off in Race mode)
       const targetNightMix = (isGarageMode || isHomeOutdoorMode) && garageNightMode ? 1.0 : 0.0;
@@ -6396,7 +6469,7 @@ async function initApp() {
       }
       const nMix = garageNightMix;
       if (nMix > 0.0005) {
-        const dayExposure = renderer.toneMappingExposure; // 0.92 from showroom preset
+        const dayExposure = 0.92; // Matches showroom preset
         renderer.toneMappingExposure = THREE.MathUtils.lerp(dayExposure, 0.45, nMix);
         scene.environmentIntensity = THREE.MathUtils.lerp(0.76, 0.25, nMix);
         if (atmosphere.hemiLight) {
@@ -6431,7 +6504,12 @@ async function initApp() {
           showroomNightUnderglowLights[i].visible = true;
           showroomNightUnderglowLights[i].intensity = 0.15 * nMix;
         }
-      } else {
+      } else if (prevGarageNightMix > 0.0005 || stageChanged) {
+        renderer.toneMappingExposure = 0.92;
+        scene.environmentIntensity = 0.76;
+        if (atmosphere.hemiLight) {
+          atmosphere.hemiLight.intensity = 0.34;
+        }
         showroomOverheadDirLight.intensity = 0.78;
         showroomOverheadSculptSpot.intensity = 0.42;
         showroomKeyLight.intensity = 0.85;
@@ -6446,6 +6524,7 @@ async function initApp() {
           showroomNightUnderglowLights[i].intensity = 0.0;
         }
       }
+      prevGarageNightMix = nMix;
       if (microKart.setShowroomNightMix) {
         microKart.setShowroomNightMix(nMix);
       }

@@ -79,6 +79,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     dragStateRef.current.active = true;
     dragStateRef.current.lastX = e.clientX;
     e.currentTarget.setPointerCapture(e.pointerId);
+    window.__theRaceEngine?.setShowroomDragging?.(true);
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -97,6 +98,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     } catch {
       // ignore
     }
+    window.__theRaceEngine?.setShowroomDragging?.(false);
   };
 
   return (

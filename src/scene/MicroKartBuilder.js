@@ -575,17 +575,25 @@ export function buildMicroKart() {
   }
 
   function setHeadlightIntensity(level01, snapImmediate = false) {
-    targetHeadlightLevel = THREE.MathUtils.clamp(Number(level01) || 0.0, 0.0, 1.0);
-    if (snapImmediate) {
-      currentHeadlightLevel = targetHeadlightLevel;
+    const nextLevel = THREE.MathUtils.clamp(Number(level01) || 0.0, 0.0, 1.0);
+    const changed =
+      Math.abs(targetHeadlightLevel - nextLevel) > 1e-4 ||
+      (snapImmediate && Math.abs(currentHeadlightLevel - nextLevel) > 1e-4);
+    targetHeadlightLevel = nextLevel;
+    if (snapImmediate && changed) {
+      currentHeadlightLevel = nextLevel;
       applyHeadlightVisualState();
     }
   }
 
   function setHeadlightProximityFactor(factor01, snapImmediate = false) {
-    targetProximityFactor = THREE.MathUtils.clamp(Number(factor01) || 1.0, 0.20, 1.0);
-    if (snapImmediate) {
-      currentProximityFactor = targetProximityFactor;
+    const nextFactor = THREE.MathUtils.clamp(Number(factor01) || 1.0, 0.20, 1.0);
+    const changed =
+      Math.abs(targetProximityFactor - nextFactor) > 1e-4 ||
+      (snapImmediate && Math.abs(currentProximityFactor - nextFactor) > 1e-4);
+    targetProximityFactor = nextFactor;
+    if (snapImmediate && changed) {
+      currentProximityFactor = nextFactor;
       applyHeadlightVisualState();
     }
   }
@@ -1498,13 +1506,22 @@ export function buildMicroKart() {
     }
 
     if (nextIdle) {
-      for (const pGroup of flameCones) {
-        if (pGroup) pGroup.visible = false;
+      if (changed) {
+        for (const pGroup of flameCones) {
+          if (pGroup) pGroup.visible = false;
+        }
+        smoothFlameEnv = 0.0;
+        sparkFireLight.intensity = 0.0;
+        brakeTailLight.intensity = 0.0;
+        driftSmokeMesh.visible = false;
+        sparkPoints.visible = false;
+        smoothRotorHeat = 0.0;
+        smoothRotorChargeMix = 0.0;
+        if (attachedCosmoCar) {
+          if (attachedCosmoCar.setBraking) attachedCosmoCar.setBraking(false);
+          if (attachedCosmoCar.setDriftRotorHeat) attachedCosmoCar.setDriftRotorHeat(0.0, 0.0);
+        }
       }
-      smoothFlameEnv = 0.0;
-      sparkFireLight.intensity = 0.0;
-      brakeTailLight.intensity = 0.0;
-      driftSmokeMesh.visible = false;
       if (hadActiveSparks || sparkPoints.visible) {
         sparkLifeAttr.fill(0.0);
         for (let i = 0; i < sparkCount; i++) {
@@ -1514,17 +1531,11 @@ export function buildMicroKart() {
         sparkGeo.attributes.position.needsUpdate = true;
         sparkGeo.attributes.aLife.needsUpdate = true;
         hadActiveSparks = false;
-      }
-      sparkPoints.visible = false;
-      smoothRotorHeat = 0.0;
-      smoothRotorChargeMix = 0.0;
-      if (attachedCosmoCar) {
-        if (attachedCosmoCar.setBraking) attachedCosmoCar.setBraking(false);
-        if (attachedCosmoCar.setDriftRotorHeat) attachedCosmoCar.setDriftRotorHeat(0.0, 0.0);
+        sparkPoints.visible = false;
       }
     }
 
-    if (changed || nextIdle) {
+    if (changed) {
       applyHeadlightVisualState();
     }
   }
@@ -1541,6 +1552,8 @@ export function buildMicroKart() {
   let onCarCachedCallback = null;
   let onCarAttachedCallback = null;
   let currentShowroomNightMix = 0.0;
+  let lastNightMixApplied = -1.0;
+  let lastNightMixCar = null;
 
   function setOnCarCachedCallback(cb) {
     onCarCachedCallback = typeof cb === 'function' ? cb : null;
@@ -1551,9 +1564,19 @@ export function buildMicroKart() {
   }
 
   function setShowroomNightMix(mix = 0.0) {
-    currentShowroomNightMix = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+    const nextMix = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+    currentShowroomNightMix = nextMix;
+    if (
+      attachedCosmoCar &&
+      attachedCosmoCar === lastNightMixCar &&
+      Math.abs(nextMix - lastNightMixApplied) < 1e-4
+    ) {
+      return;
+    }
+    lastNightMixCar = attachedCosmoCar || null;
+    lastNightMixApplied = nextMix;
     if (attachedCosmoCar && attachedCosmoCar.setShowroomNightMix) {
-      attachedCosmoCar.setShowroomNightMix(currentShowroomNightMix);
+      attachedCosmoCar.setShowroomNightMix(nextMix);
     }
   }
 

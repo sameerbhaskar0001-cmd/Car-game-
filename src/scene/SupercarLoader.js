@@ -101,8 +101,8 @@ export const SUPERCAR_CATALOG = {
     headlightMaterialMatchers: ['hud_leds'],
     taillightMaterialMatchers: ['glass_red'],
     brakeRotorMatchers: ['ext_disc', 'brake_caliper', 'ext_caliper'],
-    darkUnderbodyMatchers: ['base_material', 'logo_belt', 'logo_seats'],
-    debadgeMaterialMatchers: [],
+    darkUnderbodyMatchers: ['base_material'],
+    debadgeMaterialMatchers: ['logo_belt', 'logo_seats'],
   },
   valkyr_aero: {
     id: 'valkyr_aero',
@@ -198,7 +198,7 @@ export const SUPERCAR_CATALOG = {
     taillightMaterialMatchers: ['amgprojone_taillight', 'amgprojone_redglass'],
     brakeRotorMatchers: ['amgprojone_wheels'],
     darkUnderbodyMatchers: ['amgprojone_detail_underbody'],
-    debadgeMaterialMatchers: [],
+    debadgeMaterialMatchers: ['decal_symbol'],
   },
   lemans_proto: {
     id: 'lemans_proto',
@@ -286,7 +286,6 @@ export const SUPERCAR_CATALOG = {
       'bck_extra_4',
       'back_extra_5_nitro',
       'back_extra_6',
-      'tire_logo',
     ],
     clearGlassMaterialMatchers: ['headlight_glass', 'headlight_inside_glass', 'tail_light_glass'],
     glassMaterialMatchers: ['windshieldwindows'],
@@ -294,7 +293,7 @@ export const SUPERCAR_CATALOG = {
     taillightMaterialMatchers: ['tail_light_light1', 'tail_light_light2', 'tail_light_light13', 'back_extra_3_lights'],
     brakeRotorMatchers: ['disk', 'disk_circles', 'brake'],
     darkUnderbodyMatchers: [],
-    debadgeMaterialMatchers: [],
+    debadgeMaterialMatchers: ['tire_logo'],
   },
   velocity_v12: {
     id: 'velocity_v12',
@@ -918,6 +917,20 @@ function isStandardRimMaterial(name, cfg) {
   return false;
 }
 
+function isStandardInteriorMaterial(name) {
+  const low = String(name || '').toLowerCase();
+  if (!low) return false;
+  // Never hide glass (e.g. titan_ss_70 'int_glass')
+  if (/window|windshield|glass/.test(low)) return false;
+  return /leather|interior|seat|dash|carpet|steer|cloth|belt|digital_gauge|int_/.test(low);
+}
+
+function isStandardWheelArchMaterial(name) {
+  const low = String(name || '').toLowerCase();
+  if (!low) return false;
+  return /arch|liner|mudflap|fender_liner|wheel_well|wheelwell/.test(low);
+}
+
 /**
  * Applies unified showroom PBR material standards once per car instance.
  * Cached via WeakSet + assemblyRoot.userData.__standardMaterialsApplied so switching
@@ -946,8 +959,9 @@ export function applyStandardCarMaterials(car) {
   const paintMetalness = cfg.paintMetalness ?? 0.82;
   const paintRoughness = cfg.paintRoughness ?? 0.16;
 
-  // Collect every unique GLB PBR material along with the mesh node names referencing it
+  // Collect every unique GLB PBR material along with the mesh objects and node names referencing it
   const matMeshNames = new Map();
+  const matMeshes = new Map();
   targetRoot.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -960,6 +974,12 @@ export function applyStandardCarMaterials(car) {
         matMeshNames.set(m, names);
       }
       if (obj.name) names.add(obj.name);
+      let meshes = matMeshes.get(m);
+      if (!meshes) {
+        meshes = new Set();
+        matMeshes.set(m, meshes);
+      }
+      meshes.add(obj);
     }
   });
 
@@ -970,6 +990,8 @@ export function applyStandardCarMaterials(car) {
       glass: [],
       rim: [],
       tyre: [],
+      wheelArch: [],
+      interior: [],
       brake: [],
       headlight: [],
       taillight: [],
@@ -1006,8 +1028,11 @@ export function applyStandardCarMaterials(car) {
         mat.clearcoatRoughness = 0.05;
       }
       mat.envMapIntensity = 1.1;
-      if (!hasCustomPaint && !mat.map && cfg.defaultPaintHex) {
-        mat.color?.set?.(cfg.defaultPaintHex);
+      if (!mat.userData.originalColor && mat.color) {
+        mat.userData.originalColor = mat.color.clone();
+      }
+      if (!hasCustomPaint && !mat.map && mat.userData.originalColor && mat.color) {
+        mat.color.copy(mat.userData.originalColor);
       }
       mat.userData.stockClearcoat = 1.0;
       mat.userData.stockClearcoatRoughness = 0.05;
@@ -1051,9 +1076,13 @@ export function applyStandardCarMaterials(car) {
 
     // 6. Tyres (tire, tyre, rubber, padanga + catalog tyreMaterialMatchers)
     if (isStandardTyreMaterial(mName, cfg)) {
-      mat.roughness = 0.85;
+      mat.roughness = 0.92;
+      mat.metalness = 0.0;
+      if ('clearcoat' in mat) mat.clearcoat = 0.0;
+      if ('sheen' in mat) mat.sheen = 0.0;
+      mat.envMapIntensity = 0.2;
       if (mat.color) {
-        mat.color.setHex(0x0a0a0a);
+        mat.color.set('#0b0b0b');
       }
       mat.userData.__standardApplied = true;
       untrackCarMaterial(mat);
@@ -1061,7 +1090,38 @@ export function applyStandardCarMaterials(car) {
       return;
     }
 
-    // 7. Rims (wheel/rim/alloy materials; word-bounded so 'trim' is never matched)
+    // 7. Wheel arch liners, fender liners & mudflaps
+    if (isStandardWheelArchMaterial(mName)) {
+      mat.roughness = 0.9;
+      mat.envMapIntensity = 0.2;
+      if (mat.color) {
+        mat.color.set('#151515');
+      }
+      mat.userData.__standardApplied = true;
+      untrackCarMaterial(mat);
+      report.applied.wheelArch.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 8. Interior cabin meshes (seats, dashboard, steering, carpet, door trim, belt, gauges; glass already returned above)
+    if (isStandardInteriorMaterial(mName)) {
+      mat.visible = false;
+      const linkedMeshes = matMeshes.get(mat);
+      if (linkedMeshes) {
+        linkedMeshes.forEach((mesh) => {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          if (mats.every((mm) => mm === mat || mm?.visible === false)) {
+            mesh.visible = false;
+          }
+        });
+      }
+      mat.userData.__standardApplied = true;
+      untrackCarMaterial(mat);
+      report.applied.interior.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 9. Rims (wheel/rim/alloy materials; word-bounded so 'trim' is never matched)
     if (isStandardRimMaterial(mName, cfg)) {
       mat.metalness = 0.9;
       mat.roughness = 0.35;
@@ -1071,7 +1131,7 @@ export function applyStandardCarMaterials(car) {
       return;
     }
 
-    // 8. Unmatched material — skip untouched and record for reporting
+    // 10. Unmatched material — skip untouched and record for reporting
     report.skipped.push(mName || '<unnamed>');
   });
 
@@ -1209,7 +1269,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       let upgraded = null;
 
       if (matchesAny(mName, cfg.debadgeMaterialMatchers)) {
-        // Neutralize OEM roundels (trunk, hood, wheel hubs) into sleek stealth dark brushed titanium
+        // Hide confirmed OEM brand logo/badge materials (visible = false keeps shared tyre/wheel/body meshes intact)
         upgraded = new THREE.MeshStandardMaterial({
           name: `${mName}_stealth`,
           color: new THREE.Color(0x161c26),
@@ -1218,6 +1278,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           roughness: 0.24,
           envMapIntensity: 0.88,
           side: srcMat.side ?? THREE.FrontSide,
+          visible: false,
         });
       } else if (matchesAny(mName, cfg.darkUnderbodyMatchers)) {
         // Authentic matte dark carbon underbody / diffuser tray
@@ -1283,6 +1344,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           upgraded.userData.uUseStockLivery.value = useOrigLivery ? 1.0 : 0.0;
         }
         upgraded.userData.origMap = origMap;
+        upgraded.userData.originalColor = srcMat.color ? srcMat.color.clone() : null;
         upgraded.userData.hasIridescentPreset = hasIridescentPreset;
         upgraded.userData.preserveStockLivery = Boolean(cfg.preserveTextureWhenDefaultPaint);
         upgraded.userData.stockClearcoat = paintClearcoat;
@@ -1448,15 +1510,15 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga']) ||
         matchesAny(mName, cfg.tyreMaterialMatchers)
       ) {
-        // Rich dark vulcanized rubber tyres across all cars (never pale or washed out!)
+        // Deep matte vulcanized rubber tyres across all cars (zero grey/white haze)
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
-          color: new THREE.Color(0x0e1116),
+          color: new THREE.Color('#0b0b0b'),
           map: srcMat.map || null,
           normalMap: srcMat.normalMap || null,
-          roughness: 0.88,
-          metalness: 0.04,
-          envMapIntensity: 0.32,
+          roughness: 0.92,
+          metalness: 0.0,
+          envMapIntensity: 0.2,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['mirror'])) {
@@ -1576,9 +1638,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           if (headIdx !== -1) headlightMaterials[headIdx] = upgraded;
           prevMat.dispose?.();
         }
-        if (roleHint === 'tyre') {
-          patchTyreLook(upgraded);
-        }
+        // Skip patchTyreLook shader override — it replaced diffuseColor with lighter grey
+        // and clamped sidewall roughness to 0.72, causing white/grey haze on tyres.
       }
 
       // Check brake rotor/caliper node or material names AFTER material upgrade so references never go stale
@@ -2502,7 +2563,11 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           if (m.userData.uUseStockLivery) m.userData.uUseStockLivery.value = 1.0;
         } else {
           m.map = null;
-          m.color.set(cfg.defaultPaintHex || '#c80828');
+          if (m.userData?.originalColor) {
+            m.color.copy(m.userData.originalColor);
+          } else {
+            m.color.set(cfg.defaultPaintHex || '#c80828');
+          }
           let defLuma = m.color.r * 0.2126 + m.color.g * 0.7152 + m.color.b * 0.0722;
           if (defLuma > 0.62) {
             const targetLuma = 0.62 + (defLuma - 0.62) * 0.42;
