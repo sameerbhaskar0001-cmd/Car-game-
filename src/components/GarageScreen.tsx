@@ -53,6 +53,8 @@ interface GarageScreenProps {
   onUpgradePart: (kit: BodyKitSpec, part: UpgradePartKey) => void;
   onBackToMenu: () => void;
   onStartRace: () => void;
+  isNightMode?: boolean;
+  onToggleNightMode?: () => void;
 }
 
 type WorkshopTab = 'upgrades' | 'customize';
@@ -119,6 +121,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   onUpgradePart,
   onBackToMenu,
   onStartRace,
+  isNightMode: controlledNightMode,
+  onToggleNightMode,
 }) => {
   const [selectedKitId, setSelectedKitId] = useState<BodyKitId>(() =>
     normalizeCarId(equippedKitId)
@@ -155,15 +159,21 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     id: number;
   } | null>(null);
   const [isCarModelLoading, setIsCarModelLoading] = useState(false);
-  const [isNightMode, setIsNightMode] = useState<boolean>(() =>
+  const [localNightMode, setLocalNightMode] = useState<boolean>(() =>
     Boolean(window.__theRaceEngine?.getGarageNightMode?.())
   );
+  const isNightMode =
+    controlledNightMode !== undefined ? controlledNightMode : localNightMode;
   const toastTimerRef = useRef<number | null>(null);
   const unlockBannerTimerRef = useRef<number | null>(null);
 
   const handleToggleNightMode = () => {
+    if (onToggleNightMode) {
+      onToggleNightMode();
+      return;
+    }
     window.__theRaceEngine?.playUiClick('click');
-    setIsNightMode((prev) => {
+    setLocalNightMode((prev) => {
       const next = !prev;
       window.__theRaceEngine?.setGarageNightMode?.(next);
       return next;
@@ -893,26 +903,6 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </div>
         </aside>
 
-        {/* Compact Corner Night / Day Showroom Toggle */}
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleToggleNightMode();
-          }}
-          aria-label={isNightMode ? 'Switch Garage to Day Mode' : 'Switch Garage to Night Mode'}
-          aria-pressed={isNightMode}
-          style={{ touchAction: 'manipulation' }}
-          className={`pointer-events-auto absolute top-0.5 right-0 z-20 h-8 sm:h-9 px-3 sm:px-3.5 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shadow-lg ${
-            isNightMode
-              ? 'bg-white text-black border-white hover:bg-zinc-200'
-              : 'bg-[#08080a]/92 text-white border-white/18 hover:border-white/70'
-          }`}
-        >
-          <span>{isNightMode ? 'Day' : 'Night'}</span>
-        </button>
-
         {/* Left / Right Car Switch Arrows (< >) — cleanly clear of STATS/FUEL */}
         <button
           type="button"
@@ -1417,13 +1407,43 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </section>
         )}
 
-        {/* SINGLE CLEAN BOTTOM ACTION BAR (Black & White Luxury) */}
-        <footer className="pointer-events-none flex sm:grid sm:grid-cols-[1fr_auto_1fr] items-center justify-between gap-2 w-full">
-          <div className="hidden sm:block" aria-hidden="true" />
+        {/* SINGLE CLEAN BOTTOM ACTION BAR (3 non-overlapping slots so UNLOCK never hides Day/Night toggle) */}
+        <footer className="pointer-events-none flex items-center justify-between gap-1.5 sm:gap-3 w-full">
+          {/* Left slot: Compact Day / Night Showroom Toggle (always visible on locked & unlocked cars) */}
+          <div className="pointer-events-auto flex items-center shrink-0">
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleToggleNightMode();
+              }}
+              aria-label={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+              aria-pressed={isNightMode}
+              title={isNightMode ? 'Day Mode' : 'Night Mode'}
+              style={{ touchAction: 'manipulation' }}
+              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all shadow-lg ${
+                isNightMode
+                  ? 'bg-white text-black border-white hover:bg-zinc-200'
+                  : 'bg-[#08080a]/92 border-white/18 text-zinc-200 hover:border-cyan-400/60 hover:text-white'
+              }`}
+            >
+              {isNightMode ? (
+                <svg className="w-4 h-4 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg className="w-4 h-4 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
+          </div>
 
           <nav
             aria-label="Workshop Sections"
-            className="pointer-events-auto flex items-center justify-start sm:justify-center gap-1.5 sm:gap-3.5 min-w-0"
+            className="pointer-events-auto flex items-center justify-center gap-1.5 sm:gap-3.5 shrink-0"
           >
             {(
               [
@@ -1440,7 +1460,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   onClick={() => handleTabClick(tab.id)}
                   aria-expanded={isActive}
                   style={{ touchAction: 'manipulation' }}
-                  className={`h-9 sm:h-10 px-3 sm:px-6 rounded-full text-[11px] sm:text-sm font-semibold border transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-lg ${
+                  className={`h-9 sm:h-10 px-2.5 sm:px-6 rounded-full text-[11px] sm:text-sm font-semibold border transition-all cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-lg ${
                     isActive
                       ? 'bg-white border-cyan-400 text-black font-bold shadow-[0_0_18px_rgba(56,189,248,0.32)]'
                       : 'bg-[#08080a]/92 border-white/18 text-zinc-200 hover:border-cyan-400/60 hover:text-white'
@@ -1460,7 +1480,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={handleUnlockOrEquip}
                 style={{ touchAction: 'manipulation' }}
-                className={`h-9 sm:h-10 px-3 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-[11px] sm:text-sm tracking-wide sm:tracking-wider uppercase border transition-all active:scale-95 whitespace-nowrap flex items-center gap-1.5 sm:gap-2 cursor-pointer shadow-lg ${
+                className={`h-9 sm:h-10 px-2.5 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-[10px] sm:text-sm tracking-wide sm:tracking-wider uppercase border transition-all active:scale-95 whitespace-nowrap flex items-center gap-1 sm:gap-2 cursor-pointer shadow-lg ${
                   canAfford
                     ? 'bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-amber-100 text-black shadow-[0_0_20px_rgba(251,191,36,0.35)]'
                     : 'bg-[#08080a]/92 border-rose-400/45 text-zinc-200 hover:border-rose-400/80'
@@ -1468,12 +1488,12 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               >
                 {renderLockIcon('w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0')}
                 <span>UNLOCK</span>
-                <span className="font-mono font-extrabold text-[10px] sm:text-xs inline-flex items-center gap-1">
+                <span className="font-mono font-extrabold text-[10px] sm:text-xs inline-flex items-center gap-0.5 sm:gap-1">
                   {meetsCareerLevel ? (
                     <span>· LV.{activeKit.unlockCareerLevel}</span>
                   ) : (
                     <>
-                      {renderCoinIcon('w-3.5 h-3.5')}
+                      {renderCoinIcon('w-3 h-3 sm:w-3.5 sm:h-3.5')}
                       <span className="tabular-nums">
                         {activeKit.unlockCost.toLocaleString()}
                       </span>

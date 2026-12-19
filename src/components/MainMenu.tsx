@@ -41,6 +41,8 @@ interface MainMenuProps {
   onOpenInbox: () => void;
   onOpenSettings: () => void;
   onOpenProfile: () => void;
+  isNightMode?: boolean;
+  onToggleNightMode?: () => void;
 }
 
 export const MainMenu: React.FC<MainMenuProps> = ({
@@ -53,6 +55,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenInbox,
   onOpenSettings,
   onOpenProfile,
+  isNightMode = false,
+  onToggleNightMode,
 }) => {
   const avatarSpec =
     AVATAR_EMBLEMS.find((e) => e.id === driverProfile.avatarId) ?? AVATAR_EMBLEMS[0];
@@ -229,6 +233,51 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-rose-500 border border-black text-white font-['Orbitron'] font-black text-[8px] tabular-nums flex items-center justify-center leading-none shadow-[0_0_8px_rgba(244,63,94,0.7)]">
                   {unreadInboxCount}
                 </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleNightMode?.();
+              }}
+              style={{ touchAction: 'manipulation' }}
+              aria-label={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+              aria-pressed={isNightMode}
+              title={isNightMode ? 'Day Mode' : 'Night Mode'}
+              className={`w-7 h-7 rounded-full border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
+                isNightMode
+                  ? 'bg-white text-black border-white hover:bg-zinc-200'
+                  : 'bg-white/[0.08] hover:bg-white/[0.18] border-white/16 hover:border-cyan-400/70 text-zinc-200 hover:text-cyan-200'
+              }`}
+            >
+              {isNightMode ? (
+                <svg
+                  className="w-3.5 h-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg
+                  className="w-3.5 h-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
               )}
             </button>
 

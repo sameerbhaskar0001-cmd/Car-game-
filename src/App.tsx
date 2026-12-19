@@ -104,6 +104,7 @@ const STORAGE_APP_SETTINGS_KEY = 'chase_master_settings_v2';
 const STORAGE_DRIVER_PROFILE_KEY = 'chase_master_driver_profile_v1';
 const STORAGE_RIVAL_INBOX_KEY = 'chase_master_rival_inbox_v1';
 const STORAGE_HIGHWAY_BOUNTY_IDX_KEY = 'chase_master_highway_bounty_idx_v1';
+const STORAGE_SHOWROOM_NIGHT_KEY = 'the_race_3d_showroom_night_v1';
 
 const DEFAULT_COINS = 25000;
 
@@ -796,6 +797,15 @@ export default function App() {
     pickAutoWeatherForMap(selectedMapId, weatherSeedRef.current)
   );
 
+  // Shared Day/Night Showroom Mode (synced across Lobby & Garage and persisted)
+  const [showroomNightMode, setShowroomNightMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_SHOWROOM_NIGHT_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
   const [selectedModeConfig, setSelectedModeConfig] = useState<RaceModeConfig>(() =>
     getRaceModeConfig(selectedModeId)
   );
@@ -1144,6 +1154,42 @@ export default function App() {
       return () => window.clearInterval(interval);
     }
   }, [weatherMode, getEngine]);
+
+  // Persist and synchronize shared Day/Night showroom toggle with 3D Engine
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_SHOWROOM_NIGHT_KEY, String(showroomNightMode));
+    } catch {
+      // ignore storage errors
+    }
+
+    const syncNightMode = () => {
+      const engine = getEngine();
+      if (!engine || !engine.setGarageNightMode) return false;
+      if (engine.getGarageNightMode?.() !== showroomNightMode) {
+        engine.setGarageNightMode(showroomNightMode);
+      }
+      return true;
+    };
+
+    if (!syncNightMode()) {
+      const interval = window.setInterval(() => {
+        if (syncNightMode()) {
+          window.clearInterval(interval);
+        }
+      }, 100);
+      return () => window.clearInterval(interval);
+    }
+  }, [showroomNightMode, getEngine]);
+
+  const handleToggleShowroomNightMode = useCallback(() => {
+    getEngine()?.playUiClick?.('click');
+    setShowroomNightMode((prev) => {
+      const next = !prev;
+      getEngine()?.setGarageNightMode?.(next);
+      return next;
+    });
+  }, [getEngine]);
 
   // Keep React weather state in sync when toggled via keyboard shortcut (T)
   useEffect(() => {
@@ -2985,6 +3031,8 @@ export default function App() {
             getEngine()?.playUiClick('click');
             setProfileOpen(true);
           }}
+          isNightMode={showroomNightMode}
+          onToggleNightMode={handleToggleShowroomNightMode}
         />
       )}
 
@@ -3049,6 +3097,8 @@ export default function App() {
             setGameState('MENU');
           }}
           onStartRace={() => handleStartRace()}
+          isNightMode={showroomNightMode}
+          onToggleNightMode={handleToggleShowroomNightMode}
         />
       )}
 

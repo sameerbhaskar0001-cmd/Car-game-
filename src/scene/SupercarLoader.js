@@ -894,6 +894,193 @@ function matchesAny(str, matchers) {
   return false;
 }
 
+const standardMaterialsAppliedRoots = new WeakSet();
+
+function isStandardTyreMaterial(name, cfg) {
+  const low = String(name || '').toLowerCase();
+  if (!low) return false;
+  return (
+    low.includes('tire') ||
+    low.includes('tyre') ||
+    low.includes('rubber') ||
+    low.includes('padanga') ||
+    matchesAny(low, cfg?.tyreMaterialMatchers)
+  );
+}
+
+function isStandardRimMaterial(name, cfg) {
+  const low = String(name || '').toLowerCase();
+  if (!low || low.includes('steering')) return false;
+  if (/(?:^|[^a-z])rims?(?:$|[^a-z])/i.test(low)) return true;
+  if (/wheel/i.test(low)) return true;
+  if (/alloy/i.test(low)) return true;
+  if (cfg?.alloyMaterialMatchers && matchesAny(low, cfg.alloyMaterialMatchers)) return true;
+  return false;
+}
+
+/**
+ * Applies unified showroom PBR material standards once per car instance.
+ * Cached via WeakSet + assemblyRoot.userData.__standardMaterialsApplied so switching
+ * cars in the garage never re-applies or overwrites materials.
+ */
+export function applyStandardCarMaterials(car) {
+  const root = car?.assemblyRoot;
+  if (!root) return { skipped: true, reason: 'missing_root', report: null };
+
+  if (standardMaterialsAppliedRoots.has(root) || root.userData?.__standardMaterialsApplied) {
+    return {
+      skipped: true,
+      reason: 'cached',
+      report: root.userData?.__standardMaterialsReport || null,
+    };
+  }
+
+  const key = String(car?.carId || '').trim().toLowerCase();
+  const cfg = SUPERCAR_CATALOG[key];
+  if (!cfg) {
+    return { skipped: true, reason: 'unknown_car', report: null };
+  }
+
+  const targetRoot = root.userData?.__sourceModelRoot || root;
+  const hasCustomPaint = Boolean(root.userData?.__hasCustomPaint);
+  const paintMetalness = cfg.paintMetalness ?? 0.82;
+  const paintRoughness = cfg.paintRoughness ?? 0.16;
+
+  // Collect every unique GLB PBR material along with the mesh node names referencing it
+  const matMeshNames = new Map();
+  targetRoot.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i];
+      if (!m || !(m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) continue;
+      let names = matMeshNames.get(m);
+      if (!names) {
+        names = new Set();
+        matMeshNames.set(m, names);
+      }
+      if (obj.name) names.add(obj.name);
+    }
+  });
+
+  const report = {
+    carId: key,
+    applied: {
+      body: [],
+      glass: [],
+      rim: [],
+      tyre: [],
+      brake: [],
+      headlight: [],
+      taillight: [],
+    },
+    skipped: [],
+  };
+
+  matMeshNames.forEach((meshNames, mat) => {
+    const mName = mat.name || '';
+    const isBrakeNode =
+      matchesAny(mName, cfg.brakeRotorMatchers) ||
+      Array.from(meshNames).some((n) => matchesAny(n, cfg.brakeRotorMatchers));
+
+    if (matchesAny(mName, cfg.debadgeMaterialMatchers) || matchesAny(mName, cfg.darkUnderbodyMatchers)) {
+      report.skipped.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 1. Calipers & Brake Rotors (checked before body/rim to keep Batch 1 dark 0x050505)
+    if (isBrakeNode && !isStandardTyreMaterial(mName, cfg)) {
+      if (!mat.map && mat.color) {
+        mat.color.setHex(0x050505);
+      }
+      report.applied.brake.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 2. Body Paint
+    if (matchesAny(mName, cfg.bodyMaterialMatchers)) {
+      mat.metalness = paintMetalness;
+      mat.roughness = paintRoughness;
+      if (mat.isMeshPhysicalMaterial) {
+        mat.clearcoat = 1.0;
+        mat.clearcoatRoughness = 0.05;
+      }
+      mat.envMapIntensity = 1.1;
+      if (!hasCustomPaint && !mat.map && cfg.defaultPaintHex) {
+        mat.color?.set?.(cfg.defaultPaintHex);
+      }
+      mat.userData.stockClearcoat = 1.0;
+      mat.userData.stockClearcoatRoughness = 0.05;
+      mat.userData.stockEnvMapIntensity = 1.1;
+      mat.userData.__standardApplied = true;
+      untrackCarMaterial(mat);
+      report.applied.body.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 3. Headlights (Day stays normal; existing Night emissive lerp in setShowroomNightMix runs untouched)
+    if (matchesAny(mName, cfg.headlightMaterialMatchers)) {
+      mat.userData.__standardApplied = true;
+      report.applied.headlight.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 4. Taillights (Day/Night/Brake logic runs untouched)
+    if (matchesAny(mName, cfg.taillightMaterialMatchers)) {
+      mat.userData.__standardApplied = true;
+      report.applied.taillight.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 5. Glass (both tinted glassMaterialMatchers and clearGlassMaterialMatchers)
+    if (
+      matchesAny(mName, cfg.clearGlassMaterialMatchers) ||
+      matchesAny(mName, cfg.glassMaterialMatchers)
+    ) {
+      mat.transparent = true;
+      mat.opacity = 0.35;
+      mat.roughness = 0.05;
+      mat.envMapIntensity = 1.2;
+      mat.depthWrite = false;
+      mat.needsUpdate = true;
+      mat.userData.__standardApplied = true;
+      untrackCarMaterial(mat);
+      report.applied.glass.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 6. Tyres (tire, tyre, rubber, padanga + catalog tyreMaterialMatchers)
+    if (isStandardTyreMaterial(mName, cfg)) {
+      mat.roughness = 0.85;
+      if (mat.color) {
+        mat.color.setHex(0x0a0a0a);
+      }
+      mat.userData.__standardApplied = true;
+      untrackCarMaterial(mat);
+      report.applied.tyre.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 7. Rims (wheel/rim/alloy materials; word-bounded so 'trim' is never matched)
+    if (isStandardRimMaterial(mName, cfg)) {
+      mat.metalness = 0.9;
+      mat.roughness = 0.35;
+      mat.userData.__standardApplied = true;
+      untrackCarMaterial(mat);
+      report.applied.rim.push(mName || '<unnamed>');
+      return;
+    }
+
+    // 8. Unmatched material — skip untouched and record for reporting
+    report.skipped.push(mName || '<unnamed>');
+  });
+
+  standardMaterialsAppliedRoots.add(root);
+  root.userData.__standardMaterialsApplied = true;
+  root.userData.__standardMaterialsReport = report;
+  return { skipped: false, reason: 'applied', report };
+}
+
 /**
  * Instantiates an AAA high-poly supercar compatible with MicroKartBuilder's
  * Cosmo/Supercar interface: { carId, assemblyRoot, spinWheels, steerFrontWheels, setPaint, setBraking, dispose }
@@ -1043,7 +1230,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           envMapIntensity: 0.40,
           side: srcMat.side ?? THREE.FrontSide,
         });
-      } else if (matchesAny(mName, cfg.bodyMaterialMatchers)) {
+      } else if (
+        matchesAny(mName, cfg.bodyMaterialMatchers) &&
+        !matchesAny(mName, cfg.brakeRotorMatchers)
+      ) {
         const origMap = srcMat.map || null;
         const useOrigLivery = Boolean(keepStockLivery && (origMap || cfg.sketchfabIridescentPreset));
         const hasIridescentPreset = Boolean(cfg.sketchfabIridescentPreset);
@@ -1166,10 +1356,13 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           headlightMaterials.push(upgraded);
         } else {
           // Sharp, crisp LED DRL / projector bulb detail (toneMapped: true prevents solid white bloom blocks!)
+          const origMap = srcMat.map || null;
           upgraded = new THREE.MeshStandardMaterial({
             name: mName,
             color: new THREE.Color(0xdbeafe),
+            map: origMap,
             emissive: new THREE.Color(0xe0f2fe),
+            emissiveMap: srcMat.emissiveMap || origMap,
             emissiveIntensity: 1.45,
             roughness: 0.08,
             metalness: 0.25,
@@ -1394,8 +1587,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         !matchesAny(mName, ['tire', 'tyre', 'rubber'])
       ) {
         if (upgraded && upgraded.emissive) {
-          if (isKaiju) {
-            upgraded.color?.setHex?.(0xb91c1c);
+          if (!upgraded.map) {
+            upgraded.color?.setHex?.(0x050505);
           }
           rotorMaterials.push(upgraded);
         }
@@ -2288,6 +2481,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   function setPaint(hex, finishSpec = null) {
     const hasHex = hex !== null && hex !== undefined && hex !== '';
+    assemblyRoot.userData.__hasCustomPaint = hasHex;
     for (let i = 0; i < bodyMaterials.length; i++) {
       const m = bodyMaterials[i];
       const prevMap = m.map;
@@ -2438,12 +2632,11 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     upgradeCaliperMat.metalness = cal.metalness;
     upgradeCaliperMat.roughness = cal.roughness;
     upgradeCaliperMat.clearcoat = cal.clearcoat;
+    // Keep brakeRotorMatchers caliper/rotor materials excluded from paint overrides (original 0x050505 in both modes)
     for (let i = 0; i < rotorMaterials.length; i++) {
       const rm = rotorMaterials[i];
-      if (tir >= 2 && rm.color) {
-        rm.color.setHex(cal.hex);
-        rm.metalness = Math.max(rm.metalness ?? 0.5, cal.metalness);
-        rm.roughness = Math.min(rm.roughness ?? 0.4, cal.roughness);
+      if (!rm.map && rm.color) {
+        rm.color.setHex(0x050505);
       }
     }
 
@@ -2548,7 +2741,11 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       const dayInt = hm.userData?.dayEmissiveIntensity ?? 1.45;
       _nightDayColor.setHex(dayHex);
       hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, t);
-      hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 2.5, t);
+      if (hm.map && hm.emissiveMap !== hm.map) {
+        hm.emissiveMap = hm.map;
+        hm.needsUpdate = true;
+      }
+      hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 3.5, t);
     }
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       const tm = rearBrakeMaterials[i];
@@ -2561,7 +2758,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     }
   }
 
-  return {
+  assemblyRoot.userData.__sourceModelRoot = clonedScene;
+  assemblyRoot.userData.__hasCustomPaint = hasCustomPaint;
+
+  const carInstance = {
     carId: key,
     isSupercar: true,
     assemblyRoot,
@@ -2595,6 +2795,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       }
     },
   };
+
+  applyStandardCarMaterials(carInstance);
+
+  return carInstance;
 }
 
 export async function preloadSupercars() {

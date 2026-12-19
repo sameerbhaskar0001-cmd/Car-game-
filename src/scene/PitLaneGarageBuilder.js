@@ -667,6 +667,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
 
   return {
     rootGroup,
+    overheadSoftboxLight,
     update,
     triggerUpgradeSweep,
     triggerUnlockCeremony,

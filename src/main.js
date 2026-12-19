@@ -1323,35 +1323,36 @@ async function initApp() {
   showroomRimLight.target = showroomLightTarget;
   showroomGroup.add(showroomRimLight);
 
-  // 5. Subtle Dark-Slate Floor Bounce
-  const showroomUnderFill = new THREE.PointLight(0x455873, 0.014, 0.068, 1.35);
+  // 5. Subtle Dark-Slate Floor Bounce (disabled per tuning)
+  const showroomUnderFill = new THREE.PointLight(0x455873, 0.0, 0.068, 1.35);
   showroomUnderFill.position.set(0.0, 0.0038, 0.022);
+  showroomUnderFill.visible = false;
   showroomGroup.add(showroomUnderFill);
 
-  // Night-Only Showroom Rim Lights (cool white 0xc8dcff, intensity 1.2 each when Night mode ON)
+  // Night-Only Showroom Rim Lights (cool white 0xc8dcff, intensity 1.2 each when Night mode ON, positioned higher & behind for roof/rear edge)
   const showroomNightRimL = new THREE.DirectionalLight(0xc8dcff, 0.0);
-  showroomNightRimL.position.set(-0.028, 0.036, -0.030);
+  showroomNightRimL.position.set(-0.018, 0.056, -0.042);
   showroomNightRimL.target = showroomLightTarget;
   showroomNightRimL.visible = false;
   showroomGroup.add(showroomNightRimL);
 
   const showroomNightRimR = new THREE.DirectionalLight(0xc8dcff, 0.0);
-  showroomNightRimR.position.set(0.028, 0.036, -0.030);
+  showroomNightRimR.position.set(0.018, 0.056, -0.042);
   showroomNightRimR.target = showroomLightTarget;
   showroomNightRimR.visible = false;
   showroomGroup.add(showroomNightRimR);
 
-  // Night-Only Wheel Red Underglow PointLights (red 0xff2020, intensity 0.6, distance 1.2)
+  // Night-Only Wheel Red Underglow PointLights (red 0xff2020, intensity 0.15, distance 0.6, hugged close to turntable top y=0.0011)
   const nightUnderglowGroup = new THREE.Group();
   nightUnderglowGroup.name = 'GarageNightUnderglowGroup';
-  nightUnderglowGroup.position.set(0.0, 0.0018, 0.0);
+  nightUnderglowGroup.position.set(0.0, 0.0014, 0.0);
   nightUnderglowGroup.visible = false;
   showroomGroup.add(nightUnderglowGroup);
   const showroomNightUnderglowLights = [
-    new THREE.PointLight(0xff2020, 0.0, 1.2),
-    new THREE.PointLight(0xff2020, 0.0, 1.2),
-    new THREE.PointLight(0xff2020, 0.0, 1.2),
-    new THREE.PointLight(0xff2020, 0.0, 1.2),
+    new THREE.PointLight(0xff2020, 0.0, 0.6),
+    new THREE.PointLight(0xff2020, 0.0, 0.6),
+    new THREE.PointLight(0xff2020, 0.0, 0.6),
+    new THREE.PointLight(0xff2020, 0.0, 0.6),
   ];
   const _defaultUnderglowCoords = [
     [-0.0042, 0.0, 0.0066],
@@ -6382,8 +6383,8 @@ async function initApp() {
           currentSeason
         );
       }
-      // Smooth 0.4s Garage Night Mode lerp (strictly Garage-only; Day mode stays untouched)
-      const targetNightMix = isGarageMode && garageNightMode ? 1.0 : 0.0;
+      // Smooth 0.4s Showroom Night Mode lerp (shared between Garage and Lobby; strictly off in Race mode)
+      const targetNightMix = (isGarageMode || isHomeOutdoorMode) && garageNightMode ? 1.0 : 0.0;
       if (Math.abs(garageNightMix - targetNightMix) > 0.0005) {
         const nightStep = dt / 0.4;
         garageNightMix =
@@ -6402,9 +6403,16 @@ async function initApp() {
           atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.34, 0.08, nMix);
         }
         showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.78, 0.78 * 0.15, nMix);
-        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.42, 0.42 * 0.15, nMix);
+        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.42, 0.0, nMix);
         showroomKeyLight.intensity = THREE.MathUtils.lerp(0.85, 0.85 * 0.15, nMix);
         showroomFillLight.intensity = THREE.MathUtils.lerp(0.58, 0.58 * 0.15, nMix);
+        if (pitGarage.overheadSoftboxLight) {
+          pitGarage.overheadSoftboxLight.intensity = THREE.MathUtils.lerp(
+            pitGarage.overheadSoftboxLight.intensity,
+            0.0,
+            nMix
+          );
+        }
 
         showroomNightRimL.visible = true;
         showroomNightRimR.visible = true;
@@ -6421,7 +6429,7 @@ async function initApp() {
         showroomNightUnderglowLights[3].position.set(halfW, 0.0, -halfL);
         for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
           showroomNightUnderglowLights[i].visible = true;
-          showroomNightUnderglowLights[i].intensity = 0.6 * nMix;
+          showroomNightUnderglowLights[i].intensity = 0.15 * nMix;
         }
       } else {
         showroomOverheadDirLight.intensity = 0.78;
