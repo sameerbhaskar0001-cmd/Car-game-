@@ -2077,6 +2077,8 @@ export interface TheRaceEngineBridge {
   }) => void;
   setGarageDrawerOpen?: (isOpen: boolean) => void;
   setGarageFocusPart?: (part: 'default' | 'spoiler' | 'rims') => void;
+  setGarageNightMode?: (on: boolean) => boolean;
+  getGarageNightMode?: () => boolean;
   rotateShowroom?: (deltaRad: number) => void;
   setTouchControl: (
     dir: 'left' | 'right' | 'forward' | 'backward' | 'drift',

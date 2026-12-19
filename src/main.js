@@ -949,6 +949,19 @@ async function initApp() {
   if (microKart.driftSmokeMesh) {
     scene.add(microKart.driftSmokeMesh);
   }
+  if (microKart.setOnCarAttachedCallback) {
+    microKart.setOnCarAttachedCallback((carId) => {
+      if (!carId || compiledCarIds.has(carId)) return;
+      if (currentAppScreen === 'GARAGE') {
+        try {
+          renderer.compile(scene, camera);
+          compiledCarIds.add(carId);
+        } catch (_compileErr) {
+          // Safe fallback if WebGL compile fails on constrained driver
+        }
+      }
+    });
+  }
 
   let wreckHoodSmokeAccum = 0.0;
   const _wreckHoodPos = new THREE.Vector3();
@@ -1314,6 +1327,90 @@ async function initApp() {
   const showroomUnderFill = new THREE.PointLight(0x455873, 0.014, 0.068, 1.35);
   showroomUnderFill.position.set(0.0, 0.0038, 0.022);
   showroomGroup.add(showroomUnderFill);
+
+  // Night-Only Showroom Rim Lights (cool white 0xc8dcff, intensity 1.2 each when Night mode ON)
+  const showroomNightRimL = new THREE.DirectionalLight(0xc8dcff, 0.0);
+  showroomNightRimL.position.set(-0.028, 0.036, -0.030);
+  showroomNightRimL.target = showroomLightTarget;
+  showroomNightRimL.visible = false;
+  showroomGroup.add(showroomNightRimL);
+
+  const showroomNightRimR = new THREE.DirectionalLight(0xc8dcff, 0.0);
+  showroomNightRimR.position.set(0.028, 0.036, -0.030);
+  showroomNightRimR.target = showroomLightTarget;
+  showroomNightRimR.visible = false;
+  showroomGroup.add(showroomNightRimR);
+
+  // Night-Only Wheel Red Underglow PointLights (red 0xff2020, intensity 0.6, distance 1.2)
+  const nightUnderglowGroup = new THREE.Group();
+  nightUnderglowGroup.name = 'GarageNightUnderglowGroup';
+  nightUnderglowGroup.position.set(0.0, 0.0018, 0.0);
+  nightUnderglowGroup.visible = false;
+  showroomGroup.add(nightUnderglowGroup);
+  const showroomNightUnderglowLights = [
+    new THREE.PointLight(0xff2020, 0.0, 1.2),
+    new THREE.PointLight(0xff2020, 0.0, 1.2),
+    new THREE.PointLight(0xff2020, 0.0, 1.2),
+    new THREE.PointLight(0xff2020, 0.0, 1.2),
+  ];
+  const _defaultUnderglowCoords = [
+    [-0.0042, 0.0, 0.0066],
+    [0.0042, 0.0, 0.0066],
+    [-0.0042, 0.0, -0.0066],
+    [0.0042, 0.0, -0.0066],
+  ];
+  for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
+    const pLight = showroomNightUnderglowLights[i];
+    const coords = _defaultUnderglowCoords[i];
+    pLight.position.set(coords[0], coords[1], coords[2]);
+    pLight.visible = false;
+    nightUnderglowGroup.add(pLight);
+  }
+
+  let garageNightMode = false;
+  let garageNightMix = 0.0; // 0 = Day, 1 = Night (smooth 0.4s lerp)
+  let pendingShowroomRotateDelta = 0.0;
+  let statsPanelRectDirty = true;
+  let cachedStatsPanelRight = 200;
+  let lastStatsMeasureMs = 0;
+  let lastViewOffsetX = 0;
+  const compiledCarIds = new Set();
+
+  function setGarageNightMode(on) {
+    garageNightMode = Boolean(on);
+    return garageNightMode;
+  }
+
+  function applyGarageViewOffset(enableLandscapeShift) {
+    const w = window.innerWidth || 1280;
+    const h = window.innerHeight || 720;
+    if (!enableLandscapeShift) {
+      if (lastViewOffsetX !== 0) {
+        camera.clearViewOffset();
+        camera.updateProjectionMatrix();
+        lastViewOffsetX = 0;
+      }
+      return;
+    }
+    const nowMs = performance.now();
+    if (statsPanelRectDirty || nowMs - lastStatsMeasureMs > 600) {
+      const panelEl = document.querySelector('[data-garage-stats-panel="true"]');
+      if (panelEl) {
+        const rect = panelEl.getBoundingClientRect();
+        cachedStatsPanelRight = rect.width > 0 ? rect.right : 200;
+        statsPanelRectDirty = false;
+      } else {
+        cachedStatsPanelRight = 200;
+      }
+      lastStatsMeasureMs = nowMs;
+    }
+    const targetShiftX = THREE.MathUtils.clamp(cachedStatsPanelRight * 0.5, 0, w * 0.28);
+    if (Math.abs(targetShiftX - lastViewOffsetX) > 0.5) {
+      camera.setViewOffset(w, h, -targetShiftX, 0, w, h);
+      camera.updateProjectionMatrix();
+      lastViewOffsetX = targetShiftX;
+    }
+  }
 
   // Phase 1B LibreCorsa Studio Showroom Rig (RoomEnvironment PMREM + flank cove bars + epoxy reflection pool),
   // Progressive Drying Racing-Line Controller, and Hood-Cam Windscreen Raindrop + Wiper Overlay
@@ -4842,7 +4939,10 @@ async function initApp() {
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    statsPanelRectDirty = true;
+    lastViewOffsetX = 0;
     camera.aspect = w / h;
+    camera.clearViewOffset();
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     if (composer) {
@@ -5685,6 +5785,7 @@ async function initApp() {
     },
     setGarageDrawerOpen(isOpen) {
       garageDrawerOpen = Boolean(isOpen);
+      statsPanelRectDirty = true;
     },
     setGarageFocusPart(part) {
       const nextPart = part === 'spoiler' || part === 'rims' ? part : 'default';
@@ -5697,10 +5798,15 @@ async function initApp() {
         manualTurntableCooldown = 0.0;
       }
     },
+    setGarageNightMode(on) {
+      return setGarageNightMode(on);
+    },
+    getGarageNightMode() {
+      return garageNightMode;
+    },
     rotateShowroom(deltaRad) {
       if (typeof deltaRad === 'number' && !Number.isNaN(deltaRad)) {
-        turntableAngle += deltaRad;
-        turntableDragVel = THREE.MathUtils.clamp(deltaRad * 26.0, -7.5, 7.5);
+        pendingShowroomRotateDelta += deltaRad;
         manualTurntableCooldown = 1.6;
       }
     },
@@ -6102,6 +6208,11 @@ async function initApp() {
       if (rivalsController && rivalsController.rootGroup) rivalsController.rootGroup.visible = false;
       if (vfxManager) vfxManager.setVisible(false);
 
+      if (pendingShowroomRotateDelta !== 0.0) {
+        turntableAngle += pendingShowroomRotateDelta;
+        turntableDragVel = THREE.MathUtils.clamp(pendingShowroomRotateDelta * 26.0, -7.5, 7.5);
+        pendingShowroomRotateDelta = 0.0;
+      }
       if (Math.abs(turntableDragVel) > 0.001) {
         turntableAngle += turntableDragVel * dt;
         turntableDragVel *= Math.exp(-dt * 4.5);
@@ -6177,6 +6288,7 @@ async function initApp() {
         camera.fov = targetShowroomFov;
         camera.updateProjectionMatrix();
       }
+      applyGarageViewOffset(isGarageMode && !isPortraitScreen);
       if (isPortraitScreen) {
         const portraitPull = THREE.MathUtils.clamp((0.95 - camera.aspect) / 0.55, 0.0, 1.0);
         if (isGarageMode) {
@@ -6270,6 +6382,65 @@ async function initApp() {
           currentSeason
         );
       }
+      // Smooth 0.4s Garage Night Mode lerp (strictly Garage-only; Day mode stays untouched)
+      const targetNightMix = isGarageMode && garageNightMode ? 1.0 : 0.0;
+      if (Math.abs(garageNightMix - targetNightMix) > 0.0005) {
+        const nightStep = dt / 0.4;
+        garageNightMix =
+          targetNightMix > garageNightMix
+            ? Math.min(1.0, garageNightMix + nightStep)
+            : Math.max(0.0, garageNightMix - nightStep);
+      } else {
+        garageNightMix = targetNightMix;
+      }
+      const nMix = garageNightMix;
+      if (nMix > 0.0005) {
+        const dayExposure = renderer.toneMappingExposure; // 0.92 from showroom preset
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(dayExposure, 0.45, nMix);
+        scene.environmentIntensity = THREE.MathUtils.lerp(0.76, 0.25, nMix);
+        if (atmosphere.hemiLight) {
+          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.34, 0.08, nMix);
+        }
+        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.78, 0.78 * 0.15, nMix);
+        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.42, 0.42 * 0.15, nMix);
+        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.85, 0.85 * 0.15, nMix);
+        showroomFillLight.intensity = THREE.MathUtils.lerp(0.58, 0.58 * 0.15, nMix);
+
+        showroomNightRimL.visible = true;
+        showroomNightRimR.visible = true;
+        showroomNightRimL.intensity = 1.2 * nMix;
+        showroomNightRimR.intensity = 1.2 * nMix;
+
+        const halfW = (carBounds.width || 0.0094) * 0.42;
+        const halfL = (carBounds.length || 0.0212) * 0.31;
+        nightUnderglowGroup.visible = true;
+        nightUnderglowGroup.rotation.y = turntableAngle + Math.PI * 0.22;
+        showroomNightUnderglowLights[0].position.set(-halfW, 0.0, halfL);
+        showroomNightUnderglowLights[1].position.set(halfW, 0.0, halfL);
+        showroomNightUnderglowLights[2].position.set(-halfW, 0.0, -halfL);
+        showroomNightUnderglowLights[3].position.set(halfW, 0.0, -halfL);
+        for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
+          showroomNightUnderglowLights[i].visible = true;
+          showroomNightUnderglowLights[i].intensity = 0.6 * nMix;
+        }
+      } else {
+        showroomOverheadDirLight.intensity = 0.78;
+        showroomOverheadSculptSpot.intensity = 0.42;
+        showroomKeyLight.intensity = 0.85;
+        showroomFillLight.intensity = 0.58;
+        showroomNightRimL.visible = false;
+        showroomNightRimR.visible = false;
+        showroomNightRimL.intensity = 0.0;
+        showroomNightRimR.intensity = 0.0;
+        nightUnderglowGroup.visible = false;
+        for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
+          showroomNightUnderglowLights[i].visible = false;
+          showroomNightUnderglowLights[i].intensity = 0.0;
+        }
+      }
+      if (microKart.setShowroomNightMix) {
+        microKart.setShowroomNightMix(nMix);
+      }
       if (microKart.setHeadlightIntensity) {
         microKart.setHeadlightIntensity(0.0, true);
       }
@@ -6280,11 +6451,30 @@ async function initApp() {
       if (bokehPass) bokehPass.enabled = false;
     } else if (!isScreenshotMode && currentAppScreen === 'EVENTS') {
       // Strictly never run race simulation, traffic, or engine audio on Mode Selection screen!
+      applyGarageViewOffset(false);
       if (audioSynth.stopEngine) audioSynth.stopEngine();
       return;
     } else {
       if (lastStageMode !== 'RACE') {
         lastStageMode = 'RACE';
+        applyGarageViewOffset(false);
+        garageNightMix = 0.0;
+        showroomOverheadDirLight.intensity = 0.78;
+        showroomOverheadSculptSpot.intensity = 0.42;
+        showroomKeyLight.intensity = 0.85;
+        showroomFillLight.intensity = 0.58;
+        showroomNightRimL.visible = false;
+        showroomNightRimR.visible = false;
+        showroomNightRimL.intensity = 0.0;
+        showroomNightRimR.intensity = 0.0;
+        nightUnderglowGroup.visible = false;
+        for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
+          showroomNightUnderglowLights[i].visible = false;
+          showroomNightUnderglowLights[i].intensity = 0.0;
+        }
+        if (microKart.setShowroomNightMix) {
+          microKart.setShowroomNightMix(0.0);
+        }
         if (!isSoftwareGl && Math.abs(currentPixelRatio - qualityMaxDpr) > 0.02) {
           currentPixelRatio = qualityMaxDpr;
           renderer.setPixelRatio(currentPixelRatio);

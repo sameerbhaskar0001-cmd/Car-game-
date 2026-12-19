@@ -1539,9 +1539,22 @@ export function buildMicroKart() {
   // and cleanly dispose evicted geometries/materials/GLB buffers on every Garage switch!
   const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 3 : 6;
   let onCarCachedCallback = null;
+  let onCarAttachedCallback = null;
+  let currentShowroomNightMix = 0.0;
 
   function setOnCarCachedCallback(cb) {
     onCarCachedCallback = typeof cb === 'function' ? cb : null;
+  }
+
+  function setOnCarAttachedCallback(cb) {
+    onCarAttachedCallback = typeof cb === 'function' ? cb : null;
+  }
+
+  function setShowroomNightMix(mix = 0.0) {
+    currentShowroomNightMix = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+    if (attachedCosmoCar && attachedCosmoCar.setShowroomNightMix) {
+      attachedCosmoCar.setShowroomNightMix(currentShowroomNightMix);
+    }
   }
 
   function touchGarageCarLru(carId, instance) {
@@ -1566,7 +1579,7 @@ export function buildMicroKart() {
       } catch (_err) {
         // ignore disposal edge cases
       }
-      evictCosmoGlbCache(evictId);
+      // Keep raw downloaded GLB in loader cache so switching back never triggers a re-download
     }
   }
 
@@ -1779,6 +1792,14 @@ export function buildMicroKart() {
 
   let pendingAttachCarId = null;
   let pendingAttachPromise = null;
+  let pendingLoadTimeoutId = null;
+
+  function clearPendingLoadTimeout() {
+    if (pendingLoadTimeoutId !== null) {
+      clearTimeout(pendingLoadTimeoutId);
+      pendingLoadTimeoutId = null;
+    }
+  }
 
   async function attachCosmoCar(carId = 'coupe', paintHex = null) {
     const normId = normalizeCarId(carId);
@@ -1786,6 +1807,10 @@ export function buildMicroKart() {
 
     if (normId === 's64') {
       if (attachedS64Car) {
+        activePreviewRequestId++;
+        clearPendingLoadTimeout();
+        pendingAttachCarId = null;
+        pendingAttachPromise = null;
         attachedS64Car.setConfiguration({
           bodyId: 'kit1',
           rimId: currentRimId,
@@ -1793,6 +1818,7 @@ export function buildMicroKart() {
           paintHex: resolvedPaint,
         });
         syncActiveCarVisibility();
+        emitCarLoadState(false, 's64');
         return;
       }
       if (s64LazyLoaderFn && !s64LazyLoadRequested) {
@@ -1807,6 +1833,7 @@ export function buildMicroKart() {
     const cached = cachedCosmoCars.get(targetCarId);
     if (cached) {
       activePreviewRequestId++;
+      clearPendingLoadTimeout();
       pendingAttachCarId = null;
       pendingAttachPromise = null;
       touchGarageCarLru(targetCarId, cached);
@@ -1822,8 +1849,18 @@ export function buildMicroKart() {
         currentSpoilerId,
         currentUpgradeLevels
       );
+      if (cached.setShowroomNightMix) {
+        cached.setShowroomNightMix(isIdleShowroom ? currentShowroomNightMix : 0.0);
+      }
       syncActiveCarVisibility();
       emitCarLoadState(false, targetCarId);
+      if (onCarAttachedCallback) {
+        try {
+          onCarAttachedCallback(targetCarId, cached);
+        } catch (_err) {
+          // ignore attach callback error
+        }
+      }
       return cached;
     }
 
@@ -1832,8 +1869,21 @@ export function buildMicroKart() {
     }
 
     const reqId = ++activePreviewRequestId;
+    clearPendingLoadTimeout();
     pendingAttachCarId = targetCarId;
     emitCarLoadState(true, targetCarId);
+
+    // Guarantee loading overlay hides even if an underlying loader stalls past timeout
+    pendingLoadTimeoutId = setTimeout(() => {
+      if (reqId === activePreviewRequestId) {
+        emitCarLoadState(false, targetCarId);
+        if (pendingAttachCarId === targetCarId) {
+          pendingAttachCarId = null;
+          pendingAttachPromise = null;
+        }
+      }
+      pendingLoadTimeoutId = null;
+    }, 12000);
 
     const loadTask = (async () => {
       try {
@@ -1855,12 +1905,23 @@ export function buildMicroKart() {
           currentSpoilerId,
           currentUpgradeLevels
         );
+        if (cosmoInstance.setShowroomNightMix) {
+          cosmoInstance.setShowroomNightMix(isIdleShowroom ? currentShowroomNightMix : 0.0);
+        }
         syncActiveCarVisibility();
+        if (onCarAttachedCallback) {
+          try {
+            onCarAttachedCallback(targetCarId, cosmoInstance);
+          } catch (_err) {
+            // ignore attach callback error
+          }
+        }
         return cosmoInstance;
       } catch (err) {
         console.warn('attachCosmoCar error:', err);
       } finally {
         if (reqId === activePreviewRequestId) {
+          clearPendingLoadTimeout();
           emitCarLoadState(false, targetCarId);
         }
         if (reqId === activePreviewRequestId && pendingAttachCarId === targetCarId) {
@@ -1980,8 +2041,6 @@ export function buildMicroKart() {
       redFairingMat.roughness = 0.22;
       whiteStripeMat.color.setHex(0xf7f9fc);
     }
-    redFairingMat.needsUpdate = true;
-    whiteStripeMat.needsUpdate = true;
 
     applyProceduralRimAndSpoiler();
 
@@ -2258,6 +2317,8 @@ export function buildMicroKart() {
     prewarmAllGarageCars,
     setAllCachedCarsVisibleForCompile,
     setOnCarCachedCallback,
+    setOnCarAttachedCallback,
+    setShowroomNightMix,
     getActiveCarBounds,
   };
 }

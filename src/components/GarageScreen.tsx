@@ -155,8 +155,20 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     id: number;
   } | null>(null);
   const [isCarModelLoading, setIsCarModelLoading] = useState(false);
+  const [isNightMode, setIsNightMode] = useState<boolean>(() =>
+    Boolean(window.__theRaceEngine?.getGarageNightMode?.())
+  );
   const toastTimerRef = useRef<number | null>(null);
   const unlockBannerTimerRef = useRef<number | null>(null);
+
+  const handleToggleNightMode = () => {
+    window.__theRaceEngine?.playUiClick('click');
+    setIsNightMode((prev) => {
+      const next = !prev;
+      window.__theRaceEngine?.setGarageNightMode?.(next);
+      return next;
+    });
+  };
 
   // Notify 3D camera engine whenever the bottom drawer opens/closes so the 3D car lifts cleanly above cards!
   useEffect(() => {
@@ -739,6 +751,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       >
         {/* Ultra-Compact Low-Profile Top-Left Stat Card (Monochrome B&W) */}
         <aside
+          data-garage-stats-panel="true"
           aria-label="Vehicle Performance Stats"
           className="pointer-events-none absolute top-0.5 left-0 z-10 w-38 sm:w-46 px-2 py-1.5 rounded-xl bg-[#08080a]/88 border border-white/16 shadow-xl flex flex-col gap-0.5"
         >
@@ -879,6 +892,26 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             })()}
           </div>
         </aside>
+
+        {/* Compact Corner Night / Day Showroom Toggle */}
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggleNightMode();
+          }}
+          aria-label={isNightMode ? 'Switch Garage to Day Mode' : 'Switch Garage to Night Mode'}
+          aria-pressed={isNightMode}
+          style={{ touchAction: 'manipulation' }}
+          className={`pointer-events-auto absolute top-0.5 right-0 z-20 h-8 sm:h-9 px-3 sm:px-3.5 rounded-full border text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shadow-lg ${
+            isNightMode
+              ? 'bg-white text-black border-white hover:bg-zinc-200'
+              : 'bg-[#08080a]/92 text-white border-white/18 hover:border-white/70'
+          }`}
+        >
+          <span>{isNightMode ? 'Day' : 'Night'}</span>
+        </button>
 
         {/* Left / Right Car Switch Arrows (< >) — cleanly clear of STATS/FUEL */}
         <button

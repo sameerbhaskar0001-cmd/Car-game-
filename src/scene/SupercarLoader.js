@@ -992,6 +992,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   // Upgrade materials to Royal Asphalt 9 Showroom PBR
   const bodyMaterials = [];
   const rearBrakeMaterials = [];
+  const headlightMaterials = [];
   const rotorMaterials = [];
   const trimVentMaterials = [];
   const ownedMaterials = [];
@@ -1124,6 +1125,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           envMapIntensity: 1.0,
           toneMapped: true,
         });
+        upgraded.userData.dayEmissiveHex = 0xff0b1c;
+        upgraded.userData.dayEmissiveIntensity = 2.8;
         rearBrakeMaterials.push(upgraded);
       } else if (
         (key === 'lemans_proto' && mName.toLowerCase() === 'headlamp') ||
@@ -1158,6 +1161,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
             toneMapped: true,
             side: srcMat.side ?? THREE.FrontSide,
           });
+          upgraded.userData.dayEmissiveHex = 0xffffff;
+          upgraded.userData.dayEmissiveIntensity = 0.4;
+          headlightMaterials.push(upgraded);
         } else {
           // Sharp, crisp LED DRL / projector bulb detail (toneMapped: true prevents solid white bloom blocks!)
           upgraded = new THREE.MeshStandardMaterial({
@@ -1169,6 +1175,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
             metalness: 0.25,
             toneMapped: true,
           });
+          upgraded.userData.dayEmissiveHex = 0xe0f2fe;
+          upgraded.userData.dayEmissiveIntensity = 1.45;
+          headlightMaterials.push(upgraded);
         }
       } else if (matchesAny(mName, cfg.clearGlassMaterialMatchers)) {
         // Clean smoked tinted headlight lens cover with crisp optical specular highlight
@@ -1370,6 +1379,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           if (bodyIdx !== -1) bodyMaterials[bodyIdx] = upgraded;
           const brakeIdx = rearBrakeMaterials.indexOf(prevMat);
           if (brakeIdx !== -1) rearBrakeMaterials[brakeIdx] = upgraded;
+          const headIdx = headlightMaterials.indexOf(prevMat);
+          if (headIdx !== -1) headlightMaterials[headIdx] = upgraded;
           prevMat.dispose?.();
         }
         if (roleHint === 'tyre') {
@@ -2524,6 +2535,32 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     }
   }
 
+  const _nightDayColor = new THREE.Color();
+  const _nightHeadTargetColor = new THREE.Color(0xfff4e0);
+  const _nightTailTargetColor = new THREE.Color(0xff1a1a);
+
+  function setShowroomNightMix(mix = 0.0) {
+    const t = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+    for (let i = 0; i < headlightMaterials.length; i++) {
+      const hm = headlightMaterials[i];
+      if (!hm || !hm.emissive) continue;
+      const dayHex = hm.userData?.dayEmissiveHex ?? 0xe0f2fe;
+      const dayInt = hm.userData?.dayEmissiveIntensity ?? 1.45;
+      _nightDayColor.setHex(dayHex);
+      hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, t);
+      hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 2.5, t);
+    }
+    for (let i = 0; i < rearBrakeMaterials.length; i++) {
+      const tm = rearBrakeMaterials[i];
+      if (!tm || !tm.emissive) continue;
+      const dayHex = tm.userData?.dayEmissiveHex ?? 0xff0b1c;
+      const dayInt = tm.userData?.dayEmissiveIntensity ?? 2.8;
+      _nightDayColor.setHex(dayHex);
+      tm.emissive.copy(_nightDayColor).lerp(_nightTailTargetColor, t);
+      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 4.0, t);
+    }
+  }
+
   return {
     carId: key,
     isSupercar: true,
@@ -2544,6 +2581,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     setSpoiler,
     setUpgrades,
     setBraking,
+    setShowroomNightMix,
     updateContactShadow(fl, fr, rl, rr, hopHeightWu = 0, parentScaleY = 1.0) {
       contactShadowRig.setWheelLoads(fl, fr, rl, rr, hopHeightWu, parentScaleY);
     },
