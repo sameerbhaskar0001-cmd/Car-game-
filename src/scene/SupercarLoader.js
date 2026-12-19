@@ -59,22 +59,27 @@ export const SUPERCAR_CATALOG = {
   apex_g82: {
     id: 'apex_g82',
     modelFile: '/models/supercars/apex_g82.glb',
-    defaultPaintHex: '#0284c7',
-    paintMetalness: 0.82,
-    paintRoughness: 0.17,
+    defaultPaintHex: '#929a9c',
+    paintMetalness: 0.58,
+    paintRoughness: 0.27,
     targetLength: 0.0214,
     stanceWidthScale: 1.04,
     stanceHeightScale: 0.96,
     yawOffsetRad: 0, // nose already faces +Z
-    wheelNodeNames: {},
+    wheelNodeNames: {
+      fl: '3DWheel Front L',
+      fr: '3DWheel Front R',
+      rl: '3DWheel Rear L',
+      rr: '3DWheel Rear R',
+    },
     bodyMaterialMatchers: ['painttnr_material'],
-    texturedBodyMatchers: ['coloured_material', 'lightd_material'],
+    texturedBodyMatchers: ['coloured_material'],
     glassMaterialMatchers: ['window_material'],
-    headlightMaterialMatchers: [],
+    headlightMaterialMatchers: ['lightd_material'], // preserves original GLB texture at 0.4 emissiveIntensity
     taillightMaterialMatchers: ['phong1'],
     brakeRotorMatchers: ['brakedisc', 'calliper'],
     darkUnderbodyMatchers: ['base_material'],
-    debadgeMaterialMatchers: [],
+    debadgeMaterialMatchers: ['badge'],
   },
   solstice_ie: {
     id: 'solstice_ie',
@@ -1136,16 +1141,35 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.headlightMaterialMatchers)) {
-        // Sharp, crisp LED DRL / projector bulb detail (toneMapped: true prevents solid white bloom blocks!)
-        upgraded = new THREE.MeshStandardMaterial({
-          name: mName,
-          color: new THREE.Color(0xdbeafe),
-          emissive: new THREE.Color(0xe0f2fe),
-          emissiveIntensity: 1.45,
-          roughness: 0.08,
-          metalness: 0.25,
-          toneMapped: true,
-        });
+        if (key === 'apex_g82') {
+          const origMap = srcMat.map || null;
+          upgraded = new THREE.MeshStandardMaterial({
+            name: mName,
+            color: new THREE.Color(0xffffff),
+            map: origMap,
+            normalMap: srcMat.normalMap || null,
+            roughnessMap: srcMat.roughnessMap || null,
+            metalnessMap: srcMat.metalnessMap || null,
+            emissive: new THREE.Color(0xffffff),
+            emissiveMap: srcMat.emissiveMap || origMap,
+            emissiveIntensity: 0.4,
+            roughness: 0.08,
+            metalness: 0.25,
+            toneMapped: true,
+            side: srcMat.side ?? THREE.FrontSide,
+          });
+        } else {
+          // Sharp, crisp LED DRL / projector bulb detail (toneMapped: true prevents solid white bloom blocks!)
+          upgraded = new THREE.MeshStandardMaterial({
+            name: mName,
+            color: new THREE.Color(0xdbeafe),
+            emissive: new THREE.Color(0xe0f2fe),
+            emissiveIntensity: 1.45,
+            roughness: 0.08,
+            metalness: 0.25,
+            toneMapped: true,
+          });
+        }
       } else if (matchesAny(mName, cfg.clearGlassMaterialMatchers)) {
         // Clean smoked tinted headlight lens cover with crisp optical specular highlight
         const isLeMansGlass = key === 'lemans_proto';
