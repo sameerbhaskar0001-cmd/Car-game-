@@ -314,7 +314,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           if (prevCarId && prevCarId !== nextCarId) {
             window.__theRaceEngine?.prefetchCar?.(prevCarId);
           }
-        }, 250)
+        }, 180)
       : 0;
     const prewarmTimer = window.setTimeout(() => {
       window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
@@ -693,8 +693,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         </div>
       )}
 
-      {/* 1. MINIMAL FLOATING TOP BAR */}
-      <header className="pointer-events-none flex items-center justify-between gap-1.5 sm:gap-2 w-full shrink-0">
+      {/* 1. SLIM UNIFIED TOP BAR */}
+      <header className="pointer-events-none flex items-center justify-between gap-2 w-full shrink-0">
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -703,44 +703,82 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             onBackToMenu();
           }}
           style={{ touchAction: 'manipulation' }}
-          className="pointer-events-auto h-8 sm:h-9 px-2.5 sm:px-4 rounded-full bg-[#08080a]/92 border border-white/18 hover:border-white/70 text-[11px] sm:text-xs font-semibold text-white flex items-center gap-1 sm:gap-1.5 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0 shadow-lg"
+          className="pointer-events-auto h-8 px-3 rounded-full bg-black/55 border border-white/15 hover:border-white/55 text-[11px] font-medium text-white/90 hover:text-white flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
         >
           <span aria-hidden="true">←</span>
           <span>Lobby</span>
         </button>
 
-        <div className="pointer-events-auto flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1 rounded-full bg-[#08080a]/78 backdrop-blur-sm border border-white/14 min-w-0 max-w-[56vw] sm:max-w-none shadow-lg">
+        {/* Clean single-line floating car title (no chunky box) */}
+        <div
+          className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[52vw] sm:max-w-none"
+          style={{ textShadow: '0 2px 14px rgba(0,0,0,0.85)' }}
+        >
           <span
-            className={`w-5 h-5 rounded font-['Orbitron'] italic font-black text-[10px] flex items-center justify-center shrink-0 ${classColorMap[perf.carClass]}`}
+            className={`w-[18px] h-[18px] rounded-[4px] font-['Orbitron'] italic font-black text-[9.5px] flex items-center justify-center shrink-0 ${classColorMap[perf.carClass]}`}
           >
             {perf.carClass}
           </span>
-          <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-xs text-white tracking-wide uppercase whitespace-nowrap truncate">
+          <span className="font-['Orbitron'] italic font-black text-[12px] sm:text-sm text-white tracking-[0.06em] uppercase whitespace-nowrap truncate">
             {activeKit.name}
           </span>
           {!isUnlocked && (
             <span
-              className="text-zinc-300 inline-flex items-center shrink-0"
+              className="text-white/70 inline-flex items-center shrink-0"
               title="Locked Car"
             >
               {renderLockIcon('w-3 h-3')}
             </span>
           )}
-          <span className="text-[10px] font-mono text-zinc-400 tabular-nums shrink-0">
+          <span className="text-[11px] font-mono text-white/45 shrink-0" aria-hidden="true">
+            •
+          </span>
+          <span className="text-[10.5px] font-mono text-white/65 tabular-nums shrink-0">
             {currentIndex + 1}/{BODY_KITS.length}
           </span>
         </div>
 
-        <div
-          className="pointer-events-auto h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-full flex items-center gap-1 sm:gap-1.5 border border-amber-400/35 shrink-0 whitespace-nowrap shadow-lg bg-[#08080a]/92"
-          title="Coins Balance"
-        >
-          {renderCoinIcon()}
-          <span className="text-[11px] sm:text-xs font-semibold text-amber-100 tracking-wide whitespace-nowrap">
-            <strong className="font-['Orbitron'] font-extrabold text-amber-100 tabular-nums">
-              {coins.toLocaleString()}
-            </strong>
-          </span>
+        {/* Coins pill + merged Day/Night toggle icon */}
+        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          <div
+            className="h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1 border border-white/15 shrink-0 whitespace-nowrap bg-black/55"
+            title="Coins Balance"
+          >
+            {renderCoinIcon()}
+            <span className="text-[11px] sm:text-xs font-semibold text-white tracking-wide whitespace-nowrap">
+              <strong className="font-['Orbitron'] font-bold text-white tabular-nums">
+                {coins.toLocaleString()}
+              </strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleToggleNightMode();
+            }}
+            aria-label={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+            aria-pressed={isNightMode}
+            title={isNightMode ? 'Day Mode' : 'Night Mode'}
+            style={{ touchAction: 'manipulation' }}
+            className={`h-8 w-8 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors ${
+              isNightMode
+                ? 'bg-white text-black border-white hover:bg-zinc-200'
+                : 'bg-black/55 border-white/15 text-white/85 hover:border-white/55 hover:text-white'
+            }`}
+          >
+            {isNightMode ? (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            ) : (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            )}
+          </button>
         </div>
       </header>
 
@@ -792,27 +830,28 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           window.__theRaceEngine?.setShowroomDragging?.(false);
         }}
       >
-        {/* Slim Translucent Top-Left Stat Strip (never crowds the 3D car) */}
+        {/* Frameless Floating Upper-Left Specs (zero box/border, pinned top: 68px cleanly clear of < > arrows) */}
         <aside
           data-garage-stats-panel="true"
           aria-label="Vehicle Performance Stats"
-          className="pointer-events-none absolute top-1 left-0 z-10 w-32 sm:w-36 px-2 py-1 rounded-lg bg-[#08080a]/62 backdrop-blur-sm border border-white/12 shadow-lg flex flex-col gap-0.5"
+          className="pointer-events-none fixed left-3.5 sm:left-5 z-10 w-[132px] sm:w-[152px] flex flex-col gap-1"
+          style={{
+            top: 'max(68px, calc(env(safe-area-inset-top) + 54px))',
+            textShadow: '0 1px 10px rgba(0,0,0,0.9)',
+          }}
         >
-          <div className="flex items-center justify-between gap-1 pb-0.5 border-b border-white/12">
-            <span className="text-[8.5px] font-semibold tracking-wider uppercase text-zinc-400">
-              Stats
+          <div className="flex items-baseline justify-between gap-1.5 pb-1 border-b border-white/16">
+            <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.12em] uppercase text-white/95 tabular-nums">
+              PR {displayedPr}
             </span>
             <div className="flex items-center gap-1">
-              <span className="font-mono font-bold text-[9.5px] tabular-nums text-white">
-                PR {displayedPr}
-              </span>
               {perf.isMaxUpgraded && (
-                <span className="px-1 py-px rounded bg-white text-[7.5px] font-['Orbitron'] font-black text-black uppercase leading-none">
+                <span className="px-1 py-px rounded-[2px] bg-white text-[7px] font-['Orbitron'] font-black text-black uppercase leading-none">
                   MAX
                 </span>
               )}
               {canPreviewUpgrade && previewPerf.pr > perf.pr && (
-                <span className="text-[9px] font-mono font-bold text-emerald-400 tabular-nums">
+                <span className="text-[9px] font-mono font-bold text-white tabular-nums">
                   →{previewPerf.pr}
                 </span>
               )}
@@ -821,34 +860,34 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   key={floatingPrGain.id}
                   className="text-[9.5px] font-mono font-black text-white tabular-nums animate-bounce"
                 >
-                  +{floatingPrGain.delta} PR
+                  +{floatingPrGain.delta}
                 </span>
               )}
             </div>
           </div>
 
-          <div className="flex flex-col gap-0.5">
+          <div className="flex flex-col gap-1">
             {[
               {
                 label: 'Speed',
                 val: perf.stats.speed,
                 nextVal: previewPerf.stats.speed,
                 delta: UPGRADE_STAT_DELTAS[selectedUpgradePart].speed,
-                color: 'bg-cyan-400',
+                color: 'bg-white',
               },
               {
                 label: 'Accel',
                 val: perf.stats.acceleration,
                 nextVal: previewPerf.stats.acceleration,
                 delta: UPGRADE_STAT_DELTAS[selectedUpgradePart].acceleration,
-                color: 'bg-amber-400',
+                color: 'bg-white',
               },
               {
                 label: 'Grip',
                 val: perf.stats.handling,
                 nextVal: previewPerf.stats.handling,
                 delta: UPGRADE_STAT_DELTAS[selectedUpgradePart].handling,
-                color: 'bg-emerald-400',
+                color: 'bg-white',
               },
               {
                 label: 'Drift',
@@ -868,32 +907,32 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 : 0;
 
               return (
-                <div key={stat.label} className="flex items-center gap-1.5 leading-tight">
-                  <span className="text-[9px] font-medium text-zinc-400 w-7 shrink-0">
+                <div key={stat.label} className="flex items-center gap-1.5 leading-none">
+                  <span className="text-[8.5px] font-medium uppercase tracking-wider text-white/60 w-8 shrink-0">
                     {stat.label}
                   </span>
-                  <div className="flex-1 h-1 bg-white/12 rounded-full overflow-hidden flex items-center">
+                  <div className="flex-1 h-[2px] bg-white/18 overflow-hidden flex items-center">
                     <div
                       className={`h-full ${stat.color} transition-all duration-200`}
                       style={{ width: `${basePct}%` }}
                     />
                     {showPlus && (
                       <div
-                        className="h-full bg-emerald-400 transition-all duration-200"
+                        className="h-full bg-white/55 transition-all duration-200"
                         style={{ width: `${plusPct}%` }}
                       />
                     )}
                   </div>
-                  <span className="text-[9px] font-mono font-bold tabular-nums text-white min-w-[26px] text-right">
+                  <span className="text-[9px] font-mono font-semibold tabular-nums text-white/90 min-w-[24px] text-right">
                     {stat.val}
                     {showPlus && (
-                      <span className="text-emerald-400 ml-0.5">+{stat.delta}</span>
+                      <span className="text-white ml-0.5">+{stat.delta}</span>
                     )}
                   </span>
                 </div>
               );
             })}
-            {/* Highway Rush Fuel-Oxygen Stat Bar */}
+            {/* Highway Rush Fuel-Oxygen Hairline Stat */}
             {(() => {
               const curFuelSec = perf.fuel.maxFuelSeconds;
               const nextFuelSec = previewPerf.fuel.maxFuelSeconds;
@@ -908,26 +947,26 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 : 0;
 
               return (
-                <div className="flex items-center gap-1.5 pt-0.5 border-t border-white/12 mt-0.5 leading-tight">
-                  <span className="text-[9px] font-semibold text-cyan-300 w-7 shrink-0">
+                <div className="flex items-center gap-1.5 pt-1 border-t border-white/12 mt-0.5 leading-none">
+                  <span className="text-[8.5px] font-medium uppercase tracking-wider text-white/60 w-8 shrink-0">
                     FUEL
                   </span>
-                  <div className="flex-1 h-1 bg-white/12 rounded-full overflow-hidden flex items-center">
+                  <div className="flex-1 h-[2px] bg-white/18 overflow-hidden flex items-center">
                     <div
-                      className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-200"
+                      className="h-full bg-white/85 transition-all duration-200"
                       style={{ width: `${fuelBasePct}%` }}
                     />
                     {showFuelPlus && (
                       <div
-                        className="h-full bg-emerald-300 transition-all duration-200"
+                        className="h-full bg-white/45 transition-all duration-200"
                         style={{ width: `${fuelPlusPct}%` }}
                       />
                     )}
                   </div>
-                  <span className="text-[9px] font-mono font-bold tabular-nums text-cyan-200 min-w-[26px] text-right whitespace-nowrap">
+                  <span className="text-[9px] font-mono font-semibold tabular-nums text-white/85 min-w-[24px] text-right whitespace-nowrap">
                     {curFuelSec.toFixed(1)}s
                     {showFuelPlus && (
-                      <span className="text-emerald-400 ml-0.5">+{fuelDelta.toFixed(1)}s</span>
+                      <span className="text-white ml-0.5">+{fuelDelta.toFixed(1)}s</span>
                     )}
                   </span>
                 </div>
@@ -1440,48 +1479,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </section>
         )}
 
-        {/* SINGLE CLEAN BOTTOM ACTION BAR (3 non-overlapping slots so UNLOCK never hides Day/Night toggle) */}
-        <footer className="pointer-events-none flex items-center justify-between gap-1.5 sm:gap-3 w-full">
-          {/* Left slot: Compact Day / Night Showroom Toggle (always visible on locked & unlocked cars) */}
-          <div className="pointer-events-auto flex items-center shrink-0">
-            <button
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleToggleNightMode();
-              }}
-              aria-label={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-              aria-pressed={isNightMode}
-              title={isNightMode ? 'Day Mode' : 'Night Mode'}
-              style={{ touchAction: 'manipulation' }}
-              className={`h-9 w-9 sm:h-10 sm:w-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors shadow-lg ${
-                isNightMode
-                  ? 'bg-white text-black border-white hover:bg-zinc-200'
-                  : 'bg-[#08080a]/92 border-white/18 text-zinc-200 hover:border-cyan-400/60 hover:text-white'
-              }`}
-            >
-              {isNightMode ? (
-                <svg className="w-4 h-4 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-                </svg>
-              ) : (
-                <svg className="w-4 h-4 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              )}
-            </button>
-          </div>
-
+        {/* LOW-PROFILE MONOCHROME BOTTOM DOCK (UPGRADES, CUSTOMIZE, UNLOCK / RACE) */}
+        <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-black/58 border border-white/14 shadow-2xl w-fit max-w-full">
           <nav
             aria-label="Workshop Sections"
-            className="pointer-events-auto flex items-center justify-center gap-1.5 sm:gap-3.5 shrink-0"
+            className="flex items-center gap-1 sm:gap-1.5 shrink-0"
           >
             {(
               [
-                { id: 'upgrades', label: 'Upgrades' },
-                { id: 'customize', label: 'Customize' },
+                { id: 'upgrades', label: 'UPGRADES' },
+                { id: 'customize', label: 'CUSTOMIZE' },
               ] as const
             ).map((tab) => {
               const isActive = activeTab === tab.id;
@@ -1493,10 +1500,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   onClick={() => handleTabClick(tab.id)}
                   aria-expanded={isActive}
                   style={{ touchAction: 'manipulation' }}
-                  className={`h-9 sm:h-10 px-2.5 sm:px-6 rounded-full text-[11px] sm:text-sm font-semibold border transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 shadow-lg ${
+                  className={`h-8 sm:h-9 px-3 sm:px-5 rounded-full text-[10.5px] sm:text-xs font-semibold tracking-[0.08em] border transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-white border-cyan-400 text-black font-bold shadow-[0_0_18px_rgba(56,189,248,0.32)]'
-                      : 'bg-[#08080a]/92 border-white/18 text-zinc-200 hover:border-cyan-400/60 hover:text-white'
+                      ? 'bg-white border-white text-black font-bold'
+                      : 'bg-transparent border-transparent text-white/75 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   {tab.label}
@@ -1505,72 +1512,72 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             })}
           </nav>
 
+          <span className="h-4 w-px bg-white/16 shrink-0" aria-hidden="true" />
+
           {/* Primary Action Button: RACE -> (owned) or UNLOCK (locked) */}
-          <div className="pointer-events-auto flex items-center justify-end shrink-0">
-            {!isUnlocked ? (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={handleUnlockOrEquip}
-                style={{ touchAction: 'manipulation' }}
-                className={`h-9 sm:h-10 px-2.5 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-[10px] sm:text-sm tracking-wide sm:tracking-wider uppercase border transition-colors active:scale-95 whitespace-nowrap flex items-center gap-1 sm:gap-2 cursor-pointer shadow-lg ${
-                  canAfford
-                    ? 'bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 border-amber-100 text-black shadow-[0_0_20px_rgba(251,191,36,0.35)]'
-                    : 'bg-[#08080a]/92 border-rose-400/45 text-zinc-200 hover:border-rose-400/80'
-                }`}
-              >
-                {renderLockIcon('w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0')}
-                <span>UNLOCK</span>
-                <span className="font-mono font-extrabold text-[10px] sm:text-xs inline-flex items-center gap-0.5 sm:gap-1">
-                  {meetsCareerLevel ? (
-                    <span>· LV.{activeKit.unlockCareerLevel}</span>
-                  ) : (
-                    <>
-                      {renderCoinIcon('w-3 h-3 sm:w-3.5 sm:h-3.5')}
-                      <span className="tabular-nums">
-                        {activeKit.unlockCost.toLocaleString()}
-                      </span>
-                    </>
-                  )}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => {
-                  const { safeRim, safeSpoiler, safePaintHex, safePaintId } =
-                    getSafeOwnedCustomization();
-                  if (!isEquipped) {
-                    onSelectKit(
-                      activeKit,
-                      safeRim,
-                      safeSpoiler,
-                      safePaintHex,
-                      safePaintId
-                    );
-                  } else {
-                    window.__theRaceEngine?.setBodyKit(
-                      activeKit.id,
-                      perf.physics,
-                      {
-                        rimId: safeRim,
-                        spoilerId: safeSpoiler,
-                        paintHex: safePaintHex,
-                        paintFinish: findPaintSpec(safePaintId || safePaintHex),
-                        upgradeLevels: activeUpgrades,
-                      }
-                    );
-                  }
-                  onStartRace();
-                }}
-                style={{ touchAction: 'manipulation' }}
-                className="h-9 sm:h-10 px-5 sm:px-7 rounded-full bg-white hover:bg-cyan-50 border-2 border-cyan-400/80 text-black font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-wider uppercase cursor-pointer active:scale-95 whitespace-nowrap shadow-[0_0_22px_rgba(56,189,248,0.32)]"
-              >
-                RACE →
-              </button>
-            )}
-          </div>
+          {!isUnlocked ? (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={handleUnlockOrEquip}
+              style={{ touchAction: 'manipulation' }}
+              className={`h-8 sm:h-9 px-3.5 sm:px-5 rounded-full font-['Orbitron'] italic font-black text-[10px] sm:text-xs tracking-[0.08em] uppercase border transition-colors active:scale-95 whitespace-nowrap flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                canAfford
+                  ? 'bg-white hover:bg-zinc-200 border-white text-black'
+                  : 'bg-white/8 border-white/20 text-white/65 hover:border-white/40 hover:text-white'
+              }`}
+            >
+              {renderLockIcon('w-3 h-3 shrink-0')}
+              <span>UNLOCK</span>
+              <span className="font-mono font-bold text-[10px] sm:text-[11px] inline-flex items-center gap-1">
+                {meetsCareerLevel ? (
+                  <span>· LV.{activeKit.unlockCareerLevel}</span>
+                ) : (
+                  <>
+                    {renderCoinIcon('w-3 h-3')}
+                    <span className="tabular-nums">
+                      {activeKit.unlockCost.toLocaleString()}
+                    </span>
+                  </>
+                )}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                const { safeRim, safeSpoiler, safePaintHex, safePaintId } =
+                  getSafeOwnedCustomization();
+                if (!isEquipped) {
+                  onSelectKit(
+                    activeKit,
+                    safeRim,
+                    safeSpoiler,
+                    safePaintHex,
+                    safePaintId
+                  );
+                } else {
+                  window.__theRaceEngine?.setBodyKit(
+                    activeKit.id,
+                    perf.physics,
+                    {
+                      rimId: safeRim,
+                      spoilerId: safeSpoiler,
+                      paintHex: safePaintHex,
+                      paintFinish: findPaintSpec(safePaintId || safePaintHex),
+                      upgradeLevels: activeUpgrades,
+                    }
+                  );
+                }
+                onStartRace();
+              }}
+              style={{ touchAction: 'manipulation' }}
+              className="h-8 sm:h-9 px-4 sm:px-6 rounded-full bg-white hover:bg-zinc-200 border border-white text-black font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+            >
+              RACE →
+            </button>
+          )}
         </footer>
       </div>
     </div>

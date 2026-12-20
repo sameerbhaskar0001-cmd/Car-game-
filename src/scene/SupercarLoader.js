@@ -525,6 +525,97 @@ function getSharedHeadlightHaloTexture() {
   return tex;
 }
 
+let sharedHeadlightFloorPoolTex = null;
+let sharedTaillightFloorPoolTex = null;
+
+function getSharedHeadlightFloorPoolTexture() {
+  if (sharedHeadlightFloorPoolTex) return sharedHeadlightFloorPoolTex;
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    // Outer soft automotive low-beam penumbra (starts flush at bumper y=h*0.04 -> expands forward)
+    const outerGrad = ctx.createRadialGradient(w * 0.5, h * 0.08, 6, w * 0.5, h * 0.42, h * 0.52);
+    outerGrad.addColorStop(0.0, 'rgba(244, 249, 255, 0.82)');
+    outerGrad.addColorStop(0.18, 'rgba(222, 238, 255, 0.44)');
+    outerGrad.addColorStop(0.52, 'rgba(186, 214, 248, 0.14)');
+    outerGrad.addColorStop(0.84, 'rgba(140, 180, 230, 0.03)');
+    outerGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(w * 0.36, h * 0.02);
+    ctx.lineTo(w * 0.64, h * 0.02);
+    ctx.lineTo(w * 0.96, h * 0.96);
+    ctx.lineTo(w * 0.04, h * 0.96);
+    ctx.closePath();
+    ctx.clip();
+    ctx.fillStyle = outerGrad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+
+    // Inner bright focused LED beam core (warm-white hotspot falling naturally onto slate floor)
+    const coreGrad = ctx.createRadialGradient(w * 0.5, h * 0.10, 2, w * 0.5, h * 0.28, h * 0.32);
+    coreGrad.addColorStop(0.0, 'rgba(255, 252, 245, 0.88)');
+    coreGrad.addColorStop(0.32, 'rgba(235, 244, 255, 0.42)');
+    coreGrad.addColorStop(0.75, 'rgba(195, 222, 255, 0.08)');
+    coreGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = coreGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Soft lateral & forward vignette mask so quad edges are 100% invisible
+    ctx.globalCompositeOperation = 'destination-in';
+    const xFade = ctx.createLinearGradient(0, 0, w, 0);
+    xFade.addColorStop(0.0, 'rgba(0,0,0,0)');
+    xFade.addColorStop(0.20, 'rgba(0,0,0,1)');
+    xFade.addColorStop(0.80, 'rgba(0,0,0,1)');
+    xFade.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = xFade;
+    ctx.fillRect(0, 0, w, h);
+
+    const yFade = ctx.createLinearGradient(0, 0, 0, h);
+    yFade.addColorStop(0.0, 'rgba(0,0,0,0)');
+    yFade.addColorStop(0.09, 'rgba(0,0,0,1)');
+    yFade.addColorStop(0.68, 'rgba(0,0,0,0.65)');
+    yFade.addColorStop(1.0, 'rgba(0,0,0,0)');
+    ctx.fillStyle = yFade;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  sharedHeadlightFloorPoolTex = tex;
+  return tex;
+}
+
+function getSharedTaillightFloorPoolTexture() {
+  if (sharedTaillightFloorPoolTex) return sharedTaillightFloorPoolTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const grad = ctx.createRadialGradient(size * 0.5, size * 0.34, 4, size * 0.5, size * 0.48, size * 0.48);
+    grad.addColorStop(0.0, 'rgba(255, 36, 44, 0.72)');
+    grad.addColorStop(0.36, 'rgba(210, 12, 22, 0.28)');
+    grad.addColorStop(0.76, 'rgba(130, 0, 10, 0.06)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  sharedTaillightFloorPoolTex = tex;
+  return tex;
+}
+
 /**
  * Injects the exact Sketchfab multi-tone iridescent design color look for:
  *  - 'amg_one' (Screenshot 3: Neon Crimson-Magenta nose/hood center + Electric Cyan border contour +
@@ -2163,6 +2254,88 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     headHaloSprites.push(sprite);
   }
 
+  // Grounded forward-aimed headlight floor beam pools (replaces floating white haze blobs in Garage & Lobby Night Mode)
+  const headFloorPoolLen = Math.max(0.015, carLen * 0.92);
+  const headFloorPoolWid = Math.max(0.0062, carWidth * 0.78);
+  const headFloorPoolGeo = new THREE.PlaneGeometry(headFloorPoolWid, headFloorPoolLen);
+  headFloorPoolGeo.rotateX(-Math.PI * 0.5);
+  // Flip V so narrow bright base sits flush at bumper (z=0) and fades outward along +Z
+  const hPoolUv = headFloorPoolGeo.attributes.uv;
+  for (let i = 0; i < hPoolUv.count; i++) {
+    hPoolUv.setY(i, 1.0 - hPoolUv.getY(i));
+  }
+  headFloorPoolGeo.translate(0, 0, headFloorPoolLen * 0.5);
+  ownedGeometries.push(headFloorPoolGeo);
+
+  const headFloorPoolMat = new THREE.MeshBasicMaterial({
+    map: getSharedHeadlightFloorPoolTexture(),
+    color: new THREE.Color(0xf4f8ff),
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  ownedMaterials.push(headFloorPoolMat);
+
+  const headFloorPoolMeshes = [];
+  for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+    const q = sideIdx === 0 ? headLeftQuad : headRightQuad;
+    const sgn = sideIdx === 0 ? -1 : 1;
+    const bx = q.count > 0 ? (q.minX + q.maxX) * 0.5 : sgn * defaultHeadX;
+    const bz = q.count > 0 ? Math.max(q.maxZ, carLen * 0.38) : carLen * 0.475;
+    const pool = new THREE.Mesh(headFloorPoolGeo, headFloorPoolMat);
+    pool.name = `HeadlightFloorBeamPool_${sideIdx === 0 ? 'L' : 'R'}`;
+    pool.position.set(bx, carLen * 0.0025, bz - carLen * 0.015);
+    pool.rotation.y = sgn * 0.045;
+    pool.visible = false;
+    pool.renderOrder = 4;
+    pool.castShadow = false;
+    pool.receiveShadow = false;
+    assemblyRoot.add(pool);
+    headFloorPoolMeshes.push(pool);
+  }
+
+  // Subtle grounded rear crimson floor spill pools directly beneath taillights in Night Mode
+  const tailFloorPoolW = Math.max(0.0044, carWidth * 0.52);
+  const tailFloorPoolL = Math.max(0.0068, carLen * 0.34);
+  const tailFloorPoolGeo = new THREE.PlaneGeometry(tailFloorPoolW, tailFloorPoolL);
+  tailFloorPoolGeo.rotateX(-Math.PI * 0.5);
+  tailFloorPoolGeo.translate(0, 0, -tailFloorPoolL * 0.38);
+  ownedGeometries.push(tailFloorPoolGeo);
+
+  const tailFloorPoolMat = new THREE.MeshBasicMaterial({
+    map: getSharedTaillightFloorPoolTexture(),
+    color: new THREE.Color(0xff2028),
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  ownedMaterials.push(tailFloorPoolMat);
+
+  const tailFloorPoolMeshes = [];
+  for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+    const q = sideIdx === 0 ? tailLeftQuad : tailRightQuad;
+    const sgn = sideIdx === 0 ? -1 : 1;
+    const rx = q.count > 0 ? (q.minX + q.maxX) * 0.5 : sgn * defaultTailX;
+    const rz = q.count > 0 ? Math.min(q.minZ, -carLen * 0.40) : -carLen * 0.485;
+    const rPool = new THREE.Mesh(tailFloorPoolGeo, tailFloorPoolMat);
+    rPool.name = `TaillightFloorSpill_${sideIdx === 0 ? 'L' : 'R'}`;
+    rPool.position.set(rx, carLen * 0.0024, rz);
+    rPool.visible = false;
+    rPool.renderOrder = 4;
+    rPool.castShadow = false;
+    rPool.receiveShadow = false;
+    assemblyRoot.add(rPool);
+    tailFloorPoolMeshes.push(rPool);
+  }
+
   // ---------------------------------------------------------------------------
   // WORKING 3D CUSTOM RIMS (rim0..rim3) + WIDE-TIRE SLEEVES + BRAKE CALIPERS
   // ---------------------------------------------------------------------------
@@ -2441,7 +2614,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     wheelOffsets: measuredWheelOffsets,
     isTraffic: false,
     includePerWheelPads: true,
-    opacity: 0.86,
+    opacity: 0.88,
   });
   contactShadowRig.group.userData.isContactShadowRig = true;
   assemblyRoot.add(contactShadowRig.group);
@@ -3103,12 +3276,13 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   function setShowroomNightMix(mix = 0.0) {
     const t = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+    // Crisp emissive strictly on actual headlight lens meshes (zero floating white haze sprite blobs!)
     for (let i = 0; i < headlightMaterials.length; i++) {
       const hm = headlightMaterials[i];
       if (!hm || !hm.emissive) continue;
       const dayHex = hm.userData?.dayEmissiveHex ?? 0xe0f2fe;
       const dayInt = hm.userData?.dayEmissiveIntensity ?? 1.45;
-      const nightInt = hm.userData?.nightEmissiveIntensity ?? 3.8;
+      const nightInt = hm.userData?.nightEmissiveIntensity ?? 4.2;
       _nightDayColor.setHex(dayHex);
       hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, key === 'lemans_proto' ? 0.0 : t);
       if (hm.map && hm.emissiveMap !== hm.map) {
@@ -3117,31 +3291,42 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       }
       hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, nightInt, t);
     }
-    const headHaloOp = THREE.MathUtils.lerp(0.0, key === 'lemans_proto' ? 0.72 : 0.55, t);
-    const headHaloScale = THREE.MathUtils.lerp(0.88, 1.28, t);
-    headHaloMat.opacity = headHaloOp;
+    // Hide detached floating white headlight haze blobs in Garage & Lobby showroom mode
+    headHaloMat.opacity = 0.0;
     for (let i = 0; i < headHaloSprites.length; i++) {
-      headHaloSprites[i].visible = headHaloOp > 0.02;
-      headHaloSprites[i].scale.set(baseHeadHaloW * headHaloScale, baseHeadHaloH * headHaloScale, 1.0);
+      headHaloSprites[i].visible = false;
     }
+    // Project 2 clean, forward-aimed warm/ice-white headlight beam pools onto the studio floor
+    const headPoolOp = THREE.MathUtils.lerp(0.0, 0.36, t);
+    headFloorPoolMat.opacity = headPoolOp;
+    for (let i = 0; i < headFloorPoolMeshes.length; i++) {
+      headFloorPoolMeshes[i].visible = headPoolOp > 0.01;
+    }
+    // Crisp deep-crimson taillight lenses + restrained tight optical halos (zero blurry red cloud!)
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       const tm = rearBrakeMaterials[i];
       if (!tm || !tm.emissive) continue;
       const dayHex = tm.userData?.dayEmissiveHex ?? 0xff0b1c;
-      const dayInt = tm.userData?.dayEmissiveIntensity ?? 2.8;
+      const dayInt = tm.userData?.dayEmissiveIntensity ?? 2.4;
       _nightDayColor.setHex(dayHex);
       tm.emissive.copy(_nightDayColor).lerp(_nightTailTargetColor, t);
-      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 4.4, t);
+      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 3.6, t);
     }
-    const tailHaloOp = THREE.MathUtils.lerp(0.18, 0.68, t);
-    const tailHaloScale = THREE.MathUtils.lerp(0.92, 1.32, t);
+    const tailHaloOp = THREE.MathUtils.lerp(0.10, 0.27, t);
+    const tailHaloScale = THREE.MathUtils.lerp(0.56, 0.70, t);
     tailHaloMat.opacity = tailHaloOp;
     for (let i = 0; i < tailHaloSprites.length; i++) {
       tailHaloSprites[i].visible = tailHaloOp > 0.02;
       tailHaloSprites[i].scale.set(baseHaloW * tailHaloScale, baseHaloH * tailHaloScale, 1.0);
     }
-    // Deepen dual-layer grounding contact shadow seamlessly from Day (0.84) to Night (0.92)
-    contactShadowRig.setOpacity(THREE.MathUtils.lerp(0.84, 0.92, t));
+    // Subtle crimson floor spill pool beneath rear bumper taillights in Night Mode
+    const tailPoolOp = THREE.MathUtils.lerp(0.0, 0.16, t);
+    tailFloorPoolMat.opacity = tailPoolOp;
+    for (let i = 0; i < tailFloorPoolMeshes.length; i++) {
+      tailFloorPoolMeshes[i].visible = tailPoolOp > 0.01;
+    }
+    // Deepen dual-layer grounding underbody AO from Day (0.88) to Night (0.94); wheel pads stay 0.92
+    contactShadowRig.setOpacity(THREE.MathUtils.lerp(0.88, 0.94, t));
   }
 
   assemblyRoot.userData.__sourceModelRoot = clonedScene;

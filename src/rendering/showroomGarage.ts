@@ -22,10 +22,12 @@ export const SHOWROOM_ENV_INTENSITY = 0.88;
 export const LOBBY_ENV_INTENSITY = 0.88;
 export const GARAGE_ENV_INTENSITY = 0.82;
 export const LOBBY_DARK_BG_HEX = 0x0c1018;
+export const NIGHT_OBSIDIAN_BG_HEX = 0x07080c;
 
-export const GARAGE_BG_BLURRINESS = 0.035;
-export const GARAGE_BG_INTENSITY = 0.58;
-export const GARAGE_BG_ROTATION_Y = Math.PI * 0.35;
+export const GARAGE_BG_BLURRINESS = 0.13;
+export const GARAGE_BG_INTENSITY = 0.42;
+// Rotates camera (-Z) to u≈0.525 (wide white arched skylight hall; hides green forklift/shutter wall behind camera)
+export const GARAGE_BG_ROTATION_Y = -Math.PI * 0.55;
 
 export type ShowroomHdriKind = 'lobby' | 'garage';
 
@@ -337,8 +339,9 @@ export function createShowroomStudioRig(
       workshopBackdropActive = Boolean(isWorkshop);
       softboxL.visible = !workshopBackdropActive;
       softboxR.visible = !workshopBackdropActive;
-      epoxyPoolMesh.visible = !workshopBackdropActive;
-      floorHaloMat.opacity = workshopBackdropActive ? 0.18 : 0.28;
+      epoxyPoolMesh.visible = false;
+      floorHaloMesh.visible = false;
+      floorHaloMat.opacity = 0.0;
     },
     setQuality(tier: 'low' | 'medium' | 'high' | string) {
       const norm = String(tier || 'medium').toLowerCase();
@@ -358,10 +361,10 @@ export function createShowroomStudioRig(
       }
       epoxyPoolMat.needsUpdate = true;
     },
-    update(timeSec: number) {
+    update(_timeSec: number) {
       if (!rootGroup.visible) return;
-      const breath = 0.96 + Math.sin(timeSec * 0.65) * 0.04;
-      floorHaloMat.opacity = (workshopBackdropActive ? 0.18 : 0.28) * breath;
+      floorHaloMesh.visible = false;
+      epoxyPoolMesh.visible = false;
     },
     dispose() {
       isDisposed = true;

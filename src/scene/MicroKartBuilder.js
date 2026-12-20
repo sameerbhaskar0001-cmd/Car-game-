@@ -1551,8 +1551,8 @@ export function buildMicroKart() {
       (typeof window !== 'undefined' &&
         ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
         Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
-  // Cap resident garage cars cleanly (6 on mobile / 8 on desktop) to eliminate LRU thrashing during car browsing
-  const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 6 : 8;
+  // Cap resident garage cars cleanly (6 on mobile / 10 on desktop) to eliminate LRU thrashing during car browsing
+  const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 6 : 10;
   let onCarCachedCallback = null;
   let onCarAttachedCallback = null;
   let currentShowroomNightMix = 0.0;

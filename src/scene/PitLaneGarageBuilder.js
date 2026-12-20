@@ -13,12 +13,12 @@ function createStudioFloorTextures() {
   const ctx = colorCanvas.getContext('2d');
 
   if (ctx) {
-    // 1. Seamless dark-slate radial architectural studio gradient
+    // 1. Seamless dark-slate radial architectural studio gradient fading cleanly to obsidian
     const baseGrad = ctx.createRadialGradient(s * 0.5, s * 0.5, 22, s * 0.5, s * 0.5, s * 0.5);
-    baseGrad.addColorStop(0.0, '#232b39');
-    baseGrad.addColorStop(0.32, '#1a202c');
-    baseGrad.addColorStop(0.68, '#121721');
-    baseGrad.addColorStop(1.0, '#0a0e16');
+    baseGrad.addColorStop(0.0, '#1e2430');
+    baseGrad.addColorStop(0.32, '#161b24');
+    baseGrad.addColorStop(0.68, '#0f1219');
+    baseGrad.addColorStop(1.0, '#07080c');
     ctx.fillStyle = baseGrad;
     ctx.fillRect(0, 0, s, s);
 
@@ -73,34 +73,23 @@ function createStudioFloorTextures() {
       ctx.fillRect(rx, ry, 1.5, 1.5);
     }
 
-    // 5. Flush recessed architectural steel inlay rings around the turntable bay
-    ctx.strokeStyle = 'rgba(148, 168, 198, 0.14)';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.arc(s * 0.5, s * 0.5, s * 0.148, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(148, 168, 198, 0.08)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(s * 0.5, s * 0.5, s * 0.225, 0, Math.PI * 2);
-    ctx.stroke();
+    // Seamless minimal studio floor — no turntable bay inlay rings
   }
 
   const colorTex = new THREE.CanvasTexture(colorCanvas);
   colorTex.colorSpace = THREE.SRGBColorSpace;
   colorTex.anisotropy = 4;
 
-  // Paired roughness map: subtly silkier satin sheen near the hero turntable, deeper matte near perimeter walls
+  // Paired roughness map: minimal satin-matte dark slate (0.58–0.68 when multiplied by roughness 0.62)
   const roughCanvas = document.createElement('canvas');
   roughCanvas.width = 512;
   roughCanvas.height = 512;
   const rCtx = roughCanvas.getContext('2d');
   if (rCtx) {
     const rGrad = rCtx.createRadialGradient(256, 256, 20, 256, 256, 256);
-    rGrad.addColorStop(0.0, 'rgb(92, 92, 92)');   // ~0.36 satin reflection around car
-    rGrad.addColorStop(0.45, 'rgb(112, 112, 112)'); // ~0.44
-    rGrad.addColorStop(1.0, 'rgb(154, 154, 154)');  // ~0.60 matte architectural perimeter
+    rGrad.addColorStop(0.0, 'rgb(238, 238, 238)');  // ~0.58 satin-matte near car
+    rGrad.addColorStop(0.45, 'rgb(248, 248, 248)'); // ~0.60
+    rGrad.addColorStop(1.0, 'rgb(255, 255, 255)');  // ~0.62–0.68 matte perimeter
     rCtx.fillStyle = rGrad;
     rCtx.fillRect(0, 0, 512, 512);
 
@@ -209,15 +198,15 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   const enclosureMeshes = [cycloramaMesh];
 
   // -------------------------------------------------------------------------
-  // 2. Seamless Dark-Slate Reflective Studio Floor (y = 0.0, flush under turntable)
+  // 2. Seamless Minimal Satin-Matte Dark Slate Studio Floor (y = 0.0, visible in Garage & Lobby)
   // -------------------------------------------------------------------------
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorColorTex,
     roughnessMap: floorRoughTex,
     color: 0xffffff,
-    roughness: 0.82, // multiplied by roughnessMap (0.36..0.60) => subtle silk-satin ~0.30..0.49
-    metalness: 0.20,
-    envMapIntensity: 0.54,
+    roughness: 0.62, // satin-matte ~0.58–0.68 across studio floor
+    metalness: 0.12,
+    envMapIntensity: 0.42,
   });
   const studioFloor = new THREE.Mesh(new THREE.CircleGeometry(0.145, 72), floorMat);
   studioFloor.name = 'StudioSlateFloor';
@@ -225,22 +214,15 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   studioFloor.position.y = 0.0;
   studioFloor.receiveShadow = true;
   rootGroup.add(studioFloor);
-  enclosureMeshes.push(studioFloor);
 
-  // Flush dark-titanium outer studio floor inlay ring (cleanly frames the turntable pedestal)
+  // Brushed metal material retained for subtle architectural rear trim
   const brushedMetalMat = new THREE.MeshStandardMaterial({
     color: 0x3b4556,
     roughness: 0.34,
     metalness: 0.82,
     envMapIntensity: 0.72,
   });
-  const outerFloorInlay = new THREE.Mesh(
-    new THREE.RingGeometry(0.0176, 0.0181, 72),
-    brushedMetalMat
-  );
-  outerFloorInlay.rotation.x = -Math.PI * 0.5;
-  outerFloorInlay.position.y = 0.00012;
-  rootGroup.add(outerFloorInlay);
+  // Turntable outer floor inlay ring removed for seamless minimal studio floor
 
   // -------------------------------------------------------------------------
   // 3. Continuous 360° Recessed Architectural Studio Wall Fins & Cornice

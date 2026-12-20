@@ -82,6 +82,7 @@ import {
   LOBBY_ENV_INTENSITY,
   GARAGE_ENV_INTENSITY,
   LOBBY_DARK_BG_HEX,
+  NIGHT_OBSIDIAN_BG_HEX,
   GARAGE_BG_BLURRINESS,
   GARAGE_BG_INTENSITY,
   GARAGE_BG_ROTATION_Y,
@@ -1130,7 +1131,7 @@ async function initApp() {
   scene.add(showroomGroup);
 
   const showroomPlatform = new THREE.Group();
-  showroomPlatform.visible = true; // Sleek dark circular rotating turntable on bright light-silver studio floor
+  showroomPlatform.visible = false; // Removed bulky circular turntable — seamless minimal studio floor (Garage & Lobby)
   showroomGroup.add(showroomPlatform);
 
   // Subtle brushed dark-charcoal radial turntable deck texture (crisp contrast against warm stone terrace)
@@ -1295,39 +1296,38 @@ async function initApp() {
     })
   );
   showroomCarShadowDisc.rotation.x = -Math.PI / 2;
-  showroomCarShadowDisc.position.set(0, 0.00114, 0);
+  showroomCarShadowDisc.position.set(0, 0.00004, 0);
+  showroomCarShadowDisc.visible = false; // Replaced by car's exact dual-layer contactShadowRig AO + 4 tyre pads
   showroomCarShadowDisc.renderOrder = 2;
   showroomGroup.add(showroomCarShadowDisc);
 
-  // Balanced Dark-Modern Automotive Studio Lighting Rig (sculpts curves without white floor oval or overexposed white paint)
+  // Balanced Minimal Automotive Studio Lighting Rig (sculpts curves + casts crisp scale-aware shadows)
   const showroomLightTarget = new THREE.Object3D();
   showroomLightTarget.position.set(0.0, 0.0026, 0.0);
   showroomGroup.add(showroomLightTarget);
 
-  // 1. Primary Overhead Studio Key/Shadow Light (tight car-fitted frustum, world-scale-safe normalBias, 2048 High / 1024 Med-Low)
-  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf2f7ff, 0.28);
+  // 1. Primary Overhead Studio Key/Shadow Light (tight ±carLen*1.25 frustum, scale-aware normalBias & bias)
+  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf2f7ff, 0.68);
   showroomOverheadDirLight.position.set(0.024, 0.086, 0.024);
   showroomOverheadDirLight.target = showroomLightTarget;
   showroomOverheadDirLight.castShadow = true;
   const initialShowroomShadowRes = !isSoftwareGl ? 2048 : 1024;
   showroomOverheadDirLight.shadow.mapSize.set(initialShowroomShadowRes, initialShowroomShadowRes);
-  showroomOverheadDirLight.shadow.camera.near = 0.04;
+  const initCarLen = 0.0212;
+  const initShadowHalf = initCarLen * 1.25;
+  showroomOverheadDirLight.shadow.camera.near = 0.05;
   showroomOverheadDirLight.shadow.camera.far = 0.14;
-  showroomOverheadDirLight.shadow.camera.left = -0.032;
-  showroomOverheadDirLight.shadow.camera.right = 0.032;
-  showroomOverheadDirLight.shadow.camera.top = 0.032;
-  showroomOverheadDirLight.shadow.camera.bottom = -0.032;
-  showroomOverheadDirLight.shadow.bias = -0.0004;
-  // Exact 20mm physical normalBias converted to world units (WORLD_UNITS_PER_METER = 0.003388 -> ~0.000068 wu)
-  showroomOverheadDirLight.shadow.normalBias = THREE.MathUtils.clamp(
-    0.020 * WORLD_UNITS_PER_METER,
-    0.00006,
-    0.00020
-  );
-  showroomOverheadDirLight.shadow.radius = 2.8;
+  showroomOverheadDirLight.shadow.camera.left = -initShadowHalf;
+  showroomOverheadDirLight.shadow.camera.right = initShadowHalf;
+  showroomOverheadDirLight.shadow.camera.top = initShadowHalf;
+  showroomOverheadDirLight.shadow.camera.bottom = -initShadowHalf;
+  showroomOverheadDirLight.shadow.bias = -0.00022;
+  showroomOverheadDirLight.shadow.normalBias = initCarLen * 0.003; // ~0.0000636 wu (WORLD_UNITS_PER_METER aware)
+  showroomOverheadDirLight.shadow.radius = 2.4;
   showroomGroup.add(showroomOverheadDirLight);
   let lastShowroomShadowRes = initialShowroomShadowRes;
-  let lastShowroomShadowHalf = 0.032;
+  let lastShowroomShadowHalf = initShadowHalf;
+  let lastShowroomShadowCarLen = initCarLen;
   function syncShowroomShadowQuality(tier) {
     const targetRes = !isSoftwareGl && tier === 'high' ? 2048 : 1024;
     if (lastShowroomShadowRes !== targetRes) {
@@ -1391,30 +1391,33 @@ async function initApp() {
   showroomNightOverheadRim.visible = false;
   showroomGroup.add(showroomNightOverheadRim);
 
-  // Night-Only Perimeter Red Floor Accent Lights (low, wide, tight distance 0.019 — zero red cabin/windshield bleed!)
+  // Night-Only 4-Point Low Red Accent SpotLights (angled strictly onto floor perimeter & lower splitters/wheel arches — zero cabin/windshield wash!)
   const nightUnderglowGroup = new THREE.Group();
   nightUnderglowGroup.name = 'GarageNightUnderglowGroup';
-  nightUnderglowGroup.position.set(0.0, 0.00065, 0.0);
+  nightUnderglowGroup.position.set(0.0, 0.0, 0.0);
   nightUnderglowGroup.visible = false;
   showroomGroup.add(nightUnderglowGroup);
-  const showroomNightUnderglowLights = [
-    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
-    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
-    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
-    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
-  ];
+  const showroomNightUnderglowLights = [];
+  const showroomNightUnderglowTargets = [];
   const _defaultUnderglowCoords = [
-    [-0.0062, 0.0, 0.0106],
-    [0.0062, 0.0, 0.0106],
-    [-0.0062, 0.0, -0.0106],
-    [0.0062, 0.0, -0.0106],
+    [-0.0095, 0.0028, 0.0145],
+    [0.0095, 0.0028, 0.0145],
+    [-0.0095, 0.0028, -0.0145],
+    [0.0095, 0.0028, -0.0145],
   ];
-  for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
-    const pLight = showroomNightUnderglowLights[i];
+  for (let i = 0; i < 4; i++) {
+    const sLight = new THREE.SpotLight(0xff1c24, 0.0, 0.026, Math.PI * 0.24, 0.85, 1.5);
     const coords = _defaultUnderglowCoords[i];
-    pLight.position.set(coords[0], coords[1], coords[2]);
-    pLight.visible = false;
-    nightUnderglowGroup.add(pLight);
+    sLight.position.set(coords[0], coords[1], coords[2]);
+    sLight.castShadow = false;
+    const tObj = new THREE.Object3D();
+    tObj.position.set(coords[0] * 0.56, 0.0, coords[2] * 0.58);
+    sLight.target = tObj;
+    sLight.visible = false;
+    nightUnderglowGroup.add(sLight);
+    nightUnderglowGroup.add(tObj);
+    showroomNightUnderglowLights.push(sLight);
+    showroomNightUnderglowTargets.push(tObj);
   }
 
   let garageNightMode = false;
@@ -1479,10 +1482,10 @@ async function initApp() {
         showroomAtmosphereDirty = true;
       } else if (kind === 'garage' && activeStageMode === 'garage') {
         scene.environment = tex;
-        if (bgEquirectTexture) {
+        if (bgEquirectTexture && !garageNightMode) {
           scene.background = bgEquirectTexture;
           scene.backgroundBlurriness = GARAGE_BG_BLURRINESS;
-          scene.backgroundIntensity = garageNightMode ? 0.09 : GARAGE_BG_INTENSITY;
+          scene.backgroundIntensity = GARAGE_BG_INTENSITY;
           scene.backgroundRotation.y = GARAGE_BG_ROTATION_Y;
         }
         if (hdriManager && hdriManager.setShowroomEnvTexture) {
@@ -6319,7 +6322,8 @@ async function initApp() {
         }
       }
       const garageBgEquirect = isGarageMode ? showroomStudio.getGarageBgTexture?.() : null;
-      const useWorkshopBg = Boolean(isGarageMode && garageBgEquirect);
+      const showNightObsidianBg = garageNightMode && garageNightMix >= 0.85;
+      const useWorkshopBg = Boolean(isGarageMode && garageBgEquirect && !showNightObsidianBg);
       if (useWorkshopBg) {
         if (scene.background !== garageBgEquirect) {
           scene.background = garageBgEquirect;
@@ -6333,11 +6337,11 @@ async function initApp() {
         if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(true);
         showroomStudio.setWorkshopBackdropMode(true);
       } else {
-        // Lobby (and Garage while .hdr is still loading): dark monochrome backdrop, studio env only
-        if (!scene.background || !scene.background.isColor) {
+        // Pure obsidian #07080c in Night Mode (Garage & Lobby); clean #0c1018 monochrome in Lobby Day Mode
+        const targetBgHex = garageNightMode ? NIGHT_OBSIDIAN_BG_HEX : LOBBY_DARK_BG_HEX;
+        showroomDarkBgColor.setHex(targetBgHex);
+        if (scene.background !== showroomDarkBgColor) {
           scene.background = showroomDarkBgColor;
-        } else {
-          showroomDarkBgColor.setHex(LOBBY_DARK_BG_HEX);
         }
         if (scene.backgroundBlurriness !== 0.0) {
           scene.backgroundBlurriness = 0.0;
@@ -6348,8 +6352,8 @@ async function initApp() {
         if (scene.backgroundRotation.y !== 0.0) {
           scene.backgroundRotation.y = 0.0;
         }
-        if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(false);
-        showroomStudio.setWorkshopBackdropMode(false);
+        if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(showNightObsidianBg);
+        showroomStudio.setWorkshopBackdropMode(showNightObsidianBg);
       }
       if (stageChanged || showroomAtmosphereDirty) {
         if (hdriManager) hdriManager.setShowroomBoost(true);
@@ -6425,8 +6429,9 @@ async function initApp() {
           turntableAngle += dt * 0.055 * turntableAutoSpinBlend;
         }
       }
-      showroomPlatform.rotation.y = turntableAngle;
-      showroomCarShadowDisc.rotation.z = -(turntableAngle + Math.PI * 0.22);
+      // Static parked showroom car on seamless satin-matte slate floor (zero spinning turntable disc!)
+      showroomPlatform.visible = false;
+      showroomCarShadowDisc.visible = false;
 
       if (showroomPreviewBounce > 0) {
         showroomPreviewBounce = Math.max(0.0, showroomPreviewBounce - dt * 3.2);
@@ -6443,35 +6448,36 @@ async function initApp() {
       const carBounds = microKart.getActiveCarBounds
         ? microKart.getActiveCarBounds()
         : { width: 0.0094, height: 0.0062, length: 0.0212, minY: 0.0 };
+      const carLen = carBounds.length || 0.0212;
       const heightRatio = Math.max(1.0, carBounds.height / 0.0062);
-      const lengthRatio = Math.max(1.0, carBounds.length / 0.0212);
+      const lengthRatio = Math.max(1.0, carLen / 0.0212);
       const widthRatio = Math.max(1.0, carBounds.width / 0.0094);
       const spanScale = isGarageMode
         ? Math.max(heightRatio * 1.15, lengthRatio * 1.08, widthRatio * 1.05)
         : Math.max(heightRatio * 1.08, lengthRatio * 1.04);
-      // Dynamically fit Garage directional shadow camera tightly around active vehicle (±1.6× length)
-      const targetShadowHalf = THREE.MathUtils.clamp((carBounds.length || 0.0212) * 1.6, 0.022, 0.042);
-      if (Math.abs(targetShadowHalf - lastShowroomShadowHalf) > 0.001) {
+      // Dynamically fit Garage/Lobby directional shadow camera tightly around active vehicle (±carLen * 1.25)
+      const targetShadowHalf = THREE.MathUtils.clamp(carLen * 1.25, 0.018, 0.038);
+      if (Math.abs(targetShadowHalf - lastShowroomShadowHalf) > 0.0006 || Math.abs(carLen - lastShowroomShadowCarLen) > 0.0006) {
         lastShowroomShadowHalf = targetShadowHalf;
+        lastShowroomShadowCarLen = carLen;
+        const lightDist = showroomOverheadDirLight.position.length();
         showroomOverheadDirLight.shadow.camera.left = -targetShadowHalf;
         showroomOverheadDirLight.shadow.camera.right = targetShadowHalf;
         showroomOverheadDirLight.shadow.camera.top = targetShadowHalf;
         showroomOverheadDirLight.shadow.camera.bottom = -targetShadowHalf;
+        showroomOverheadDirLight.shadow.camera.near = Math.max(0.02, lightDist - carLen * 1.8);
+        showroomOverheadDirLight.shadow.camera.far = lightDist + carLen * 2.2;
+        showroomOverheadDirLight.shadow.normalBias = carLen * 0.003;
+        showroomOverheadDirLight.shadow.bias = -0.00022;
+        showroomOverheadDirLight.shadow.radius = 2.4;
         showroomOverheadDirLight.shadow.camera.updateProjectionMatrix();
       }
       const heightLift = Math.max(0.0, carBounds.height - 0.0062);
 
-      // Center the 3D car flush on the elevated rotating circular turntable platform (top surface +0.08910)
+      // Park every car flush on seamless studio floor (floorY = 0.088 world Y, zero floating/sinking)
       const carOffsetX = 0.0;
-      showroomPlatform.position.x = carOffsetX;
-      showroomCarShadowDisc.position.set(carOffsetX, 0.00114, 0.0);
-      showroomCarShadowDisc.scale.set(
-        THREE.MathUtils.clamp(widthRatio * 1.02, 0.92, 1.38),
-        1.0,
-        THREE.MathUtils.clamp(lengthRatio * 1.02, 0.92, 1.42)
-      );
-      const groundClampOffset = THREE.MathUtils.clamp(-(carBounds.minY || 0.0) * 0.98, -0.0004, 0.0006);
-      microKart.kartRoot.position.set(carOffsetX, 0.08910 + groundClampOffset + bounceOffset, 0.22);
+      const groundClampOffset = THREE.MathUtils.clamp(-(carBounds.minY || 0.0) * 0.98, -0.0006, 0.0008);
+      microKart.kartRoot.position.set(carOffsetX, 0.088 + groundClampOffset + bounceOffset, 0.22);
       microKart.kartRoot.rotation.set(0, turntableAngle + Math.PI * 0.22 - settleYawOffset, 0);
       microKart.chassisGroup.rotation.set(0, 0, 0);
       microKart.chassisGroup.position.y = 0.0;
@@ -6595,44 +6601,53 @@ async function initApp() {
       const nMix = garageNightMix;
       const dayEnvIntensity = isGarageMode ? GARAGE_ENV_INTENSITY : LOBBY_ENV_INTENSITY;
       if (nMix > 0.0005) {
-        renderer.toneMappingExposure = THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.45, nMix);
-        scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.25, nMix);
+        renderer.toneMappingExposure = THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.50, nMix);
+        scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.22, nMix);
         if (useWorkshopBg) {
-          scene.backgroundIntensity = THREE.MathUtils.lerp(GARAGE_BG_INTENSITY, 0.09, nMix);
+          scene.backgroundIntensity = THREE.MathUtils.lerp(GARAGE_BG_INTENSITY, 0.0, Math.min(1.0, nMix / 0.85));
         }
         if (atmosphere.hemiLight) {
-          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.08, nMix);
+          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.06, nMix);
         }
-        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.28, 0.28 * 0.16, nMix);
+        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.68, 0.16, nMix);
         showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.18, 0.0, nMix);
-        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.46, 0.46 * 0.15, nMix);
-        showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.36 * 0.15, nMix);
-        showroomRimLight.intensity = THREE.MathUtils.lerp(0.82, 0.82 * 0.22, nMix);
+        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.46, 0.06, nMix);
+        showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.05, nMix);
+        showroomRimLight.intensity = THREE.MathUtils.lerp(0.82, 0.14, nMix);
         showroomUnderFill.visible = true;
-        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.003, nMix);
+        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.002, nMix);
         if (pitGarage.overheadSoftboxLight) {
           pitGarage.overheadSoftboxLight.intensity = THREE.MathUtils.lerp(0.10, 0.0, nMix);
         }
 
+        // Restrained cool-white overhead rim carving roof curves, glass, and metallic lines against obsidian
         showroomNightRimL.visible = true;
         showroomNightRimR.visible = true;
         showroomNightOverheadRim.visible = true;
-        showroomNightRimL.intensity = 1.15 * nMix;
-        showroomNightRimR.intensity = 1.15 * nMix;
-        showroomNightOverheadRim.intensity = 0.95 * nMix;
+        showroomNightRimL.intensity = 1.10 * nMix;
+        showroomNightRimR.intensity = 1.10 * nMix;
+        showroomNightOverheadRim.intensity = 1.05 * nMix;
 
-        // Low, wide perimeter red floor accent lights (no cabin/windshield bleed, no contact shadow washout)
-        const halfW = (carBounds.width || 0.0094) * 0.64;
-        const halfL = (carBounds.length || 0.0212) * 0.50;
+        // 4-point low angled red spotlights grazing floor perimeter & lower splitters/wheel arches (zero cabin wash!)
+        const halfW = (carBounds.width || 0.0094) * 0.92;
+        const halfL = (carBounds.length || 0.0212) * 0.68;
+        const tgtW = (carBounds.width || 0.0094) * 0.52;
+        const tgtL = (carBounds.length || 0.0212) * 0.42;
         nightUnderglowGroup.visible = true;
         nightUnderglowGroup.rotation.y = turntableAngle + Math.PI * 0.22;
-        showroomNightUnderglowLights[0].position.set(-halfW, 0.0, halfL);
-        showroomNightUnderglowLights[1].position.set(halfW, 0.0, halfL);
-        showroomNightUnderglowLights[2].position.set(-halfW, 0.0, -halfL);
-        showroomNightUnderglowLights[3].position.set(halfW, 0.0, -halfL);
+        const corners = [
+          [-halfW, halfL, -tgtW, tgtL],
+          [halfW, halfL, tgtW, tgtL],
+          [-halfW, -halfL, -tgtW, -tgtL],
+          [halfW, -halfL, tgtW, -tgtL],
+        ];
         for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
-          showroomNightUnderglowLights[i].visible = true;
-          showroomNightUnderglowLights[i].intensity = 0.00095 * nMix;
+          const [sx, sz, tx, tz] = corners[i];
+          const sl = showroomNightUnderglowLights[i];
+          sl.position.set(sx, 0.0028, sz);
+          showroomNightUnderglowTargets[i].position.set(tx, 0.0, tz);
+          sl.visible = true;
+          sl.intensity = 0.0022 * nMix;
         }
       } else if (prevGarageNightMix > 0.0005 || needsShowroomToneSync) {
         renderer.toneMappingExposure = SHOWROOM_HALL_EXPOSURE;
@@ -6643,7 +6658,7 @@ async function initApp() {
         if (atmosphere.hemiLight) {
           atmosphere.hemiLight.intensity = 0.28;
         }
-        showroomOverheadDirLight.intensity = 0.28;
+        showroomOverheadDirLight.intensity = 0.68;
         showroomOverheadSculptSpot.intensity = 0.18;
         showroomKeyLight.intensity = 0.46;
         showroomFillLight.intensity = 0.36;
@@ -6696,7 +6711,7 @@ async function initApp() {
         }
         if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(false);
         showroomStudio.setWorkshopBackdropMode(false);
-        showroomOverheadDirLight.intensity = 0.28;
+        showroomOverheadDirLight.intensity = 0.68;
         showroomOverheadSculptSpot.intensity = 0.18;
         showroomKeyLight.intensity = 0.46;
         showroomFillLight.intensity = 0.36;

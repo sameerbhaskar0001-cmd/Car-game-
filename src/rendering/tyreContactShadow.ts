@@ -155,11 +155,17 @@ export function createVehicleContactShadowRig(
   const unitQuad = getSharedUnitQuadGeo();
   const materials: THREE.MeshBasicMaterial[] = [];
 
-  // 1. Under-chassis soft AO + umbra shadow plane
+  const chassisOffsetY = length * 0.0018;
+  const wheelOffsetY = length * 0.0022;
+  const wheelBaseOpacity = isTraffic ? baseOpacity * 0.90 : 0.92;
+
+  // 1. Under-chassis soft AO + umbra shadow plane (NormalBlending, depthWrite: false)
   const chassisMat = new THREE.MeshBasicMaterial({
     map: getSharedChassisShadowTex(),
+    color: 0x000000,
     transparent: true,
     opacity: baseOpacity,
+    blending: THREE.NormalBlending,
     depthWrite: false,
     fog: false,
     polygonOffset: true,
@@ -173,7 +179,7 @@ export function createVehicleContactShadowRig(
   const chassisMesh = new THREE.Mesh(unitQuad, chassisMat);
   chassisMesh.name = 'ChassisContactAO';
   chassisMesh.scale.set(chassisW, 1, chassisL);
-  chassisMesh.position.set(0, CHASSIS_SHADOW_OFFSET_Y, 0);
+  chassisMesh.position.set(0, chassisOffsetY, 0);
   chassisMesh.renderOrder = 2;
   chassisMesh.castShadow = false;
   chassisMesh.receiveShadow = false;
@@ -213,8 +219,10 @@ export function createVehicleContactShadowRig(
     const sharedTrafficWheelMat = isTraffic
       ? new THREE.MeshBasicMaterial({
           map: wheelTex,
+          color: 0x000000,
           transparent: true,
-          opacity: baseOpacity * 0.90,
+          opacity: wheelBaseOpacity,
+          blending: THREE.NormalBlending,
           depthWrite: false,
           fog: false,
           polygonOffset: true,
@@ -230,8 +238,10 @@ export function createVehicleContactShadowRig(
         sharedTrafficWheelMat ||
         new THREE.MeshBasicMaterial({
           map: wheelTex,
+          color: 0x000000,
           transparent: true,
-          opacity: baseOpacity * 0.94,
+          opacity: wheelBaseOpacity,
+          blending: THREE.NormalBlending,
           depthWrite: false,
           fog: false,
           polygonOffset: true,
@@ -245,7 +255,7 @@ export function createVehicleContactShadowRig(
 
       const wMesh = new THREE.Mesh(unitQuad, wMat);
       wMesh.name = `WheelContactShadow_${i}`;
-      wMesh.position.set(wx, WHEEL_SHADOW_OFFSET_Y, wz);
+      wMesh.position.set(wx, wheelOffsetY, wz);
       wMesh.scale.set(baseWheelScaleX, 1, baseWheelScaleZ);
       wMesh.renderOrder = 3;
       wMesh.castShadow = false;
@@ -303,11 +313,12 @@ export function createVehicleContactShadowRig(
     setOpacity(opacity01: number) {
       currentOpacity = Math.max(0, Math.min(1, Number(opacity01) || 0));
       chassisMat.opacity = currentOpacity;
+      const targetWheelOp = isTraffic ? currentOpacity * 0.90 : Math.max(currentOpacity, 0.92);
       for (let i = 0; i < wheelMaterials.length; i++) {
-        wheelMaterials[i].opacity = currentOpacity * 0.94;
+        wheelMaterials[i].opacity = targetWheelOp;
       }
       if (wheelMaterials.length === 0 && materials.length > 1) {
-        materials[1].opacity = currentOpacity * 0.90;
+        materials[1].opacity = targetWheelOp;
       }
     },
     setAirborneLift(hopHeightWu: number, parentScaleY = 1.0) {
