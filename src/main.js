@@ -1244,12 +1244,12 @@ async function initApp() {
   const topPlateMat = new THREE.MeshPhysicalMaterial({
     map: ttTex,
     color: 0xbfc8d6,
-    roughness: 0.54,
-    metalness: 0.16,
-    clearcoat: 0.12,
-    clearcoatRoughness: 0.42,
-    reflectivity: 0.34,
-    envMapIntensity: 0.32,
+    roughness: 0.66,
+    metalness: 0.12,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.54,
+    reflectivity: 0.28,
+    envMapIntensity: 0.24,
   });
   const topPlate = new THREE.Mesh(
     new THREE.CylinderGeometry(0.0155, 0.0157, 0.00036, 72),
@@ -1287,11 +1287,11 @@ async function initApp() {
     new THREE.MeshBasicMaterial({
       map: srShadowTex,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.28,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     })
   );
   showroomCarShadowDisc.rotation.x = -Math.PI / 2;
@@ -1304,22 +1304,42 @@ async function initApp() {
   showroomLightTarget.position.set(0.0, 0.0026, 0.0);
   showroomGroup.add(showroomLightTarget);
 
-  // 1. Primary Soft Overhead Studio Diffuser Light + Crisp Contact Shadow Mapping (re-balanced for 2K HDRI)
-  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf2f7ff, 0.22);
+  // 1. Primary Overhead Studio Key/Shadow Light (tight car-fitted frustum, world-scale-safe normalBias, 2048 High / 1024 Med-Low)
+  const showroomOverheadDirLight = new THREE.DirectionalLight(0xf2f7ff, 0.28);
   showroomOverheadDirLight.position.set(0.024, 0.086, 0.024);
   showroomOverheadDirLight.target = showroomLightTarget;
   showroomOverheadDirLight.castShadow = true;
-  showroomOverheadDirLight.shadow.mapSize.set(1024, 1024);
-  showroomOverheadDirLight.shadow.camera.near = 0.005;
-  showroomOverheadDirLight.shadow.camera.far = 0.18;
-  showroomOverheadDirLight.shadow.camera.left = -0.024;
-  showroomOverheadDirLight.shadow.camera.right = 0.024;
-  showroomOverheadDirLight.shadow.camera.top = 0.024;
-  showroomOverheadDirLight.shadow.camera.bottom = -0.024;
-  showroomOverheadDirLight.shadow.bias = -0.00045;
-  showroomOverheadDirLight.shadow.normalBias = 0.0008;
-  showroomOverheadDirLight.shadow.radius = 2.6;
+  const initialShowroomShadowRes = !isSoftwareGl ? 2048 : 1024;
+  showroomOverheadDirLight.shadow.mapSize.set(initialShowroomShadowRes, initialShowroomShadowRes);
+  showroomOverheadDirLight.shadow.camera.near = 0.04;
+  showroomOverheadDirLight.shadow.camera.far = 0.14;
+  showroomOverheadDirLight.shadow.camera.left = -0.032;
+  showroomOverheadDirLight.shadow.camera.right = 0.032;
+  showroomOverheadDirLight.shadow.camera.top = 0.032;
+  showroomOverheadDirLight.shadow.camera.bottom = -0.032;
+  showroomOverheadDirLight.shadow.bias = -0.0004;
+  // Exact 20mm physical normalBias converted to world units (WORLD_UNITS_PER_METER = 0.003388 -> ~0.000068 wu)
+  showroomOverheadDirLight.shadow.normalBias = THREE.MathUtils.clamp(
+    0.020 * WORLD_UNITS_PER_METER,
+    0.00006,
+    0.00020
+  );
+  showroomOverheadDirLight.shadow.radius = 2.8;
   showroomGroup.add(showroomOverheadDirLight);
+  let lastShowroomShadowRes = initialShowroomShadowRes;
+  let lastShowroomShadowHalf = 0.032;
+  function syncShowroomShadowQuality(tier) {
+    const targetRes = !isSoftwareGl && tier === 'high' ? 2048 : 1024;
+    if (lastShowroomShadowRes !== targetRes) {
+      lastShowroomShadowRes = targetRes;
+      showroomOverheadDirLight.shadow.mapSize.set(targetRes, targetRes);
+      if (showroomOverheadDirLight.shadow.map) {
+        showroomOverheadDirLight.shadow.map.dispose();
+        showroomOverheadDirLight.shadow.map = null;
+      }
+      showroomOverheadDirLight.shadow.needsUpdate = true;
+    }
+  }
 
   // 1b. Soft Broad Overhead Fill, kept restrained so 2K HDRI skylights drive clean reflections.
   const showroomOverheadSculptSpot = new THREE.SpotLight(0xf2f7ff, 0.18, 0.18, Math.PI * 0.42, 0.96, 1.2);
@@ -1352,7 +1372,7 @@ async function initApp() {
   showroomUnderFill.visible = true;
   showroomGroup.add(showroomUnderFill);
 
-  // Night-Only Showroom Rim Lights (cool white 0xc8dcff, intensity 1.2 each when Night mode ON, positioned higher & behind for roof/rear edge)
+  // Night-Only Showroom Rim Lights (cool white overhead/rear strips carving roof curves & glass sharply against obsidian)
   const showroomNightRimL = new THREE.DirectionalLight(0xc8dcff, 0.0);
   showroomNightRimL.position.set(-0.018, 0.056, -0.042);
   showroomNightRimL.target = showroomLightTarget;
@@ -1365,23 +1385,29 @@ async function initApp() {
   showroomNightRimR.visible = false;
   showroomGroup.add(showroomNightRimR);
 
-  // Night-Only Wheel Red Underglow PointLights (red 0xff2020, intensity 0.15, distance 0.6, hugged close to turntable top y=0.0011)
+  const showroomNightOverheadRim = new THREE.DirectionalLight(0xdbeafe, 0.0);
+  showroomNightOverheadRim.position.set(0.0, 0.072, -0.026);
+  showroomNightOverheadRim.target = showroomLightTarget;
+  showroomNightOverheadRim.visible = false;
+  showroomGroup.add(showroomNightOverheadRim);
+
+  // Night-Only Perimeter Red Floor Accent Lights (low, wide, tight distance 0.019 — zero red cabin/windshield bleed!)
   const nightUnderglowGroup = new THREE.Group();
   nightUnderglowGroup.name = 'GarageNightUnderglowGroup';
-  nightUnderglowGroup.position.set(0.0, 0.0014, 0.0);
+  nightUnderglowGroup.position.set(0.0, 0.00065, 0.0);
   nightUnderglowGroup.visible = false;
   showroomGroup.add(nightUnderglowGroup);
   const showroomNightUnderglowLights = [
-    new THREE.PointLight(0xff2020, 0.0, 0.6),
-    new THREE.PointLight(0xff2020, 0.0, 0.6),
-    new THREE.PointLight(0xff2020, 0.0, 0.6),
-    new THREE.PointLight(0xff2020, 0.0, 0.6),
+    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
+    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
+    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
+    new THREE.PointLight(0xff2020, 0.0, 0.019, 1.2),
   ];
   const _defaultUnderglowCoords = [
-    [-0.0042, 0.0, 0.0066],
-    [0.0042, 0.0, 0.0066],
-    [-0.0042, 0.0, -0.0066],
-    [0.0042, 0.0, -0.0066],
+    [-0.0062, 0.0, 0.0106],
+    [0.0062, 0.0, 0.0106],
+    [-0.0062, 0.0, -0.0106],
+    [0.0062, 0.0, -0.0106],
   ];
   for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
     const pLight = showroomNightUnderglowLights[i];
@@ -1443,7 +1469,7 @@ async function initApp() {
   const showroomDarkBgColor = new THREE.Color(LOBBY_DARK_BG_HEX);
   const outdoorFallbackBgColor = new THREE.Color(0x0f1624);
   const showroomStudio = createShowroomStudioRig(renderer, showroomGroup, {
-    onEnvLoaded(kind, tex) {
+    onEnvLoaded(kind, tex, bgEquirectTexture) {
       // Never let a late async .hdr load overwrite an unrelated mode or outdoor Race scene
       if (kind === 'lobby' && activeStageMode === 'lobby') {
         scene.environment = tex;
@@ -1453,6 +1479,12 @@ async function initApp() {
         showroomAtmosphereDirty = true;
       } else if (kind === 'garage' && activeStageMode === 'garage') {
         scene.environment = tex;
+        if (bgEquirectTexture) {
+          scene.background = bgEquirectTexture;
+          scene.backgroundBlurriness = GARAGE_BG_BLURRINESS;
+          scene.backgroundIntensity = garageNightMode ? 0.09 : GARAGE_BG_INTENSITY;
+          scene.backgroundRotation.y = GARAGE_BG_ROTATION_Y;
+        }
         if (hdriManager && hdriManager.setShowroomEnvTexture) {
           hdriManager.setShowroomEnvTexture(tex);
         }
@@ -5423,6 +5455,7 @@ async function initApp() {
       bloomPass.enabled = postPassState.bloomEnabled;
       bloomPass.strength = postPassState.bloomStrength;
     }
+    syncShowroomShadowQuality(normalized);
     if (composer && renderer.capabilities.isWebGL2) {
       const samples = normalized === 'low' ? 0 : 4;
       composer.renderTarget1.samples = samples;
@@ -6285,10 +6318,11 @@ async function initApp() {
           hdriManager.setShowroomEnvTexture(activeStudioEnv);
         }
       }
-      const useWorkshopBg = isGarageMode && showroomStudio.hasGarageHdri();
+      const garageBgEquirect = isGarageMode ? showroomStudio.getGarageBgTexture?.() : null;
+      const useWorkshopBg = Boolean(isGarageMode && garageBgEquirect);
       if (useWorkshopBg) {
-        if (scene.background !== activeStudioEnv) {
-          scene.background = activeStudioEnv;
+        if (scene.background !== garageBgEquirect) {
+          scene.background = garageBgEquirect;
         }
         if (scene.backgroundBlurriness !== GARAGE_BG_BLURRINESS) {
           scene.backgroundBlurriness = GARAGE_BG_BLURRINESS;
@@ -6415,6 +6449,16 @@ async function initApp() {
       const spanScale = isGarageMode
         ? Math.max(heightRatio * 1.15, lengthRatio * 1.08, widthRatio * 1.05)
         : Math.max(heightRatio * 1.08, lengthRatio * 1.04);
+      // Dynamically fit Garage directional shadow camera tightly around active vehicle (±1.6× length)
+      const targetShadowHalf = THREE.MathUtils.clamp((carBounds.length || 0.0212) * 1.6, 0.022, 0.042);
+      if (Math.abs(targetShadowHalf - lastShowroomShadowHalf) > 0.001) {
+        lastShowroomShadowHalf = targetShadowHalf;
+        showroomOverheadDirLight.shadow.camera.left = -targetShadowHalf;
+        showroomOverheadDirLight.shadow.camera.right = targetShadowHalf;
+        showroomOverheadDirLight.shadow.camera.top = targetShadowHalf;
+        showroomOverheadDirLight.shadow.camera.bottom = -targetShadowHalf;
+        showroomOverheadDirLight.shadow.camera.updateProjectionMatrix();
+      }
       const heightLift = Math.max(0.0, carBounds.height - 0.0062);
 
       // Center the 3D car flush on the elevated rotating circular turntable platform (top surface +0.08910)
@@ -6554,29 +6598,32 @@ async function initApp() {
         renderer.toneMappingExposure = THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.45, nMix);
         scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.25, nMix);
         if (useWorkshopBg) {
-          scene.backgroundIntensity = THREE.MathUtils.lerp(GARAGE_BG_INTENSITY, 0.14, nMix);
+          scene.backgroundIntensity = THREE.MathUtils.lerp(GARAGE_BG_INTENSITY, 0.09, nMix);
         }
         if (atmosphere.hemiLight) {
           atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.08, nMix);
         }
-        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.22, 0.22 * 0.15, nMix);
+        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.28, 0.28 * 0.16, nMix);
         showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.18, 0.0, nMix);
         showroomKeyLight.intensity = THREE.MathUtils.lerp(0.46, 0.46 * 0.15, nMix);
         showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.36 * 0.15, nMix);
-        showroomRimLight.intensity = THREE.MathUtils.lerp(0.82, 0.82 * 0.25, nMix);
+        showroomRimLight.intensity = THREE.MathUtils.lerp(0.82, 0.82 * 0.22, nMix);
         showroomUnderFill.visible = true;
-        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.004, nMix);
+        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.003, nMix);
         if (pitGarage.overheadSoftboxLight) {
           pitGarage.overheadSoftboxLight.intensity = THREE.MathUtils.lerp(0.10, 0.0, nMix);
         }
 
         showroomNightRimL.visible = true;
         showroomNightRimR.visible = true;
-        showroomNightRimL.intensity = 1.2 * nMix;
-        showroomNightRimR.intensity = 1.2 * nMix;
+        showroomNightOverheadRim.visible = true;
+        showroomNightRimL.intensity = 1.15 * nMix;
+        showroomNightRimR.intensity = 1.15 * nMix;
+        showroomNightOverheadRim.intensity = 0.95 * nMix;
 
-        const halfW = (carBounds.width || 0.0094) * 0.42;
-        const halfL = (carBounds.length || 0.0212) * 0.31;
+        // Low, wide perimeter red floor accent lights (no cabin/windshield bleed, no contact shadow washout)
+        const halfW = (carBounds.width || 0.0094) * 0.64;
+        const halfL = (carBounds.length || 0.0212) * 0.50;
         nightUnderglowGroup.visible = true;
         nightUnderglowGroup.rotation.y = turntableAngle + Math.PI * 0.22;
         showroomNightUnderglowLights[0].position.set(-halfW, 0.0, halfL);
@@ -6585,7 +6632,7 @@ async function initApp() {
         showroomNightUnderglowLights[3].position.set(halfW, 0.0, -halfL);
         for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
           showroomNightUnderglowLights[i].visible = true;
-          showroomNightUnderglowLights[i].intensity = 0.15 * nMix;
+          showroomNightUnderglowLights[i].intensity = 0.00095 * nMix;
         }
       } else if (prevGarageNightMix > 0.0005 || needsShowroomToneSync) {
         renderer.toneMappingExposure = SHOWROOM_HALL_EXPOSURE;
@@ -6596,7 +6643,7 @@ async function initApp() {
         if (atmosphere.hemiLight) {
           atmosphere.hemiLight.intensity = 0.28;
         }
-        showroomOverheadDirLight.intensity = 0.22;
+        showroomOverheadDirLight.intensity = 0.28;
         showroomOverheadSculptSpot.intensity = 0.18;
         showroomKeyLight.intensity = 0.46;
         showroomFillLight.intensity = 0.36;
@@ -6608,8 +6655,10 @@ async function initApp() {
         }
         showroomNightRimL.visible = false;
         showroomNightRimR.visible = false;
+        showroomNightOverheadRim.visible = false;
         showroomNightRimL.intensity = 0.0;
         showroomNightRimR.intensity = 0.0;
+        showroomNightOverheadRim.intensity = 0.0;
         nightUnderglowGroup.visible = false;
         for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
           showroomNightUnderglowLights[i].visible = false;
@@ -6647,7 +6696,7 @@ async function initApp() {
         }
         if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(false);
         showroomStudio.setWorkshopBackdropMode(false);
-        showroomOverheadDirLight.intensity = 0.22;
+        showroomOverheadDirLight.intensity = 0.28;
         showroomOverheadSculptSpot.intensity = 0.18;
         showroomKeyLight.intensity = 0.46;
         showroomFillLight.intensity = 0.36;
@@ -6659,8 +6708,10 @@ async function initApp() {
         }
         showroomNightRimL.visible = false;
         showroomNightRimR.visible = false;
+        showroomNightOverheadRim.visible = false;
         showroomNightRimL.intensity = 0.0;
         showroomNightRimR.intensity = 0.0;
+        showroomNightOverheadRim.intensity = 0.0;
         nightUnderglowGroup.visible = false;
         for (let i = 0; i < showroomNightUnderglowLights.length; i++) {
           showroomNightUnderglowLights[i].visible = false;

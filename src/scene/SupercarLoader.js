@@ -14,7 +14,16 @@ import {
   tagPaintDetail,
   resolveGaragePaintFinish,
 } from '../rendering/paintFinish';
-import { patchTyreLook } from '../rendering/tyreLook';
+import {
+  getSharedRubberGrainTextures,
+  TYRE_BUMP_SCALE,
+  TYRE_ENV_INTENSITY,
+  TYRE_ROUGHNESS,
+  TYRE_RUBBER_HEX,
+  TYRE_SHEEN,
+  TYRE_SHEEN_COLOR_HEX,
+  TYRE_SHEEN_ROUGHNESS,
+} from '../rendering/tyreLook';
 import { createVehicleContactShadowRig } from '../rendering/tyreContactShadow';
 
 /**
@@ -831,6 +840,7 @@ export function loadSupercarGlb(carId) {
   const p = (async () => {
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
+      let timedOut = false;
       try {
         const gltf = await new Promise((resolve, reject) => {
           let settled = false;
@@ -838,9 +848,10 @@ export function loadSupercarGlb(carId) {
           const timeout = setTimeout(() => {
             if (settled) return;
             settled = true;
+            timedOut = true;
             request?.abort?.();
-            reject(new Error(`Timed out loading ${cfg.modelFile} after 10000ms`));
-          }, 10000);
+            reject(new Error(`Timed out loading ${cfg.modelFile} after 12000ms`));
+          }, 12000);
           request = loader.load(
             cfg.modelFile,
             (value) => {
@@ -865,8 +876,11 @@ export function loadSupercarGlb(carId) {
         return gltf;
       } catch (err) {
         lastErr = err;
-        if (attempt === 0) {
+        // Never double-wait after a full 12s timeout; only retry once on a fast transient error
+        if (attempt === 0 && !timedOut) {
           await new Promise((r) => setTimeout(r, 220));
+        } else {
+          break;
         }
       }
     }
@@ -1147,22 +1161,29 @@ export function applyStandardCarMaterials(car) {
       return;
     }
 
-    // 6. Universal Tyre Rule: strip albedo/roughness/metalness/emissive maps so zero white/grey/purple marks survive; keep normalMap for tread
+    // 6. Universal Tyre Rule: hyper-realistic matte vulcanised charcoal rubber + subtle sheen + procedural micro-grain
     if (isStandardTyreMaterial(mName, cfg)) {
-      mat.map = null;
-      mat.roughnessMap = null;
+      const { bumpMap, roughnessMap } = getSharedRubberGrainTextures();
+      mat.roughnessMap = mat.roughnessMap || roughnessMap;
       mat.metalnessMap = null;
       mat.emissiveMap = null;
       if (mat.emissive) mat.emissive.setHex(0x000000);
       mat.emissiveIntensity = 0.0;
-      mat.roughness = 0.90;
+      mat.roughness = TYRE_ROUGHNESS;
       mat.metalness = 0.0;
       if ('clearcoat' in mat) mat.clearcoat = 0.0;
-      if ('sheen' in mat) mat.sheen = 0.0;
-      if ('specularIntensity' in mat) mat.specularIntensity = 0.12;
-      mat.envMapIntensity = 0.20;
+      if ('clearcoatRoughness' in mat) mat.clearcoatRoughness = 1.0;
+      if ('sheen' in mat) mat.sheen = TYRE_SHEEN;
+      if ('sheenRoughness' in mat) mat.sheenRoughness = TYRE_SHEEN_ROUGHNESS;
+      if ('sheenColor' in mat && mat.sheenColor) mat.sheenColor.setHex(TYRE_SHEEN_COLOR_HEX);
+      if ('specularIntensity' in mat) mat.specularIntensity = 0.24;
+      if (!mat.normalMap && !mat.bumpMap) {
+        mat.bumpMap = bumpMap;
+        mat.bumpScale = TYRE_BUMP_SCALE;
+      }
+      mat.envMapIntensity = TYRE_ENV_INTENSITY;
       if (mat.color) {
-        mat.color.set('#0c0d10');
+        mat.color.setHex(mat.map ? 0x282d35 : TYRE_RUBBER_HEX);
       }
       mat.needsUpdate = true;
       mat.userData.__standardApplied = true;
@@ -1202,36 +1223,43 @@ export function applyStandardCarMaterials(car) {
       return;
     }
 
-    // 9. Rims (wheel/rim/alloy materials; word-bounded so 'trim' is never matched)
+    // 9. Rims (high-contrast metallic rims against matte charcoal tyres; word-bounded so 'trim' is never matched)
     if (isStandardRimMaterial(mName, cfg)) {
       const mLow = mName.toLowerCase();
       if (key === 'valkyr_aero' && mLow.includes('wheel1a_3d_3dwheel2a')) {
-        // Combined wheel/rim/tyre atlas — keep moderate so tyre sidewalls stay dark satin
-        mat.metalness = 0.55;
-        mat.roughness = 0.34;
+        // Combined wheel/rim/tyre atlas — keep balanced so tyre sidewalls stay dark satin
+        mat.metalness = 0.72;
+        mat.roughness = 0.28;
+        mat.envMapIntensity = 1.15;
       } else if (key === 'razor_f82' && mLow.includes('wheel.008')) {
         // Preserve authentic 24K Gold/Bronze multi-spoke rim texture
         if (mat.color) mat.color.setHex(0xffffff);
-        mat.metalness = 0.82;
-        mat.roughness = 0.24;
+        mat.metalness = 0.88;
+        mat.roughness = 0.22;
+        mat.envMapIntensity = 1.30;
       } else if (key === 'silver_arrow' && mLow.includes('amgprojone_wheels')) {
-        if (mat.color) mat.color.setHex(0x3b4252);
-        mat.metalness = 0.88;
-        mat.roughness = 0.28;
-      } else if (key === 'velocity_v12' && mLow.includes('mt_alloywheels')) {
-        if (mat.color) mat.color.setHex(0x2d333f);
-        mat.metalness = 0.88;
-        mat.roughness = 0.28;
-      } else if (key === 'lemans_proto' && mLow === 'rims') {
-        if (mat.color) mat.color.setHex(0x4b5563);
-        mat.metalness = 0.88;
-        mat.roughness = 0.28;
-      } else if (key === 'hyper_01' && mLow.includes('silver')) {
+        if (mat.color) mat.color.setHex(0x4a5568);
         mat.metalness = 0.90;
-        mat.roughness = 0.26;
+        mat.roughness = 0.22;
+        mat.envMapIntensity = 1.28;
+      } else if (key === 'velocity_v12' && mLow.includes('mt_alloywheels')) {
+        if (mat.color) mat.color.setHex(0x3a4252);
+        mat.metalness = 0.90;
+        mat.roughness = 0.22;
+        mat.envMapIntensity = 1.28;
+      } else if (key === 'lemans_proto' && mLow === 'rims') {
+        if (mat.color) mat.color.setHex(0x64748b);
+        mat.metalness = 0.90;
+        mat.roughness = 0.22;
+        mat.envMapIntensity = 1.28;
+      } else if (key === 'hyper_01' && mLow.includes('silver')) {
+        mat.metalness = 0.92;
+        mat.roughness = 0.20;
+        mat.envMapIntensity = 1.32;
       } else {
-        mat.metalness = 0.9;
-        mat.roughness = 0.35;
+        mat.metalness = 0.88;
+        mat.roughness = 0.24;
+        mat.envMapIntensity = 1.25;
       }
       mat.userData.__standardApplied = true;
       untrackCarMaterial(mat);
@@ -1660,18 +1688,27 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga']) ||
         matchesAny(mName, cfg.tyreMaterialMatchers)
       ) {
-        // Universal matte vulcanized black rubber tyres across ALL 13 cars (strip baked text/logos/haze maps, keep tread normalMap)
-        upgraded = new THREE.MeshStandardMaterial({
+        // Hyper-realistic vulcanised charcoal rubber tyres with subtle sheen & cached 512x512 procedural micro-grain
+        const { bumpMap: tyreBump, roughnessMap: tyreRough } = getSharedRubberGrainTextures();
+        const hasSidewallMap = Boolean(srcMat.map);
+        upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color('#0c0d10'),
-          map: null,
-          roughnessMap: null,
+          color: new THREE.Color(hasSidewallMap ? 0x282d35 : TYRE_RUBBER_HEX),
+          map: hasSidewallMap ? srcMat.map : null,
+          roughnessMap: srcMat.roughnessMap || tyreRough,
           metalnessMap: null,
           emissiveMap: null,
           normalMap: srcMat.normalMap || null,
-          roughness: 0.90,
+          bumpMap: srcMat.normalMap ? null : tyreBump,
+          bumpScale: TYRE_BUMP_SCALE,
+          roughness: TYRE_ROUGHNESS,
           metalness: 0.0,
-          envMapIntensity: 0.20,
+          clearcoat: 0.0,
+          clearcoatRoughness: 1.0,
+          sheen: TYRE_SHEEN,
+          sheenRoughness: TYRE_SHEEN_ROUGHNESS,
+          sheenColor: new THREE.Color(TYRE_SHEEN_COLOR_HEX),
+          envMapIntensity: TYRE_ENV_INTENSITY,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['mirror'])) {
@@ -1721,8 +1758,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
             } else if (matchesAny(mName, ['rims']) && upgraded.color.r < 0.35) {
               upgraded.color.setHex(0x94a3b8);
             }
-            upgraded.metalness = Math.max(0.82, upgraded.metalness ?? 0.86);
-            upgraded.roughness = Math.min(0.24, Math.max(0.14, upgraded.roughness ?? 0.18));
+            upgraded.metalness = Math.max(0.85, Math.min(0.94, upgraded.metalness ?? 0.90));
+            upgraded.roughness = Math.min(0.28, Math.max(0.18, upgraded.roughness ?? 0.21));
           }
           upgraded.envMapIntensity = 1.25;
         }
@@ -1796,9 +1833,11 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       }
 
       // Check brake rotor/caliper node or material names AFTER material upgrade so references never go stale
+      // (Exclude taillight/glass/tyre materials so e.g. ferrari.glb's 3rd-brake-light node 'brakes' stays a taillight!)
       if (
         (matchesAny(obj.name, cfg.brakeRotorMatchers) || matchesAny(mName, cfg.brakeRotorMatchers)) &&
-        !matchesAny(mName, ['tire', 'tyre', 'rubber'])
+        !matchesAny(mName, ['tire', 'tyre', 'rubber', 'taillight', 'glass', 'window']) &&
+        !matchesAny(mName, cfg.taillightMaterialMatchers)
       ) {
         if (upgraded && upgraded.emissive) {
           if (!upgraded.map) {
@@ -1824,20 +1863,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   }
 
   // ---------------------------------------------------------------------------
-  // Phase 1B LibreCorsa Grounded Under-Chassis + 4-Wheel Tyre Contact Shadow Rig
+  // Shared accessory geometries (contact shadow rig mounts below after exact wheel quad measurement)
   // ---------------------------------------------------------------------------
   const unitGeos = getSharedAccessoryGeos();
-  const contactShadowRig = createVehicleContactShadowRig({
-    width: carWidth,
-    length: carLen,
-    isTraffic: false,
-    includePerWheelPads: true,
-    opacity: 0.94,
-  });
-  assemblyRoot.add(contactShadowRig.group);
-  for (let sm = 0; sm < contactShadowRig.materials.length; sm++) {
-    ownedMaterials.push(contactShadowRig.materials[sm]);
-  }
 
   // ---------------------------------------------------------------------------
   // HERO 'KAIJU' EDITION SIGNATURE DETAILS (Reference 1:1 Match):
@@ -1934,6 +1962,27 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const rearBrakeMatSet = new Set(rearBrakeMaterials);
   const headLightMatSet = new Set(headlightMaterials);
 
+  // Explicit wheel node names (when defined) strictly isolate wheel subtrees so body grills/wipers/trim/steering can NEVER pollute wheel quads!
+  const explicitWheelNameSet = new Set(
+    Object.values(cfg.wheelNodeNames || {})
+      .filter(Boolean)
+      .map((n) => String(n).toLowerCase())
+  );
+  const hasExplicitWheelSubtrees = explicitWheelNameSet.size > 0;
+  const isInsideExplicitWheel = (node) => {
+    let cur = node;
+    while (cur && cur !== clonedScene) {
+      const cn = (cur.name || '').toLowerCase();
+      if (cn && explicitWheelNameSet.has(cn)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+  const RIM_WORD_RE = /(?:^|[^a-z])(?:rims?|alloy|spokes?)(?:$|[^a-z])/i;
+  const WHEEL_WORD_RE = /(?:^|[^a-z])(?:wheels?|tires?|tyres?|rubber|padanga|brakes?|discs?|calipers?)(?:$|[^a-z])/i;
+  const NON_WHEEL_NODE_RE = /grill|grille|wiper|steering|interior|dash|seat|body|bumper|taillight|headlight|light|mirror|vent|diffuser|splitter|spoiler|trim|carpet|leather|glass|window/i;
+  const NON_WHEEL_MAT_RE = /taillight|headlight|glass|window|interior|leather|carpet/i;
+
   clonedScene.traverse((node) => {
     if (!node.isMesh || !node.geometry) return;
     const posAttr = node.geometry.attributes.position;
@@ -1945,8 +1994,20 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     const isTailLensMesh = mats.some((m) => rearBrakeMatSet.has(m));
     const isHeadLensMesh = mats.some((m) => headLightMatSet.has(m));
 
-    const isRimMesh = /rim|alloy|spoke/.test(combined) && !/tire|tyre|rubber|padanga/.test(combined);
-    const isWheelMesh = isRimMesh || /wheel|tire|tyre|rubber|padanga|brake|disc|caliper/.test(combined);
+    const inWheelSubtree = hasExplicitWheelSubtrees && isInsideExplicitWheel(node);
+    const blockedNonWheel =
+      NON_WHEEL_NODE_RE.test(nName) ||
+      NON_WHEEL_MAT_RE.test(matNames) ||
+      (hasExplicitWheelSubtrees && !inWheelSubtree);
+
+    // Strictly word-bounded 'rim' so 'trim', 'yellow_trim', 'carbon_fibre_trim', 'amgprojone_trim001' NEVER match!
+    const isRimMesh =
+      !blockedNonWheel &&
+      (RIM_WORD_RE.test(nName) || RIM_WORD_RE.test(matNames)) &&
+      !/tire|tyre|rubber|padanga/i.test(matNames);
+    const isWheelMesh =
+      !blockedNonWheel &&
+      (isRimMesh || inWheelSubtree || WHEEL_WORD_RE.test(nName) || WHEEL_WORD_RE.test(matNames));
     const step = posAttr.count > 4000 ? 4 : 1;
 
     for (let i = 0; i < posAttr.count; i += step) {
@@ -2165,12 +2226,21 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     metalness: 0.86,
     roughness: 0.24,
   });
-  const wideTireSidewallMat = new THREE.MeshStandardMaterial({
+  const { bumpMap: wideTyreBump, roughnessMap: wideTyreRough } = getSharedRubberGrainTextures();
+  const wideTireSidewallMat = new THREE.MeshPhysicalMaterial({
     name: 'Upgrade_WideTireShoulder',
-    color: new THREE.Color(0x101318),
-    roughness: 0.86,
-    metalness: 0.05,
-    envMapIntensity: 0.34,
+    color: new THREE.Color(TYRE_RUBBER_HEX),
+    roughness: TYRE_ROUGHNESS,
+    roughnessMap: wideTyreRough,
+    bumpMap: wideTyreBump,
+    bumpScale: TYRE_BUMP_SCALE,
+    metalness: 0.0,
+    clearcoat: 0.0,
+    clearcoatRoughness: 1.0,
+    sheen: TYRE_SHEEN,
+    sheenRoughness: TYRE_SHEEN_ROUGHNESS,
+    sheenColor: new THREE.Color(TYRE_SHEEN_COLOR_HEX),
+    envMapIntensity: TYRE_ENV_INTENSITY,
   });
   const upgradeCaliperMat = new THREE.MeshPhysicalMaterial({
     name: 'Upgrade_BrakeCaliper',
@@ -2232,11 +2302,12 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     spinGrp.name = `CustomWheelSpin_${qIdx}`;
     steerGrp.add(spinGrp);
 
-    // 3D Brake Caliper Arc (sits slightly inside wheel face; upgrades color/metallic with Tires Lv.1..5)
+    // 3D Brake Caliper Arc (hidden on stock rim0/Lv1 so native GLB brakes stay crisp with zero clipping arcs; upgrades visibly on Tires Lv.2..5 or custom rims)
     const caliperMesh = new THREE.Mesh(unitGeos.caliperGeo, upgradeCaliperMat);
     caliperMesh.scale.setScalar(rimRadius);
     caliperMesh.position.set(-sideSign * rimRadius * 0.12, 0, 0);
     caliperMesh.rotation.x = isFront ? -0.45 : 2.35;
+    caliperMesh.visible = false;
     steerGrp.add(caliperMesh);
 
     // Wide-Tire Outer Shoulder Ring (visibly widens tire profile on Tires Lv.2..5!)
@@ -2349,12 +2420,33 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       rimRadius,
       tireRadius,
       wideTireRing,
+      caliperMesh,
+      centerX: (fq.count >= 12 ? (fq.minX + fq.maxX) * 0.5 : rq.count >= 12 ? (rq.minX + rq.maxX) * 0.5 : outerX * 0.86),
+      centerZ,
       variants: {
         rim1: rim1Group,
         rim2: rim2Group,
         rim3: rim3Group,
       },
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dual-Layer Grounded Under-Chassis AO + 4 Exact Wheel Contact Shadow Pads
+  // ---------------------------------------------------------------------------
+  const measuredWheelOffsets = customRimSlots.map((slot) => [slot.centerX, slot.centerZ]);
+  const contactShadowRig = createVehicleContactShadowRig({
+    width: carWidth,
+    length: carLen,
+    wheelOffsets: measuredWheelOffsets,
+    isTraffic: false,
+    includePerWheelPads: true,
+    opacity: 0.86,
+  });
+  contactShadowRig.group.userData.isContactShadowRig = true;
+  assemblyRoot.add(contactShadowRig.group);
+  for (let sm = 0; sm < contactShadowRig.materials.length; sm++) {
+    ownedMaterials.push(contactShadowRig.materials[sm]);
   }
 
   // ---------------------------------------------------------------------------
@@ -2839,11 +2931,15 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   function setRim(rimId = 'rim0') {
     activeRimId = rimId || 'rim0';
+    const showUpgradeCaliper = activeRimId !== 'rim0' || (activeUpgrades?.tires || 1) >= 2;
     for (let i = 0; i < customRimSlots.length; i++) {
       const slot = customRimSlots[i];
       slot.variants.rim1.visible = activeRimId === 'rim1';
       slot.variants.rim2.visible = activeRimId === 'rim2';
       slot.variants.rim3.visible = activeRimId === 'rim3';
+      if (slot.caliperMesh) {
+        slot.caliperMesh.visible = showUpgradeCaliper;
+      }
     }
     // Keep stock Kaiju crimson pinstripe visible on Stock 6-Spoke (rim0); hide on custom swaps so lips don't clash
     for (let i = 0; i < kaijuRedRimRings.length; i++) {
@@ -2873,9 +2969,13 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       const rec = wheelRecords[i];
       rec.spinPivot.scale.set(tireWideScaleX, 1.0, 1.0);
     }
+    const showUpgradeCaliper = tir >= 2 || activeRimId !== 'rim0';
     for (let i = 0; i < customRimSlots.length; i++) {
       const slot = customRimSlots[i];
       slot.steerGrp.position.x = slot.baseOuterX + slot.sideSign * tireOutwardShift;
+      if (slot.caliperMesh) {
+        slot.caliperMesh.visible = showUpgradeCaliper;
+      }
       slot.wideTireRing.visible = tir >= 2;
       if (tir >= 2) {
         const ringWidthScale = 0.85 + tireSteps * 0.24;
@@ -3040,6 +3140,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       tailHaloSprites[i].visible = tailHaloOp > 0.02;
       tailHaloSprites[i].scale.set(baseHaloW * tailHaloScale, baseHaloH * tailHaloScale, 1.0);
     }
+    // Deepen dual-layer grounding contact shadow seamlessly from Day (0.84) to Night (0.92)
+    contactShadowRig.setOpacity(THREE.MathUtils.lerp(0.84, 0.92, t));
   }
 
   assemblyRoot.userData.__sourceModelRoot = clonedScene;

@@ -8,6 +8,16 @@ import {
   type PaintFinishKind,
 } from './paintFinish';
 import { applySpecularAa } from './specularAa';
+import {
+  getSharedRubberGrainTextures,
+  TYRE_BUMP_SCALE,
+  TYRE_ENV_INTENSITY,
+  TYRE_ROUGHNESS,
+  TYRE_RUBBER_HEX,
+  TYRE_SHEEN,
+  TYRE_SHEEN_COLOR_HEX,
+  TYRE_SHEEN_ROUGHNESS,
+} from './tyreLook';
 
 /**
  * Ported Car Material Pipeline — adapted from LibreCorsa (`ported-car-materials.ts`).
@@ -298,27 +308,72 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial | TH
     return glass;
   }
 
-  // 3. PERFORMANCE RUBBER TYRES
+  // 3. PERFORMANCE VULCANISED RUBBER TYRES (matte charcoal + subtle sheen + procedural micro-grain)
   if (role === 'tyre') {
-    srcMat.color.setHex(0x101318);
-    srcMat.metalness = 0.03;
-    srcMat.roughness = 0.86;
-    srcMat.envMapIntensity = 0.28;
-    return srcMat;
+    let tyreMat: THREE.MeshPhysicalMaterial;
+    if ((srcMat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+      tyreMat = srcMat as THREE.MeshPhysicalMaterial;
+    } else {
+      tyreMat = new THREE.MeshPhysicalMaterial({
+        name: srcMat.name,
+        color: srcMat.color ? srcMat.color.clone() : new THREE.Color(TYRE_RUBBER_HEX),
+        map: srcMat.map || null,
+        normalMap: srcMat.normalMap || null,
+        roughnessMap: srcMat.roughnessMap || null,
+        aoMap: srcMat.aoMap || null,
+        side: srcMat.side ?? THREE.FrontSide,
+      });
+    }
+    const { bumpMap, roughnessMap } = getSharedRubberGrainTextures();
+    // Dark vulcanised charcoal (#1f2329); if a diffuse sidewall texture survives, gently tint without erasing crisp marks
+    if (tyreMat.map) {
+      tyreMat.color.setHex(0x282d35);
+    } else {
+      tyreMat.color.setHex(TYRE_RUBBER_HEX);
+    }
+    tyreMat.metalness = 0.0;
+    tyreMat.clearcoat = 0.0;
+    tyreMat.clearcoatRoughness = 1.0;
+    tyreMat.roughness = TYRE_ROUGHNESS;
+    tyreMat.sheen = TYRE_SHEEN;
+    tyreMat.sheenRoughness = TYRE_SHEEN_ROUGHNESS;
+    tyreMat.sheenColor = new THREE.Color(TYRE_SHEEN_COLOR_HEX);
+    tyreMat.envMapIntensity = TYRE_ENV_INTENSITY;
+    if (!tyreMat.normalMap && !tyreMat.bumpMap) {
+      tyreMat.bumpMap = bumpMap;
+      tyreMat.bumpScale = TYRE_BUMP_SCALE;
+    }
+    if (!tyreMat.roughnessMap) {
+      tyreMat.roughnessMap = roughnessMap;
+    }
+    tyreMat.needsUpdate = true;
+    return tyreMat;
   }
 
-  // 4. BRUSHED METAL / RIMS / CHROME / EXHAUST
+  // 4. BRUSHED METAL / RIMS / CHROME / EXHAUST (high-contrast metallic rims against matte charcoal rubber)
   if (role === 'brushed' || role === 'mirror') {
     const isMirror = role === 'mirror';
-    srcMat.metalness = isMirror ? 0.94 : Math.max(0.76, srcMat.metalness ?? 0.84);
+    const mLow = String(srcMat.name || '').toLowerCase();
+    const isRimOrSpoke = /rim|wheel|alloy|spoke/.test(mLow);
+    srcMat.metalness = isMirror
+      ? 0.94
+      : isRimOrSpoke
+        ? Math.max(0.85, Math.min(0.94, srcMat.metalness ?? 0.90))
+        : Math.max(0.78, srcMat.metalness ?? 0.86);
     srcMat.roughness = isMirror
       ? 0.07
-      : Math.min(0.28, Math.max(0.14, srcMat.roughness ?? 0.20));
+      : isRimOrSpoke
+        ? Math.min(0.30, Math.max(0.18, srcMat.roughness ?? 0.22))
+        : Math.min(0.28, Math.max(0.16, srcMat.roughness ?? 0.21));
     if (isTraffic) {
       srcMat.envMapIntensity = 0.82;
       applyTrafficHdrBloomGuard(srcMat);
     } else {
-      registerCarSurfaceEnv(srcMat, isMirror ? 0.88 : 0.80, isMirror ? 1.28 : 1.18);
+      registerCarSurfaceEnv(
+        srcMat,
+        isMirror ? 0.96 : isRimOrSpoke ? 1.25 : 0.98,
+        isMirror ? 1.32 : isRimOrSpoke ? 1.35 : 1.24
+      );
     }
     applySpecularAa(srcMat, { strength: 1.0 });
     return srcMat;

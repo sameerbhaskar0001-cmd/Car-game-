@@ -306,9 +306,6 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       pushIdx(currentIndex + step);
       pushIdx(currentIndex - step);
     }
-    const prewarmTimer = window.setTimeout(() => {
-      window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
-    }, 320);
     const nextCarId = orderedIds[1];
     const prevCarId = orderedIds[2];
     const prefetchTimer = nextCarId
@@ -317,8 +314,11 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           if (prevCarId && prevCarId !== nextCarId) {
             window.__theRaceEngine?.prefetchCar?.(prevCarId);
           }
-        }, 360)
+        }, 250)
       : 0;
+    const prewarmTimer = window.setTimeout(() => {
+      window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
+    }, 650);
     return () => {
       window.clearTimeout(prewarmTimer);
       if (prefetchTimer) window.clearTimeout(prefetchTimer);

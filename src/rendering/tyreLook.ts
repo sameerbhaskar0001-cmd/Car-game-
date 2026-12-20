@@ -12,6 +12,113 @@ import * as THREE from 'three';
  *    `customProgramCacheKey()` (`lc26_tyre_look_v2`).
  */
 
+export const TYRE_RUBBER_HEX = 0x1f2329; // dark vulcanised charcoal (#1c1f24 - #24282e)
+export const TYRE_ROUGHNESS = 0.85; // 0.82 - 0.88
+export const TYRE_SHEEN = 0.22; // 0.18 - 0.25
+export const TYRE_SHEEN_ROUGHNESS = 0.78;
+export const TYRE_SHEEN_COLOR_HEX = 0x3b4048;
+export const TYRE_ENV_INTENSITY = 0.42; // 0.35 - 0.48
+export const TYRE_BUMP_SCALE = 0.00022; // tuned cleanly to WORLD_UNITS_PER_METER car scale
+
+export interface RubberGrainTextures {
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+let cachedRubberGrainTextures: RubberGrainTextures | null = null;
+
+/**
+ * Generates and caches a single lightweight 512×512 procedural vulcanised rubber
+ * micro-grain + subtle tread/sidewall variation bump & roughness texture pair.
+ * Zero external requests; shared across all 13 supercars.
+ */
+export function getSharedRubberGrainTextures(): RubberGrainTextures {
+  if (cachedRubberGrainTextures) return cachedRubberGrainTextures;
+
+  const size = 512;
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d');
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d');
+
+  // Deterministic pseudo-random PRNG (zero Math.random shimmer between reloads)
+  let seed = 0x5f3759df;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  if (bCtx && rCtx) {
+    const bImg = bCtx.createImageData(size, size);
+    const rImg = rCtx.createImageData(size, size);
+    const bData = bImg.data;
+    const rData = rImg.data;
+
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      // Subtle molded sidewall rib bands near outer thirds + gentle tread channels mid-band
+      const isBand = Math.abs(Math.sin(v * Math.PI * 10.0));
+      const rib = isBand > 0.90 ? 18 : 0;
+      const groove = v > 0.24 && v < 0.76 ? (Math.sin(v * Math.PI * 16.0) > 0.72 ? -34 : 0) : 0;
+
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        // Fine vulcanised rubber pebble grain + angled micro-siipes in tread center
+        const n1 = rand();
+        const n2 = Math.sin((x * 0.37 + y * 0.19) * 0.85) * 0.5 + 0.5;
+        const grain = (n1 * 0.72 + n2 * 0.28 - 0.5) * 44;
+        const sipe =
+          v > 0.26 && v < 0.74 && Math.sin(u * Math.PI * 48.0 + Math.abs(v - 0.5) * 18.0) > 0.82
+            ? -26
+            : 0;
+
+        const bumpVal = Math.max(0, Math.min(255, Math.round(132 + grain + rib + groove + sipe)));
+        // Roughness map stays tightly around 0.80..0.94 (204..240) so rubber never turns plastic/glossy
+        const roughVal = Math.max(
+          196,
+          Math.min(246, Math.round(218 + (0.5 - n1) * 24 + (groove < 0 ? 14 : 0) - (rib > 0 ? 10 : 0)))
+        );
+
+        const idx = (y * size + x) * 4;
+        bData[idx] = bumpVal;
+        bData[idx + 1] = bumpVal;
+        bData[idx + 2] = bumpVal;
+        bData[idx + 3] = 255;
+
+        rData[idx] = roughVal;
+        rData[idx + 1] = roughVal;
+        rData[idx + 2] = roughVal;
+        rData[idx + 3] = 255;
+      }
+    }
+
+    bCtx.putImageData(bImg, 0, 0);
+    rCtx.putImageData(rImg, 0, 0);
+  }
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(3, 2);
+  bumpMap.needsUpdate = true;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(3, 2);
+  roughnessMap.needsUpdate = true;
+
+  cachedRubberGrainTextures = { bumpMap, roughnessMap };
+  return cachedRubberGrainTextures;
+}
+
 export interface TyreLookUniforms {
   uTyreScuff: { value: number };
   uTyreWear: { value: number };

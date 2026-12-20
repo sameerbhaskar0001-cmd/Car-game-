@@ -1480,6 +1480,11 @@ export function buildMicroKart() {
       placeholderGroup.visible = false;
     }
 
+    // Strictly keep all procedural base-kart parts/fallback geometry hidden whenever any 3D car model is active
+    for (const part of proceduralParts) {
+      if (part) part.visible = false;
+    }
+
     // Keep procedural box meshes (tailLampMeshes & headlightLenses) hidden whenever a 3D car model is attached
     // so they never float in front of or behind the sculpted car bumpers!
     for (const lamp of tailLampMeshes) {
@@ -1546,8 +1551,8 @@ export function buildMicroKart() {
       (typeof window !== 'undefined' &&
         ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
         Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
-  // Cap resident garage cars cleanly (3 on mobile / 6 on desktop) and dispose evicted buffers on overflow
-  const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 3 : 6;
+  // Cap resident garage cars cleanly (6 on mobile / 8 on desktop) to eliminate LRU thrashing during car browsing
+  const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 6 : 8;
   let onCarCachedCallback = null;
   let onCarAttachedCallback = null;
   let currentShowroomNightMix = 0.0;

@@ -23,20 +23,21 @@ export const LOBBY_ENV_INTENSITY = 0.88;
 export const GARAGE_ENV_INTENSITY = 0.82;
 export const LOBBY_DARK_BG_HEX = 0x0c1018;
 
-export const GARAGE_BG_BLURRINESS = 0.12;
-export const GARAGE_BG_INTENSITY = 0.45;
+export const GARAGE_BG_BLURRINESS = 0.035;
+export const GARAGE_BG_INTENSITY = 0.58;
 export const GARAGE_BG_ROTATION_Y = Math.PI * 0.35;
 
 export type ShowroomHdriKind = 'lobby' | 'garage';
 
 export interface ShowroomStudioRigOptions {
-  onEnvLoaded?: (kind: ShowroomHdriKind, texture: THREE.Texture) => void;
+  onEnvLoaded?: (kind: ShowroomHdriKind, texture: THREE.Texture, bgEquirectTexture?: THREE.Texture | null) => void;
 }
 
 export interface ShowroomStudioRig {
   studioEnvTexture: THREE.Texture | null;
   getLobbyEnvTexture: () => THREE.Texture;
   getGarageEnvTexture: () => THREE.Texture;
+  getGarageBgTexture: () => THREE.Texture | null;
   hasLobbyHdri: () => boolean;
   hasGarageHdri: () => boolean;
   rootGroup: THREE.Group;
@@ -158,6 +159,7 @@ export function createShowroomStudioRig(
   const studioEnvTexture = proceduralRT.texture;
   let lobbyPmremRT: THREE.WebGLRenderTarget | null = null;
   let garagePmremRT: THREE.WebGLRenderTarget | null = null;
+  let garageBgEquirectTexture: THREE.Texture | null = null;
   let isDisposed = false;
   let workshopBackdropActive = false;
 
@@ -193,17 +195,23 @@ export function createShowroomStudioRig(
         try {
           rawTexture.mapping = THREE.EquirectangularReflectionMapping;
           const bakedRT = asyncPmrem.fromEquirectangular(rawTexture);
-          // Immediately free raw 2K equirectangular buffer to keep mobile VRAM lean
-          rawTexture.dispose();
 
           if (kind === 'lobby') {
+            // Lobby only uses baked PMREM for scene.environment (keeps dark monochrome #0c1018 background)
+            rawTexture.dispose();
             if (lobbyPmremRT) lobbyPmremRT.dispose();
             lobbyPmremRT = bakedRT;
+            options.onEnvLoaded?.(kind, bakedRT.texture, null);
           } else {
+            // Keep raw equirectangular garage_workshop.hdr cached for crisp Autoshop 01 scene.background
             if (garagePmremRT) garagePmremRT.dispose();
+            if (garageBgEquirectTexture) garageBgEquirectTexture.dispose();
+            rawTexture.colorSpace = THREE.LinearSRGBColorSpace;
+            rawTexture.needsUpdate = true;
             garagePmremRT = bakedRT;
+            garageBgEquirectTexture = rawTexture;
+            options.onEnvLoaded?.(kind, bakedRT.texture, garageBgEquirectTexture);
           }
-          options.onEnvLoaded?.(kind, bakedRT.texture);
         } catch {
           rawTexture.dispose();
         } finally {
@@ -314,6 +322,7 @@ export function createShowroomStudioRig(
     studioEnvTexture,
     getLobbyEnvTexture: () => lobbyPmremRT?.texture || studioEnvTexture,
     getGarageEnvTexture: () => garagePmremRT?.texture || studioEnvTexture,
+    getGarageBgTexture: () => garageBgEquirectTexture,
     hasLobbyHdri: () => Boolean(lobbyPmremRT),
     hasGarageHdri: () => Boolean(garagePmremRT),
     rootGroup,
@@ -365,6 +374,10 @@ export function createShowroomStudioRig(
       if (garagePmremRT) {
         garagePmremRT.dispose();
         garagePmremRT = null;
+      }
+      if (garageBgEquirectTexture) {
+        garageBgEquirectTexture.dispose();
+        garageBgEquirectTexture = null;
       }
       if (asyncPmrem) {
         try {
