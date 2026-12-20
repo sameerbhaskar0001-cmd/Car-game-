@@ -308,12 +308,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     }
     const prewarmTimer = window.setTimeout(() => {
       window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
-    }, 360);
+    }, 320);
     const nextCarId = orderedIds[1];
+    const prevCarId = orderedIds[2];
     const prefetchTimer = nextCarId
       ? window.setTimeout(() => {
           window.__theRaceEngine?.prefetchCar?.(nextCarId);
-        }, 420)
+          if (prevCarId && prevCarId !== nextCarId) {
+            window.__theRaceEngine?.prefetchCar?.(prevCarId);
+          }
+        }, 360)
       : 0;
     return () => {
       window.clearTimeout(prewarmTimer);
@@ -705,36 +709,24 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           <span>Lobby</span>
         </button>
 
-        <div className="pointer-events-auto flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full bg-[#08080a]/92 border border-white/18 min-w-0 max-w-[54vw] sm:max-w-none shadow-lg">
+        <div className="pointer-events-auto flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1 rounded-full bg-[#08080a]/78 backdrop-blur-sm border border-white/14 min-w-0 max-w-[56vw] sm:max-w-none shadow-lg">
           <span
-            className={`w-5 h-5 sm:w-6 sm:h-6 rounded-md font-['Orbitron'] italic font-black text-[10px] sm:text-xs flex items-center justify-center shrink-0 ${classColorMap[perf.carClass]}`}
+            className={`w-5 h-5 rounded font-['Orbitron'] italic font-black text-[10px] flex items-center justify-center shrink-0 ${classColorMap[perf.carClass]}`}
           >
             {perf.carClass}
           </span>
-          <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-sm text-white tracking-wide sm:tracking-wider uppercase whitespace-nowrap truncate">
+          <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-xs text-white tracking-wide uppercase whitespace-nowrap truncate">
             {activeKit.name}
           </span>
-          {perf.isMaxUpgraded ? (
-            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-white text-black font-['Orbitron'] font-black text-[9px] sm:text-[10px] tracking-wider uppercase shrink-0">
-              MAX · PR {displayedPr}
-            </span>
-          ) : (
-            <span className="hidden sm:flex px-1.5 py-0.5 rounded bg-white/10 font-mono font-bold text-[10px] sm:text-[11px] text-white tabular-nums shrink-0 items-center gap-1">
-              <span>PR {displayedPr}</span>
-              {canPreviewUpgrade && previewPerf.pr > perf.pr && (
-                <span className="text-emerald-400">→ {previewPerf.pr}</span>
-              )}
-            </span>
-          )}
           {!isUnlocked && (
             <span
               className="text-zinc-300 inline-flex items-center shrink-0"
               title="Locked Car"
             >
-              {renderLockIcon('w-3 h-3 sm:w-3.5 sm:h-3.5')}
+              {renderLockIcon('w-3 h-3')}
             </span>
           )}
-          <span className="hidden sm:inline text-[10px] font-mono text-zinc-400 tabular-nums shrink-0">
+          <span className="text-[10px] font-mono text-zinc-400 tabular-nums shrink-0">
             {currentIndex + 1}/{BODY_KITS.length}
           </span>
         </div>
@@ -800,11 +792,11 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           window.__theRaceEngine?.setShowroomDragging?.(false);
         }}
       >
-        {/* Ultra-Compact Low-Profile Top-Left Stat Card (Monochrome B&W) */}
+        {/* Slim Translucent Top-Left Stat Strip (never crowds the 3D car) */}
         <aside
           data-garage-stats-panel="true"
           aria-label="Vehicle Performance Stats"
-          className="pointer-events-none absolute top-0.5 left-0 z-10 w-38 sm:w-46 px-2 py-1.5 rounded-xl bg-[#08080a]/88 border border-white/16 shadow-xl flex flex-col gap-0.5"
+          className="pointer-events-none absolute top-1 left-0 z-10 w-32 sm:w-36 px-2 py-1 rounded-lg bg-[#08080a]/62 backdrop-blur-sm border border-white/12 shadow-lg flex flex-col gap-0.5"
         >
           <div className="flex items-center justify-between gap-1 pb-0.5 border-b border-white/12">
             <span className="text-[8.5px] font-semibold tracking-wider uppercase text-zinc-400">
@@ -944,7 +936,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </div>
         </aside>
 
-        {/* Left / Right Car Switch Arrows (< >) — cleanly clear of STATS/FUEL */}
+        {/* Left / Right Car Switch Arrows (< >) — centered cleanly on far left/right edges */}
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -954,7 +946,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           }}
           aria-label="Previous Car"
           style={{ touchAction: 'manipulation' }}
-          className="relative z-20 shrink-0 self-end mb-2 sm:mb-5 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#08080a]/90 border border-white/22 hover:border-white hover:bg-white hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
+          className="relative z-20 shrink-0 self-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#08080a]/65 backdrop-blur-sm border border-white/20 hover:border-white hover:bg-white hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
         >
           ‹
         </button>
@@ -968,7 +960,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           }}
           aria-label="Next Car"
           style={{ touchAction: 'manipulation' }}
-          className="relative z-20 shrink-0 self-end mb-2 sm:mb-5 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#08080a]/90 border border-white/22 hover:border-white hover:bg-white hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
+          className="relative z-20 shrink-0 self-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#08080a]/65 backdrop-blur-sm border border-white/20 hover:border-white hover:bg-white hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
         >
           ›
         </button>

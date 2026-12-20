@@ -1546,8 +1546,7 @@ export function buildMicroKart() {
       (typeof window !== 'undefined' &&
         ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
         Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
-  // Mobile VRAM safety: keep at most 3 instantiated supercars resident on mobile (6 on desktop)
-  // and cleanly dispose evicted geometries/materials/GLB buffers on every Garage switch!
+  // Cap resident garage cars cleanly (3 on mobile / 6 on desktop) and dispose evicted buffers on overflow
   const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 3 : 6;
   let onCarCachedCallback = null;
   let onCarAttachedCallback = null;

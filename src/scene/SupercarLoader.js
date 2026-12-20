@@ -34,9 +34,12 @@ export const SUPERCAR_CATALOG = {
   v12_goblin: {
     id: 'v12_goblin',
     modelFile: '/models/supercars/v12_goblin.glb',
-    defaultPaintHex: '#02593e', // Deep Venom Emerald metallic (rich deep tone with razor-sharp specular gleam!)
-    paintMetalness: 0.86,
-    paintRoughness: 0.14,
+    defaultPaintHex: '#2f7a1f', // Venom Metallic Green matching reference screenshot
+    useCatalogColorAsStock: true,
+    paintMetalness: 0.78,
+    paintRoughness: 0.16,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.04,
     targetLength: 0.0212,
     stanceWidthScale: 1.03,
     stanceHeightScale: 1.0,
@@ -61,7 +64,9 @@ export const SUPERCAR_CATALOG = {
     modelFile: '/models/supercars/apex_g82.glb',
     defaultPaintHex: '#929a9c',
     paintMetalness: 0.58,
-    paintRoughness: 0.27,
+    paintRoughness: 0.22,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.045,
     targetLength: 0.0214,
     stanceWidthScale: 1.04,
     stanceHeightScale: 0.96,
@@ -107,9 +112,12 @@ export const SUPERCAR_CATALOG = {
   valkyr_aero: {
     id: 'valkyr_aero',
     modelFile: '/models/supercars/valkyr_aero.glb',
-    defaultPaintHex: '#046342', // Deep British Racing Emerald metallic across both upper fenders AND side doors!
-    paintMetalness: 0.85,
-    paintRoughness: 0.15,
+    defaultPaintHex: '#264721', // Authentic British Racing Green matching GLB & reference screenshot
+    useCatalogColorAsStock: true,
+    paintMetalness: 0.62,
+    paintRoughness: 0.18,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.045,
     targetLength: 0.0218,
     stanceWidthScale: 1.04,
     stanceHeightScale: 1.0,
@@ -130,8 +138,10 @@ export const SUPERCAR_CATALOG = {
     modelFile: '/models/supercars/razor_f82.glb',
     defaultPaintHex: null, // preserves custom Razor widebody livery by default; custom Garage paint recolors cleanly
     preserveTextureWhenDefaultPaint: true,
-    paintMetalness: 0.80,
-    paintRoughness: 0.18,
+    paintMetalness: 0.36,
+    paintRoughness: 0.22,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.045,
     targetLength: 0.0214,
     stanceWidthScale: 1.03,
     stanceHeightScale: 0.96,
@@ -139,20 +149,24 @@ export const SUPERCAR_CATALOG = {
     wheelNodeNames: {},
     bodyMaterialMatchers: ['chassis.009'],
     texturedBodyMatchers: [],
+    tyreMaterialMatchers: ['wheel.009'], // wheel.009 is the Bridgestone Potenza tyre mesh
     clearGlassMaterialMatchers: ['glass_-_glass'],
     glassMaterialMatchers: ['glass.002', 'glass.003'],
     headlightMaterialMatchers: ['left_front_light', 'right_front_light'],
     taillightMaterialMatchers: ['left_rear_light', 'right_rear_light'],
-    brakeRotorMatchers: ['bluepad'],
+    brakeRotorMatchers: ['bluepad', 'wheel.010'], // wheel.010 is the slotted brake disc rotor
     darkUnderbodyMatchers: [],
-    debadgeMaterialMatchers: ['spoon'], // Strips trunk, hood, and wheel-hub OEM roundel texture cleanly
+    debadgeMaterialMatchers: ['spoon', 'wheel.007'], // spoon = roundels; wheel.007 = invisible alpha:0 duplicate
   },
   ferrari: {
     id: 'ferrari',
     modelFile: '/models/supercars/ferrari.glb',
-    defaultPaintHex: '#c80828',
-    paintMetalness: 0.82,
-    paintRoughness: 0.16,
+    defaultPaintHex: '#eceef0', // Pearl White matching 2023 SF90 XX Stradale reference screenshot
+    useCatalogColorAsStock: true,
+    paintMetalness: 0.38,
+    paintRoughness: 0.20,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.04,
     targetLength: 0.0206,
     stanceWidthScale: 1.04,
     stanceHeightScale: 0.98,
@@ -178,12 +192,13 @@ export const SUPERCAR_CATALOG = {
   silver_arrow: {
     id: 'silver_arrow',
     modelFile: '/models/supercars/silver_arrow.glb',
-    defaultPaintHex: '#b8c4d0', // Clean Metallic Liquid Silver Arrow (eliminates tie-dye rainbow blotches!)
-    preserveTextureWhenDefaultPaint: false,
-    paintMetalness: 0.72,
-    paintRoughness: 0.17,
+    defaultPaintHex: null, // preserves authentic embedded F1 Charcoal/Red/Silver racing livery (amgprojone_paint)
+    preserveTextureWhenDefaultPaint: true,
+    paintMetalness: 0.50,
+    paintRoughness: 0.20,
     paintClearcoat: 1.0,
     paintClearcoatRoughness: 0.045,
+    paintEnvMapIntensity: 1.08,
     targetLength: 0.0218,
     stanceWidthScale: 1.04,
     stanceHeightScale: 1.0,
@@ -196,19 +211,22 @@ export const SUPERCAR_CATALOG = {
     glassMaterialMatchers: ['amgprojone_glass.005'],
     headlightMaterialMatchers: ['amgprojone_runninglight'],
     taillightMaterialMatchers: ['amgprojone_taillight', 'amgprojone_redglass'],
-    brakeRotorMatchers: ['amgprojone_wheels'],
+    brakeRotorMatchers: [],
+    alloyMaterialMatchers: ['amgprojone_wheels'],
     darkUnderbodyMatchers: ['amgprojone_detail_underbody'],
     debadgeMaterialMatchers: ['decal_symbol'],
   },
   lemans_proto: {
     id: 'lemans_proto',
     modelFile: '/models/supercars/lemans_proto.glb',
-    defaultPaintHex: '#1e2533', // Deep Gunmetal-Obsidian Carbon (lifted so sculpted endurance body lines read cleanly!)
-    paintMetalness: 0.66,
-    paintRoughness: 0.21,
-    paintClearcoat: 0.96,
-    paintClearcoatRoughness: 0.068,
-    glassOpacity: 0.88,
+    defaultPaintHex: '#101216', // Glossy Jet Black matching reference screenshot
+    useCatalogColorAsStock: true,
+    paintMetalness: 0.72,
+    paintRoughness: 0.16,
+    paintClearcoat: 1.0,
+    paintClearcoatRoughness: 0.04,
+    paintEnvMapIntensity: 1.25,
+    glassOpacity: 0.54,
     targetLength: 0.0222,
     stanceWidthScale: 1.03,
     stanceHeightScale: 1.0,
@@ -221,14 +239,15 @@ export const SUPERCAR_CATALOG = {
     // Keep 'headlamp' out of headlightMaterialMatchers so the entire rectangular housing bucket isn't turned solid white!
     headlightMaterialMatchers: ['h._light'],
     taillightMaterialMatchers: ['brakelamp'],
-    brakeRotorMatchers: ['rims'],
+    brakeRotorMatchers: [],
+    alloyMaterialMatchers: ['rims'],
     darkUnderbodyMatchers: ['dark', 'black'],
     debadgeMaterialMatchers: [],
   },
   scion_gt: {
     id: 'scion_gt',
     modelFile: '/models/supercars/scion_gt.glb',
-    defaultPaintHex: '#1b2331', // Deep Metallic Obsidian Gunmetal (lifted so fenders & hood creases pop crisply!)
+    defaultPaintHex: '#800101', // Authentic deep crimson metallic matching GLB
     paintMetalness: 0.66,
     paintRoughness: 0.19,
     paintClearcoat: 1.0,
@@ -255,10 +274,10 @@ export const SUPERCAR_CATALOG = {
   gtr_18: {
     id: 'gtr_18',
     modelFile: '/models/supercars/mclaren_p1_gtr.glb',
-    defaultPaintHex: '#f97316', // Papaya Track Orange metallic (preserves stock race livery by default; Garage recolors cleanly!)
+    defaultPaintHex: null, // preserves authentic yellow & dark green P1 GTR racing livery by default; Garage recolors cleanly!
     preserveTextureWhenDefaultPaint: true,
-    paintMetalness: 0.84,
-    paintRoughness: 0.14,
+    paintMetalness: 0.34,
+    paintRoughness: 0.22,
     paintClearcoat: 1.0,
     paintClearcoatRoughness: 0.04,
     targetLength: 0.0218,
@@ -298,9 +317,9 @@ export const SUPERCAR_CATALOG = {
   velocity_v12: {
     id: 'velocity_v12',
     modelFile: '/models/supercars/lamborghini_aventador.glb',
-    defaultPaintHex: '#d90429', // Deep Rosso Corsa metallic (clean high-contrast clearcoat!)
-    paintMetalness: 0.84,
-    paintRoughness: 0.14,
+    defaultPaintHex: '#bf0012', // Deep Rosso Corsa metallic matching GLB
+    paintMetalness: 0.78,
+    paintRoughness: 0.16,
     paintClearcoat: 1.0,
     paintClearcoatRoughness: 0.042,
     targetLength: 0.0220,
@@ -331,9 +350,9 @@ export const SUPERCAR_CATALOG = {
   hyper_01: {
     id: 'hyper_01',
     modelFile: '/models/supercars/porsche_911.glb',
-    defaultPaintHex: '#cbd5e1', // GT Silver Precision Metallic
-    paintMetalness: 0.80,
-    paintRoughness: 0.15,
+    defaultPaintHex: '#a7a7a7', // GT Silver Precision Metallic matching GLB
+    paintMetalness: 0.72,
+    paintRoughness: 0.18,
     paintClearcoat: 1.0,
     paintClearcoatRoughness: 0.042,
     targetLength: 0.0212,
@@ -361,12 +380,12 @@ export const SUPERCAR_CATALOG = {
   titan_ss_70: {
     id: 'titan_ss_70',
     modelFile: '/models/supercars/chevelle_ss.glb',
-    defaultPaintHex: '#b91c1c', // Deep Apex Muscle Crimson (preserves racing stripes stock; Garage recolors cleanly!)
+    defaultPaintHex: null, // preserves authentic red & black SS racing stripes livery; Garage recolors cleanly!
     preserveTextureWhenDefaultPaint: true,
-    paintMetalness: 0.78,
-    paintRoughness: 0.16,
+    paintMetalness: 0.34,
+    paintRoughness: 0.22,
     paintClearcoat: 1.0,
-    paintClearcoatRoughness: 0.048,
+    paintClearcoatRoughness: 0.045,
     targetLength: 0.0222,
     stanceWidthScale: 1.03,
     stanceHeightScale: 0.99,
@@ -380,7 +399,7 @@ export const SUPERCAR_CATALOG = {
     bodyMaterialMatchers: ['carpaint'],
     texturedBodyMatchers: ['light'],
     matteTrimMatchers: ['ext_plsatic', 'int_plastic', 'int_leather', 'int_cloth', 'int_t'],
-    tyreMaterialMatchers: ['material_12'],
+    tyreMaterialMatchers: [], // material_12 is the white SS wheel emblem cap, NOT a tyre
     clearGlassMaterialMatchers: ['ligth_glass'],
     glassMaterialMatchers: ['window', 'int_glass'],
     headlightMaterialMatchers: [],
@@ -445,6 +464,7 @@ const rawSupercarCache = new Map();
 const loadPromises = new Map();
 let sharedContactShadowTex = null;
 let sharedTaillightHaloTex = null;
+let sharedHeadlightHaloTex = null;
 
 function getSharedTaillightHaloTexture() {
   if (sharedTaillightHaloTex) return sharedTaillightHaloTex;
@@ -468,6 +488,31 @@ function getSharedTaillightHaloTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   sharedTaillightHaloTex = tex;
+  return tex;
+}
+
+function getSharedHeadlightHaloTexture() {
+  if (sharedHeadlightHaloTex) return sharedHeadlightHaloTex;
+  const size = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const cx = size * 0.5;
+    const grad = ctx.createRadialGradient(cx, cx, 0, cx, cx, cx);
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.95)');
+    grad.addColorStop(0.20, 'rgba(232, 244, 255, 0.68)');
+    grad.addColorStop(0.50, 'rgba(186, 224, 255, 0.22)');
+    grad.addColorStop(0.82, 'rgba(120, 185, 255, 0.05)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  sharedHeadlightHaloTex = tex;
   return tex;
 }
 
@@ -1021,22 +1066,35 @@ export function applyStandardCarMaterials(car) {
 
     // 2. Body Paint
     if (matchesAny(mName, cfg.bodyMaterialMatchers)) {
-      mat.metalness = paintMetalness;
-      mat.roughness = paintRoughness;
-      if (mat.isMeshPhysicalMaterial) {
-        mat.clearcoat = 1.0;
-        mat.clearcoatRoughness = 0.05;
-      }
-      mat.envMapIntensity = 1.1;
+      const keepStockTex = Boolean(!hasCustomPaint && cfg.preserveTextureWhenDefaultPaint && (mat.map || mat.userData?.hasIridescentPreset));
+      const useCatalogStock = Boolean(!hasCustomPaint && cfg.useCatalogColorAsStock && cfg.defaultPaintHex);
       if (!mat.userData.originalColor && mat.color) {
         mat.userData.originalColor = mat.color.clone();
       }
-      if (!hasCustomPaint && !mat.map && mat.userData.originalColor && mat.color) {
-        mat.color.copy(mat.userData.originalColor);
+      if (keepStockTex) {
+        if (mat.color) mat.color.setHex(0xffffff);
+        mat.metalness = mat.userData?.hasIridescentPreset ? 0.56 : paintMetalness;
+        mat.roughness = mat.userData?.hasIridescentPreset ? 0.18 : paintRoughness;
+      } else {
+        mat.metalness = paintMetalness;
+        mat.roughness = paintRoughness;
+        if (!hasCustomPaint && useCatalogStock && mat.color) {
+          mat.color.set(cfg.defaultPaintHex);
+        } else if (!hasCustomPaint && !mat.map && mat.userData.originalColor && mat.color) {
+          mat.color.copy(mat.userData.originalColor);
+        }
       }
-      mat.userData.stockClearcoat = 1.0;
-      mat.userData.stockClearcoatRoughness = 0.05;
-      mat.userData.stockEnvMapIntensity = 1.1;
+      const stockCc = cfg.paintClearcoat ?? 1.0;
+      const stockCcR = cfg.paintClearcoatRoughness ?? 0.045;
+      const stockEnv = cfg.paintEnvMapIntensity ?? 1.1;
+      if (mat.isMeshPhysicalMaterial) {
+        mat.clearcoat = stockCc;
+        mat.clearcoatRoughness = stockCcR;
+      }
+      mat.envMapIntensity = stockEnv;
+      mat.userData.stockClearcoat = stockCc;
+      mat.userData.stockClearcoatRoughness = stockCcR;
+      mat.userData.stockEnvMapIntensity = stockEnv;
       mat.userData.__standardApplied = true;
       untrackCarMaterial(mat);
       report.applied.body.push(mName || '<unnamed>');
@@ -1045,6 +1103,10 @@ export function applyStandardCarMaterials(car) {
 
     // 3. Headlights (Day stays normal; existing Night emissive lerp in setShowroomNightMix runs untouched)
     if (matchesAny(mName, cfg.headlightMaterialMatchers)) {
+      if (key === 'lemans_proto') {
+        mat.toneMapped = false;
+        mat.needsUpdate = true;
+      }
       mat.userData.__standardApplied = true;
       report.applied.headlight.push(mName || '<unnamed>');
       return;
@@ -1057,14 +1119,25 @@ export function applyStandardCarMaterials(car) {
       return;
     }
 
-    // 5. Glass (both tinted glassMaterialMatchers and clearGlassMaterialMatchers)
+    // 5. Glass (both tinted glassMaterialMatchers and clearGlassMaterialMatchers; neutral smoked glass, zero pink cast)
     if (
       matchesAny(mName, cfg.clearGlassMaterialMatchers) ||
       matchesAny(mName, cfg.glassMaterialMatchers)
     ) {
+      const isClearLens = matchesAny(mName, cfg.clearGlassMaterialMatchers);
       mat.transparent = true;
-      mat.opacity = 0.35;
-      mat.roughness = 0.05;
+      if (isClearLens) {
+        mat.opacity = key === 'lemans_proto' ? 0.24 : 0.22;
+        if (mat.color) mat.color.setHex(0xdbe4f0);
+      } else {
+        const darkSmoke = key === 'solstice_ie' || key === 'v12_goblin' || key === 'lemans_proto';
+        mat.opacity = cfg.glassOpacity ?? (darkSmoke ? 0.48 : 0.38);
+        if (mat.color) mat.color.setHex(0x0a1018);
+      }
+      if (mat.emissive) mat.emissive.setHex(0x000000);
+      mat.emissiveIntensity = 0.0;
+      if ('iridescence' in mat) mat.iridescence = 0.0;
+      mat.roughness = 0.04;
       mat.envMapIntensity = 1.2;
       mat.depthWrite = false;
       mat.needsUpdate = true;
@@ -1074,16 +1147,24 @@ export function applyStandardCarMaterials(car) {
       return;
     }
 
-    // 6. Tyres (tire, tyre, rubber, padanga + catalog tyreMaterialMatchers)
+    // 6. Universal Tyre Rule: strip albedo/roughness/metalness/emissive maps so zero white/grey/purple marks survive; keep normalMap for tread
     if (isStandardTyreMaterial(mName, cfg)) {
-      mat.roughness = 0.92;
+      mat.map = null;
+      mat.roughnessMap = null;
+      mat.metalnessMap = null;
+      mat.emissiveMap = null;
+      if (mat.emissive) mat.emissive.setHex(0x000000);
+      mat.emissiveIntensity = 0.0;
+      mat.roughness = 0.90;
       mat.metalness = 0.0;
       if ('clearcoat' in mat) mat.clearcoat = 0.0;
       if ('sheen' in mat) mat.sheen = 0.0;
-      mat.envMapIntensity = 0.2;
+      if ('specularIntensity' in mat) mat.specularIntensity = 0.12;
+      mat.envMapIntensity = 0.20;
       if (mat.color) {
-        mat.color.set('#0b0b0b');
+        mat.color.set('#0c0d10');
       }
+      mat.needsUpdate = true;
       mat.userData.__standardApplied = true;
       untrackCarMaterial(mat);
       report.applied.tyre.push(mName || '<unnamed>');
@@ -1123,8 +1204,35 @@ export function applyStandardCarMaterials(car) {
 
     // 9. Rims (wheel/rim/alloy materials; word-bounded so 'trim' is never matched)
     if (isStandardRimMaterial(mName, cfg)) {
-      mat.metalness = 0.9;
-      mat.roughness = 0.35;
+      const mLow = mName.toLowerCase();
+      if (key === 'valkyr_aero' && mLow.includes('wheel1a_3d_3dwheel2a')) {
+        // Combined wheel/rim/tyre atlas — keep moderate so tyre sidewalls stay dark satin
+        mat.metalness = 0.55;
+        mat.roughness = 0.34;
+      } else if (key === 'razor_f82' && mLow.includes('wheel.008')) {
+        // Preserve authentic 24K Gold/Bronze multi-spoke rim texture
+        if (mat.color) mat.color.setHex(0xffffff);
+        mat.metalness = 0.82;
+        mat.roughness = 0.24;
+      } else if (key === 'silver_arrow' && mLow.includes('amgprojone_wheels')) {
+        if (mat.color) mat.color.setHex(0x3b4252);
+        mat.metalness = 0.88;
+        mat.roughness = 0.28;
+      } else if (key === 'velocity_v12' && mLow.includes('mt_alloywheels')) {
+        if (mat.color) mat.color.setHex(0x2d333f);
+        mat.metalness = 0.88;
+        mat.roughness = 0.28;
+      } else if (key === 'lemans_proto' && mLow === 'rims') {
+        if (mat.color) mat.color.setHex(0x4b5563);
+        mat.metalness = 0.88;
+        mat.roughness = 0.28;
+      } else if (key === 'hyper_01' && mLow.includes('silver')) {
+        mat.metalness = 0.90;
+        mat.roughness = 0.26;
+      } else {
+        mat.metalness = 0.9;
+        mat.roughness = 0.35;
+      }
       mat.userData.__standardApplied = true;
       untrackCarMaterial(mat);
       report.applied.rim.push(mName || '<unnamed>');
@@ -1314,19 +1422,20 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         const lumaEnvScale = useOrigLivery
           ? 0.96
           : THREE.MathUtils.lerp(1.26, 0.78, THREE.MathUtils.smoothstep(bodyLuma, 0.06, 0.68));
-        const calibratedEnvInt = (key === 'lemans_proto' ? 1.12 : isKaiju ? 1.16 : 1.10) * lumaEnvScale;
+        const calibratedEnvInt =
+          (cfg.paintEnvMapIntensity ?? (key === 'lemans_proto' ? 1.25 : isKaiju ? 1.16 : 1.10)) * lumaEnvScale;
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
           color: bodyCol,
           map: useOrigLivery ? origMap : null,
           normalMap: srcMat.normalMap || null,
           metalness: useOrigLivery
-            ? (hasIridescentPreset ? 0.48 : 0.42)
+            ? (hasIridescentPreset ? 0.48 : paintMetalness)
             : bodyLuma > 0.52
               ? paintMetalness * 0.55
               : paintMetalness,
           roughness: useOrigLivery
-            ? (hasIridescentPreset ? 0.22 : 0.24)
+            ? (hasIridescentPreset ? 0.22 : paintRoughness)
             : bodyLuma > 0.52
               ? Math.max(paintRoughness, 0.22)
               : paintRoughness,
@@ -1416,6 +1525,40 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           upgraded.userData.dayEmissiveHex = 0xffffff;
           upgraded.userData.dayEmissiveIntensity = 0.4;
           headlightMaterials.push(upgraded);
+        } else if (key === 'lemans_proto') {
+          // Twin round endurance prototype headlights: crisp glowing pure white LEDs Day & Night
+          upgraded = new THREE.MeshStandardMaterial({
+            name: mName,
+            color: new THREE.Color(0xffffff),
+            map: null,
+            emissive: new THREE.Color(0xffffff),
+            emissiveIntensity: 3.0,
+            roughness: 0.06,
+            metalness: 0.10,
+            toneMapped: false,
+            side: srcMat.side ?? THREE.FrontSide,
+          });
+          upgraded.userData.dayEmissiveHex = 0xffffff;
+          upgraded.userData.dayEmissiveIntensity = 3.0;
+          upgraded.userData.nightEmissiveIntensity = 5.5;
+          headlightMaterials.push(upgraded);
+        } else if (key === 'razor_f82') {
+          // Unify mismatched GLB yellow left & teal right front lights into crisp ice-white LEDs
+          upgraded = new THREE.MeshStandardMaterial({
+            name: mName,
+            color: new THREE.Color(0xffffff),
+            map: null,
+            emissive: new THREE.Color(0xeaf4ff),
+            emissiveIntensity: 1.5,
+            roughness: 0.08,
+            metalness: 0.20,
+            toneMapped: true,
+            side: srcMat.side ?? THREE.FrontSide,
+          });
+          upgraded.userData.dayEmissiveHex = 0xeaf4ff;
+          upgraded.userData.dayEmissiveIntensity = 1.5;
+          upgraded.userData.nightEmissiveIntensity = 4.0;
+          headlightMaterials.push(upgraded);
         } else {
           // Sharp, crisp LED DRL / projector bulb detail (toneMapped: true prevents solid white bloom blocks!)
           const origMap = srcMat.map || null;
@@ -1490,6 +1633,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         const safeMetalness = srcMat.map
           ? Math.min(0.24, srcMat.metalness ?? 0.18)
           : Math.min(0.38, srcMat.metalness ?? 0.25);
+        const dayLightEmissive = isLightTex && srcMat.map ? (isKaiju ? 1.25 : 0.95) : 0.0;
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
           color: srcMat.color ? srcMat.color.clone() : new THREE.Color(0xffffff),
@@ -1499,26 +1643,35 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           metalnessMap: srcMat.metalnessMap || null,
           emissive: isLightTex && srcMat.map ? new THREE.Color(0xdbeafe) : new THREE.Color(0x000000),
           emissiveMap: isLightTex && srcMat.map ? srcMat.map : null,
-          emissiveIntensity: isLightTex && srcMat.map ? (isKaiju ? 1.25 : 0.95) : 0.0,
+          emissiveIntensity: dayLightEmissive,
           metalness: safeMetalness,
           roughness: isLightTex ? 0.14 : Math.min(0.42, Math.max(0.20, srcMat.roughness ?? 0.28)),
           envMapIntensity: 0.95,
           toneMapped: true,
           side: srcMat.side ?? THREE.FrontSide,
         });
+        if (isLightTex && srcMat.map) {
+          upgraded.userData.dayEmissiveHex = 0xdbeafe;
+          upgraded.userData.dayEmissiveIntensity = dayLightEmissive;
+          upgraded.userData.nightEmissiveIntensity = 3.2;
+          headlightMaterials.push(upgraded);
+        }
       } else if (
         matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga']) ||
         matchesAny(mName, cfg.tyreMaterialMatchers)
       ) {
-        // Deep matte vulcanized rubber tyres across all cars (zero grey/white haze)
+        // Universal matte vulcanized black rubber tyres across ALL 13 cars (strip baked text/logos/haze maps, keep tread normalMap)
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
-          color: new THREE.Color('#0b0b0b'),
-          map: srcMat.map || null,
+          color: new THREE.Color('#0c0d10'),
+          map: null,
+          roughnessMap: null,
+          metalnessMap: null,
+          emissiveMap: null,
           normalMap: srcMat.normalMap || null,
-          roughness: 0.92,
+          roughness: 0.90,
           metalness: 0.0,
-          envMapIntensity: 0.2,
+          envMapIntensity: 0.20,
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, ['mirror'])) {
@@ -1776,7 +1929,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   let rearPlateMinZ = Infinity;
   const tailLeftQuad = emptyQuad();
   const tailRightQuad = emptyQuad();
+  const headLeftQuad = emptyQuad();
+  const headRightQuad = emptyQuad();
   const rearBrakeMatSet = new Set(rearBrakeMaterials);
+  const headLightMatSet = new Set(headlightMaterials);
 
   clonedScene.traverse((node) => {
     if (!node.isMesh || !node.geometry) return;
@@ -1787,6 +1943,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     const matNames = mats.map((m) => (m?.name || '').toLowerCase()).join(' ');
     const combined = `${nName} ${matNames}`;
     const isTailLensMesh = mats.some((m) => rearBrakeMatSet.has(m));
+    const isHeadLensMesh = mats.some((m) => headLightMatSet.has(m));
 
     const isRimMesh = /rim|alloy|spoke/.test(combined) && !/tire|tyre|rubber|padanga/.test(combined);
     const isWheelMesh = isRimMesh || /wheel|tire|tyre|rubber|padanga|brake|disc|caliper/.test(combined);
@@ -1804,6 +1961,17 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         if (_scanVtx.z < tq.minZ) tq.minZ = _scanVtx.z;
         if (_scanVtx.z > tq.maxZ) tq.maxZ = _scanVtx.z;
         tq.count++;
+      }
+
+      if (isHeadLensMesh && _scanVtx.z > carLen * 0.24) {
+        const hq = _scanVtx.x < 0 ? headLeftQuad : headRightQuad;
+        if (_scanVtx.x < hq.minX) hq.minX = _scanVtx.x;
+        if (_scanVtx.x > hq.maxX) hq.maxX = _scanVtx.x;
+        if (_scanVtx.y < hq.minY) hq.minY = _scanVtx.y;
+        if (_scanVtx.y > hq.maxY) hq.maxY = _scanVtx.y;
+        if (_scanVtx.z < hq.minZ) hq.minZ = _scanVtx.z;
+        if (_scanVtx.z > hq.maxZ) hq.maxZ = _scanVtx.z;
+        hq.count++;
       }
 
       if (isWheelMesh && _scanVtx.y < carHeight * 0.68 && Math.abs(_scanVtx.x) > carWidth * 0.22) {
@@ -1898,6 +2066,40 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     sprite.renderOrder = 5;
     assemblyRoot.add(sprite);
     tailHaloSprites.push(sprite);
+  }
+
+  // Subtle flush radial headlight LED halos (0.0 in Day -> crisp synced glow in Night mode)
+  const headHaloMat = new THREE.SpriteMaterial({
+    map: getSharedHeadlightHaloTexture(),
+    color: new THREE.Color(0xf0f7ff),
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: false,
+  });
+  ownedMaterials.push(headHaloMat);
+  const headHaloSprites = [];
+  const defaultHeadX = carWidth * 0.34;
+  const defaultHeadY = carHeight * 0.42;
+  const defaultHeadZ = carLen * 0.465;
+  const baseHeadHaloW = Math.max(0.0026, carWidth * 0.34);
+  const baseHeadHaloH = Math.max(0.0016, carHeight * 0.28);
+  for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
+    const q = sideIdx === 0 ? headLeftQuad : headRightQuad;
+    const sgn = sideIdx === 0 ? -1 : 1;
+    const hx = q.count > 0 ? (q.minX + q.maxX) * 0.5 : sgn * defaultHeadX;
+    const hy = q.count > 0 ? (q.minY + q.maxY) * 0.5 : defaultHeadY;
+    const hz = q.count > 0 ? q.maxZ + 0.00022 : defaultHeadZ;
+    const sprite = new THREE.Sprite(headHaloMat);
+    sprite.name = `FlushHeadlightHalo_${sideIdx === 0 ? 'L' : 'R'}`;
+    sprite.position.set(hx, hy, hz);
+    sprite.scale.set(baseHeadHaloW, baseHeadHaloH, 1.0);
+    sprite.visible = false;
+    sprite.renderOrder = 5;
+    assemblyRoot.add(sprite);
+    headHaloSprites.push(sprite);
   }
 
   // ---------------------------------------------------------------------------
@@ -2554,8 +2756,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         if (m.userData?.preserveStockLivery && (m.userData?.origMap || m.userData?.hasIridescentPreset)) {
           m.map = m.userData.origMap || null;
           m.color.set(0xffffff);
-          m.metalness = m.userData.hasIridescentPreset ? 0.56 : 0.48;
-          m.roughness = m.userData.hasIridescentPreset ? 0.18 : 0.22;
+          m.metalness = m.userData.hasIridescentPreset ? 0.56 : paintMetalness;
+          m.roughness = m.userData.hasIridescentPreset ? 0.18 : paintRoughness;
           m.clearcoat = m.userData.stockClearcoat ?? paintClearcoat;
           m.clearcoatRoughness = m.userData.stockClearcoatRoughness ?? paintClearcoatRoughness;
           m.envMapIntensity = m.userData.stockEnvMapIntensity ?? 1.12;
@@ -2563,7 +2765,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           if (m.userData.uUseStockLivery) m.userData.uUseStockLivery.value = 1.0;
         } else {
           m.map = null;
-          if (m.userData?.originalColor) {
+          if (cfg.useCatalogColorAsStock && cfg.defaultPaintHex) {
+            m.color.set(cfg.defaultPaintHex);
+          } else if (m.userData?.originalColor) {
             m.color.copy(m.userData.originalColor);
           } else {
             m.color.set(cfg.defaultPaintHex || '#c80828');
@@ -2582,7 +2786,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           m.roughness = defLuma > 0.52 ? Math.max(paintRoughness, 0.22) : paintRoughness;
           m.clearcoat = m.userData?.stockClearcoat ?? paintClearcoat;
           m.clearcoatRoughness = m.userData?.stockClearcoatRoughness ?? paintClearcoatRoughness;
-          m.envMapIntensity = m.userData?.stockEnvMapIntensity ?? 1.14;
+          m.envMapIntensity = m.userData?.stockEnvMapIntensity ?? (cfg.paintEnvMapIntensity ?? 1.14);
           m.iridescence = 0.0;
           m.iridescenceIOR = 1.5;
           if (m.userData?.uUseStockLivery) m.userData.uUseStockLivery.value = 0.0;
@@ -2804,13 +3008,21 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       if (!hm || !hm.emissive) continue;
       const dayHex = hm.userData?.dayEmissiveHex ?? 0xe0f2fe;
       const dayInt = hm.userData?.dayEmissiveIntensity ?? 1.45;
+      const nightInt = hm.userData?.nightEmissiveIntensity ?? 3.8;
       _nightDayColor.setHex(dayHex);
-      hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, t);
+      hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, key === 'lemans_proto' ? 0.0 : t);
       if (hm.map && hm.emissiveMap !== hm.map) {
         hm.emissiveMap = hm.map;
         hm.needsUpdate = true;
       }
-      hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 3.5, t);
+      hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, nightInt, t);
+    }
+    const headHaloOp = THREE.MathUtils.lerp(0.0, key === 'lemans_proto' ? 0.72 : 0.55, t);
+    const headHaloScale = THREE.MathUtils.lerp(0.88, 1.28, t);
+    headHaloMat.opacity = headHaloOp;
+    for (let i = 0; i < headHaloSprites.length; i++) {
+      headHaloSprites[i].visible = headHaloOp > 0.02;
+      headHaloSprites[i].scale.set(baseHeadHaloW * headHaloScale, baseHeadHaloH * headHaloScale, 1.0);
     }
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       const tm = rearBrakeMaterials[i];
@@ -2819,7 +3031,14 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       const dayInt = tm.userData?.dayEmissiveIntensity ?? 2.8;
       _nightDayColor.setHex(dayHex);
       tm.emissive.copy(_nightDayColor).lerp(_nightTailTargetColor, t);
-      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 4.0, t);
+      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 4.4, t);
+    }
+    const tailHaloOp = THREE.MathUtils.lerp(0.18, 0.68, t);
+    const tailHaloScale = THREE.MathUtils.lerp(0.92, 1.32, t);
+    tailHaloMat.opacity = tailHaloOp;
+    for (let i = 0; i < tailHaloSprites.length; i++) {
+      tailHaloSprites[i].visible = tailHaloOp > 0.02;
+      tailHaloSprites[i].scale.set(baseHaloW * tailHaloScale, baseHaloH * tailHaloScale, 1.0);
     }
   }
 

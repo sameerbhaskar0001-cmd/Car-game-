@@ -136,7 +136,7 @@ export function applyAutomotivePaintFinish(
     }
   }
 
-  let baseShowroomEnv = 0.74;
+  let baseShowroomEnv = 0.68;
   let baseOutdoorEnv = 1.06;
   let baseShowroomClearcoat = 0.88;
   let baseOutdoorClearcoat = 0.96;
@@ -147,7 +147,7 @@ export function applyAutomotivePaintFinish(
     baseShowroomClearcoat = 0.08;
     baseOutdoorClearcoat = 0.10;
     mat.clearcoatRoughness = 0.58;
-    baseShowroomEnv = isLight ? 0.40 : 0.50;
+    baseShowroomEnv = isLight ? 0.36 : 0.44;
     baseOutdoorEnv = isLight ? 0.52 : 0.64;
   } else if (finish === 'chrome') {
     mat.metalness = 0.96;
@@ -155,7 +155,7 @@ export function applyAutomotivePaintFinish(
     baseShowroomClearcoat = 0.40;
     baseOutdoorClearcoat = 0.55;
     mat.clearcoatRoughness = 0.07;
-    baseShowroomEnv = 0.86;
+    baseShowroomEnv = 0.78;
     baseOutdoorEnv = 1.18;
   } else if (finish === 'solid') {
     mat.metalness = Math.min(0.22, mat.metalness ?? 0.14);
@@ -163,7 +163,7 @@ export function applyAutomotivePaintFinish(
     baseShowroomClearcoat = isLight ? 0.78 : 0.90;
     baseOutdoorClearcoat = isLight ? 0.88 : 0.98;
     mat.clearcoatRoughness = 0.09;
-    baseShowroomEnv = isLight ? 0.56 : 0.76;
+    baseShowroomEnv = isLight ? 0.50 : 0.68;
     baseOutdoorEnv = isLight ? 0.84 : 1.08;
   } else if (finish === 'pearl') {
     mat.metalness = Math.max(0.42, Math.min(0.68, mat.metalness ?? 0.54));
@@ -173,7 +173,7 @@ export function applyAutomotivePaintFinish(
     mat.clearcoatRoughness = 0.075;
     mat.iridescence = Math.max(mat.iridescence ?? 0, 0.24);
     mat.iridescenceIOR = 1.38;
-    baseShowroomEnv = isLight ? 0.58 : 0.80;
+    baseShowroomEnv = isLight ? 0.52 : 0.72;
     baseOutdoorEnv = isLight ? 0.86 : 1.14;
   } else {
     // Rich automotive metallic basecoat + glossy clearcoat (works cleanly on dark & silver/white cars alike)
@@ -184,7 +184,7 @@ export function applyAutomotivePaintFinish(
     baseShowroomClearcoat = isLight ? 0.78 : 0.92;
     baseOutdoorClearcoat = isLight ? 0.90 : 1.0;
     mat.clearcoatRoughness = isLight ? 0.11 : 0.08;
-    baseShowroomEnv = isLight ? 0.56 : 0.78;
+    baseShowroomEnv = isLight ? 0.50 : 0.70;
     baseOutdoorEnv = isLight ? 0.86 : 1.14;
   }
 

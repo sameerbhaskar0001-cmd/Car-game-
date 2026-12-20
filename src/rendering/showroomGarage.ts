@@ -1,35 +1,58 @@
 import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 
 /**
  * Showroom & Garage Studio Environment — adapted from LibreCorsa (`showroom-garage.ts`).
  *
- * Calibrated for Chase Master Phase 1 Visual Polish:
- *  - Broad, soft twin overhead rectangular studio softbox strips (offset left/right so ZERO
- *    vertical white oval `|` hotspot appears on the showroom floor)
- *  - Satin-matte dark architectural studio floor sheen instead of harsh mirror glare
- *  - Balanced exposure (`1.02`) & environment intensity (`0.76`) so bright white/silver Supercars
- *    like Viper GTS retain crisp body panel lines without blowing out
+ * Upgraded with 2K Poly Haven HDRI environment maps:
+ *  - `lobby_studio.hdr` (`studio_small_09`) → Lobby / Main Menu crisp studio reflections (dark monochrome bg)
+ *  - `garage_workshop.hdr` (`autoshop_01`) → Garage workshop reflections + softly blurred background
+ *
+ * Procedural studio PMREM renders immediately on boot (sigma = 0.0 for crisp highlights) so
+ * there is zero blank screen or stall. Both HDRIs load asynchronously in the background,
+ * raw equirectangular buffers are disposed immediately after PMREM baking, and any fetch failure
+ * silently preserves the procedural fallback.
  */
 
-export const SHOWROOM_HALL_EXPOSURE = 1.02;
-export const SHOWROOM_ENV_INTENSITY = 0.76;
+export const LOBBY_HDRI_URL = '/assets/hdri/lobby_studio.hdr';
+export const GARAGE_HDRI_URL = '/assets/hdri/garage_workshop.hdr';
+
+export const SHOWROOM_HALL_EXPOSURE = 0.96;
+export const SHOWROOM_ENV_INTENSITY = 0.88;
+export const LOBBY_ENV_INTENSITY = 0.88;
+export const GARAGE_ENV_INTENSITY = 0.82;
+export const LOBBY_DARK_BG_HEX = 0x0c1018;
+
+export const GARAGE_BG_BLURRINESS = 0.12;
+export const GARAGE_BG_INTENSITY = 0.45;
+export const GARAGE_BG_ROTATION_Y = Math.PI * 0.35;
+
+export type ShowroomHdriKind = 'lobby' | 'garage';
+
+export interface ShowroomStudioRigOptions {
+  onEnvLoaded?: (kind: ShowroomHdriKind, texture: THREE.Texture) => void;
+}
 
 export interface ShowroomStudioRig {
   studioEnvTexture: THREE.Texture | null;
+  getLobbyEnvTexture: () => THREE.Texture;
+  getGarageEnvTexture: () => THREE.Texture;
+  hasLobbyHdri: () => boolean;
+  hasGarageHdri: () => boolean;
   rootGroup: THREE.Group;
   rimLight: THREE.DirectionalLight;
   accentLight: THREE.DirectionalLight;
   setVisible: (visible: boolean) => void;
+  setWorkshopBackdropMode: (isWorkshop: boolean) => void;
   setQuality: (tier: 'low' | 'medium' | 'high' | string) => void;
   update: (timeSec: number) => void;
   dispose: () => void;
 }
 
 /**
- * Builds a clean automotive studio PMREM environment map with broad, soft diffused
- * rectangular softbox panels — eliminating pinpoint hotspots and the vertical white floor oval.
+ * Builds the crisp procedural automotive studio PMREM render target (immediate fallback on boot).
  */
-export function buildShowroomStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
+function buildShowroomStudioEnvTarget(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const studio = new THREE.Scene();
   studio.background = new THREE.Color(0x0d1320);
 
@@ -79,13 +102,18 @@ export function buildShowroomStudioEnv(renderer: THREE.WebGLRenderer): THREE.Tex
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  const rt = pmrem.fromScene(studio, 0.018);
+  // Crisp sigma = 0.0 so showroom highlights remain sharp on metallic & clearcoat bodywork
+  const rt = pmrem.fromScene(studio, 0.0);
   pmrem.dispose();
 
   boxGeo.dispose();
   for (let i = 0; i < mats.length; i++) mats[i].dispose();
 
-  return rt.texture;
+  return rt;
+}
+
+export function buildShowroomStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
+  return buildShowroomStudioEnvTarget(renderer).texture;
 }
 
 function createShowroomGlowTexture(): THREE.CanvasTexture {
@@ -117,13 +145,82 @@ function createShowroomGlowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Mounts the calibrated Showroom Studio lighting & satin floor rig onto `parentGroup`.
+ * Mounts the calibrated Showroom Studio lighting & satin floor rig onto `parentGroup`,
+ * immediately activates the crisp procedural PMREM fallback, and asynchronously loads +
+ * bakes `lobby_studio.hdr` and `garage_workshop.hdr` in the background.
  */
 export function createShowroomStudioRig(
   renderer: THREE.WebGLRenderer,
-  parentGroup: THREE.Object3D
+  parentGroup: THREE.Object3D,
+  options: ShowroomStudioRigOptions = {}
 ): ShowroomStudioRig {
-  const studioEnvTexture = buildShowroomStudioEnv(renderer);
+  const proceduralRT = buildShowroomStudioEnvTarget(renderer);
+  const studioEnvTexture = proceduralRT.texture;
+  let lobbyPmremRT: THREE.WebGLRenderTarget | null = null;
+  let garagePmremRT: THREE.WebGLRenderTarget | null = null;
+  let isDisposed = false;
+  let workshopBackdropActive = false;
+
+  // Background non-blocking PMREM baker for both 2K HDRIs
+  let asyncPmrem: THREE.PMREMGenerator | null = new THREE.PMREMGenerator(renderer);
+  asyncPmrem.compileEquirectangularShader();
+  let remainingLoads = 2;
+
+  const finalizePmremIfDone = () => {
+    remainingLoads = Math.max(0, remainingLoads - 1);
+    if (remainingLoads === 0 && asyncPmrem) {
+      try {
+        asyncPmrem.dispose();
+      } catch {
+        // ignore
+      }
+      asyncPmrem = null;
+    }
+  };
+
+  const rgbeLoader = new RGBELoader();
+  rgbeLoader.setDataType(THREE.HalfFloatType);
+
+  const loadShowroomHdri = (kind: ShowroomHdriKind, url: string) => {
+    rgbeLoader.load(
+      url,
+      (rawTexture) => {
+        if (isDisposed || !asyncPmrem) {
+          rawTexture.dispose();
+          finalizePmremIfDone();
+          return;
+        }
+        try {
+          rawTexture.mapping = THREE.EquirectangularReflectionMapping;
+          const bakedRT = asyncPmrem.fromEquirectangular(rawTexture);
+          // Immediately free raw 2K equirectangular buffer to keep mobile VRAM lean
+          rawTexture.dispose();
+
+          if (kind === 'lobby') {
+            if (lobbyPmremRT) lobbyPmremRT.dispose();
+            lobbyPmremRT = bakedRT;
+          } else {
+            if (garagePmremRT) garagePmremRT.dispose();
+            garagePmremRT = bakedRT;
+          }
+          options.onEnvLoaded?.(kind, bakedRT.texture);
+        } catch {
+          rawTexture.dispose();
+        } finally {
+          finalizePmremIfDone();
+        }
+      },
+      undefined,
+      () => {
+        // Silently preserve procedural fallback on fetch failure
+        finalizePmremIfDone();
+      }
+    );
+  };
+
+  loadShowroomHdri('lobby', LOBBY_HDRI_URL);
+  loadShowroomHdri('garage', GARAGE_HDRI_URL);
+
   const rootGroup = new THREE.Group();
   rootGroup.name = 'LibreCorsaShowroomStudio';
 
@@ -172,7 +269,7 @@ export function createShowroomStudioRig(
   floorHaloMesh.position.y = 0.00024;
   rootGroup.add(floorHaloMesh);
 
-  // 3. Broad, soft twin overhead rectangular studio softbox strips
+  // 3. Broad, soft twin overhead rectangular studio softbox strips (hidden when real workshop HDRI backdrop is active)
   const softboxGeo = new THREE.PlaneGeometry(0.015, 0.064);
   softboxGeo.rotateX(Math.PI / 2);
   disposablesGeo.push(softboxGeo);
@@ -196,14 +293,14 @@ export function createShowroomStudioRig(
   softboxR.rotation.z = 0.14;
   rootGroup.add(softboxR);
 
-  // 4. Sculpting studio rim & warm accent directional lights (gentle so white cars stay crisp)
-  const rimLight = new THREE.DirectionalLight(0xcfe0ff, 0.64);
+  // 4. Sculpting studio rim & warm accent directional lights (balanced for 2K HDRI)
+  const rimLight = new THREE.DirectionalLight(0xcfe0ff, 0.42);
   rimLight.position.set(0.052, 0.042, -0.056);
   rimLight.target.position.set(0, 0.003, 0);
   rootGroup.add(rimLight);
   rootGroup.add(rimLight.target);
 
-  const accentLight = new THREE.DirectionalLight(0xfff1e2, 0.36);
+  const accentLight = new THREE.DirectionalLight(0xfff1e2, 0.24);
   accentLight.position.set(-0.058, 0.030, 0.042);
   accentLight.target.position.set(0, 0.003, 0);
   rootGroup.add(accentLight);
@@ -215,6 +312,10 @@ export function createShowroomStudioRig(
 
   return {
     studioEnvTexture,
+    getLobbyEnvTexture: () => lobbyPmremRT?.texture || studioEnvTexture,
+    getGarageEnvTexture: () => garagePmremRT?.texture || studioEnvTexture,
+    hasLobbyHdri: () => Boolean(lobbyPmremRT),
+    hasGarageHdri: () => Boolean(garagePmremRT),
     rootGroup,
     rimLight,
     accentLight,
@@ -222,6 +323,13 @@ export function createShowroomStudioRig(
       rootGroup.visible = visible;
       rimLight.visible = visible;
       accentLight.visible = visible && currentQuality !== 'low';
+    },
+    setWorkshopBackdropMode(isWorkshop: boolean) {
+      workshopBackdropActive = Boolean(isWorkshop);
+      softboxL.visible = !workshopBackdropActive;
+      softboxR.visible = !workshopBackdropActive;
+      epoxyPoolMesh.visible = !workshopBackdropActive;
+      floorHaloMat.opacity = workshopBackdropActive ? 0.18 : 0.28;
     },
     setQuality(tier: 'low' | 'medium' | 'high' | string) {
       const norm = String(tier || 'medium').toLowerCase();
@@ -244,14 +352,32 @@ export function createShowroomStudioRig(
     update(timeSec: number) {
       if (!rootGroup.visible) return;
       const breath = 0.96 + Math.sin(timeSec * 0.65) * 0.04;
-      floorHaloMat.opacity = 0.28 * breath;
+      floorHaloMat.opacity = (workshopBackdropActive ? 0.18 : 0.28) * breath;
     },
     dispose() {
+      isDisposed = true;
       parentGroup.remove(rootGroup);
-      studioEnvTexture.dispose();
+      proceduralRT.dispose();
+      if (lobbyPmremRT) {
+        lobbyPmremRT.dispose();
+        lobbyPmremRT = null;
+      }
+      if (garagePmremRT) {
+        garagePmremRT.dispose();
+        garagePmremRT = null;
+      }
+      if (asyncPmrem) {
+        try {
+          asyncPmrem.dispose();
+        } catch {
+          // ignore
+        }
+        asyncPmrem = null;
+      }
       for (let i = 0; i < disposablesGeo.length; i++) disposablesGeo[i].dispose();
       for (let i = 0; i < disposablesMat.length; i++) disposablesMat[i].dispose();
       for (let i = 0; i < disposablesTex.length; i++) disposablesTex[i].dispose();
     },
   };
 }
+

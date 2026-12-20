@@ -220,41 +220,53 @@ function getSharedShadowPlaneGeo() {
   return sharedShadowPlaneGeo;
 }
 
+const GLB_MAGIC_UINT32 = 0x46546c67; // "glTF" little-endian
+
 function loadGlbWithFallbackUrls(urls) {
   const loader = getSharedGltfLoader();
   return (async () => {
     let lastErr = null;
     for (let i = 0; i < urls.length; i++) {
-      try {
-        const gltf = await new Promise((resolve, reject) => {
-          let settled = false;
-          let request;
-          const timeout = setTimeout(() => {
-            if (settled) return;
-            settled = true;
-            request?.abort?.();
-            reject(new Error(`Timed out loading ${urls[i]} after 10000ms`));
-          }, 10000);
-          request = loader.load(
-            urls[i],
-            (value) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timeout);
-              resolve(value);
-            },
-            undefined,
-            (error) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timeout);
-              reject(error);
-            }
-          );
-        });
-        return gltf;
-      } catch (err) {
-        lastErr = err;
+      const url = urls[i];
+      const maxAttempts = 3;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeout = setTimeout(() => {
+          controller?.abort();
+        }, 30000);
+        try {
+          const res = await fetch(url, {
+            signal: controller?.signal,
+            credentials: 'same-origin',
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status} loading ${url}`);
+          }
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          if (contentType.includes('text/html')) {
+            throw new Error(`Server returned HTML instead of GLB for ${url}`);
+          }
+          const arrayBuffer = await res.arrayBuffer();
+          if (arrayBuffer.byteLength < 12) {
+            throw new Error(`Invalid/empty GLB (${arrayBuffer.byteLength} bytes) for ${url}`);
+          }
+          const magic = new DataView(arrayBuffer, 0, 4).getUint32(0, true);
+          if (magic !== GLB_MAGIC_UINT32) {
+            throw new Error(`Invalid GLB header (not binary glTF) for ${url}`);
+          }
+          const basePath = url.slice(0, url.lastIndexOf('/') + 1);
+          const gltf = await new Promise((resolve, reject) => {
+            loader.parse(arrayBuffer, basePath, resolve, reject);
+          });
+          return gltf;
+        } catch (err) {
+          lastErr = err;
+          if (attempt < maxAttempts - 1) {
+            await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+          }
+        } finally {
+          clearTimeout(timeout);
+        }
       }
     }
     throw lastErr || new Error(`Failed loading GLB from ${urls.join(', ')}`);
@@ -396,7 +408,6 @@ function loadPassengerPackOnce() {
   if (!passengerPackPromise) {
     passengerPackPromise = loadGlbWithFallbackUrls([
       '/models/traffic/passenger_pack.glb',
-      '/models/traffic/generic_passenger_car_pack.glb',
     ])
       .then((gltf) => optimizeAndSanitizeLoadedTrafficGltf(gltf))
       .catch((err) => {

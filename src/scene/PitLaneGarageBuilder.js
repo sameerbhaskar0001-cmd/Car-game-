@@ -206,6 +206,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   const cycloramaMesh = new THREE.Mesh(cycloramaGeo, cycloramaMat);
   cycloramaMesh.name = 'StudioCycloramaShell';
   rootGroup.add(cycloramaMesh);
+  const enclosureMeshes = [cycloramaMesh];
 
   // -------------------------------------------------------------------------
   // 2. Seamless Dark-Slate Reflective Studio Floor (y = 0.0, flush under turntable)
@@ -224,6 +225,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   studioFloor.position.y = 0.0;
   studioFloor.receiveShadow = true;
   rootGroup.add(studioFloor);
+  enclosureMeshes.push(studioFloor);
 
   // Flush dark-titanium outer studio floor inlay ring (cleanly frames the turntable pedestal)
   const brushedMetalMat = new THREE.MeshStandardMaterial({
@@ -268,6 +270,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   basePlinth.material.side = THREE.DoubleSide;
   basePlinth.position.y = 0.0014;
   rootGroup.add(basePlinth);
+  enclosureMeshes.push(basePlinth);
 
   // Continuous 360° upper architectural soffit / cornice ring tying all vertical louvers into the ceiling vault
   const upperCornice = new THREE.Mesh(
@@ -277,6 +280,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   upperCornice.rotation.x = Math.PI * 0.5;
   upperCornice.position.y = wallHeight;
   rootGroup.add(upperCornice);
+  enclosureMeshes.push(upperCornice);
 
   // 28 slim floor-to-ceiling acoustic wall fins wrapped evenly 360° around the studio perimeter
   const finCount = 28;
@@ -296,6 +300,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   }
   wallFinsInst.instanceMatrix.needsUpdate = true;
   rootGroup.add(wallFinsInst);
+  enclosureMeshes.push(wallFinsInst);
 
   // Understated recessed floor-cove & upper-cornice hairline accents (restrained luxury, zero neon clutter)
   const floorCoveMat = new THREE.MeshBasicMaterial({
@@ -311,6 +316,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   floorCoveRing.rotation.x = Math.PI * 0.5;
   floorCoveRing.position.y = 0.0006;
   rootGroup.add(floorCoveRing);
+  enclosureMeshes.push(floorCoveRing);
 
   const corniceCoveMat = new THREE.MeshBasicMaterial({
     color: 0xd8c3a5,
@@ -325,6 +331,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   corniceCoveRing.rotation.x = Math.PI * 0.5;
   corniceCoveRing.position.y = wallHeight - 0.0016;
   rootGroup.add(corniceCoveRing);
+  enclosureMeshes.push(corniceCoveRing);
 
   // -------------------------------------------------------------------------
   // 4. Curved Overhead Light-Strip Ceiling Array (Signature Design-Studio Roof)
@@ -369,11 +376,13 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
     const housingMesh = new THREE.Mesh(housingGeo, softboxHousingMat);
     housingMesh.position.y = 0.00075;
     rootGroup.add(housingMesh);
+    enclosureMeshes.push(housingMesh);
 
     // Recessed luminous frosted LED diffuser ribbon
     const diffuserGeo = new THREE.TubeGeometry(archCurve, 24, isCenterStrip ? 0.00075 : 0.00058, 6, false);
     const diffuserMesh = new THREE.Mesh(diffuserGeo, softboxStripMat);
     rootGroup.add(diffuserMesh);
+    enclosureMeshes.push(diffuserMesh);
   }
 
   // 3 curved transverse ceiling architectural ribs framing the light strips cleanly
@@ -392,6 +401,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
     const ribGeo = new THREE.TubeGeometry(ribCurve, 20, 0.0011, 6, false);
     const ribMesh = new THREE.Mesh(ribGeo, archAnodizedMat);
     rootGroup.add(ribMesh);
+    enclosureMeshes.push(ribMesh);
   }
 
   // Central suspended circular studio halo diffuser ring directly over the turntable
@@ -402,6 +412,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   haloHousing.rotation.x = Math.PI * 0.5;
   haloHousing.position.set(0.0, 0.0352, 0.0);
   rootGroup.add(haloHousing);
+  enclosureMeshes.push(haloHousing);
 
   const haloDiffuser = new THREE.Mesh(
     new THREE.TorusGeometry(0.0195, 0.00046, 8, 64),
@@ -410,6 +421,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   haloDiffuser.rotation.x = Math.PI * 0.5;
   haloDiffuser.position.set(0.0, 0.0346, 0.0);
   rootGroup.add(haloDiffuser);
+  enclosureMeshes.push(haloDiffuser);
 
   // Subtle curved rear architectural feature backdrop strip (dark graphite monolith curving gently behind turntable)
   const backdropArcGeo = new THREE.CylinderGeometry(
@@ -432,6 +444,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   const backdropArc = new THREE.Mesh(backdropArcGeo, backdropArcMat);
   backdropArc.position.y = 0.011;
   rootGroup.add(backdropArc);
+  enclosureMeshes.push(backdropArc);
 
   // Thin brushed-aluminum horizontal trim line aligned flush atop the curved rear feature wall (-Z)
   const backdropTrimGeo = new THREE.TorusGeometry(0.0975, 0.00028, 6, 48, Math.PI * 0.56);
@@ -440,6 +453,7 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
   backdropTrim.rotation.y = Math.PI * 0.78;
   backdropTrim.position.y = 0.022;
   rootGroup.add(backdropTrim);
+  enclosureMeshes.push(backdropTrim);
 
   // -------------------------------------------------------------------------
   // 5. Balanced Studio Softbox Point Accent + Unlock & Upgrade Interactive VFX
@@ -665,9 +679,20 @@ export function buildPitLaneGarage(scene, origin = new THREE.Vector3(0.0, 0.088,
     }
   }
 
+  let isWorkshopBackdrop = false;
+  function setWorkshopBackdropMode(isWorkshop) {
+    const next = Boolean(isWorkshop);
+    if (isWorkshopBackdrop === next) return;
+    isWorkshopBackdrop = next;
+    for (let i = 0; i < enclosureMeshes.length; i++) {
+      enclosureMeshes[i].visible = !next;
+    }
+  }
+
   return {
     rootGroup,
     overheadSoftboxLight,
+    setWorkshopBackdropMode,
     update,
     triggerUpgradeSweep,
     triggerUnlockCeremony,

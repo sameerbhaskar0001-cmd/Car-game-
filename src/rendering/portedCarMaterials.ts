@@ -289,7 +289,7 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial | TH
       glass.envMapIntensity = 0.96;
       applyTrafficHdrBloomGuard(glass);
     } else {
-      registerCarSurfaceEnv(glass, isClear ? 0.86 : 0.96, isClear ? 1.18 : 1.32);
+      registerCarSurfaceEnv(glass, isClear ? 0.78 : 0.88, isClear ? 1.18 : 1.32);
     }
     if (glass.transparent) {
       glass.opacity = Math.max(isClear ? 0.34 : 0.72, glass.opacity ?? 0.80);
@@ -318,7 +318,7 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial | TH
       srcMat.envMapIntensity = 0.82;
       applyTrafficHdrBloomGuard(srcMat);
     } else {
-      registerCarSurfaceEnv(srcMat, isMirror ? 0.96 : 0.88, isMirror ? 1.28 : 1.18);
+      registerCarSurfaceEnv(srcMat, isMirror ? 0.88 : 0.80, isMirror ? 1.28 : 1.18);
     }
     applySpecularAa(srcMat, { strength: 1.0 });
     return srcMat;
@@ -332,7 +332,7 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial | TH
       srcMat.envMapIntensity = 0.74;
       applyTrafficHdrBloomGuard(srcMat);
     } else {
-      registerCarSurfaceEnv(srcMat, 0.78, 1.06);
+      registerCarSurfaceEnv(srcMat, 0.70, 1.06);
     }
     applySpecularAa(srcMat, { strength: 0.84 });
     return srcMat;
