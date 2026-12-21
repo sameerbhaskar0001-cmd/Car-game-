@@ -1,7 +1,4 @@
 import * as THREE from 'three';
-import trackAsphaltJson from '../../track_asphalt.json';
-import trackNeonJson from '../../track_neon.json';
-import trackSnowJson from '../../track_snow.json';
 import {
   DRIFT_GLB_SCALE_FACTOR,
   trackDriftJson,
@@ -23,10 +20,6 @@ import {
 export const WORLD_TRACK_SCALE = 0.0022;
 export const WORLD_UNITS_PER_METER = 0.003388;
 export const BASE_GROUND_Y = 0.035;
-
-const ASPHALT_GLB_BUNDLED_URL = new URL('../../track_asphalt.glb', import.meta.url).href;
-const NEON_GLB_BUNDLED_URL = new URL('../../track_neon.glb', import.meta.url).href;
-const SNOW_GLB_BUNDLED_URL = new URL('../../track_snow.glb', import.meta.url).href;
 
 export const REMOVED_TRACK_IDS = new Set([
   'snow-glb',
@@ -672,16 +665,7 @@ function getSweepingCircuitJson(mapId, trackId = null) {
   return generatedCircuitJsonCache.get(key);
 }
 
-// Retain static JSON/GLB references so existing asset imports remain intact without breaking anything
-const _LEGACY_JSON_REFS = {
-  trackAsphaltJson,
-  trackNeonJson,
-  trackSnowJson,
-  trackDriftJson,
-  trackDesertJson,
-  trackForestJson,
-};
-void _LEGACY_JSON_REFS;
+// Active JSON spline references are kept imported from customTrackSplines.js
 
 export function getTrackAssetDescriptor(rawId = 'coast', rawTrackId = null) {
   const trackId = resolveCircuitTrackId(rawId, rawTrackId);
@@ -734,10 +718,7 @@ export function getTrackAssetDescriptor(rawId = 'coast', rawTrackId = null) {
       surface: 'neon',
       jsonData: sweepingJson,
       useProcedural3DTrackMesh: true,
-      glbCandidateUrls: [
-        '/track_neon.glb',
-        ASPHALT_GLB_BUNDLED_URL ? NEON_GLB_BUNDLED_URL : '/track_neon.glb',
-      ],
+      glbCandidateUrls: ['/track_neon.glb'],
       jsonCandidateUrls: [],
     };
   }
@@ -748,7 +729,7 @@ export function getTrackAssetDescriptor(rawId = 'coast', rawTrackId = null) {
     surface: 'asphalt',
     jsonData: sweepingJson,
     useProcedural3DTrackMesh: true,
-    glbCandidateUrls: ['/track_asphalt.glb', ASPHALT_GLB_BUNDLED_URL],
+    glbCandidateUrls: ['/track_asphalt.glb'],
     jsonCandidateUrls: [],
   };
 }

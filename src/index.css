@@ -191,3 +191,64 @@ canvas {
   background: transparent !important;
   pointer-events: none;
 }
+
+/* Active Helmet Visor POV Overlay (migrated from legacy src/style.css) */
+#helmet-visor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+#helmet-visor-overlay.hidden {
+  display: none;
+}
+
+.visor-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 78% 64% at 50% 52%,
+    transparent 58%,
+    rgba(8, 16, 36, 0.45) 82%,
+    rgba(4, 6, 12, 0.92) 100%
+  );
+  border-top: 28px solid rgba(10, 12, 18, 0.92);
+  border-bottom: 22px solid rgba(10, 12, 18, 0.88);
+}
+
+/* Subtle 4-Corner Vignette behind White HUD Elements in Camera Views 1 & 2 */
+#hud-corner-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 36% at 0% 0%, rgba(2, 4, 10, 0.56) 0%, rgba(2, 4, 10, 0.24) 48%, rgba(2, 4, 10, 0) 100%),
+    radial-gradient(ellipse 46% 36% at 100% 0%, rgba(2, 4, 10, 0.56) 0%, rgba(2, 4, 10, 0.24) 48%, rgba(2, 4, 10, 0) 100%),
+    radial-gradient(ellipse 48% 42% at 0% 100%, rgba(2, 4, 10, 0.60) 0%, rgba(2, 4, 10, 0.28) 50%, rgba(2, 4, 10, 0) 100%),
+    radial-gradient(ellipse 48% 42% at 100% 100%, rgba(2, 4, 10, 0.62) 0%, rgba(2, 4, 10, 0.30) 50%, rgba(2, 4, 10, 0) 100%),
+    radial-gradient(ellipse 84% 78% at 50% 50%, rgba(2, 4, 10, 0) 64%, rgba(2, 4, 10, 0.34) 100%);
+}
+
+#hud-corner-vignette.hidden {
+  display: none !important;
+}
+
+@media (max-width: 768px), (max-aspect-ratio: 4/5) {
+  #hud-corner-vignette {
+    background: linear-gradient(
+      180deg,
+      rgba(2, 4, 10, 0.76) 0%,
+      rgba(2, 4, 10, 0.38) 10%,
+      rgba(2, 4, 10, 0) 22%,
+      rgba(2, 4, 10, 0) 78%,
+      rgba(2, 4, 10, 0.42) 90%,
+      rgba(2, 4, 10, 0.80) 100%
+    );
+  }
+}
+

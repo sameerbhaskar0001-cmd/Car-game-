@@ -57,149 +57,59 @@ export interface SlowRoadsTrackVariant {
 export type TrackTestEntry = SlowRoadsTrackVariant;
 
 export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
-  // 1. SPRING HILLS (3 times of day)
-  {
-    id: 'sr-spring-day',
-    name: 'SPRING HILLS · DAY',
-    regionLabel: 'ROLLING MEADOWS',
-    season: 'spring',
-    timeOfDay: 'noon',
-    mapId: 'coast',
-    accentHex: '#10b981',
-    secondaryHex: '#38bdf8',
-    badgeLabel: 'CLEAR SUN',
-    terrainSummary: 'Emerald valley highway with sweeping elevation bends & viaduct bridges',
-  },
+  // 1. UNIQUE SWEEPING CIRCUITS (Time of Day & Weather controlled dynamically by selectors above)
   {
     id: 'sr-spring-sunset',
-    name: 'SPRING HILLS · SUNSET',
+    name: 'SPRING HILLS',
     regionLabel: 'ROLLING MEADOWS',
     season: 'spring',
     timeOfDay: 'sunset',
     mapId: 'coast',
     accentHex: '#f97316',
     secondaryHex: '#ec4899',
-    badgeLabel: 'GOLDEN HOUR',
-    terrainSummary: 'Warm amber dusk across coastal cliffs, suspension spans & pine ridges',
-  },
-  {
-    id: 'sr-spring-night',
-    name: 'SPRING HILLS · NIGHT',
-    regionLabel: 'ROLLING MEADOWS',
-    season: 'spring',
-    timeOfDay: 'midnight',
-    mapId: 'city',
-    accentHex: '#38bdf8',
-    secondaryHex: '#818cf8',
-    badgeLabel: 'STARLIGHT',
-    terrainSummary: 'Moonlit valley twists with high-beam reflections & glowing guardrails',
-  },
-
-  // 2. SUMMER COAST (3 times of day)
-  {
-    id: 'sr-summer-dawn',
-    name: 'SUMMER COAST · DAWN',
-    regionLabel: 'PACIFIC RIDGE',
-    season: 'summer',
-    timeOfDay: 'dawn',
-    mapId: 'coast',
-    accentHex: '#fb7185',
-    secondaryHex: '#fbbf24',
-    badgeLabel: 'FIRST LIGHT',
-    terrainSummary: 'Rose-gold morning mist along high-speed coastal viaducts & tunnels',
+    badgeLabel: 'COASTAL',
+    terrainSummary: 'Warm valley cliffs, coastal suspension spans & pine ridges',
   },
   {
     id: 'sr-summer-day',
-    name: 'SUMMER COAST · DAY',
+    name: 'SUMMER COAST',
     regionLabel: 'PACIFIC RIDGE',
     season: 'summer',
     timeOfDay: 'noon',
     mapId: 'coast',
     accentHex: '#0ea5e9',
     secondaryHex: '#22c55e',
-    badgeLabel: 'HIGH NOON',
-    terrainSummary: 'Bright azure sky over wide-open canyon straights & ocean overlooks',
+    badgeLabel: 'OCEAN',
+    terrainSummary: 'Wide-open canyon straights & sweeping ocean overlooks',
   },
-  {
-    id: 'sr-summer-night',
-    name: 'SUMMER COAST · NIGHT',
-    regionLabel: 'PACIFIC RIDGE',
-    season: 'summer',
-    timeOfDay: 'midnight',
-    mapId: 'city',
-    accentHex: '#06b6d4',
-    secondaryHex: '#3b82f6',
-    badgeLabel: 'MIDNIGHT',
-    terrainSummary: 'Deep midnight ocean horizon with illuminated tunnel portals',
-  },
-
-  // 3. AUTUMN CANYON (3 times of day)
   {
     id: 'sr-autumn-day',
-    name: 'AUTUMN CANYON · DAY',
+    name: 'AUTUMN CANYON',
     regionLabel: 'REDWOOD GORGE',
     season: 'autumn',
     timeOfDay: 'noon',
-    mapId: 'desert',
+    mapId: 'forest',
     accentHex: '#f59e0b',
     secondaryHex: '#ef4444',
-    badgeLabel: 'AMBER FOLIAGE',
+    badgeLabel: 'GORGE',
     terrainSummary: 'Crimson-gold forest switchbacks & high canyon bridge crossings',
   },
   {
-    id: 'sr-autumn-sunset',
-    name: 'AUTUMN CANYON · SUNSET',
-    regionLabel: 'REDWOOD GORGE',
-    season: 'autumn',
-    timeOfDay: 'sunset',
-    mapId: 'desert',
-    accentHex: '#ea580c',
-    secondaryHex: '#dc2626',
-    badgeLabel: 'CRIMSON DUSK',
-    terrainSummary: 'Deep copper sunset glow across winding mountain ridges & viaducts',
-  },
-  {
-    id: 'sr-autumn-night',
-    name: 'AUTUMN CANYON · NIGHT',
-    regionLabel: 'REDWOOD GORGE',
-    season: 'autumn',
-    timeOfDay: 'midnight',
-    mapId: 'desert',
-    accentHex: '#a855f7',
-    secondaryHex: '#f97316',
-    badgeLabel: 'CANYON NIGHT',
-    terrainSummary: 'Crisp autumn night drive through rock tunnels & high-altitude hairpins',
-  },
-
-  // 4. WINTER ALPINE (2 times of day)
-  {
     id: 'sr-winter-day',
-    name: 'WINTER ALPINE · DAY',
+    name: 'WINTER ALPINE',
     regionLabel: 'GLACIER PASS',
     season: 'winter',
     timeOfDay: 'noon',
-    mapId: 'coast',
+    mapId: 'forest',
     accentHex: '#38bdf8',
     secondaryHex: '#e2e8f0',
-    badgeLabel: 'FROST PEAK',
+    badgeLabel: 'ALPINE SNOW',
     terrainSummary: 'Snow-blanketed alpine peaks with clean grey asphalt & icy guardrails',
   },
-  {
-    id: 'sr-winter-sunset',
-    name: 'WINTER ALPINE · SUNSET',
-    regionLabel: 'GLACIER PASS',
-    season: 'winter',
-    timeOfDay: 'sunset',
-    mapId: 'coast',
-    accentHex: '#f43f5e',
-    secondaryHex: '#38bdf8',
-    badgeLabel: 'ALPENGLOW',
-    terrainSummary: 'Pink alpenglow reflecting off snowy mountain passes & viaduct spans',
-  },
 
-  // 5. FULL 3D GLB DRIFT CIRCUIT
+  // 2. FULL 3D GLB DRIFT CIRCUIT
   {
-    id: 'glb-drift-circuit',
+    id: 'drift-glb',
     name: 'DRIFT CIRCUIT · 3D',
     regionLabel: 'FULL GLB ARENA',
     season: 'summer',
@@ -363,7 +273,7 @@ function getCrispTrackPreview(track: SlowRoadsTrackVariant): string {
   if (track.id === 'hw-coastal') {
     return trackCoastImg;
   }
-  if (track.id === 'glb-drift-circuit') {
+  if (track.id === 'drift-glb') {
     return modeRivalShowdownImg;
   }
   return SKY_PREVIEW_IMAGES[track.timeOfDay] || modeRivalShowdownImg;

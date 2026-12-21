@@ -2329,9 +2329,9 @@ export const RIVAL_PROFILES: RivalProfileSpec[] = [
     bossBadgeTitleId: 'boss_ghost',
     bossBadgeName: 'Phantom Shadow Mask',
     defaultWager: 1000,
-    recommendedTrackId: 'sr-spring-night',
+    recommendedTrackId: 'hw-city',
     challengeMessage:
-      'You barely survived the last pack. Step onto Spring Night for a pure 1v1 showdown — watch your doors.',
+      'You barely survived the last pack. Step onto City Express for a pure 1v1 showdown — watch your doors.',
     rematchMessage:
       'Still licking your fenders? Double down and prove you can keep the Phantom Shadow Mask without hitting the rail.',
     defeatedMessage:
@@ -2369,9 +2369,9 @@ export const RIVAL_PROFILES: RivalProfileSpec[] = [
     bossBadgeTitleId: 'boss_goku',
     bossBadgeName: 'Saiyan Ki Crest',
     defaultWager: 2500,
-    recommendedTrackId: 'sr-summer-night',
+    recommendedTrackId: 'sr-summer-day',
     challengeMessage:
-      'Heard you have been clearing every pack on the circuit. Let us test pure raw pace on Summer Night — 2,500 Coins on the line.',
+      'Heard you have been clearing every pack on the circuit. Let us test pure raw pace on Summer Coast — 2,500 Coins on the line.',
     rematchMessage:
       'You are getting faster, I will give you that. Ready for Round 2 with the Saiyan Ki Crest on the line?',
     defeatedMessage:

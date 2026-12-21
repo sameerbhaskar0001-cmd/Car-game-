@@ -25,8 +25,7 @@ const CULL_AHEAD_UNITS = 300.0 * WORLD_UNITS_PER_METER; // 300m ahead
 const CULL_BEHIND_UNITS = 80.0 * WORLD_UNITS_PER_METER; // 80m behind
 const RESPAWN_DURATION_SEC = 8.0;
 
-const NITRO_GLB_BUNDLED_URL = new URL('../../nitro.glb', import.meta.url).href;
-const NITRO_FALLBACK_GLB_BUNDLED_URL = new URL('../../nitro-1.glb', import.meta.url).href;
+const NITRO_GLB_PUBLIC_URL = '/models/props/nitro.glb';
 
 export const NITRO_VARIANTS = {
   cyan: {
@@ -199,12 +198,7 @@ function ensureNitroGlbTemplateLoaded() {
   }
 
   const loader = getSharedGltfLoader();
-  const candidateUrls = [
-    NITRO_GLB_BUNDLED_URL,
-    '/nitro.glb',
-    NITRO_FALLBACK_GLB_BUNDLED_URL,
-    '/nitro-1.glb',
-  ];
+  const candidateUrls = [NITRO_GLB_PUBLIC_URL];
 
   glbLoadPromise = new Promise((resolve) => {
     let idx = 0;
