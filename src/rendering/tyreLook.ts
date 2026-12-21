@@ -12,13 +12,13 @@ import * as THREE from 'three';
  *    `customProgramCacheKey()` (`lc26_tyre_look_v2`).
  */
 
-export const TYRE_RUBBER_HEX = 0x1f2329; // dark vulcanised charcoal (#1c1f24 - #24282e)
-export const TYRE_ROUGHNESS = 0.85; // 0.82 - 0.88
-export const TYRE_SHEEN = 0.22; // 0.18 - 0.25
-export const TYRE_SHEEN_ROUGHNESS = 0.78;
-export const TYRE_SHEEN_COLOR_HEX = 0x3b4048;
-export const TYRE_ENV_INTENSITY = 0.42; // 0.35 - 0.48
-export const TYRE_BUMP_SCALE = 0.00022; // tuned cleanly to WORLD_UNITS_PER_METER car scale
+export const TYRE_RUBBER_HEX = 0x16181c; // deep matte vulcanised charcoal (never plastic/grey under LEDs)
+export const TYRE_ROUGHNESS = 0.96; // multiplied by roughnessMap (0.86-0.94) => ~0.83-0.90 matte rubber
+export const TYRE_SHEEN = 0.0; // zero waxy plastic grazing sheen
+export const TYRE_SHEEN_ROUGHNESS = 0.92;
+export const TYRE_SHEEN_COLOR_HEX = 0x22262c;
+export const TYRE_ENV_INTENSITY = 0.22; // muted dielectric rubber reflections
+export const TYRE_BUMP_SCALE = 0.00024; // tuned cleanly to WORLD_UNITS_PER_METER car scale
 
 export interface RubberGrainTextures {
   bumpMap: THREE.CanvasTexture;
@@ -78,10 +78,10 @@ export function getSharedRubberGrainTextures(): RubberGrainTextures {
             : 0;
 
         const bumpVal = Math.max(0, Math.min(255, Math.round(132 + grain + rib + groove + sipe)));
-        // Roughness map stays tightly around 0.80..0.94 (204..240) so rubber never turns plastic/glossy
+        // Roughness map stays tightly around 0.86..0.95 (219..243) so effective roughness is 0.83..0.90 matte rubber
         const roughVal = Math.max(
-          196,
-          Math.min(246, Math.round(218 + (0.5 - n1) * 24 + (groove < 0 ? 14 : 0) - (rib > 0 ? 10 : 0)))
+          219,
+          Math.min(244, Math.round(229 + (0.5 - n1) * 16 + (groove < 0 ? 10 : 0) - (rib > 0 ? 6 : 0)))
         );
 
         const idx = (y * size + x) * 4;
@@ -381,9 +381,9 @@ export function patchTyreLook(
           float treadMaskR = 1.0 - sidewallMaskR;
           float wetR = clamp(uTyreWetness, 0.0, 1.0);
 
-          // Dry sidewall has crisp satin sheen (0.74), dry tread is matte-rubbery (0.86 - heat polish)
-          float dryTreadRough = clamp(0.88 - uTyreScuff * 0.10 - uTyreHeat * 0.14 + uTyreDirt * 0.10, 0.58, 0.96);
-          float drySideRough = 0.72;
+          // Dry sidewall & tread are matte vulcanised rubber (0.86-0.89), zero plastic glare
+          float dryTreadRough = clamp(0.89 - uTyreScuff * 0.06 - uTyreHeat * 0.08 + uTyreDirt * 0.08, 0.76, 0.96);
+          float drySideRough = 0.86;
           float baseRough = mix(dryTreadRough, drySideRough, sidewallMaskR);
 
           // Wet rubber gets an authentic glossy-satin water film (tread ~0.44, sidewall ~0.40)

@@ -269,7 +269,7 @@ export const SUPERCAR_CATALOG = {
     wheelNodeNames: {},
     bodyMaterialMatchers: ['body'],
     texturedBodyMatchers: ['lights_lod0', 'interior_lod0'],
-    matteTrimMatchers: ['nodamage_lod0', 'grille', 'black', 'material.002', 'rk_rubber_black', 'plastic.002', 'plastic2'],
+    matteTrimMatchers: ['nodamage_lod0', 'grille', 'black', 'material.002', 'plastic.002', 'plastic2'],
     redAccentMaterialMatchers: [],
     clearGlassMaterialMatchers: ['glass2.001'],
     glassMaterialMatchers: ['window.001', 'black_glass'],
@@ -1255,7 +1255,7 @@ export function applyStandardCarMaterials(car) {
     // 6. Universal Tyre Rule: hyper-realistic matte vulcanised charcoal rubber + subtle sheen + procedural micro-grain
     if (isStandardTyreMaterial(mName, cfg)) {
       const { bumpMap, roughnessMap } = getSharedRubberGrainTextures();
-      mat.roughnessMap = mat.roughnessMap || roughnessMap;
+      mat.roughnessMap = roughnessMap; // always override glossy GLB roughnessMaps on tyres
       mat.metalnessMap = null;
       mat.emissiveMap = null;
       if (mat.emissive) mat.emissive.setHex(0x000000);
@@ -1267,14 +1267,14 @@ export function applyStandardCarMaterials(car) {
       if ('sheen' in mat) mat.sheen = TYRE_SHEEN;
       if ('sheenRoughness' in mat) mat.sheenRoughness = TYRE_SHEEN_ROUGHNESS;
       if ('sheenColor' in mat && mat.sheenColor) mat.sheenColor.setHex(TYRE_SHEEN_COLOR_HEX);
-      if ('specularIntensity' in mat) mat.specularIntensity = 0.24;
+      if ('specularIntensity' in mat) mat.specularIntensity = 0.14;
       if (!mat.normalMap && !mat.bumpMap) {
         mat.bumpMap = bumpMap;
         mat.bumpScale = TYRE_BUMP_SCALE;
       }
       mat.envMapIntensity = TYRE_ENV_INTENSITY;
       if (mat.color) {
-        mat.color.setHex(mat.map ? 0x282d35 : TYRE_RUBBER_HEX);
+        mat.color.setHex(mat.map ? 0x1f2228 : TYRE_RUBBER_HEX);
       }
       mat.needsUpdate = true;
       mat.userData.__standardApplied = true;
@@ -1734,7 +1734,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           envMapIntensity: 1.45,
           depthWrite: false,
         });
-      } else if (matchesAny(mName, cfg.matteTrimMatchers)) {
+      } else if (
+        matchesAny(mName, cfg.matteTrimMatchers) &&
+        !isStandardTyreMaterial(mName, cfg)
+      ) {
         // Authentic satin/matte black grilles, hood vents, window frames, splitters & aero trim (zero red bleeding!)
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
@@ -1787,9 +1790,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         const hasSidewallMap = Boolean(srcMat.map);
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(hasSidewallMap ? 0x282d35 : TYRE_RUBBER_HEX),
+          color: new THREE.Color(hasSidewallMap ? 0x1f2228 : TYRE_RUBBER_HEX),
           map: hasSidewallMap ? srcMat.map : null,
-          roughnessMap: srcMat.roughnessMap || tyreRough,
+          roughnessMap: tyreRough,
           metalnessMap: null,
           emissiveMap: null,
           normalMap: srcMat.normalMap || null,
@@ -1799,6 +1802,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           metalness: 0.0,
           clearcoat: 0.0,
           clearcoatRoughness: 1.0,
+          specularIntensity: 0.14,
           sheen: TYRE_SHEEN,
           sheenRoughness: TYRE_SHEEN_ROUGHNESS,
           sheenColor: new THREE.Color(TYRE_SHEEN_COLOR_HEX),
@@ -3340,6 +3344,12 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     isSupercar: true,
     assemblyRoot,
     modelContainer,
+    bounds: {
+      width: carWidth,
+      height: carHeight,
+      length: carLen,
+      minY: 0.0,
+    },
     exhaustNozzlePos: {
       x: exhaustOffsetX,
       y: exhaustBaseY,

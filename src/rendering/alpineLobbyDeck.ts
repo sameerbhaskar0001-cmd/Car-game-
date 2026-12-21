@@ -37,15 +37,15 @@ const PRESET_INDEX: Record<LobbyLightingPreset, number> = {
   night: 2,
 };
 
-const SUN_COLORS = [0xe4f1ff, 0xffb36c, 0xa8c8ff].map((h) => new THREE.Color(h));
-const SKY_COLORS = [0xe4efff, 0xffefe9, 0x9ec4ff].map((h) => new THREE.Color(h));
-const GROUND_BOUNCE_COLORS = [0x6e7885, 0x675b6a, 0x2c3a57].map((h) => new THREE.Color(h));
-const FOG_COLORS = [0xbed3ea, 0xa88275, 0x111d36].map((h) => new THREE.Color(h));
+const SUN_COLORS = [0xe8f2ff, 0xffb36c, 0xa8c8ff].map((h) => new THREE.Color(h));
+const SKY_COLORS = [0xe6f0ff, 0xffe8da, 0x8fb8ff].map((h) => new THREE.Color(h));
+const GROUND_BOUNCE_COLORS = [0x6e7885, 0x675b6a, 0x24314a].map((h) => new THREE.Color(h));
+const FOG_COLORS = [0xbed3ea, 0xa88275, 0x101c34].map((h) => new THREE.Color(h));
 
-const SUN_INTENSITIES = [2.45, 3.05, 1.35];
-const SKY_INTENSITIES = [1.10, 0.92, 0.68];
-const ENV_INTENSITIES = [0.76, 0.80, 0.74]; // lifted Night env reflection so dark cars stay readable
-const EXPOSURES = [0.96, 0.98, 0.94];
+const SUN_INTENSITIES = [2.65, 3.15, 1.45];
+const SKY_INTENSITIES = [1.05, 0.88, 0.64];
+const ENV_INTENSITIES = [0.76, 0.78, 0.76]; // lifted Night env reflection so dark cars stay readable
+const EXPOSURES = [0.95, 0.97, 0.94];
 const LAMP_POWER = [0.0, 1.15, 1.85];
 
 // Exact raw-meter coordinates of the 4 corner bollards + overhead pole lamp in lobby_overlook.glb
@@ -92,8 +92,8 @@ function applyCoverFitTexture(
   const imgAspect = Math.max(0.1, imgW / Math.max(1, imgH));
   const viewAspect = Math.max(0.25, viewportAspect);
 
-  // Add slight horizontal bleed (0.94) so gentle orbit parallax never hits edge clamping
-  const parallaxMargin = 0.94;
+  // Tiny horizontal bleed (0.98) preserves full snowy mountain peaks & open sky without over-zooming
+  const parallaxMargin = 0.98;
   let repX = parallaxMargin;
   let repY = parallaxMargin;
 
@@ -121,6 +121,7 @@ export interface AlpineLobbyDeckRig {
   sunLight: THREE.DirectionalLight;
   hemiLight: THREE.HemisphereLight;
   setVisible: (visible: boolean) => void;
+  preload: () => void;
   setPreset: (preset: LobbyLightingPreset, instant?: boolean) => void;
   getPreset: () => LobbyLightingPreset;
   getDeckSurfaceLocalY: () => number;
@@ -159,6 +160,7 @@ export function createAlpineLobbyDeckRig(
   const rootGroup = new THREE.Group();
   rootGroup.name = 'AlpineLobbyDeckRig';
   rootGroup.visible = false;
+  rootGroup.frustumCulled = false;
   parentGroup.add(rootGroup);
 
   // Scaled GLB mount (1 raw meter = 0.003388 world units; deck top snapped flush to local Y = 0)
@@ -166,6 +168,7 @@ export function createAlpineLobbyDeckRig(
   modelRoot.name = 'AlpineLobbyOverlookModelRoot';
   modelRoot.scale.setScalar(WORLD_UNITS_PER_METER);
   modelRoot.position.set(0, -DECK_FLOOR_RAW_TOP_Y * WORLD_UNITS_PER_METER, 0);
+  modelRoot.frustumCulled = false;
   rootGroup.add(modelRoot);
 
   // Soft sun directional light with tight deck/car shadow frustum
@@ -181,16 +184,16 @@ export function createAlpineLobbyDeckRig(
   sunLight.castShadow = !isSoftwareGl;
   const shadowRes = isSoftwareGl ? 1024 : 2048;
   sunLight.shadow.mapSize.set(shadowRes, shadowRes);
-  const shHalf = 11.5 * WORLD_UNITS_PER_METER;
+  const shHalf = 7.2 * WORLD_UNITS_PER_METER; // tight ~±0.0244 wu frustum for crisp grounded car shadows
   sunLight.shadow.camera.left = -shHalf;
   sunLight.shadow.camera.right = shHalf;
   sunLight.shadow.camera.top = shHalf;
   sunLight.shadow.camera.bottom = -shHalf;
   sunLight.shadow.camera.near = 0.01;
-  sunLight.shadow.camera.far = 65 * WORLD_UNITS_PER_METER;
-  sunLight.shadow.bias = -0.00025;
-  sunLight.shadow.normalBias = 0.014 * WORLD_UNITS_PER_METER;
-  sunLight.shadow.radius = 2.4;
+  sunLight.shadow.camera.far = 55 * WORLD_UNITS_PER_METER;
+  sunLight.shadow.bias = -0.00018;
+  sunLight.shadow.normalBias = 0.010 * WORLD_UNITS_PER_METER;
+  sunLight.shadow.radius = 2.2;
   rootGroup.add(sunLight);
 
   const hemiLight = new THREE.HemisphereLight(
@@ -264,6 +267,7 @@ export function createAlpineLobbyDeckRig(
       (isPole ? 2.25 : 1.24) * WORLD_UNITS_PER_METER,
       1.0
     );
+    flare.frustumCulled = false;
     rootGroup.add(flare);
     lampFlares.push(flare);
   }
@@ -336,13 +340,17 @@ export function createAlpineLobbyDeckRig(
       (gltf) => {
         if (disposed || !gltf?.scene) return;
         const deckModel = gltf.scene;
+        deckModel.frustumCulled = false;
         const deckFloorMeshes: THREE.Mesh[] = [];
+        const basaltTopMeshes: THREE.Mesh[] = [];
 
         deckModel.traverse((obj) => {
+          obj.frustumCulled = false;
           if (!(obj as THREE.Mesh).isMesh) return;
           const mesh = obj as THREE.Mesh;
           mesh.castShadow = !isSoftwareGl;
           mesh.receiveShadow = true;
+          mesh.frustumCulled = false; // prevent disappearing deck on scaled 0.003388 bounds after mode return
           if (
             mesh.name.toLowerCase().includes('deck_floor') ||
             mesh.parent?.name?.toLowerCase().includes('deck_floor')
@@ -361,8 +369,9 @@ export function createAlpineLobbyDeckRig(
               mat.emissiveIntensity = LAMP_POWER[PRESET_INDEX[activePreset]] * 3.0;
             } else if (mat.name === 'Honed basalt') {
               // Subtle weathered/wet concrete deck reflections
-              mat.roughness = Math.min(mat.roughness ?? 0.62, 0.56);
-              mat.envMapIntensity = 0.78;
+              mat.roughness = Math.min(mat.roughness ?? 0.60, 0.54);
+              mat.envMapIntensity = 0.72;
+              basaltTopMeshes.push(mesh);
             } else if (mat.name === 'Satin stainless') {
               mat.envMapIntensity = 1.08;
             } else if (mat.isMeshStandardMaterial) {
@@ -373,11 +382,13 @@ export function createAlpineLobbyDeckRig(
 
         modelRoot.add(deckModel);
         modelRoot.position.y = 0.0;
-        modelRoot.updateMatrixWorld(true);
+        // Force full ancestor chain world matrix update (showroomGroup -> rootGroup -> modelRoot -> deckModel)
+        rootGroup.updateWorldMatrix(true, true);
 
-        // Measure true top concrete surface height via downward Raycaster (fallback: Box3.max.y)
+        // Measure true top concrete surface height via 5-point downward Raycaster onto Honed basalt (fallback: Box3.max.y)
+        const measureTargets = basaltTopMeshes.length > 0 ? basaltTopMeshes : deckFloorMeshes;
         let measuredWorldTopY: number | null = null;
-        if (deckFloorMeshes.length > 0) {
+        if (measureTargets.length > 0) {
           const raycaster = new THREE.Raycaster(
             new THREE.Vector3(0, 0.05, 0),
             new THREE.Vector3(0, -1, 0),
@@ -386,19 +397,29 @@ export function createAlpineLobbyDeckRig(
           );
           const rootWorld = new THREE.Vector3();
           rootGroup.getWorldPosition(rootWorld);
-          raycaster.ray.origin.set(rootWorld.x, rootWorld.y + 0.05, rootWorld.z);
-          const hits = raycaster.intersectObjects(deckFloorMeshes, true);
-          if (hits.length > 0) {
-            measuredWorldTopY = hits[0].point.y;
-          } else {
+          const sampleOffsets: [number, number][] = [
+            [0, 0],
+            [-0.006, -0.004],
+            [0.006, -0.004],
+            [-0.006, 0.004],
+            [0.006, 0.004],
+          ];
+          for (const [ox, oz] of sampleOffsets) {
+            raycaster.ray.origin.set(rootWorld.x + ox, rootWorld.y + 0.05, rootWorld.z + oz);
+            const hits = raycaster.intersectObjects(measureTargets, true);
+            if (hits.length > 0 && (measuredWorldTopY === null || hits[0].point.y > measuredWorldTopY)) {
+              measuredWorldTopY = hits[0].point.y;
+            }
+          }
+          if (measuredWorldTopY === null) {
             const box = new THREE.Box3();
-            deckFloorMeshes.forEach((m) => box.expandByObject(m));
+            measureTargets.forEach((m) => box.expandByObject(m));
             if (Number.isFinite(box.max.y)) measuredWorldTopY = box.max.y;
           }
           if (measuredWorldTopY !== null) {
             const offsetErr = measuredWorldTopY - rootWorld.y;
             modelRoot.position.y -= offsetErr;
-            modelRoot.updateMatrixWorld(true);
+            rootGroup.updateWorldMatrix(true, true);
             deckSurfaceLocalY = 0.0;
             console.info(
               `[AlpineLobbyDeck] Snapped deck top surface flush to local Y=0.00000 (world Y=${rootWorld.y.toFixed(5)}, raycastCorrection=${(-offsetErr).toFixed(6)} wu)`
@@ -453,10 +474,15 @@ export function createAlpineLobbyDeckRig(
     hemiLight,
     setVisible(visible: boolean) {
       rootGroup.visible = visible;
+      modelRoot.visible = visible;
       if (visible) {
         ensureModelLoaded();
         loadBackdropPreset(activePreset);
       }
+    },
+    preload() {
+      ensureModelLoaded();
+      loadBackdropPreset(activePreset);
     },
     setPreset,
     getPreset: () => activePreset,
@@ -520,9 +546,9 @@ export function createAlpineLobbyDeckRig(
       if (bgTex) {
         targetRenderer.getSize(_drawSize);
         const aspect = _drawSize.x / Math.max(1, _drawSize.y);
-        const camOffsetX = THREE.MathUtils.clamp((cameraWorldPos.x - _rootWorld.x) * 4.5, -1, 1);
-        // Positive vertical bias gently reveals more open sky & snowy peaks above the railing
-        applyCoverFitTexture(bgTex, aspect, camOffsetX, 0.04);
+        const camOffsetX = THREE.MathUtils.clamp((cameraWorldPos.x - _rootWorld.x) * 3.5, -1, 1);
+        // Gentle positive vertical bias keeps full snowy mountain peaks & open sky cleanly above the railing
+        applyCoverFitTexture(bgTex, aspect, camOffsetX, 0.06);
         if (scene.background !== bgTex) {
           scene.background = bgTex;
         }

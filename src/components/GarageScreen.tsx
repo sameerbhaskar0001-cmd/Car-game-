@@ -712,10 +712,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           <span>Lobby</span>
         </button>
 
-        {/* Clean single-line floating car title (no chunky box) */}
+        {/* Smoked-glass car title pill for crisp Day & Night readability */}
         <div
-          className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[52vw] sm:max-w-none"
-          style={{ textShadow: '0 2px 14px rgba(0,0,0,0.85)' }}
+          className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[56vw] sm:max-w-none px-3 py-1 rounded-full bg-zinc-950/60 backdrop-blur-sm border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.42)]"
+          style={{ textShadow: '0 1px 8px rgba(0,0,0,0.75)' }}
         >
           <span
             className={`w-[18px] h-[18px] rounded-[4px] font-['Orbitron'] italic font-black text-[9.5px] flex items-center justify-center shrink-0 ${classColorMap[perf.carClass]}`}
@@ -727,16 +727,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </span>
           {!isUnlocked && (
             <span
-              className="text-white/70 inline-flex items-center shrink-0"
+              className="text-white/75 inline-flex items-center shrink-0"
               title="Locked Car"
             >
               {renderLockIcon('w-3 h-3')}
             </span>
           )}
-          <span className="text-[11px] font-mono text-white/45 shrink-0" aria-hidden="true">
+          <span className="text-[11px] font-mono text-white/50 shrink-0" aria-hidden="true">
             •
           </span>
-          <span className="text-[10.5px] font-mono text-white/65 tabular-nums shrink-0">
+          <span className="text-[10.5px] font-mono text-white/80 tabular-nums shrink-0">
             {currentIndex + 1}/{BODY_KITS.length}
           </span>
         </div>
@@ -833,14 +833,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           window.__theRaceEngine?.setShowroomDragging?.(false);
         }}
       >
-        {/* Compact Frameless Upper-Left Specs (pinned tight under header, well clear of < arrow) */}
+        {/* Compact Smoked-Glass Upper-Left Specs (crisp readability over bright Day bay windows & Night LEDs) */}
         <aside
           data-garage-stats-panel="true"
           aria-label="Vehicle Performance Stats"
-          className="pointer-events-none fixed left-3 sm:left-5 z-10 w-[124px] sm:w-[144px] flex flex-col gap-[3px]"
+          className="pointer-events-none fixed left-3 sm:left-5 z-10 w-[134px] sm:w-[154px] flex flex-col gap-[3px] px-2.5 py-2 rounded-xl bg-zinc-950/60 backdrop-blur-sm border border-white/15 shadow-[0_6px_22px_rgba(0,0,0,0.45)]"
           style={{
-            top: 'max(46px, calc(env(safe-area-inset-top) + 38px))',
-            textShadow: '0 1px 10px rgba(0,0,0,0.9)',
+            top: 'max(48px, calc(env(safe-area-inset-top) + 40px))',
+            textShadow: '0 1px 6px rgba(0,0,0,0.75)',
           }}
         >
           <div className="flex items-baseline justify-between gap-1.5 pb-0.5 border-b border-white/16">

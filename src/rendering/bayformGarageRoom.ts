@@ -118,6 +118,7 @@ outgoingLight = col;
 export interface BayformGarageRoomRig {
   rootGroup: THREE.Group;
   setVisible: (visible: boolean) => void;
+  preload: () => void;
   setNightMix: (nightMix: number) => void;
   isModelLoaded: () => boolean;
   clampCameraInside: (posLocalToShowroom: THREE.Vector3) => THREE.Vector3;
@@ -139,12 +140,14 @@ export function createBayformGarageRoomRig(
   const rootGroup = new THREE.Group();
   rootGroup.name = 'BayformGarageRoomRig';
   rootGroup.visible = false;
+  rootGroup.frustumCulled = false;
   parentGroup.add(rootGroup);
 
   const modelRoot = new THREE.Group();
   modelRoot.name = 'BayformGarageModelRoot';
   modelRoot.scale.setScalar(WORLD_UNITS_PER_METER);
   modelRoot.position.set(0, 0, 0);
+  modelRoot.frustumCulled = false;
   rootGroup.add(modelRoot);
 
   // Subtle interior lights so car body panels & tyres catch crisp overhead LED & bay-window bounce
@@ -180,10 +183,12 @@ export function createBayformGarageRoomRig(
       (gltf) => {
         if (disposed || !gltf?.scene) return;
         const room = gltf.scene;
+        room.frustumCulled = false;
         let meshCount = 0;
         let floorMesh: THREE.Mesh | null = null;
 
         room.traverse((obj) => {
+          obj.frustumCulled = false;
           const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
           const idx =
@@ -227,15 +232,18 @@ export function createBayformGarageRoomRig(
         });
 
         modelRoot.add(room);
-        modelRoot.updateMatrixWorld(true);
+        modelRoot.position.y = 0.0;
+        rootGroup.updateWorldMatrix(true, true);
 
         // Snap interior floor_main top surface strictly flush at local Y = 0
         if (floorMesh) {
           const floorBox = new THREE.Box3().setFromObject(floorMesh);
-          const localFloorTop = floorBox.max.y - (rootGroup.getWorldPosition(new THREE.Vector3()).y);
+          const rootWorld = new THREE.Vector3();
+          rootGroup.getWorldPosition(rootWorld);
+          const localFloorTop = floorBox.max.y - rootWorld.y;
           if (Number.isFinite(localFloorTop) && Math.abs(localFloorTop) > 1e-6) {
             modelRoot.position.y -= localFloorTop;
-            modelRoot.updateMatrixWorld(true);
+            rootGroup.updateWorldMatrix(true, true);
           }
         }
 
@@ -263,9 +271,13 @@ export function createBayformGarageRoomRig(
     rootGroup,
     setVisible(visible: boolean) {
       rootGroup.visible = visible;
+      modelRoot.visible = visible;
       if (visible) {
         ensureModelLoaded();
       }
+    },
+    preload() {
+      ensureModelLoaded();
     },
     setNightMix(mix: number) {
       const m = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);

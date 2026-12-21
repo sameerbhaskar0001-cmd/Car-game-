@@ -325,26 +325,26 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial | TH
       });
     }
     const { bumpMap, roughnessMap } = getSharedRubberGrainTextures();
-    // Dark vulcanised charcoal (#1f2329); if a diffuse sidewall texture survives, gently tint without erasing crisp marks
+    // Dark vulcanised charcoal (#16181c); if a diffuse sidewall texture survives, gently tint deeper so it never looks grey/plastic
     if (tyreMat.map) {
-      tyreMat.color.setHex(0x282d35);
+      tyreMat.color.setHex(0x1f2228);
     } else {
       tyreMat.color.setHex(TYRE_RUBBER_HEX);
     }
     tyreMat.metalness = 0.0;
+    tyreMat.metalnessMap = null;
     tyreMat.clearcoat = 0.0;
     tyreMat.clearcoatRoughness = 1.0;
     tyreMat.roughness = TYRE_ROUGHNESS;
+    tyreMat.roughnessMap = roughnessMap; // always override low/glossy GLB roughnessMaps on tyres
     tyreMat.sheen = TYRE_SHEEN;
     tyreMat.sheenRoughness = TYRE_SHEEN_ROUGHNESS;
     tyreMat.sheenColor = new THREE.Color(TYRE_SHEEN_COLOR_HEX);
+    tyreMat.specularIntensity = 0.14;
     tyreMat.envMapIntensity = TYRE_ENV_INTENSITY;
     if (!tyreMat.normalMap && !tyreMat.bumpMap) {
       tyreMat.bumpMap = bumpMap;
       tyreMat.bumpScale = TYRE_BUMP_SCALE;
-    }
-    if (!tyreMat.roughnessMap) {
-      tyreMat.roughnessMap = roughnessMap;
     }
     tyreMat.needsUpdate = true;
     return tyreMat;
