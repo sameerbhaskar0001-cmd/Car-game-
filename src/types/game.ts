@@ -2079,6 +2079,9 @@ export interface TheRaceEngineBridge {
   setGarageFocusPart?: (part: 'default' | 'spoiler' | 'rims') => void;
   setGarageNightMode?: (on: boolean) => boolean;
   getGarageNightMode?: () => boolean;
+  setLobbyPreset?: (preset: 'day' | 'sunset' | 'night', instant?: boolean) => 'day' | 'sunset' | 'night';
+  getLobbyPreset?: () => 'day' | 'sunset' | 'night';
+  triggerGarageFX?: (partType: 'paint' | 'spoiler' | 'rims' | 'upgrade', paintColor?: string) => void;
   rotateShowroom?: (deltaRad: number) => void;
   setShowroomDragging?: (active: boolean) => void;
   setTouchControl: (

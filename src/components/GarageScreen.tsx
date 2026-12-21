@@ -450,6 +450,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           ? previewSpoilerId
           : equippedSpoilerId;
         onSelectKit(activeKit, safeRim, safeSpoiler, nextHex, nextId);
+        window.__theRaceEngine?.triggerGarageFX?.('paint', nextHex || '#68b8ff');
       } else {
         onPreviewKit(activeKit, previewRimId, previewSpoilerId, nextHex, nextId);
       }
@@ -477,6 +478,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           safePaintOwned ? previewPaintHex : equippedPaintHex,
           safePaintOwned ? previewPaintId : equippedPaintId
         );
+        window.__theRaceEngine?.triggerGarageFX?.('rims');
       } else {
         onPreviewKit(activeKit, rimId, previewSpoilerId, previewPaintHex, previewPaintId);
       }
@@ -502,6 +504,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           safePaintOwned ? previewPaintHex : equippedPaintHex,
           safePaintOwned ? previewPaintId : equippedPaintId
         );
+        window.__theRaceEngine?.triggerGarageFX?.('spoiler');
       } else {
         onPreviewKit(activeKit, previewRimId, spoilerId, previewPaintHex, previewPaintId);
       }

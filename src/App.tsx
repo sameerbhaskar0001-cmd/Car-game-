@@ -1191,6 +1191,45 @@ export default function App() {
     });
   }, [getEngine]);
 
+  const [lobbyPreset, setLobbyPreset] = useState<'day' | 'sunset' | 'night'>(() => {
+    try {
+      const saved = window.localStorage.getItem('chase_master_lobby_preset_v1');
+      if (saved === 'day' || saved === 'sunset' || saved === 'night') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'sunset';
+  });
+
+  const handleCycleLobbyPreset = useCallback(() => {
+    getEngine()?.playUiClick?.('click');
+    setLobbyPreset((prev) => {
+      const next: 'day' | 'sunset' | 'night' =
+        prev === 'day' ? 'sunset' : prev === 'sunset' ? 'night' : 'day';
+      getEngine()?.setLobbyPreset?.(next);
+      return next;
+    });
+  }, [getEngine]);
+
+  useEffect(() => {
+    const syncLobbyPreset = () => {
+      const engine = getEngine();
+      if (!engine || !engine.setLobbyPreset) return false;
+      if (engine.getLobbyPreset?.() !== lobbyPreset) {
+        engine.setLobbyPreset(lobbyPreset);
+      }
+      return true;
+    };
+    if (!syncLobbyPreset()) {
+      const interval = window.setInterval(() => {
+        if (syncLobbyPreset()) {
+          window.clearInterval(interval);
+        }
+      }, 100);
+      return () => window.clearInterval(interval);
+    }
+  }, [lobbyPreset, getEngine]);
+
   // Keep React weather state in sync when toggled via keyboard shortcut (T)
   useEffect(() => {
     const onExternalWeather = (e: Event) => {
@@ -2832,6 +2871,7 @@ export default function App() {
         setCoins((prev) => Math.max(0, prev - spec.cost));
         setUnlockedPaints((prev) => (prev.includes(itemId) ? prev : [...prev, itemId]));
         engine?.playUiClick('equip');
+        engine?.triggerGarageFX?.('paint', spec.hex);
         return { ok: true, purchased: true };
       }
       if (category === 'rim') {
@@ -2849,6 +2889,7 @@ export default function App() {
         setCoins((prev) => Math.max(0, prev - spec.cost));
         setUnlockedRims((prev) => (prev.includes(rimId) ? prev : [...prev, rimId]));
         engine?.playUiClick('equip');
+        engine?.triggerGarageFX?.('rims');
         return { ok: true, purchased: true };
       }
       const spoilerId = itemId as SpoilerId;
@@ -2865,6 +2906,7 @@ export default function App() {
       setCoins((prev) => Math.max(0, prev - spec.cost));
       setUnlockedSpoilers((prev) => (prev.includes(spoilerId) ? prev : [...prev, spoilerId]));
       engine?.playUiClick('equip');
+      engine?.triggerGarageFX?.('spoiler');
       return { ok: true, purchased: true };
     },
     [coins, unlockedPaints, unlockedRims, unlockedSpoilers, getEngine]
@@ -3033,6 +3075,8 @@ export default function App() {
           }}
           isNightMode={showroomNightMode}
           onToggleNightMode={handleToggleShowroomNightMode}
+          lobbyPreset={lobbyPreset}
+          onCycleLobbyPreset={handleCycleLobbyPreset}
         />
       )}
 

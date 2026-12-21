@@ -1419,6 +1419,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   modelContainer.add(yawPivot);
 
   const clonedScene = gltf.scene.clone(true);
+  // Keep raw GLB hidden until yawOffsetRad rotation, Box3 grounding, and PBR setup complete
+  // (prevents brief backwards/unscaled flash on lamborghini_aventador.glb & async loads)
+  clonedScene.visible = false;
   // Remove unwanted baked shadow planes or OEM emblem nodes BEFORE measuring alignedBox
   // (Box3.setFromObject still includes invisible nodes unless detached from the hierarchy!)
   if (
@@ -3368,6 +3371,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   };
 
   applyStandardCarMaterials(carInstance);
+  clonedScene.visible = true;
 
   return carInstance;
 }

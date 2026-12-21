@@ -1910,7 +1910,7 @@ export function buildMicroKart() {
         }
       }
       pendingLoadTimeoutId = null;
-    }, 12000);
+    }, 8000);
 
     const loadTask = (async () => {
       try {
@@ -2316,6 +2316,16 @@ export function buildMicroKart() {
     };
   }
 
+  function getActiveCarAssemblyRoot() {
+    if (attachedCosmoCar && attachedCosmoCar.assemblyRoot) {
+      return attachedCosmoCar.assemblyRoot;
+    }
+    if (attachedS64Car && attachedS64Car.assemblyRoot) {
+      return attachedS64Car.assemblyRoot;
+    }
+    return attachedGlbScene || null;
+  }
+
   return {
     kartRoot,
     chassisGroup,
@@ -2347,5 +2357,6 @@ export function buildMicroKart() {
     setOnCarAttachedCallback,
     setShowroomNightMix,
     getActiveCarBounds,
+    getActiveCarAssemblyRoot,
   };
 }
