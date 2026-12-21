@@ -80,6 +80,7 @@ import { GameOverScreen } from './components/GameOverScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { DriverProfileModal } from './components/DriverProfileModal';
 import { RivalInboxModal } from './components/RivalInboxModal';
+import { MenuSkin } from './components/MenuScreensUI';
 
 const STORAGE_COINS_KEY = 'the_race_3d_coins_v1';
 const STORAGE_ECONOMY_V2_KEY = 'the_race_3d_economy_v2';
@@ -3040,6 +3041,7 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-[100dvh] overflow-hidden select-none pointer-events-none bg-transparent">
+      <MenuSkin />
       {/* STATE 1: SPLASH SCREEN */}
       {gameState === 'SPLASH' && <SplashScreen onComplete={handleSplashComplete} />}
 

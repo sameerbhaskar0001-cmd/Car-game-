@@ -308,20 +308,20 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     }
     const nextCarId = orderedIds[1];
     const prevCarId = orderedIds[2];
-    const prefetchTimer = nextCarId
+    const nextTimer = nextCarId
       ? window.setTimeout(() => {
           window.__theRaceEngine?.prefetchCar?.(nextCarId);
-          if (prevCarId && prevCarId !== nextCarId) {
-            window.__theRaceEngine?.prefetchCar?.(prevCarId);
-          }
-        }, 180)
+        }, 280)
       : 0;
-    const prewarmTimer = window.setTimeout(() => {
-      window.__theRaceEngine?.prewarmGarageCars?.(orderedIds);
-    }, 650);
+    const prevTimer =
+      prevCarId && prevCarId !== nextCarId
+        ? window.setTimeout(() => {
+            window.__theRaceEngine?.prefetchCar?.(prevCarId);
+          }, 720)
+        : 0;
     return () => {
-      window.clearTimeout(prewarmTimer);
-      if (prefetchTimer) window.clearTimeout(prefetchTimer);
+      if (nextTimer) window.clearTimeout(nextTimer);
+      if (prevTimer) window.clearTimeout(prevTimer);
     };
   }, [currentIndex]);
 
@@ -833,35 +833,35 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           window.__theRaceEngine?.setShowroomDragging?.(false);
         }}
       >
-        {/* Frameless Floating Upper-Left Specs (zero box/border, pinned top: 68px cleanly clear of < > arrows) */}
+        {/* Compact Frameless Upper-Left Specs (pinned tight under header, well clear of < arrow) */}
         <aside
           data-garage-stats-panel="true"
           aria-label="Vehicle Performance Stats"
-          className="pointer-events-none fixed left-3.5 sm:left-5 z-10 w-[132px] sm:w-[152px] flex flex-col gap-1"
+          className="pointer-events-none fixed left-3 sm:left-5 z-10 w-[124px] sm:w-[144px] flex flex-col gap-[3px]"
           style={{
-            top: 'max(68px, calc(env(safe-area-inset-top) + 54px))',
+            top: 'max(46px, calc(env(safe-area-inset-top) + 38px))',
             textShadow: '0 1px 10px rgba(0,0,0,0.9)',
           }}
         >
-          <div className="flex items-baseline justify-between gap-1.5 pb-1 border-b border-white/16">
-            <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.12em] uppercase text-white/95 tabular-nums">
+          <div className="flex items-baseline justify-between gap-1.5 pb-0.5 border-b border-white/16">
+            <span className="font-['Orbitron'] font-bold text-[9.5px] tracking-[0.10em] uppercase text-white/95 tabular-nums">
               PR {displayedPr}
             </span>
             <div className="flex items-center gap-1">
               {perf.isMaxUpgraded && (
-                <span className="px-1 py-px rounded-[2px] bg-white text-[7px] font-['Orbitron'] font-black text-black uppercase leading-none">
+                <span className="px-1 py-px rounded-[2px] bg-[#f97316] text-[7px] font-['Orbitron'] font-black text-black uppercase leading-none">
                   MAX
                 </span>
               )}
               {canPreviewUpgrade && previewPerf.pr > perf.pr && (
-                <span className="text-[9px] font-mono font-bold text-white tabular-nums">
+                <span className="text-[8.5px] font-mono font-bold text-[#fb923c] tabular-nums">
                   →{previewPerf.pr}
                 </span>
               )}
               {floatingPrGain && (
                 <span
                   key={floatingPrGain.id}
-                  className="text-[9.5px] font-mono font-black text-white tabular-nums animate-bounce"
+                  className="text-[9px] font-mono font-black text-[#fb923c] tabular-nums animate-bounce"
                 >
                   +{floatingPrGain.delta}
                 </span>
@@ -869,7 +869,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-[3px]">
             {[
               {
                 label: 'Speed',
@@ -978,7 +978,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </div>
         </aside>
 
-        {/* Left / Right Car Switch Arrows (< >) — centered cleanly on far left/right edges */}
+        {/* Left / Right Car Switch Arrows (< >) — positioned cleanly below stats panel (ZERO FUEL overlap!) */}
         <button
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
@@ -988,7 +988,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           }}
           aria-label="Previous Car"
           style={{ touchAction: 'manipulation' }}
-          className="relative z-20 shrink-0 self-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#08080a]/65 backdrop-blur-sm border border-white/20 hover:border-white hover:bg-white hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
+          className="fixed left-3 sm:left-5 top-[58%] -translate-y-1/2 z-20 shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/20 hover:border-[#f97316] hover:bg-[#f97316] hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
         >
           ‹
         </button>
@@ -1002,7 +1002,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           }}
           aria-label="Next Car"
           style={{ touchAction: 'manipulation' }}
-          className="relative z-20 shrink-0 self-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#08080a]/65 backdrop-blur-sm border border-white/20 hover:border-white hover:bg-white hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
+          className="fixed right-3 sm:right-5 top-[58%] -translate-y-1/2 z-20 shrink-0 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/20 hover:border-[#f97316] hover:bg-[#f97316] hover:text-black text-white font-bold text-xl flex items-center justify-center cursor-pointer shadow-lg active:scale-90 transition-colors"
         >
           ›
         </button>
@@ -1038,39 +1038,40 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </div>
         )}
 
-        {/* TOAST FEEDBACK (Insufficient Coins or Purchase Confirmed) */}
+        {/* TOAST FEEDBACK — pinned neatly under header (never over center of the car!) */}
         {toastMsg && (
           <div
             role="alert"
-            className="pointer-events-none absolute inset-x-0 bottom-1.5 z-40 flex items-center justify-center px-4"
+            className="pointer-events-none fixed inset-x-0 z-40 flex items-center justify-center px-4"
+            style={{ top: 'max(48px, calc(env(safe-area-inset-top) + 42px))' }}
           >
             <div
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-xl flex items-center gap-2 border ${
+              className={`px-3.5 py-1 rounded-full text-[11px] font-semibold shadow-xl flex items-center gap-1.5 border backdrop-blur-md ${
                 toastMsg.tone === 'success'
-                  ? 'bg-emerald-950/95 border-emerald-400/75 text-emerald-100'
-                  : 'bg-rose-950/95 border-rose-400/75 text-rose-100'
+                  ? 'bg-[#09090b]/82 border-emerald-400/75 text-emerald-200'
+                  : 'bg-[#09090b]/82 border-rose-400/75 text-rose-200'
               }`}
             >
               {toastMsg.tone === 'error' &&
-                renderLockIcon('w-3.5 h-3.5 text-rose-300 shrink-0')}
+                renderLockIcon('w-3 h-3 text-rose-300 shrink-0')}
               <span>{toastMsg.text}</span>
             </div>
           </div>
         )}
       </div>
 
-      {/* 3. SLEEK, LOW-PROFILE BOTTOM PROGRESSIVE AREA (Zero Overlap with 3D Car) */}
-      <div className="pointer-events-none w-full max-w-4xl mx-auto flex flex-col gap-2 shrink-0">
+      {/* 3. ULTRA-COMPACT SINGLE-ROW BOTTOM STRIPS (Car & All 4 Tyres Stay 100% Unobstructed!) */}
+      <div className="pointer-events-none w-full max-w-4xl mx-auto flex flex-col gap-1.5 shrink-0">
         {activeTab === 'upgrades' && (
           <section
             aria-label="Performance Upgrades"
-            className="pointer-events-auto w-full rounded-2xl bg-[#070b14]/92 border border-white/14 px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-2xl"
+            className="pointer-events-auto w-full rounded-full bg-[#09090b]/78 backdrop-blur-md border border-white/15 px-1.5 py-1 shadow-2xl"
           >
             <div
               className="w-full overflow-x-auto"
               style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
             >
-              <div className="grid grid-cols-4 gap-2 sm:gap-2.5 min-w-[490px]">
+              <div className="flex items-center justify-between gap-1.5 min-w-max mx-auto">
                 {upgradeRows.map((row) => {
                   const lvl = activeUpgrades[row.key] || 1;
                   const cost = getUpgradeCost(lvl);
@@ -1095,95 +1096,77 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         }
                       }}
                       style={{ touchAction: 'manipulation' }}
-                      className={`px-2.5 py-2 rounded-xl border flex flex-col gap-1.5 cursor-pointer transition-colors ${
+                      className={`h-9 pl-2.5 pr-1 rounded-full border flex items-center gap-2 cursor-pointer transition-colors shrink-0 ${
                         isSelectedCard
-                          ? 'bg-emerald-950/40 border-emerald-400/80 shadow-[0_0_14px_rgba(52,211,153,0.18)]'
-                          : 'bg-slate-900/78 border-white/10 hover:border-white/25'
+                          ? 'bg-white/[0.12] border-[#f97316]/85'
+                          : 'bg-white/[0.04] border-white/10 hover:border-white/25'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1.5 leading-none">
-                        <span className="text-[11px] sm:text-xs font-bold text-white whitespace-nowrap">
-                          {row.label}
-                        </span>
-                        <span
-                          className={`font-mono text-[10px] tabular-nums ${
-                            isMax ? 'text-amber-300 font-bold' : 'text-slate-300'
-                          }`}
-                        >
-                          Lv.{lvl}/5
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-5 gap-1">
-                        {[1, 2, 3, 4, 5].map((pip) => {
-                          const isFilled = pip <= lvl;
-                          const isNextPreview =
-                            isSelectedCard && isUnlocked && !isMax && pip === lvl + 1;
-                          return (
-                            <div
-                              key={pip}
-                              className="h-1 rounded-full transition-colors"
-                              style={{
-                                backgroundColor: isFilled
-                                  ? row.accent
-                                  : isNextPreview
-                                    ? '#34d399'
-                                    : 'rgba(255,255,255,0.12)',
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                        <div className="flex flex-col leading-tight min-w-0">
-                          <span className="text-[9.5px] font-semibold text-emerald-300 whitespace-nowrap truncate">
-                            {isMax ? 'Maxed Out' : row.shortBoost}
+                      <div className="flex flex-col leading-none gap-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold text-white whitespace-nowrap uppercase tracking-wide">
+                            {row.label}
                           </span>
-                          <span className="text-[8.5px] text-slate-400 whitespace-nowrap truncate">
-                            {row.visualCue}
+                          <span className="font-mono text-[9px] text-white/65 tabular-nums">
+                            {lvl}/5
                           </span>
                         </div>
-
-                        <button
-                          type="button"
-                          disabled={!canUpgrade}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedUpgradePart(row.key);
-                            if (
-                              window.__theRaceHapticsEnabled !== false &&
-                              typeof navigator !== 'undefined' &&
-                              navigator.vibrate
-                            ) {
-                              navigator.vibrate(30);
-                            }
-                            onUpgradePart(activeKit, row.key);
-                          }}
-                          style={{ touchAction: 'manipulation' }}
-                          className={`py-1 px-2 rounded-full text-[10px] sm:text-[11px] font-bold transition-colors whitespace-nowrap flex items-center gap-1 shrink-0 ${
-                            !isUnlocked
-                              ? 'bg-slate-950/80 text-slate-500 cursor-not-allowed'
-                              : isMax
-                                ? 'bg-amber-400/20 text-amber-300 border border-amber-300/40 cursor-default'
-                                : canUpgrade
-                                  ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 cursor-pointer active:scale-95'
-                                  : 'bg-slate-950/80 text-slate-400 cursor-not-allowed'
-                          }`}
-                        >
-                          {!isUnlocked ? (
-                            <span>Locked</span>
-                          ) : isMax ? (
-                            <span>MAX</span>
-                          ) : (
-                            <>
-                              {renderCoinIcon('w-3 h-3')}
-                              <span className="tabular-nums">{cost.toLocaleString()}</span>
-                            </>
-                          )}
-                        </button>
+                        <div className="flex items-center gap-[2px]">
+                          {[1, 2, 3, 4, 5].map((pip) => (
+                            <span
+                              key={pip}
+                              className="w-3 h-[2.5px] rounded-full"
+                              style={{
+                                backgroundColor:
+                                  pip <= lvl
+                                    ? row.accent
+                                    : isSelectedCard && isUnlocked && !isMax && pip === lvl + 1
+                                      ? '#fb923c'
+                                      : 'rgba(255,255,255,0.16)',
+                              }}
+                            />
+                          ))}
+                        </div>
                       </div>
+
+                      <button
+                        type="button"
+                        disabled={!canUpgrade}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedUpgradePart(row.key);
+                          if (
+                            window.__theRaceHapticsEnabled !== false &&
+                            typeof navigator !== 'undefined' &&
+                            navigator.vibrate
+                          ) {
+                            navigator.vibrate(25);
+                          }
+                          onUpgradePart(activeKit, row.key);
+                        }}
+                        style={{ touchAction: 'manipulation' }}
+                        className={`h-7 px-2.5 rounded-full text-[9.5px] font-bold transition-colors whitespace-nowrap flex items-center gap-1 shrink-0 ${
+                          !isUnlocked
+                            ? 'bg-white/5 text-white/40 cursor-not-allowed'
+                            : isMax
+                              ? 'bg-[#f97316]/20 text-[#fb923c] border border-[#f97316]/40 cursor-default'
+                              : canUpgrade
+                                ? 'bg-[#fb781e] hover:bg-[#ff8d3b] text-[#100f0e] cursor-pointer active:scale-95'
+                                : 'bg-white/8 text-white/45 cursor-not-allowed'
+                        }`}
+                      >
+                        {!isUnlocked ? (
+                          <span>Lock</span>
+                        ) : isMax ? (
+                          <span>MAX</span>
+                        ) : (
+                          <>
+                            {renderCoinIcon('w-2.5 h-2.5')}
+                            <span className="tabular-nums">{cost.toLocaleString()}</span>
+                          </>
+                        )}
+                      </button>
                     </div>
                   );
                 })}
@@ -1195,120 +1178,63 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {activeTab === 'customize' && (
           <section
             aria-label="Visual Customization"
-            className="pointer-events-auto w-full rounded-2xl bg-[#070b14]/92 border border-white/14 px-2.5 py-2 sm:px-3 sm:py-2.5 shadow-2xl flex flex-col gap-2"
+            className="pointer-events-auto w-full rounded-full bg-[#09090b]/78 backdrop-blur-md border border-white/15 px-1.5 py-1 shadow-2xl flex items-center gap-2"
           >
-            {/* Top Mini Row inside Customize: Sub-category tabs + Instant Buy & Equip CTA when previewing an unowned item */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 shrink-0">
-                {(
-                  [
-                    { id: 'paint', label: 'Paint' },
-                    { id: 'rims', label: 'Rims' },
-                    { id: 'spoiler', label: 'Spoiler' },
-                  ] as const
-                ).map((sub) => (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => {
-                      window.__theRaceEngine?.playUiClick('click');
-                      setCustomizeSubTab(sub.id);
-                    }}
-                    style={{ touchAction: 'manipulation' }}
-                    className={`px-3 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                      customizeSubTab === sub.id
-                        ? 'bg-amber-400 border-amber-200 text-slate-950 font-bold'
-                        : 'bg-slate-900/80 border-white/12 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {sub.label}
-                  </button>
-                ))}
-              </div>
-
-              {pendingBuyItem ? (
+            {/* Left Sub-category pills inside same single row */}
+            <div className="flex items-center gap-1 shrink-0 pr-1.5 border-r border-white/14">
+              {(
+                [
+                  { id: 'paint', label: 'Paint' },
+                  { id: 'rims', label: 'Rims' },
+                  { id: 'spoiler', label: 'Wing' },
+                ] as const
+              ).map((sub) => (
                 <button
+                  key={sub.id}
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() =>
-                    handleBuyActivePreviewItem(
-                      pendingBuyItem.category,
-                      pendingBuyItem.id,
-                      pendingBuyItem.name
-                    )
-                  }
+                  onClick={() => {
+                    window.__theRaceEngine?.playUiClick('click');
+                    setCustomizeSubTab(sub.id);
+                  }}
                   style={{ touchAction: 'manipulation' }}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
-                    coins >= pendingBuyItem.cost
-                      ? 'bg-gradient-to-r from-amber-400 to-yellow-300 border-amber-100 text-slate-950 shadow-[0_0_14px_rgba(251,191,36,0.45)]'
-                      : 'bg-slate-900/90 border-rose-400/50 text-rose-200'
+                  className={`h-7 px-2.5 rounded-full text-[9.5px] font-bold uppercase tracking-wide border transition-colors cursor-pointer whitespace-nowrap ${
+                    customizeSubTab === sub.id
+                      ? 'bg-[#fb781e] border-[#ffbe8c] text-[#100f0e]'
+                      : 'bg-transparent border-transparent text-white/70 hover:text-white'
                   }`}
                 >
-                  <span>BUY &amp; EQUIP</span>
-                  {renderCoinIcon('w-3 h-3')}
-                  <span className="font-mono tabular-nums">
-                    {pendingBuyItem.cost.toLocaleString()}
-                  </span>
+                  {sub.label}
                 </button>
-              ) : (
-                <span className="text-[10px] font-medium text-slate-400 truncate">
-                  {customizeSubTab === 'paint'
-                    ? '13 PBR Finishes · Tap to preview or equip'
-                    : customizeSubTab === 'rims'
-                      ? '3D Alloy Rim Swaps · Live 360° Preview'
-                      : '3D Aero Rear Wings · Live 360° Preview'}
-                </span>
-              )}
+              ))}
             </div>
 
-            {/* Horizontal Strip of Swatches / Rims / Spoilers */}
+            {/* Single-Row Scrollable Swatches / Rims / Spoilers */}
             <div
-              className="w-full overflow-x-auto pb-0.5"
+              className="flex-1 min-w-0 overflow-x-auto"
               style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
             >
               {customizeSubTab === 'paint' && (
-                <div className="flex items-stretch gap-2 w-max">
-                  {/* Free Factory Stock Finish */}
+                <div className="flex items-center gap-1.5 w-max">
                   <button
                     type="button"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => handleSelectOrPreviewPaint(null)}
                     style={{ touchAction: 'manipulation' }}
-                    className={`w-[78px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-between gap-1 cursor-pointer transition-colors shrink-0 ${
+                    title="Factory Stock"
+                    className={`h-8 px-2 rounded-full border flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
                       previewPaintId === null
-                        ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-                        : 'bg-slate-900/75 border-white/10 hover:border-white/25'
+                        ? 'bg-white/18 border-white'
+                        : 'bg-white/[0.04] border-white/10 hover:border-white/30'
                     }`}
                   >
-                    <span className="w-6 h-6 rounded-full border border-white/40 bg-gradient-to-br from-slate-200 via-slate-500 to-slate-900 shrink-0" />
-                    <span className="text-[9.5px] font-semibold text-white leading-tight text-center truncate w-full">
-                      Factory
-                    </span>
-                    <span
-                      className={`text-[8.5px] font-bold uppercase tracking-wide ${
-                        isUnlocked && equippedPaintId === null
-                          ? 'text-cyan-300'
-                          : !isUnlocked && previewPaintId === null
-                            ? 'text-cyan-300'
-                            : 'text-emerald-300'
-                      }`}
-                    >
-                      {isUnlocked
-                        ? equippedPaintId === null
-                          ? 'Equipped'
-                          : 'Owned'
-                        : previewPaintId === null
-                          ? 'Stock'
-                          : 'Owned'}
-                    </span>
+                    <span className="w-4 h-4 rounded-full border border-white/40 bg-gradient-to-br from-slate-200 via-slate-500 to-slate-900 shrink-0" />
+                    <span className="text-[9px] font-bold text-white uppercase">Stock</span>
                   </button>
 
                   {PAINT_OPTIONS.map((p) => {
                     const isSelected = previewPaintId === p.id;
                     const isOwned = unlockedPaints.includes(p.id);
-                    const isEquippedPaint = isUnlocked && equippedPaintId === p.id;
-
                     return (
                       <button
                         key={p.id}
@@ -1322,44 +1248,26 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           }
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`w-[86px] px-2 py-1.5 rounded-xl border flex flex-col items-center justify-between gap-1 cursor-pointer transition-colors shrink-0 ${
+                        title={`${p.name} (${p.finishLabel})`}
+                        className={`h-8 px-2 rounded-full border flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
                           isSelected
                             ? isOwned
-                              ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-                              : 'bg-amber-500/18 border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
-                            : 'bg-slate-900/75 border-white/10 hover:border-white/25'
+                              ? 'bg-white/18 border-white'
+                              : 'bg-[#f97316]/25 border-[#fb923c]'
+                            : 'bg-white/[0.04] border-white/10 hover:border-white/30'
                         }`}
                       >
-                        <div className="relative flex items-center justify-center">
-                          <span
-                            className={`w-6 h-6 rounded-full border shadow-md block ${
-                              p.id === 'paint_champ_white' ? 'border-white/85' : 'border-white/45'
-                            }`}
-                            style={getPaintSwatchStyle(p)}
-                          />
-                        </div>
                         <span
-                          className="text-[9px] font-semibold text-white leading-tight text-center line-clamp-1 w-full"
-                          title={`${p.name} (${p.finishLabel})`}
-                        >
-                          {p.name}
-                        </span>
-                        <div className="flex items-center justify-center gap-1 leading-none">
-                          {isEquippedPaint ? (
-                            <span className="text-[8.5px] font-bold uppercase text-cyan-300">
-                              Equipped
-                            </span>
-                          ) : isOwned ? (
-                            <span className="text-[8.5px] font-bold uppercase text-emerald-300">
-                              Owned
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-0.5 text-[9px] font-mono font-bold text-amber-300 tabular-nums">
-                              {renderCoinIcon('w-2.5 h-2.5')}
-                              {p.cost.toLocaleString()}
-                            </span>
-                          )}
-                        </div>
+                          className={`w-4 h-4 rounded-full border shadow-sm block shrink-0 ${
+                            p.id === 'paint_champ_white' ? 'border-white/90' : 'border-white/45'
+                          }`}
+                          style={getPaintSwatchStyle(p)}
+                        />
+                        {!isOwned && (
+                          <span className="text-[8.5px] font-mono font-bold text-amber-300 tabular-nums">
+                            {p.cost.toLocaleString()}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -1367,12 +1275,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               )}
 
               {customizeSubTab === 'rims' && (
-                <div className="flex items-stretch gap-2 w-max">
+                <div className="flex items-center gap-1.5 w-max">
                   {RIM_OPTIONS.map((rim) => {
                     const isSelected = previewRimId === rim.id;
                     const isOwned = unlockedRims.includes(rim.id);
-                    const isEquippedRim = isUnlocked && equippedRimId === rim.id;
-
                     return (
                       <button
                         key={rim.id}
@@ -1386,42 +1292,26 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           }
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`px-3 py-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors shrink-0 ${
+                        className={`h-8 px-2.5 rounded-full border flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
                           isSelected
                             ? isOwned
-                              ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-                              : 'bg-amber-500/18 border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
-                            : 'bg-slate-900/78 border-white/10 hover:border-white/25'
+                              ? 'bg-white/18 border-white'
+                              : 'bg-[#f97316]/25 border-[#fb923c]'
+                            : 'bg-white/[0.04] border-white/10 hover:border-white/30'
                         }`}
                       >
                         <span
-                          className="w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center bg-slate-950"
+                          className="w-3.5 h-3.5 rounded-full border-2 shrink-0 bg-black"
                           style={{ borderColor: rim.accentHex }}
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{ backgroundColor: rim.accentHex }}
-                          />
+                        />
+                        <span className="text-[9.5px] font-bold text-white whitespace-nowrap">
+                          {rim.name}
                         </span>
-                        <div className="flex flex-col items-start leading-tight">
-                          <span className="text-[11px] font-bold text-white whitespace-nowrap">
-                            {rim.name}
+                        {!isOwned && (
+                          <span className="text-[8.5px] font-mono font-bold text-amber-300 tabular-nums">
+                            {rim.cost.toLocaleString()}
                           </span>
-                          {isEquippedRim ? (
-                            <span className="text-[9px] font-bold uppercase text-cyan-300">
-                              Equipped
-                            </span>
-                          ) : isOwned ? (
-                            <span className="text-[9px] font-bold uppercase text-emerald-300">
-                              Owned
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[9.5px] font-mono font-bold text-amber-300 tabular-nums">
-                              {renderCoinIcon('w-2.5 h-2.5')}
-                              {rim.cost.toLocaleString()}
-                            </span>
-                          )}
-                        </div>
+                        )}
                       </button>
                     );
                   })}
@@ -1429,12 +1319,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               )}
 
               {customizeSubTab === 'spoiler' && (
-                <div className="grid grid-cols-3 gap-2 w-full sm:w-max">
+                <div className="flex items-center gap-1.5 w-max">
                   {SPOILER_OPTIONS.map((sp) => {
                     const isSelected = previewSpoilerId === sp.id;
                     const isOwned = unlockedSpoilers.includes(sp.id);
-                    const isEquippedSpoiler = isUnlocked && equippedSpoilerId === sp.id;
-
                     return (
                       <button
                         key={sp.id}
@@ -1448,28 +1336,19 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           }
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`px-2.5 sm:px-3.5 py-2 rounded-xl border flex flex-col items-start gap-0.5 cursor-pointer transition-colors min-w-0 shrink-0 ${
+                        className={`h-8 px-2.5 rounded-full border flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 ${
                           isSelected
                             ? isOwned
-                              ? 'bg-cyan-500/20 border-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-                              : 'bg-amber-500/18 border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
-                            : 'bg-slate-900/78 border-white/10 hover:border-white/25'
+                              ? 'bg-white/18 border-white'
+                              : 'bg-[#f97316]/25 border-[#fb923c]'
+                            : 'bg-white/[0.04] border-white/10 hover:border-white/30'
                         }`}
                       >
-                        <span className="text-[10.5px] sm:text-[11px] font-bold text-white whitespace-nowrap truncate w-full text-left">
+                        <span className="text-[9.5px] font-bold text-white whitespace-nowrap">
                           {sp.name}
                         </span>
-                        {isEquippedSpoiler ? (
-                          <span className="text-[9px] font-bold uppercase text-cyan-300">
-                            Equipped
-                          </span>
-                        ) : isOwned ? (
-                          <span className="text-[9px] font-bold uppercase text-emerald-300">
-                            Owned
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[9.5px] font-mono font-bold text-amber-300 tabular-nums">
-                            {renderCoinIcon('w-2.5 h-2.5')}
+                        {!isOwned && (
+                          <span className="text-[8.5px] font-mono font-bold text-amber-300 tabular-nums">
                             {sp.cost.toLocaleString()}
                           </span>
                         )}
@@ -1479,11 +1358,38 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Instant Buy CTA chip on right when previewing an unowned item */}
+            {pendingBuyItem && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() =>
+                  handleBuyActivePreviewItem(
+                    pendingBuyItem.category,
+                    pendingBuyItem.id,
+                    pendingBuyItem.name
+                  )
+                }
+                style={{ touchAction: 'manipulation' }}
+                className={`h-7 px-2.5 rounded-full text-[9.5px] font-bold border transition-colors cursor-pointer active:scale-95 whitespace-nowrap flex items-center gap-1 shrink-0 ${
+                  coins >= pendingBuyItem.cost
+                    ? 'bg-[#fb781e] border-[#ffbe8c] text-[#100f0e]'
+                    : 'bg-white/10 border-rose-400/50 text-rose-200'
+                }`}
+              >
+                <span>BUY</span>
+                {renderCoinIcon('w-2.5 h-2.5')}
+                <span className="font-mono tabular-nums">
+                  {pendingBuyItem.cost.toLocaleString()}
+                </span>
+              </button>
+            )}
           </section>
         )}
 
-        {/* LOW-PROFILE MONOCHROME BOTTOM DOCK (UPGRADES, CUSTOMIZE, UNLOCK / RACE) */}
-        <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-black/58 border border-white/14 shadow-2xl w-fit max-w-full">
+        {/* LOW-PROFILE FROSTED BOTTOM DOCK (UPGRADES, CUSTOMIZE, UNLOCK / RACE) */}
+        <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#09090b]/72 backdrop-blur-md border border-white/15 shadow-2xl w-fit max-w-full">
           <nav
             aria-label="Workshop Sections"
             className="flex items-center gap-1 sm:gap-1.5 shrink-0"
@@ -1503,9 +1409,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   onClick={() => handleTabClick(tab.id)}
                   aria-expanded={isActive}
                   style={{ touchAction: 'manipulation' }}
-                  className={`h-8 sm:h-9 px-3 sm:px-5 rounded-full text-[10.5px] sm:text-xs font-semibold tracking-[0.08em] border transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 ${
+                  className={`h-8 sm:h-9 px-3 sm:px-5 rounded-full text-[10.5px] sm:text-xs font-bold tracking-[0.08em] border transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 ${
                     isActive
-                      ? 'bg-white border-white text-black font-bold'
+                      ? 'bg-[#fb781e] border-[#ffbe8c]/70 text-[#100f0e]'
                       : 'bg-transparent border-transparent text-white/75 hover:text-white hover:bg-white/10'
                   }`}
                 >

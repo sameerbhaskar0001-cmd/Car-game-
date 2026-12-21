@@ -42,6 +42,7 @@ export interface ShowroomStudioRig {
   getGarageBgTexture: () => THREE.Texture | null;
   hasLobbyHdri: () => boolean;
   hasGarageHdri: () => boolean;
+  ensureHdriLoaded: (kind: ShowroomHdriKind) => void;
   rootGroup: THREE.Group;
   rimLight: THREE.DirectionalLight;
   accentLight: THREE.DirectionalLight;
@@ -165,47 +166,40 @@ export function createShowroomStudioRig(
   let isDisposed = false;
   let workshopBackdropActive = false;
 
-  // Background non-blocking PMREM baker for both 2K HDRIs
-  let asyncPmrem: THREE.PMREMGenerator | null = new THREE.PMREMGenerator(renderer);
-  asyncPmrem.compileEquirectangularShader();
-  let remainingLoads = 2;
-
-  const finalizePmremIfDone = () => {
-    remainingLoads = Math.max(0, remainingLoads - 1);
-    if (remainingLoads === 0 && asyncPmrem) {
-      try {
-        asyncPmrem.dispose();
-      } catch {
-        // ignore
-      }
-      asyncPmrem = null;
-    }
-  };
+  // Lazy non-blocking PMREM baker for 2K HDRIs (loads only when requested)
+  let asyncPmrem: THREE.PMREMGenerator | null = null;
+  const startedKinds = new Set<ShowroomHdriKind>();
 
   const rgbeLoader = new RGBELoader();
   rgbeLoader.setDataType(THREE.HalfFloatType);
 
-  const loadShowroomHdri = (kind: ShowroomHdriKind, url: string) => {
+  const ensureHdriLoaded = (kind: ShowroomHdriKind) => {
+    if (isDisposed || startedKinds.has(kind)) return;
+    if (kind === 'lobby' && lobbyPmremRT) return;
+    if (kind === 'garage' && garagePmremRT) return;
+    startedKinds.add(kind);
+    const url = kind === 'lobby' ? LOBBY_HDRI_URL : GARAGE_HDRI_URL;
     rgbeLoader.load(
       url,
       (rawTexture) => {
-        if (isDisposed || !asyncPmrem) {
+        if (isDisposed) {
           rawTexture.dispose();
-          finalizePmremIfDone();
           return;
         }
         try {
+          if (!asyncPmrem) {
+            asyncPmrem = new THREE.PMREMGenerator(renderer);
+            asyncPmrem.compileEquirectangularShader();
+          }
           rawTexture.mapping = THREE.EquirectangularReflectionMapping;
           const bakedRT = asyncPmrem.fromEquirectangular(rawTexture);
 
           if (kind === 'lobby') {
-            // Lobby only uses baked PMREM for scene.environment (keeps dark monochrome #0c1018 background)
             rawTexture.dispose();
             if (lobbyPmremRT) lobbyPmremRT.dispose();
             lobbyPmremRT = bakedRT;
             options.onEnvLoaded?.(kind, bakedRT.texture, null);
           } else {
-            // Keep raw equirectangular garage_workshop.hdr cached for crisp Autoshop 01 scene.background
             if (garagePmremRT) garagePmremRT.dispose();
             if (garageBgEquirectTexture) garageBgEquirectTexture.dispose();
             rawTexture.colorSpace = THREE.LinearSRGBColorSpace;
@@ -216,20 +210,14 @@ export function createShowroomStudioRig(
           }
         } catch {
           rawTexture.dispose();
-        } finally {
-          finalizePmremIfDone();
         }
       },
       undefined,
       () => {
         // Silently preserve procedural fallback on fetch failure
-        finalizePmremIfDone();
       }
     );
   };
-
-  loadShowroomHdri('lobby', LOBBY_HDRI_URL);
-  loadShowroomHdri('garage', GARAGE_HDRI_URL);
 
   const rootGroup = new THREE.Group();
   rootGroup.name = 'LibreCorsaShowroomStudio';
@@ -327,6 +315,7 @@ export function createShowroomStudioRig(
     getGarageBgTexture: () => garageBgEquirectTexture,
     hasLobbyHdri: () => Boolean(lobbyPmremRT),
     hasGarageHdri: () => Boolean(garagePmremRT),
+    ensureHdriLoaded,
     rootGroup,
     rimLight,
     accentLight,

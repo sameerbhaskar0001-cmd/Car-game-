@@ -181,7 +181,7 @@ export function createDeskRacerHybridAudio(options = {}) {
     return `${url}${sep}${cacheBust}`;
   }
 
-  async function runBoundedAudioTasks(items, concurrency, worker) {
+  async function runBoundedAudioTasks(items, concurrency, worker, spacingMs = 60) {
     const queue = [...items];
     const limit = Math.max(1, Math.min(concurrency, queue.length));
     const runners = Array.from({ length: limit }, async () => {
@@ -189,6 +189,9 @@ export function createDeskRacerHybridAudio(options = {}) {
         const nextItem = queue.shift();
         if (nextItem !== undefined) {
           await worker(nextItem);
+          if (spacingMs > 0 && queue.length > 0) {
+            await new Promise((r) => setTimeout(r, spacingMs));
+          }
         }
       }
     });
@@ -201,10 +204,16 @@ export function createDeskRacerHybridAudio(options = {}) {
       const p = (async () => {
         let lastErr = null;
         for (let attempt = 0; attempt < 3; attempt++) {
+          let isRateLimited = false;
           try {
             const resp = await fetch(fullUrl);
             if (!resp.ok) {
-              throw new Error(`HTTP ${resp.status} for ${url}`);
+              isRateLimited = resp.status === 429 || resp.status === 503;
+              const err = new Error(`HTTP ${resp.status} for ${url}`);
+              if (resp.status === 404 || resp.status === 403 || resp.status === 400) {
+                throw Object.assign(err, { noRetry: true });
+              }
+              throw err;
             }
             const ct = (resp.headers.get('content-type') || '').toLowerCase();
             if (ct.includes('text/html')) {
@@ -213,8 +222,12 @@ export function createDeskRacerHybridAudio(options = {}) {
             return await resp.arrayBuffer();
           } catch (err) {
             lastErr = err;
+            if (err?.noRetry) break;
             if (attempt < 2) {
-              await new Promise((r) => setTimeout(r, 180 * (attempt + 1)));
+              const backoffMs = isRateLimited
+                ? 2200 * (attempt + 1)
+                : 350 * (attempt + 1);
+              await new Promise((r) => setTimeout(r, backoffMs));
             }
           }
         }
@@ -239,7 +252,7 @@ export function createDeskRacerHybridAudio(options = {}) {
   }
 
   /**
-   * Pre-fetches the dynamic MP3 buffers into memory without triggering
+   * Pre-fetches the dynamic MP3 buffers sequentially without triggering
    * AudioContext creation before the user's first tap (mobile WebView safe).
    */
   function preload() {
@@ -258,8 +271,11 @@ export function createDeskRacerHybridAudio(options = {}) {
         MP3_FILES.nothingToWorry,
         `${wavBaseUrl}/${BONUS_WAV_FILES.curb}`,
       ];
-      await runBoundedAudioTasks(urlsToFetch, 2, (url) =>
-        fetchRawArrayBuffer(url).catch(() => null)
+      await runBoundedAudioTasks(
+        urlsToFetch,
+        1,
+        (url) => fetchRawArrayBuffer(url).catch(() => null),
+        65
       );
     })();
     return preloadPromise;
@@ -269,7 +285,7 @@ export function createDeskRacerHybridAudio(options = {}) {
     try {
       const el = new Audio(withCacheBust(url));
       el.loop = true;
-      el.preload = 'auto';
+      el.preload = 'none';
       el.volume = 0.0;
       el.muted = false;
       el.playsInline = true;
@@ -611,12 +627,17 @@ export function createDeskRacerHybridAudio(options = {}) {
           'nothingToWorry',
         ];
 
-        await runBoundedAudioTasks(mp3Keys, 2, async (key) => {
-          const buf = await decodeUrl(MP3_FILES[key]);
-          if (buf) {
-            decodedBuffers[key] = buf;
-          }
-        });
+        await runBoundedAudioTasks(
+          mp3Keys,
+          1,
+          async (key) => {
+            const buf = await decodeUrl(MP3_FILES[key]);
+            if (buf) {
+              decodedBuffers[key] = buf;
+            }
+          },
+          40
+        );
 
         // Wire continuous gapless WebAudio loops for dual drift and cornering bite
         if (decodedBuffers.drift1) {

@@ -49,6 +49,9 @@ interface MainMenuProps {
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
+  equippedKit,
+  equippedStats,
+  driverLevel,
   driverProfile,
   claimableAchievementsCount,
   unreadInboxCount,
@@ -57,7 +60,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenInbox,
   onOpenSettings,
   onOpenProfile,
-  isNightMode = false,
   onToggleNightMode,
   lobbyPreset = 'sunset',
   onCycleLobbyPreset,
@@ -73,7 +75,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       ? driverProfile.equippedBossBadgeId
       : null;
 
-  // Interactive horizontal touch/mouse drag to rotate the hero car & turntable in the Showroom
+  const avgRating = Math.round(
+    (equippedStats.speed +
+      equippedStats.acceleration +
+      equippedStats.handling +
+      equippedStats.drift) /
+      4
+  );
+
+  // Interactive horizontal touch/mouse drag to rotate the hero car in the Alpine Lobby
   const dragStateRef = useRef<{ active: boolean; lastX: number }>({
     active: false,
     lastX: 0,
@@ -106,16 +116,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   };
 
   return (
-    <div
+    <section
+      aria-label="Lobby"
       className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between select-none font-['Plus_Jakarta_Sans'] overflow-hidden"
       style={{
-        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingTop: 'max(0.65rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-        paddingLeft: 'max(0.8rem, env(safe-area-inset-left))',
-        paddingRight: 'max(0.8rem, env(safe-area-inset-right))',
+        paddingLeft: 'max(0.9rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.9rem, env(safe-area-inset-right))',
       }}
     >
-      {/* Interactive Full-Screen Turntable Drag Layer (behind HUD controls) */}
+      {/* Interactive Full-Screen Drag Layer (behind HUD controls) */}
       <div
         onPointerDown={handleStagePointerDown}
         onPointerMove={handleStagePointerMove}
@@ -126,203 +137,205 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         aria-label="Drag horizontally to rotate showroom car"
       />
 
-      {/* SLEEK MONOCHROME OBSIDIAN TOP BAR (Zero backdrop-blur GPU stall) */}
-      <header className="relative z-10 pointer-events-none w-full max-w-4xl mx-auto shrink-0">
-        <div
-          className="pointer-events-auto w-full h-9 rounded-xl px-2 sm:px-2.5 flex items-center justify-between gap-1.5 sm:gap-2.5"
-          style={{
-            background: 'rgba(8, 8, 10, 0.90)',
-            border: '1px solid rgba(255, 255, 255, 0.16)',
-            boxShadow: '0 8px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
-          }}
-        >
-          {/* Left: High-Contrast B&W CHASE MASTER Emblem + Driver Profile Chip */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div
-              className="flex items-center gap-1.5 select-none pl-0.5 shrink-0"
-              style={{ transform: 'skewX(-10deg)' }}
-            >
-              <span className="w-[3px] h-3.5 rounded-[1px] bg-gradient-to-b from-cyan-400 via-white to-amber-400 shrink-0" />
-              <div className="flex items-baseline gap-1">
-                <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.10em] uppercase text-white leading-none">
-                  CHASE
-                </span>
-                <span className="font-['Orbitron'] font-bold text-[10px] sm:text-xs tracking-[0.10em] uppercase text-cyan-300 leading-none">
-                  MASTER
-                </span>
-              </div>
+      {/* FRAMELESS GLASS TOP BAR (MenuScreensUI.tsx Design Language) */}
+      <header className="relative z-10 pointer-events-none w-full flex items-center justify-between gap-2 shrink-0">
+        {/* Left: Slanted Triple-Slash CHASE MASTER Emblem + Frosted Wallet/Profile Pill */}
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
+          <div
+            className="flex items-center gap-1 select-none shrink-0"
+            style={{ filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.65))' }}
+          >
+            <div className="flex items-center gap-[3px] mr-1" aria-hidden="true">
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
             </div>
-
-            <span className="w-px h-4 bg-white/15 shrink-0" aria-hidden="true" />
-
-            <button
-              type="button"
-              onClick={() => {
-                window.__theRaceEngine?.playUiClick?.('click');
-                onOpenProfile();
-              }}
-              aria-label="Open Driver Profile"
-              title="Driver Profile"
-              style={{ touchAction: 'manipulation' }}
-              className="h-7 pl-0.5 pr-2 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/16 hover:border-white/55 inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer min-w-0"
-            >
-              <span
-                className="w-5 h-5 rounded-full flex items-center justify-center border border-white/30 shrink-0"
-                style={{ backgroundColor: avatarSpec.bgHex }}
-              >
-                <DriverAvatarIcon avatarId={driverProfile.avatarId} size={11} />
-              </span>
-
-              <span className="font-['Orbitron'] font-bold text-[10px] uppercase tracking-[0.06em] text-white truncate max-w-[70px] sm:max-w-[120px] leading-none">
-                {driverProfile.driverName || 'RACER'}
-              </span>
-
-              {equippedBossBadgeId && (
-                <BossBadgeIcon
-                  rivalId={equippedBossBadgeId}
-                  state="unlocked"
-                  size={14}
-                  className="shrink-0"
-                />
-              )}
-
-              {claimableAchievementsCount > 0 && (
-                <span className="px-1 py-0.5 rounded-full bg-emerald-400 text-black font-['Orbitron'] font-black text-[8px] tabular-nums leading-none shrink-0">
-                  {claimableAchievementsCount}
-                </span>
-              )}
-            </button>
+            <span className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none">
+              Chase
+            </span>
+            <span className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none">
+              Master
+            </span>
           </div>
 
-          {/* Right: Gold Coin Counter + Inbox + Settings */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div
-              className="h-7 px-2.5 rounded-full flex items-center gap-1.5 bg-white/[0.08] border border-amber-400/35"
-              title="Coins Balance"
+          <button
+            type="button"
+            onClick={() => {
+              window.__theRaceEngine?.playUiClick?.('click');
+              onOpenProfile();
+            }}
+            aria-label="Open Driver Profile"
+            title="Driver Profile"
+            style={{ touchAction: 'manipulation' }}
+            className="h-8 pl-1 pr-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-white/45 inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer min-w-0 shadow-lg"
+          >
+            <span
+              className="w-5 h-5 rounded-full flex items-center justify-center border border-white/30 shrink-0"
+              style={{ backgroundColor: avatarSpec.bgHex }}
             >
-              <span
-                className="w-3 h-3 rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 border border-amber-200/90 flex items-center justify-center shrink-0 shadow-[0_0_6px_rgba(251,191,36,0.5)]"
-                aria-hidden="true"
-              >
-                <span className="w-1 h-1 rounded-full bg-amber-950/65" />
+              <DriverAvatarIcon avatarId={driverProfile.avatarId} size={11} />
+            </span>
+            <span className="hidden sm:inline font-['Orbitron'] font-bold text-[10px] uppercase tracking-[0.06em] text-white truncate max-w-[96px] leading-none">
+              {driverProfile.driverName || 'RACER'}
+            </span>
+            <span className="font-['Orbitron'] font-black text-[9.5px] text-[#f97316] tabular-nums leading-none shrink-0">
+              LV.{driverLevel}
+            </span>
+            {equippedBossBadgeId && (
+              <BossBadgeIcon
+                rivalId={equippedBossBadgeId}
+                state="unlocked"
+                size={13}
+                className="shrink-0"
+              />
+            )}
+            {claimableAchievementsCount > 0 && (
+              <span className="px-1 py-0.5 rounded-full bg-emerald-400 text-black font-['Orbitron'] font-black text-[8px] tabular-nums leading-none shrink-0">
+                {claimableAchievementsCount}
               </span>
-              <span className="font-['Orbitron'] font-extrabold text-[10px] sm:text-[11px] text-amber-100 tabular-nums whitespace-nowrap">
-                {coins.toLocaleString()}
-              </span>
-            </div>
+            )}
+          </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                window.__theRaceEngine?.playUiClick?.('click');
-                onOpenInbox();
-              }}
-              style={{ touchAction: 'manipulation' }}
-              aria-label="Open Rival Message Box"
-              title="Message Box"
-              className="relative w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/16 hover:border-cyan-400/70 text-zinc-200 hover:text-cyan-200 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+          <div
+            className="h-8 px-2.5 sm:px-3 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 flex items-center gap-1.5 shadow-lg shrink-0"
+            title="Coins Balance"
+          >
+            <span
+              className="w-3.5 h-3.5 rounded-full bg-[#ffc14b] border-2 border-[#ffda85] text-[#64390c] font-black italic text-[8px] flex items-center justify-center leading-none shrink-0"
+              aria-hidden="true"
             >
-              <svg
-                className="w-3.5 h-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-                <polyline points="22,6 12,13 2,6" />
-              </svg>
-              {unreadInboxCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-rose-500 border border-black text-white font-['Orbitron'] font-black text-[8px] tabular-nums flex items-center justify-center leading-none shadow-[0_0_8px_rgba(244,63,94,0.7)]">
-                  {unreadInboxCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (onCycleLobbyPreset) {
-                  onCycleLobbyPreset();
-                } else {
-                  onToggleNightMode?.();
-                }
-              }}
-              style={{ touchAction: 'manipulation' }}
-              aria-label={`Lobby sky preset: ${lobbyPreset}. Tap to switch Day, Sunset, Night.`}
-              title={`Sky: ${lobbyPreset.toUpperCase()} (tap to cycle)`}
-              className={`h-7 px-2 rounded-full border flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0 ${
-                lobbyPreset === 'night'
-                  ? 'bg-indigo-950/90 text-indigo-100 border-indigo-400/55 hover:border-indigo-300'
-                  : lobbyPreset === 'sunset'
-                    ? 'bg-amber-950/85 text-amber-200 border-amber-400/55 hover:border-amber-300'
-                    : 'bg-sky-100/90 text-slate-900 border-white hover:bg-white'
-              }`}
-            >
-              {lobbyPreset === 'day' ? (
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-                </svg>
-              ) : lobbyPreset === 'sunset' ? (
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M17 18a5 5 0 0 0-10 0" />
-                  <line x1="12" y1="2" x2="12" y2="9" />
-                  <line x1="4.22" y1="10.22" x2="5.64" y2="11.64" />
-                  <line x1="1" y1="18" x2="3" y2="18" />
-                  <line x1="21" y1="18" x2="23" y2="18" />
-                  <line x1="18.36" y1="11.64" x2="19.78" y2="10.22" />
-                  <line x1="23" y1="22" x2="1" y2="22" />
-                </svg>
-              ) : (
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              )}
-              <span className="hidden sm:inline font-['Orbitron'] font-bold text-[8.5px] tracking-[0.08em] uppercase leading-none">
-                {lobbyPreset}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                window.__theRaceEngine?.playUiClick?.('click');
-                onOpenSettings();
-              }}
-              style={{ touchAction: 'manipulation' }}
-              aria-label="Settings"
-              title="Settings"
-              className="w-7 h-7 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/16 hover:border-white/55 text-zinc-200 hover:text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
-            >
-              <svg
-                className="w-3.5 h-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
-            </button>
+              C
+            </span>
+            <span className="font-['Orbitron'] font-extrabold text-[10.5px] sm:text-[11px] text-white tabular-nums whitespace-nowrap">
+              {coins.toLocaleString()}
+            </span>
           </div>
+        </div>
+
+        {/* Right: Frosted Round Utility Pills (Day/Sunset/Night Sky + Inbox + Settings) */}
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (onCycleLobbyPreset) {
+                onCycleLobbyPreset();
+              } else {
+                onToggleNightMode?.();
+              }
+            }}
+            style={{ touchAction: 'manipulation' }}
+            aria-label={`Lobby sky preset: ${lobbyPreset}. Tap to switch Day, Sunset, Night.`}
+            title={`Lighting: ${lobbyPreset.toUpperCase()} (tap to cycle)`}
+            className="h-8 px-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-[#f97316]/75 text-[#ff9a43] flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
+          >
+            {lobbyPreset === 'day' ? (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            ) : lobbyPreset === 'sunset' ? (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M17 18a5 5 0 0 0-10 0" />
+                <line x1="12" y1="2" x2="12" y2="9" />
+                <line x1="4.22" y1="10.22" x2="5.64" y2="11.64" />
+                <line x1="1" y1="18" x2="3" y2="18" />
+                <line x1="21" y1="18" x2="23" y2="18" />
+                <line x1="18.36" y1="11.64" x2="19.78" y2="10.22" />
+                <line x1="23" y1="22" x2="1" y2="22" />
+              </svg>
+            ) : (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            )}
+            <span className="hidden sm:inline font-['Orbitron'] font-bold text-[8.5px] tracking-[0.08em] uppercase text-white leading-none">
+              {lobbyPreset}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.__theRaceEngine?.playUiClick?.('click');
+              onOpenInbox();
+            }}
+            style={{ touchAction: 'manipulation' }}
+            aria-label="Open Rival Message Box"
+            title="Message Box"
+            className="relative w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+              <polyline points="22,6 12,13 2,6" />
+            </svg>
+            {unreadInboxCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-rose-500 border border-black text-white font-['Orbitron'] font-black text-[8px] tabular-nums flex items-center justify-center leading-none">
+                {unreadInboxCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.__theRaceEngine?.playUiClick?.('click');
+              onOpenSettings();
+            }}
+            style={{ touchAction: 'manipulation' }}
+            aria-label="Settings"
+            title="Settings"
+            className="w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </button>
         </div>
       </header>
 
-      {/* UNOBSTRUCTED CENTER STAGE FOR THE 3D CAR ON THE ROTATING TURNTABLE */}
+      {/* UNOBSTRUCTED CENTER STAGE FOR PASSO SERA OVERLOOK, LAMPPOST & HERO CAR */}
       <div className="flex-1 min-h-0 pointer-events-none" />
 
-      {/* SLIM 2-BUTTON MONOCHROME MOTORSPORT DOCK */}
-      <footer className="relative z-10 pointer-events-none w-full max-w-[430px] mx-auto shrink-0">
-        <div className="pointer-events-auto grid grid-cols-2 gap-2.5 w-full">
-          {/* Primary PLAY / MODES Action Button (Crisp Pure White + Modern Cyan Icon Accent) */}
+      {/* FRAMELESS BOTTOM ROW: Equipped Vehicle Title (Left) + Skewed Glass/Orange Dock (Right) */}
+      <footer className="relative z-10 pointer-events-none w-full flex items-end justify-between gap-3 shrink-0">
+        {/* Bottom-Left: Frameless Class Badge + Car Name */}
+        <div
+          className="pointer-events-none flex flex-col gap-1 min-w-0"
+          style={{ textShadow: '0 2px 14px rgba(0,0,0,0.8)' }}
+        >
+          <div className="self-start flex items-center bg-[#141416]/78 backdrop-blur-sm border border-white/25 rounded-[4px] overflow-hidden -skew-x-[10deg]">
+            <span className="px-2 py-0.5 bg-[#f97316] text-[#111] font-['Orbitron'] italic font-black text-[10px] leading-none">
+              {equippedKit.tier || 'S'}
+            </span>
+            <span className="px-2 py-0.5 text-white font-['Orbitron'] italic font-bold text-[10px] tabular-nums leading-none">
+              {avgRating}
+            </span>
+          </div>
+          <h1 className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white uppercase tracking-[-0.02em] leading-none truncate">
+            {equippedKit.name}
+          </h1>
+        </div>
+
+        {/* Bottom-Right: Sleek Skewed Garage (Glass) + Race/Modes (Orange Primary) */}
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              window.__theRaceEngine?.playUiClick?.('click');
+              onOpenGarage();
+            }}
+            style={{ touchAction: 'manipulation' }}
+            className="h-10 sm:h-11 px-4 sm:px-6 rounded-xl -skew-x-[10deg] bg-[#141416]/72 backdrop-blur-md border border-white/28 hover:border-white/65 text-white shadow-xl transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center"
+          >
+            <span className="skew-x-[10deg] flex items-center gap-1.5 font-['Orbitron'] italic font-black text-[11px] sm:text-sm tracking-[0.04em] uppercase whitespace-nowrap">
+              <svg className="w-3.5 h-3.5 text-white/90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+              </svg>
+              <span>Garage</span>
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -331,59 +344,19 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
             style={{
               touchAction: 'manipulation',
-              boxShadow: '0 8px 24px rgba(56, 189, 248, 0.24), 0 4px 12px rgba(255, 255, 255, 0.16)',
+              boxShadow: '0 8px 24px rgba(249, 115, 22, 0.32)',
             }}
-            className="group h-10 sm:h-11 rounded-xl px-3 flex items-center justify-center gap-2 bg-white hover:bg-cyan-50 border border-white text-black transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
+            className="h-10 sm:h-11 px-5 sm:px-8 rounded-xl -skew-x-[10deg] bg-[#fb781e] hover:bg-[#ff8a36] text-[#100f0e] border border-[#ffbb85]/60 shadow-xl transition-all active:scale-95 cursor-pointer flex items-center justify-center"
           >
-            <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-cyan-500 to-sky-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-              <svg
-                className="w-3 h-3 translate-x-0.5 group-hover:translate-x-1 transition-transform"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                aria-hidden="true"
-              >
+            <span className="skew-x-[10deg] flex items-center gap-1.5 font-['Orbitron'] italic font-black text-[12px] sm:text-base tracking-[0.04em] uppercase whitespace-nowrap">
+              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M6 4.75a1.25 1.25 0 0 1 1.92-.1L18.5 11a1.25 1.25 0 0 1 0 2.08L7.92 19.45A1.25 1.25 0 0 1 6 18.4V4.75z" />
               </svg>
-            </span>
-            <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase whitespace-nowrap">
-              PLAY / MODES
-            </span>
-          </button>
-
-          {/* Sleek Obsidian Black GARAGE Button with Warm Amber Icon Accent */}
-          <button
-            type="button"
-            onClick={() => {
-              window.__theRaceEngine?.playUiClick?.('click');
-              onOpenGarage();
-            }}
-            style={{
-              touchAction: 'manipulation',
-              background: 'rgba(8, 8, 10, 0.92)',
-              boxShadow: '0 8px 20px rgba(0, 0, 0, 0.58)',
-            }}
-            className="group h-10 sm:h-11 rounded-xl px-3 flex items-center justify-center gap-2 text-white border border-white/25 hover:border-amber-400/75 transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] cursor-pointer"
-          >
-            <span className="w-6 h-6 rounded-lg bg-amber-400/15 border border-amber-400/35 flex items-center justify-center shrink-0">
-              <svg
-                className="w-3 h-3 text-amber-300 group-hover:text-amber-200 transition-colors"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-              </svg>
-            </span>
-            <span className="font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase whitespace-nowrap">
-              GARAGE
+              <span>Race</span>
             </span>
           </button>
         </div>
       </footer>
-    </div>
+    </section>
   );
 };

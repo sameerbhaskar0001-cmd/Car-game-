@@ -101,7 +101,7 @@ export function createHdriEnvironmentManager(renderer, scene, fallbackEnvTex = n
           undefined,
           (err) => {
             if (attempt < 1 && !disposed) {
-              setTimeout(() => attemptLoad(attempt + 1), 250);
+              setTimeout(() => attemptLoad(attempt + 1), 1800);
               return;
             }
             console.warn(`[HDRI] Failed loading ${url}, keeping fallback environment:`, err);

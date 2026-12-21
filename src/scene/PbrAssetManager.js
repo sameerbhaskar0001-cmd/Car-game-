@@ -68,7 +68,11 @@ function loadGltfWithRetry(url, maxAttempts = 2) {
         } catch (err) {
           lastErr = err;
           if (attempt < maxAttempts - 1) {
-            await new Promise((r) => setTimeout(r, 220 * (attempt + 1)));
+            const msg = String(err?.message || err || '');
+            const delayMs = /429|rate|exhausted/i.test(msg)
+              ? 2200 * (attempt + 1)
+              : 450 * (attempt + 1);
+            await new Promise((r) => setTimeout(r, delayMs));
           }
         }
       }

@@ -141,8 +141,69 @@ function oxionApiPlugin(): Plugin {
   };
 }
 
+function staticAssetCacheHeadersPlugin(): Plugin {
+  const immutablePrefixes = [
+    '/models/',
+    '/audio/',
+    '/assets/hdri/',
+    '/assets/pbr/',
+    '/assets/images/',
+    '/assets/audio/',
+    '/draco/',
+  ];
+  const immutableExact = new Set(['/favicon.png', '/logo.png']);
+  return {
+    name: 'static-asset-cache-headers',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const cleanUrl = (req.url || '').split('?')[0];
+        if (
+          req.method === 'GET' &&
+          (immutableExact.has(cleanUrl) ||
+            immutablePrefixes.some((prefix) => cleanUrl.startsWith(prefix)))
+        ) {
+          res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [tailwindcss(), fetchGstaticModelsOnBuild(), oxionApiPlugin()],
+  plugins: [
+    tailwindcss(),
+    staticAssetCacheHeadersPlugin(),
+    fetchGstaticModelsOnBuild(),
+    oxionApiPlugin(),
+  ],
+  optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'react-dom/client',
+      'lucide-react',
+      'three',
+      'three/addons/controls/OrbitControls.js',
+      'three/addons/loaders/DRACOLoader.js',
+      'three/addons/loaders/FBXLoader.js',
+      'three/addons/loaders/GLTFLoader.js',
+      'three/addons/loaders/RGBELoader.js',
+      'three/addons/postprocessing/BokehPass.js',
+      'three/addons/postprocessing/EffectComposer.js',
+      'three/addons/postprocessing/OutputPass.js',
+      'three/addons/postprocessing/RenderPass.js',
+      'three/addons/postprocessing/ShaderPass.js',
+      'three/addons/postprocessing/UnrealBloomPass.js',
+      'three/addons/shaders/FXAAShader.js',
+      'three/addons/utils/BufferGeometryUtils.js',
+      'three/examples/jsm/loaders/GLTFLoader.js',
+      'three/examples/jsm/loaders/RGBELoader.js',
+      'three/examples/jsm/postprocessing/ShaderPass.js',
+      'three/examples/jsm/utils/BufferGeometryUtils.js',
+      '@dimforge/rapier3d-compat',
+    ],
+  },
   server: {
     port: 3000,
     host: '0.0.0.0',

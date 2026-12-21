@@ -5,38 +5,64 @@ import { getSharedGltfLoader } from '../scene/PbrAssetManager.js';
  * Luxury Automotive Showroom ("Bayform" Performance Garage)
  *
  * Loads `/models/env/garage_room.glb` scaled by `WORLD_UNITS_PER_METER = 0.003388`
- * (`floor_main` & `floor_trim_lines` already sit flush at local `Y = 0`).
- * Preserves the authored Bayform analytic area-light shader in local room meters (`vRoomPos`)
- * so Day (bright crisp white LEDs + frosted white-blue bay window + soft glossy tile reflections)
- * and Night (cool blue LED tint + blue-lit back window + crisp rim contrast without glare)
- * match the preview screenshots identically at car scale.
+ * (`floor_main` & `floor_trim_lines` snapped flush to local `Y = 0`).
+ *
+ * CRITICAL FIX: Passes `vRoomWorldPos` from vertex shader into fragment shader
+ * (previously used vertex attribute `position` in fragment GLSL, causing WebGL
+ * shader compilation failure on every mesh and rendering a black void).
  */
 
 export const WORLD_UNITS_PER_METER = 0.003388;
 export const GARAGE_ROOM_GLB_URL = '/models/env/garage_room.glb';
 
-const BAYFORM_VERTEX_DECL = `varying vec3 vRoomPos;\n`;
-const BAYFORM_VERTEX_BODY = `vRoomPos = position;\n#include <begin_vertex>`;
+// Safe interior bounds in raw meters (room is [-8..8] X, [0..5.6] Y, [-9..9] Z)
+export const GARAGE_INTERIOR_BOUNDS_RAW = {
+  minX: -7.15,
+  maxX: 7.15,
+  minY: 0.42,
+  maxY: 4.35,
+  minZ: -8.15,
+  maxZ: 8.15,
+} as const;
+
+const ROOM_NODE_KIND_BY_NAME: Record<string, number> = {
+  floor_main: 0,
+  floor_trim_lines: 1,
+  wall_back: 2,
+  wall_sides: 3,
+  pillars_steel: 4,
+  bay_windows_frosted: 5,
+  ceiling_frame: 6,
+  ceiling_led_strips: 7,
+};
+
+const BAYFORM_VERTEX_DECL = `
+varying vec3 vRoomPos;
+varying vec3 vRoomWorldPos;
+`;
+
+const BAYFORM_VERTEX_BODY = `
+vRoomPos = position;
+vRoomWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+#include <begin_vertex>`;
 
 const BAYFORM_FRAGMENT_DECL = `
 uniform float uBayNight;
 varying vec3 vRoomPos;
+varying vec3 vRoomWorldPos;
 `;
 
 const BAYFORM_FRAGMENT_BODY = `
 vec3 p = vRoomPos;
-vec3 roomWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
-// Eye vector in local room space for exact grazing-angle floor & window reflections
-vec3 eyeWorld = normalize(cameraPosition - roomWorldPos);
-vec3 eye = eyeWorld;
-vec3 n = inverseTransformDirection(normal, viewMatrix);
+vec3 eye = normalize(cameraPosition - vRoomWorldPos);
+vec3 n = normalize(inverseTransformDirection(normal, viewMatrix));
 float x = abs(p.x), y = p.y, z = p.z;
 float edge = min(8.0 - x, z + 9.0);
 float ao = 0.28 + 0.72 * smoothstep(0.0, 0.85, edge + 0.03);
 float daylight = exp(-0.25 * max(0.0, p.x + 7.8) - 0.35 * max(0.0, abs(z) - 5.0))
                + exp(-0.25 * max(0.0, z + 8.7) - 0.38 * max(0.0, x - 3.0));
-vec3 sky = mix(vec3(0.76, 0.87, 1.0), vec3(0.03, 0.17, 0.68), uBayNight);
-vec3 led = mix(vec3(0.96, 0.98, 1.0), vec3(0.24, 0.46, 1.0), uBayNight);
+vec3 sky = mix(vec3(0.84, 0.91, 1.0), vec3(0.05, 0.24, 0.86), uBayNight);
+vec3 led = mix(vec3(0.98, 0.99, 1.0), vec3(0.32, 0.56, 1.0), uBayNight);
 vec3 col = diffuseColor.rgb;
 #if KIND == 0 || KIND == 1
   vec3 r = reflect(-eye, vec3(0.0, 1.0, 0.0));
@@ -53,30 +79,36 @@ vec3 col = diffuseColor.rgb;
   float strip = min(abs(up.x), abs(abs(up.x) - 2.42));
   float reflection = exp(-strip * strip * 1.9) * (1.0 - smoothstep(4.0, 10.0, abs(up.z)));
   float light = exp(-0.035 * x * x - 0.025 * z * z);
-  col = col * (led * (0.14 + 0.72 * light) * ao + sky * daylight * 0.36)
-      + (sky * win * 0.28 + led * reflection * 0.088) * diffuseColor.r * 9.5;
-  col *= 0.98 + rough * 2.0;
+  vec3 floorBase = max(col, vec3(0.028, 0.031, 0.038));
+  float reflScale = max(diffuseColor.r, 0.06) * 6.2;
+  col = floorBase * (led * (0.20 + 0.82 * light) * ao + sky * daylight * 0.44)
+      + (sky * win * 0.34 + led * reflection * 0.14) * reflScale;
+  col *= clamp(0.98 + rough * 1.8, 0.82, 1.18);
 #elif KIND == 5
-  col = totalEmissiveRadiance * mix(vec3(1.52, 1.56, 1.62), vec3(0.045, 0.26, 0.92), uBayNight);
+  vec3 winBase = max(totalEmissiveRadiance, diffuseColor.rgb);
+  col = winBase * mix(vec3(1.58, 1.62, 1.68), vec3(0.08, 0.34, 1.05), uBayNight);
+  // Subtle crisp frosted window glow even if emissive map is dark
+  col += sky * mix(0.42, 0.26, uBayNight);
 #elif KIND == 7
-  col = led * mix(3.1, 1.25, uBayNight);
+  col = led * mix(3.2, 1.45, uBayNight);
 #else
-  float occ = 0.34 + 0.66 * smoothstep(0.0, 0.85, min(y, 5.65 - y));
+  float occ = 0.36 + 0.64 * smoothstep(0.0, 0.85, min(y, 5.65 - y));
   float wash = exp(-1.25 * pow(max(0.0, 4.84 - y), 2.0) - 0.35 * abs(mod(z, 3.0) - 1.5));
-  float rib = 0.48 + 0.52 * max(0.0, dot(n, normalize(vec3(-p.x, 2.7 - y, -p.z))));
+  float rib = 0.50 + 0.50 * max(0.0, dot(n, normalize(vec3(-p.x, 2.7 - y, -p.z))));
   vec3 spec = vec3(0.0);
   for (int i = -1; i <= 1; i++) {
     vec3 l = normalize(vec3(float(i) * 2.42, 4.7, clamp(z, -6.0, 6.0)) - p);
-    spec += led * pow(max(0.0, dot(normalize(eye + l), n)), 24.0) * 0.14;
+    spec += led * pow(max(0.0, dot(normalize(eye + l), n)), 22.0) * 0.16;
   }
-  col = col * (led * (0.38 + wash * 2.05) + sky * (daylight * daylight * 1.35 + 0.45)) * occ * rib + spec;
+  vec3 wallBase = max(col, vec3(0.035, 0.038, 0.045));
+  col = wallBase * (led * (0.46 + wash * 2.15) + sky * (daylight * daylight * 1.45 + 0.52)) * occ * rib + spec;
   #if KIND == 4
-    col += sky * daylight * (0.003 + 0.14 * abs(n.x) * step(z, -8.0) + 0.09 * abs(n.z) * step(p.x, -7.0)) * occ;
-    if (z < -8.5 && x > 3.19) col *= 0.42 + 0.45 * abs(n.x);
+    col += sky * daylight * (0.008 + 0.16 * abs(n.x) * step(z, -8.0) + 0.11 * abs(n.z) * step(p.x, -7.0)) * occ;
+    if (z < -8.5 && x > 3.19) col *= 0.48 + 0.45 * abs(n.x);
   #endif
   #if KIND == 6
     float lane = min(x, abs(x - 2.42));
-    col += led * 0.052 * exp(-lane * 1.35) * smoothstep(4.86, 5.3, y);
+    col += led * 0.068 * exp(-lane * 1.35) * smoothstep(4.86, 5.3, y);
   #endif
 #endif
 outgoingLight = col;
@@ -88,6 +120,7 @@ export interface BayformGarageRoomRig {
   setVisible: (visible: boolean) => void;
   setNightMix: (nightMix: number) => void;
   isModelLoaded: () => boolean;
+  clampCameraInside: (posLocalToShowroom: THREE.Vector3) => THREE.Vector3;
   dispose: () => void;
 }
 
@@ -111,8 +144,29 @@ export function createBayformGarageRoomRig(
   const modelRoot = new THREE.Group();
   modelRoot.name = 'BayformGarageModelRoot';
   modelRoot.scale.setScalar(WORLD_UNITS_PER_METER);
-  modelRoot.position.set(0, 0, 0); // floor_main sits exactly at Y = 0
+  modelRoot.position.set(0, 0, 0);
   rootGroup.add(modelRoot);
+
+  // Subtle interior lights so car body panels & tyres catch crisp overhead LED & bay-window bounce
+  const interiorHemi = new THREE.HemisphereLight(0xf2f7ff, 0x262c38, 0.85);
+  rootGroup.add(interiorHemi);
+
+  const ceilingStripLight = new THREE.PointLight(0xffffff, 0.022, 24 * WORLD_UNITS_PER_METER, 1.5);
+  ceilingStripLight.position.set(0, 4.4 * WORLD_UNITS_PER_METER, 0.6 * WORLD_UNITS_PER_METER);
+  rootGroup.add(ceilingStripLight);
+
+  const backWindowBounce = new THREE.PointLight(0xdcebff, 0.016, 20 * WORLD_UNITS_PER_METER, 1.5);
+  backWindowBounce.position.set(0, 2.4 * WORLD_UNITS_PER_METER, -7.2 * WORLD_UNITS_PER_METER);
+  rootGroup.add(backWindowBounce);
+
+  const _dayHemiSky = new THREE.Color(0xf2f7ff);
+  const _nightHemiSky = new THREE.Color(0x5d8cff);
+  const _dayHemiGround = new THREE.Color(0x2a303c);
+  const _nightHemiGround = new THREE.Color(0x0c1730);
+  const _dayStripCol = new THREE.Color(0xffffff);
+  const _nightStripCol = new THREE.Color(0x4b82ff);
+  const _dayWinCol = new THREE.Color(0xe6f1ff);
+  const _nightWinCol = new THREE.Color(0x1f5eff);
 
   const ownedGeos: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.MeshStandardMaterial[] = [];
@@ -126,34 +180,74 @@ export function createBayformGarageRoomRig(
       (gltf) => {
         if (disposed || !gltf?.scene) return;
         const room = gltf.scene;
-        room.children.forEach((child, idx) => {
-          const mesh = child as THREE.Mesh;
+        let meshCount = 0;
+        let floorMesh: THREE.Mesh | null = null;
+
+        room.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
           if (!mesh.isMesh) return;
+          const idx =
+            ROOM_NODE_KIND_BY_NAME[mesh.name] ??
+            ROOM_NODE_KIND_BY_NAME[mesh.parent?.name || ''] ??
+            meshCount;
+          meshCount++;
+
+          if (idx === 0 || mesh.name === 'floor_main') {
+            floorMesh = mesh;
+          }
           mesh.receiveShadow = idx === 0 || idx === 1;
           mesh.castShadow = false;
+          mesh.frustumCulled = false; // prevent any scaled-submesh culling flash inside room
           if (mesh.geometry) ownedGeos.push(mesh.geometry);
-          const mat = mesh.material as THREE.MeshStandardMaterial;
-          if (!mat) return;
-          ownedMats.push(mat);
-          mat.toneMapped = true;
-          // Ensure floor stays clean behind additive contact shadow & FX layers
-          if (idx === 0 || idx === 1) {
-            mat.roughness = isSoftwareGl ? 0.55 : 0.42;
-          }
-          mat.customProgramCacheKey = () => `bayform_room_v1_${idx}`;
-          mat.onBeforeCompile = (shader) => {
-            shader.uniforms.uBayNight = nightUniform;
-            shader.vertexShader =
-              BAYFORM_VERTEX_DECL +
-              shader.vertexShader.replace('#include <begin_vertex>', BAYFORM_VERTEX_BODY);
-            shader.fragmentShader =
-              `#define KIND ${idx}\n` +
-              BAYFORM_FRAGMENT_DECL +
-              shader.fragmentShader.replace('#include <opaque_fragment>', BAYFORM_FRAGMENT_BODY);
-          };
-          mat.needsUpdate = true;
+
+          const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          rawMats.forEach((rawMat, mIdx) => {
+            const mat = rawMat as THREE.MeshStandardMaterial;
+            if (!mat) return;
+            ownedMats.push(mat);
+            mat.toneMapped = true;
+            // Ensure walls, ceiling & windows render cleanly from inside regardless of winding
+            mat.side = idx === 0 || idx === 1 ? THREE.FrontSide : THREE.DoubleSide;
+            if (idx === 0 || idx === 1) {
+              mat.roughness = isSoftwareGl ? 0.55 : 0.42;
+            }
+            mat.customProgramCacheKey = () => `bayform_room_v2_${idx}_${mIdx}`;
+            mat.onBeforeCompile = (shader) => {
+              shader.uniforms.uBayNight = nightUniform;
+              shader.vertexShader =
+                BAYFORM_VERTEX_DECL +
+                shader.vertexShader.replace('#include <begin_vertex>', BAYFORM_VERTEX_BODY);
+              shader.fragmentShader =
+                `#define KIND ${idx}\n` +
+                BAYFORM_FRAGMENT_DECL +
+                shader.fragmentShader.replace('#include <opaque_fragment>', BAYFORM_FRAGMENT_BODY);
+            };
+            mat.needsUpdate = true;
+          });
         });
+
         modelRoot.add(room);
+        modelRoot.updateMatrixWorld(true);
+
+        // Snap interior floor_main top surface strictly flush at local Y = 0
+        if (floorMesh) {
+          const floorBox = new THREE.Box3().setFromObject(floorMesh);
+          const localFloorTop = floorBox.max.y - (rootGroup.getWorldPosition(new THREE.Vector3()).y);
+          if (Number.isFinite(localFloorTop) && Math.abs(localFloorTop) > 1e-6) {
+            modelRoot.position.y -= localFloorTop;
+            modelRoot.updateMatrixWorld(true);
+          }
+        }
+
+        const roomBox = new THREE.Box3().setFromObject(modelRoot);
+        const roomSize = roomBox.getSize(new THREE.Vector3());
+        const roomPos = modelRoot.position;
+        console.info(
+          `[BayformGarageRoom] Loaded ${GARAGE_ROOM_GLB_URL}: meshes=${meshCount}, ` +
+            `scaledSize=(${roomSize.x.toFixed(4)}, ${roomSize.y.toFixed(4)}, ${roomSize.z.toFixed(4)}), ` +
+            `minY=${roomBox.min.y.toFixed(5)}, maxY=${roomBox.max.y.toFixed(5)}, ` +
+            `localPos=(${roomPos.x.toFixed(5)}, ${roomPos.y.toFixed(5)}, ${roomPos.z.toFixed(5)})`
+        );
         modelLoaded = true;
       },
       undefined,
@@ -162,6 +256,8 @@ export function createBayformGarageRoomRig(
       }
     );
   }
+
+  // Garage room loads lazily when setVisible(true) is called upon entering GARAGE
 
   return {
     rootGroup,
@@ -172,9 +268,36 @@ export function createBayformGarageRoomRig(
       }
     },
     setNightMix(mix: number) {
-      nightUniform.value = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+      const m = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+      nightUniform.value = m;
+      interiorHemi.color.copy(_dayHemiSky).lerp(_nightHemiSky, m);
+      interiorHemi.groundColor.copy(_dayHemiGround).lerp(_nightHemiGround, m);
+      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.56, m);
+      ceilingStripLight.color.copy(_dayStripCol).lerp(_nightStripCol, m);
+      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.015, m);
+      backWindowBounce.color.copy(_dayWinCol).lerp(_nightWinCol, m);
+      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.014, m);
     },
     isModelLoaded: () => modelLoaded,
+    clampCameraInside(posLocalToShowroom: THREE.Vector3) {
+      const b = GARAGE_INTERIOR_BOUNDS_RAW;
+      posLocalToShowroom.x = THREE.MathUtils.clamp(
+        posLocalToShowroom.x,
+        b.minX * WORLD_UNITS_PER_METER,
+        b.maxX * WORLD_UNITS_PER_METER
+      );
+      posLocalToShowroom.y = THREE.MathUtils.clamp(
+        posLocalToShowroom.y,
+        b.minY * WORLD_UNITS_PER_METER,
+        b.maxY * WORLD_UNITS_PER_METER
+      );
+      posLocalToShowroom.z = THREE.MathUtils.clamp(
+        posLocalToShowroom.z,
+        b.minZ * WORLD_UNITS_PER_METER,
+        b.maxZ * WORLD_UNITS_PER_METER
+      );
+      return posLocalToShowroom;
+    },
     dispose() {
       disposed = true;
       parentGroup.remove(rootGroup);

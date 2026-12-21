@@ -234,13 +234,21 @@ function loadGlbWithFallbackUrls(urls) {
         const timeout = setTimeout(() => {
           controller?.abort();
         }, 30000);
+        let retryDelayMs = 500 * (attempt + 1);
         try {
           const res = await fetch(url, {
             signal: controller?.signal,
             credentials: 'same-origin',
           });
           if (!res.ok) {
-            throw new Error(`HTTP ${res.status} loading ${url}`);
+            if (res.status === 429 || res.status === 503) {
+              retryDelayMs = 2200 * (attempt + 1);
+            }
+            const httpErr = new Error(`HTTP ${res.status} loading ${url}`);
+            if (res.status === 404 || res.status === 403 || res.status === 400) {
+              throw Object.assign(httpErr, { noRetry: true });
+            }
+            throw httpErr;
           }
           const contentType = (res.headers.get('content-type') || '').toLowerCase();
           if (contentType.includes('text/html')) {
@@ -261,8 +269,11 @@ function loadGlbWithFallbackUrls(urls) {
           return gltf;
         } catch (err) {
           lastErr = err;
+          if (err?.noRetry) {
+            break;
+          }
           if (attempt < maxAttempts - 1) {
-            await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+            await new Promise((r) => setTimeout(r, retryDelayMs));
           }
         } finally {
           clearTimeout(timeout);

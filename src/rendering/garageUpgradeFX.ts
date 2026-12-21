@@ -40,8 +40,8 @@ const smooth = T.MathUtils.smoothstep
 const TAU = Math.PI * 2
 const tintGold = 0xffad34
 const tintIce = 0x18eaff
-const scanDuration = 0.65
-const revealDuration = 2.2
+const scanDuration = 0.56
+const revealDuration = 2.0
 interface Pulse { node: T.Object3D; base: T.Vector3 }
 
 function luminous(vertexShader: string, fragmentShader: string) {
@@ -217,6 +217,38 @@ export class GarageUpgradeFX implements GarageEffects {
   triggerCarUnlockReveal(){ this.start('unlock') }
   isAnimating(){ return this.running }
 
+  /** Pre-compile additive FX shaders right when Garage opens to eliminate first-tap stutter. */
+  prewarm(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.Camera) {
+    if (this.disposed || !this.group.parent) return
+    const prevVis = this.group.visible
+    const prevScan = this.scan.visible
+    const prevWave = this.wave.visible
+    const prevSparks = this.sparks.visible
+    const prevDim = this.dim.visible
+    const prevInt = this.scan.material.uniforms.intensity.value
+    const prevWaveInt = this.wave.material.uniforms.intensity.value
+    const prevSparksInt = this.sparks.material.uniforms.intensity.value
+    this.group.visible = true
+    this.scan.visible = this.wave.visible = this.sparks.visible = this.dim.visible = true
+    this.scan.material.uniforms.intensity.value = 0
+    this.wave.material.uniforms.intensity.value = 0
+    this.sparks.material.uniforms.intensity.value = 0
+    this.dim.material.uniforms.opacity.value = 0
+    try {
+      renderer.compile(this.group, camera, scene)
+    } catch {
+      // ignore if renderer doesn't support targeted compile
+    }
+    this.group.visible = prevVis
+    this.scan.visible = prevScan
+    this.wave.visible = prevWave
+    this.sparks.visible = prevSparks
+    this.dim.visible = prevDim
+    this.scan.material.uniforms.intensity.value = prevInt
+    this.wave.material.uniforms.intensity.value = prevWaveInt
+    this.sparks.material.uniforms.intensity.value = prevSparksInt
+  }
+
   private start(type:PartType|'unlock') {
     if(!this.group.parent || this.disposed) return
     // Do not interrupt a camera handoff with a second trigger.
@@ -225,12 +257,22 @@ export class GarageUpgradeFX implements GarageEffects {
     this.unlock=type==='unlock'
     this.running=this.group.visible=true
     this.elapsed=0
-    const color=this.unlock?tintGold:type==='paint'?this.paint:tintIce
-    this.scan.material.uniforms.tint.value.set(color)
-    this.wave.material.uniforms.tint.value.set(tintGold)
-    this.sparks.material.uniforms.tint.value.set(this.unlock || type==='paint'?tintGold:tintIce)
-    this.sparks.geometry.instanceCount=this.unlock?120:84
-    this.sparks.material.uniforms.reveal.value=this.unlock?1:0
+    const accent =
+      this.unlock
+        ? tintGold
+        : type === 'paint'
+          ? this.paint
+          : type === 'spoiler'
+            ? tintGold
+            : tintIce
+    this.scan.material.uniforms.tint.value.set(accent)
+    this.wave.material.uniforms.tint.value.set(accent)
+    this.sparks.material.uniforms.tint.value.set(
+      this.unlock || type === 'spoiler' ? tintGold : type === 'paint' ? this.paint : tintIce
+    )
+    this.rim.color.set(accent)
+    this.sparks.geometry.instanceCount=this.unlock?120:96
+    this.sparks.material.uniforms.reveal.value=this.unlock?1:0.22
     if(type==='rims'||type==='spoiler'){
       this.activeParts=this.parts[type]
       for(let i=0;i<this.activeParts.length;i++){
@@ -244,16 +286,17 @@ export class GarageUpgradeFX implements GarageEffects {
     if(!this.running || !Number.isFinite(dt)) return
     const t=this.elapsed+=Math.max(0,dt)
     const u=this.unlock
-    if(t>=(u?revealDuration:1)){this.reset();return}
+    const totalDur = u ? revealDuration : 0.92
+    if(t>=totalDur){this.reset();return}
     const h=this.dimensions.carHeight
-    const p=(t-(u?0.38:0))/scanDuration
+    const p=(t-(u?0.34:0))/scanDuration
     this.scan.visible=p>=0 && p<1
-    this.scan.position.y=h*1.15*smooth(p,0,1)
-    this.scan.material.uniforms.intensity.value=smooth(p,0,0.09)*(1-smooth(p,0.8,1))
-    const s=u?(t-0.28)/1.84:t
+    this.scan.position.y=h*1.12*smooth(p,0,1)
+    this.scan.material.uniforms.intensity.value=(u?1.15:1.35)*smooth(p,0,0.08)*(1-smooth(p,0.78,1))
+    const s=u?(t-0.24)/1.70:t/0.92
     this.sparks.visible=s>=0 && s<1
     this.sparks.material.uniforms.time.value=s
-    this.sparks.material.uniforms.intensity.value=u?1.65:1.25
+    this.sparks.material.uniforms.intensity.value=u?1.75:1.45
     if(this.activeParts){
       const pulse=1-0.08*Math.exp(-5*t)*Math.cos(22*t)*(1-smooth(t,0.42,0.68))
       for(let i=0;i<this.activeParts.length;i++){
@@ -261,14 +304,20 @@ export class GarageUpgradeFX implements GarageEffects {
       }
       if(t>=0.68) this.restoreParts()
     }
-    this.wave.visible=u && t>=0.24 && t<1.32
-    this.dim.visible=u && t<0.88
+    // Expanding floor wave ring & crisp rim flash now play on Paint/Rims/Spoiler/Upgrade AND Unlock!
+    this.wave.visible = u ? (t>=0.20 && t<1.28) : (t<0.78)
+    this.dim.visible = u && t<0.84
     if(u){
-      const w=(t-0.24)/1.08
-      this.wave.scale.setScalar(this.dimensions.carLen*(0.08+1.09*(1-Math.pow(1-Math.max(0,w),3))))
-      this.wave.material.uniforms.intensity.value=1.6*smooth(w,0,0.08)*(1-smooth(w,0.28,1))
-      this.dim.material.uniforms.opacity.value=0.65*smooth(t,0,0.19)*(1-smooth(t,0.24,0.88))
-      this.rim.intensity=9*smooth(t,0.16,0.32)*(1-smooth(t,0.32,1.18))
+      const w=(t-0.20)/1.08
+      this.wave.scale.setScalar(this.dimensions.carLen*(0.08+1.12*(1-Math.pow(1-Math.max(0,w),3))))
+      this.wave.material.uniforms.intensity.value=1.7*smooth(w,0,0.08)*(1-smooth(w,0.28,1))
+      this.dim.material.uniforms.opacity.value=0.62*smooth(t,0,0.18)*(1-smooth(t,0.24,0.84))
+      this.rim.intensity=9.5*smooth(t,0.14,0.30)*(1-smooth(t,0.32,1.15))
+    } else {
+      const w = t / 0.78
+      this.wave.scale.setScalar(this.dimensions.carLen*(0.16+0.92*(1-Math.pow(1-Math.max(0,w),3))))
+      this.wave.material.uniforms.intensity.value=1.25*smooth(w,0,0.10)*(1-smooth(w,0.32,1))
+      this.rim.intensity=5.2*smooth(t,0,0.10)*(1-smooth(t,0.16,0.62))
     }
   }
 
