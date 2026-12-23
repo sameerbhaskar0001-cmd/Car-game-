@@ -39,6 +39,13 @@ const BURST_RAYS = Array.from({ length: 14 }, (_, i) => {
 
 function parseDeltaParts(raw: string): { value: string; label: string } {
   const trimmed = raw.trim();
+  const pipeIdx = trimmed.indexOf('|');
+  if (pipeIdx > 0) {
+    return {
+      label: trimmed.slice(0, pipeIdx).trim(),
+      value: trimmed.slice(pipeIdx + 1).trim(),
+    };
+  }
   const match = trimmed.match(/^([+\-]?\d+(?:\.\d+)?%?)\s+(.+)$/);
   if (match) {
     return { value: match[1], label: match[2] };
@@ -582,31 +589,29 @@ export const UnlockRewardCard: React.FC<UnlockRewardCardProps> = ({ reward, onDi
               className="pointer-events-none absolute top-[62%] -right-2.5 w-5 h-5 rounded-full bg-[#050811] border border-white/15"
             />
 
-            {/* Slanted Corner Stamp (Slams down dramatically!) */}
-            <div
-              key={`stamp-${replayKey}`}
-              aria-hidden="true"
-              className="cm-anim-safe pointer-events-none absolute top-3.5 right-3.5 px-2 py-0.5 rounded-[4px] border-2 font-['Orbitron'] font-black text-[9px] tracking-[0.16em] uppercase"
-              style={{
-                borderColor: accent,
-                color: accent,
-                backgroundColor: 'rgba(6, 10, 18, 0.85)',
-                boxShadow: `0 0 12px ${accent}44`,
-                transform: 'rotate(-11deg)',
-                animation: 'cmStampSlam 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) 0.36s both',
-              }}
-            >
-              {stampWord}
-            </div>
-
-            {/* Clean unboxed top kicker */}
-            <div className="relative z-10 w-full flex items-center justify-between pr-16 mb-2">
+            {/* Non-overlapping top kicker + slanted corner stamp row */}
+            <div className="relative z-10 w-full flex items-center justify-between gap-2.5 mb-2">
               <span
-                className="font-['Orbitron'] font-bold text-[9.5px] tracking-[0.16em] uppercase truncate"
+                className="font-['Orbitron'] font-bold text-[9px] tracking-[0.14em] uppercase text-left leading-tight min-w-0 flex-1 truncate"
                 style={{ color: accent }}
               >
                 {headerKicker}
               </span>
+              <div
+                key={`stamp-${replayKey}`}
+                aria-hidden="true"
+                className="cm-anim-safe pointer-events-none shrink-0 px-2 py-0.5 rounded-[4px] border-2 font-['Orbitron'] font-black text-[9px] tracking-[0.14em] uppercase whitespace-nowrap"
+                style={{
+                  borderColor: accent,
+                  color: accent,
+                  backgroundColor: 'rgba(6, 10, 18, 0.88)',
+                  boxShadow: `0 0 12px ${accent}44`,
+                  transform: 'rotate(-8deg)',
+                  animation: 'cmStampSlam 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) 0.36s both',
+                }}
+              >
+                {stampWord}
+              </div>
             </div>
 
             {/* Category-Specific Playable Centerpiece */}
@@ -672,22 +677,45 @@ export const UnlockRewardCard: React.FC<UnlockRewardCardProps> = ({ reward, onDi
 
             {/* Unboxed Stat Deltas (Clean typographic hairline grid — zero pill spam!) */}
             {parsedDeltas.length > 0 && (
-              <div className="relative z-10 w-full flex items-center justify-center divide-x divide-white/15 mb-3">
-                {parsedDeltas.map((d, idx) => (
-                  <div key={idx} className="px-3 flex flex-col items-center leading-none">
-                    <span
-                      className="font-['Orbitron'] font-black text-sm tabular-nums"
-                      style={{ color: accent }}
+              <div className="relative z-10 w-full flex flex-col gap-1.5 mb-3">
+                {parsedDeltas.some((d) => d.value.includes('→')) ? (
+                  parsedDeltas.map((d, idx) => (
+                    <div
+                      key={idx}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/10"
                     >
-                      {d.value}
-                    </span>
-                    {d.label && (
-                      <span className="font-['Plus_Jakarta_Sans'] font-bold text-[9.5px] tracking-[0.12em] uppercase text-white/60 mt-1">
-                        {d.label}
+                      {d.label && (
+                        <span className="font-['Plus_Jakarta_Sans'] font-bold text-[9.5px] tracking-[0.12em] uppercase text-white/60 whitespace-nowrap">
+                          {d.label}
+                        </span>
+                      )}
+                      <span
+                        className="font-['Orbitron'] font-black text-[11px] tabular-nums whitespace-nowrap"
+                        style={{ color: accent }}
+                      >
+                        {d.value}
                       </span>
-                    )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="w-full flex items-center justify-center divide-x divide-white/15">
+                    {parsedDeltas.map((d, idx) => (
+                      <div key={idx} className="px-3 flex flex-col items-center leading-none">
+                        <span
+                          className="font-['Orbitron'] font-black text-sm tabular-nums"
+                          style={{ color: accent }}
+                        >
+                          {d.value}
+                        </span>
+                        {d.label && (
+                          <span className="font-['Plus_Jakarta_Sans'] font-bold text-[9.5px] tracking-[0.12em] uppercase text-white/60 mt-1">
+                            {d.label}
+                          </span>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
               </div>
             )}
 
