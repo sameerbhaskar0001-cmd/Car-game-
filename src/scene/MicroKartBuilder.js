@@ -1455,12 +1455,13 @@ export function buildMicroKart() {
       placeholderGroup.visible = false;
     } else if (attachedCosmoCar) {
       attachedCosmoCar.assemblyRoot.visible = !cockpitRoadOnly;
-      const showInternalShadow = isIdleShowroom && !isOnTurntable && !cockpitRoadOnly;
+      // Show dual-layer soft contact AO + 4 tyre pads in BOTH Lobby and Garage (and on track!)
+      const showInternalShadow = !cockpitRoadOnly;
       if (attachedCosmoCar.contactShadowMesh) {
         attachedCosmoCar.contactShadowMesh.visible = showInternalShadow;
       } else {
         attachedCosmoCar.assemblyRoot.traverse((c) => {
-          if (c.userData && c.userData.isContactShadow) {
+          if (c.userData && (c.userData.isContactShadowRig || c.userData.isContactShadow)) {
             c.visible = showInternalShadow;
           }
         });
@@ -1680,8 +1681,10 @@ export function buildMicroKart() {
         const meshBox = new THREE.Box3();
         instance.assemblyRoot.updateMatrixWorld(true);
         instance.assemblyRoot.traverse((c) => {
-          if (c.userData && c.userData.isContactShadow) {
+          if (c.userData && c.userData.isContactShadowRig) {
             contactShadowNode = c;
+          } else if (c.userData && c.userData.isContactShadow) {
+            if (!contactShadowNode) contactShadowNode = c;
           } else if (c.isMesh && c.geometry) {
             c.geometry.computeBoundingBox();
             if (c.geometry.boundingBox) {

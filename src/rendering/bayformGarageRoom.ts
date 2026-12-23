@@ -62,9 +62,9 @@ float edge = min(min(8.0 - x, z + 9.0), 9.0 - z);
 float ao = mix(0.28, 0.24, uBayNight) + mix(0.72, 0.76, uBayNight) * smoothstep(0.0, mix(0.85, 1.55, uBayNight), edge + 0.03);
 float daylight = exp(-0.25 * max(0.0, p.x + 7.8) - 0.35 * max(0.0, abs(z) - 5.0))
                + exp(-0.25 * max(0.0, z + 8.7) - 0.38 * max(0.0, x - 3.0));
-// Day stays crisp bright daylight; Night shifts to refined deep-slate studio blue (never crushed black or neon blue)
-vec3 sky = mix(vec3(0.84, 0.91, 1.0), vec3(0.11, 0.21, 0.42), uBayNight);
-vec3 led = mix(vec3(0.98, 0.99, 1.0), vec3(0.68, 0.80, 0.98), uBayNight);
+// Day stays crisp bright daylight; Night shifts to dramatic deep luxury obsidian-slate studio
+vec3 sky = mix(vec3(0.84, 0.91, 1.0), vec3(0.08, 0.17, 0.38), uBayNight);
+vec3 led = mix(vec3(0.98, 0.99, 1.0), vec3(0.78, 0.87, 1.0), uBayNight);
 vec3 col = diffuseColor.rgb;
 #if KIND == 0 || KIND == 1
   vec3 r = reflect(-eye, vec3(0.0, 1.0, 0.0));
@@ -79,75 +79,74 @@ vec3 col = diffuseColor.rgb;
        * (0.8 + 0.2 * cos(side.z * 6.0 + rough * 14.0));
   vec3 up = p + r * (4.7 / max(0.01, r.y));
   float strip = min(abs(up.x), abs(abs(up.x) - 2.42));
-  float reflection = exp(-strip * strip * 1.9) * (1.0 - smoothstep(4.0, 10.0, abs(up.z)));
-  // Focused overhead softbox key pool centered over the car bay in Night mode
+  float reflection = exp(-strip * strip * 2.2) * (1.0 - smoothstep(4.0, 10.0, abs(up.z)));
+  // Tight hero overhead softbox key pool centered over the car bay in Night mode
   float softboxPool = exp(-0.035 * x * x - 0.025 * z * z);
-  float nightKeyPool = exp(-0.078 * x * x - 0.052 * z * z);
+  float nightKeyPool = exp(-0.11 * x * x - 0.075 * z * z);
   float light = mix(softboxPool, nightKeyPool, uBayNight);
-  vec3 floorBase = max(col, mix(vec3(0.026, 0.029, 0.036), vec3(0.034, 0.040, 0.052), uBayNight));
-  float reflScale = max(diffuseColor.r, 0.06) * mix(6.8, 5.0, uBayNight);
-  float ledReflStrength = mix(0.24, 0.17, uBayNight);
-  float winReflStrength = mix(0.44, 0.22, uBayNight);
-  float baseFloorAmb = mix(0.22, 0.125, uBayNight);
-  float poolFloorGain = mix(0.80, 0.96, uBayNight);
-  float skyFloorGain = mix(0.46, 0.19, uBayNight);
+  vec3 floorBase = max(col, mix(vec3(0.026, 0.029, 0.036), vec3(0.020, 0.024, 0.032), uBayNight));
+  float reflScale = max(diffuseColor.r, 0.06) * mix(6.8, 6.2, uBayNight);
+  float ledReflStrength = mix(0.24, 0.28, uBayNight);
+  float winReflStrength = mix(0.44, 0.26, uBayNight);
+  float baseFloorAmb = mix(0.22, 0.052, uBayNight);
+  float poolFloorGain = mix(0.80, 1.24, uBayNight);
+  float skyFloorGain = mix(0.46, 0.14, uBayNight);
   col = floorBase * (led * (baseFloorAmb + poolFloorGain * light) * ao + sky * daylight * skyFloorGain)
       + (sky * win * winReflStrength + led * reflection * ledReflStrength) * reflScale;
   #if KIND == 1
-    // Keep white painted bay rectangle crisp & legible in both Day and Night
-    col = mix(col, max(col, vec3(0.26, 0.31, 0.40) * ao * (0.60 + 0.65 * light)), 0.48 * uBayNight);
+    // Keep white painted bay rectangle subtly crisp & glowing under the car in Night mode
+    col = mix(col, max(col, vec3(0.30, 0.36, 0.46) * ao * (0.48 + 0.72 * light)), 0.56 * uBayNight);
   #endif
   col *= clamp(0.98 + rough * 1.4, 0.86, 1.14);
 #elif KIND == 5
   vec3 winBase = max(totalEmissiveRadiance, diffuseColor.rgb);
-  // Soft vertical + radial cool-blue gradient glow on BOTH back & side frosted windows
+  // Deep refined midnight-sapphire frosted bay glow (dramatic studio anchor, never flat baby-blue)
   float isSideWin = step(0.55, abs(n.x));
   float winU = mix(clamp((p.x + 3.16) / 6.32, 0.0, 1.0), clamp((p.z + 5.60) / 11.20, 0.0, 1.0), isSideWin);
   float winV = clamp((p.y - 0.31) / 4.43, 0.0, 1.0);
-  float radDist = length(vec2((winU - 0.5) * 1.65, (winV - 0.46) * 1.45));
-  float radialGlow = exp(-radDist * radDist * 2.15);
-  float vertFade = 0.28 + 0.72 * smoothstep(0.0, 0.78, winV);
-  float cornerVignette = smoothstep(0.0, 0.22, winU) * smoothstep(1.0, 0.78, winU);
+  float radDist = length(vec2((winU - 0.5) * 1.75, (winV - 0.44) * 1.55));
+  float radialGlow = exp(-radDist * radDist * 2.45);
+  float vertFade = 0.16 + 0.84 * smoothstep(0.0, 0.82, winV);
+  float cornerVignette = smoothstep(0.0, 0.24, winU) * smoothstep(1.0, 0.76, winU);
   vec3 dayWin = winBase * vec3(1.56, 1.60, 1.66) + sky * 0.38;
-  vec3 nightWinOuter = vec3(0.032, 0.062, 0.132);
-  vec3 nightWinCenter = vec3(0.18, 0.39, 0.74);
-  vec3 nightWinCore = mix(nightWinOuter, nightWinCenter, radialGlow) * vertFade * (0.62 + 0.38 * cornerVignette);
-  // Slight dim on side windows so the dead-center back frosted bay remains the moody focal anchor
-  nightWinCore *= mix(1.0, 0.64, isSideWin);
-  // Soft horizontal mullion-band falloff so window reads as atmospheric frosted glass, never a flat slab
-  float frostBand = (winV - 0.52) * 2.8;
-  float frostHorizon = 0.74 + 0.26 * exp(-(frostBand * frostBand));
-  vec3 nightWin = mix(winBase * vec3(0.055, 0.10, 0.22), nightWinCore * frostHorizon * 1.24, 0.88);
+  vec3 nightWinOuter = vec3(0.010, 0.020, 0.048);
+  vec3 nightWinCenter = vec3(0.085, 0.215, 0.49);
+  vec3 nightWinCore = mix(nightWinOuter, nightWinCenter, radialGlow) * vertFade * (0.52 + 0.48 * cornerVignette);
+  // Dim side windows more strongly so center rear bay frames the hero car cleanly
+  nightWinCore *= mix(1.0, 0.52, isSideWin);
+  float frostBand = (winV - 0.54) * 2.8;
+  float frostHorizon = 0.68 + 0.32 * exp(-(frostBand * frostBand));
+  vec3 nightWin = mix(winBase * vec3(0.026, 0.052, 0.125), nightWinCore * frostHorizon * 1.18, 0.90);
   col = mix(dayWin, nightWin, uBayNight);
 #elif KIND == 7
-  col = led * mix(3.2, 1.85, uBayNight);
+  col = led * mix(3.2, 2.55, uBayNight);
 #else
-  float occ = mix(0.36, 0.30, uBayNight) + mix(0.64, 0.70, uBayNight) * smoothstep(0.0, mix(0.85, 1.35, uBayNight), min(y, 5.65 - y));
+  float occ = mix(0.36, 0.20, uBayNight) + mix(0.64, 0.80, uBayNight) * smoothstep(0.0, mix(0.85, 1.55, uBayNight), min(y, 5.65 - y));
   float washDy = max(0.0, 4.84 - y);
-  float wash = exp(-1.25 * (washDy * washDy) - 0.35 * abs(mod(z, 3.0) - 1.5));
-  // Softened rib shading to reduce high-frequency shimmer/moire on dark ribbed walls
-  float rib = mix(0.72, 1.0, max(0.0, dot(n, normalize(vec3(-p.x, 2.7 - y, -p.z)))));
+  float wash = exp(-1.35 * (washDy * washDy) - 0.38 * abs(mod(z, 3.0) - 1.5));
+  // Softened rib shading to keep ribbed walls sleek with crisp top-down light grazing
+  float rib = mix(0.66, 1.0, max(0.0, dot(n, normalize(vec3(-p.x, 2.7 - y, -p.z)))));
   vec3 spec = vec3(0.0);
-  float specPow = mix(14.0, 10.0, uBayNight);
-  float specGain = mix(0.08, 0.055, uBayNight);
+  float specPow = mix(14.0, 12.0, uBayNight);
+  float specGain = mix(0.08, 0.068, uBayNight);
   for (int i = -1; i <= 1; i++) {
     vec3 l = normalize(vec3(float(i) * 2.42, 4.7, clamp(z, -6.0, 6.0)) - p);
     spec += led * pow(max(1e-4, dot(normalize(eye + l), n)), specPow) * specGain;
   }
-  // Lift crushed black corners gently with subtle cool-slate wall bounce in Night mode
-  vec3 wallBase = max(col, mix(vec3(0.028, 0.031, 0.038), vec3(0.042, 0.049, 0.064), uBayNight));
-  float wallAmb = mix(0.46, 0.175, uBayNight);
-  float wallWash = mix(2.15, 0.78, uBayNight);
-  float wallSkyBounce = mix(daylight * daylight * 1.45 + 0.52, daylight * daylight * 0.48 + 0.14, uBayNight);
-  float cornerShadow = mix(1.0, 0.58 + 0.42 * smoothstep(0.0, 3.4, edge), uBayNight);
+  // Moody dark charcoal-slate architectural walls — deep shadows at sides/bottom, crisp ceiling graze
+  vec3 wallBase = max(col, mix(vec3(0.028, 0.031, 0.038), vec3(0.028, 0.033, 0.044), uBayNight));
+  float wallAmb = mix(0.46, 0.072, uBayNight);
+  float wallWash = mix(2.15, 0.72, uBayNight);
+  float wallSkyBounce = mix(daylight * daylight * 1.45 + 0.52, daylight * daylight * 0.36 + 0.055, uBayNight);
+  float cornerShadow = mix(1.0, 0.36 + 0.64 * smoothstep(0.0, 3.8, edge), uBayNight);
   col = wallBase * (led * (wallAmb + wash * wallWash) + sky * wallSkyBounce) * occ * rib * cornerShadow + spec * cornerShadow;
   #if KIND == 4
-    col += sky * daylight * mix(1.0, 0.36, uBayNight) * (0.012 + 0.16 * abs(n.x) * step(z, -8.0) + 0.11 * abs(n.z) * step(p.x, -7.0)) * occ;
-    if (z < -8.5 && x > 3.19) col *= 0.56 + 0.44 * abs(n.x);
+    col += sky * daylight * mix(1.0, 0.32, uBayNight) * (0.012 + 0.16 * abs(n.x) * step(z, -8.0) + 0.11 * abs(n.z) * step(p.x, -7.0)) * occ;
+    if (z < -8.5 && x > 3.19) col *= 0.50 + 0.46 * abs(n.x);
   #endif
   #if KIND == 6
     float lane = min(x, abs(x - 2.42));
-    col += led * mix(0.068, 0.052, uBayNight) * exp(-lane * 1.35) * smoothstep(4.86, 5.3, y);
+    col += led * mix(0.068, 0.058, uBayNight) * exp(-lane * 1.35) * smoothstep(4.86, 5.3, y);
   #endif
 #endif
 outgoingLight = col * (1.0 - 0.38 * clamp(uBayDim, 0.0, 1.0));
@@ -234,8 +233,34 @@ export function createBayformGarageRoomRig(
   const _nightWinCol = new THREE.Color(0x3a6cc4);
 
   const ownedGeos: THREE.BufferGeometry[] = [];
-  const ownedMats: THREE.MeshStandardMaterial[] = [];
+  const ownedMats: THREE.Material[] = [];
   const ownedTexs: THREE.Texture[] = [];
+
+  // Native Three.js ShadowMaterial receiver plane flush over floor_main.
+  // Required because the custom studio shader on floor_main overwrites outgoingLight
+  // (discarding Three.js's built-in shadow map). ShadowMaterial is 100% WebGL2-safe and
+  // renders ONLY the real directional cast shadow silhouette in BOTH Day and Night!
+  const floorShadowGeo = new THREE.PlaneGeometry(15.6, 17.6);
+  floorShadowGeo.rotateX(-Math.PI / 2);
+  const floorShadowMat = new THREE.ShadowMaterial({
+    color: 0x000000,
+    opacity: 0.48,
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const floorShadowMesh = new THREE.Mesh(floorShadowGeo, floorShadowMat);
+  floorShadowMesh.name = 'GarageFloorShadowReceiver';
+  floorShadowMesh.position.set(0, 0.002 * WORLD_UNITS_PER_METER, 0);
+  floorShadowMesh.receiveShadow = true;
+  floorShadowMesh.castShadow = false;
+  floorShadowMesh.renderOrder = 1;
+  floorShadowMesh.frustumCulled = false;
+  rootGroup.add(floorShadowMesh);
+  ownedGeos.push(floorShadowGeo);
+  ownedMats.push(floorShadowMat);
 
   // Lightweight matte dark architectural 4th wall / shutter panel sealing the open z=+9.0 side of garage_room.glb
   // Verified GLB bounds: floor_main [-8..8, 0, -9..9], wall_back [-8.2..8.2, 0..5.6, -9.2..-9.0], ceiling_frame [-8..8, 4.705..5.8, -9..9]
@@ -463,26 +488,28 @@ export function createBayformGarageRoomRig(
       lastNightMix = m;
       nightUniform.value = m;
       const dimMult = 1.0 - 0.38 * dimUniform.value;
+      floorShadowMat.opacity = THREE.MathUtils.lerp(0.48, 0.66, m);
       interiorHemi.color.copy(_dayHemiSky).lerp(_nightHemiSky, m);
       interiorHemi.groundColor.copy(_dayHemiGround).lerp(_nightHemiGround, m);
-      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.54, m) * dimMult;
+      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.34, m) * dimMult;
       ceilingStripLight.color.copy(_dayStripCol).lerp(_nightStripCol, m);
-      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.015, m) * dimMult;
+      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.018, m) * dimMult;
       backWindowBounce.color.copy(_dayWinCol).lerp(_nightWinCol, m);
-      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.011, m) * dimMult;
-      nightSoftboxSpot.intensity = THREE.MathUtils.lerp(0.0, 0.072, m) * dimMult;
-      nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.018, m) * dimMult;
+      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.010, m) * dimMult;
+      nightSoftboxSpot.intensity = THREE.MathUtils.lerp(0.0, 0.095, m) * dimMult;
+      nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.016, m) * dimMult;
     },
     setRevealDim(dim: number) {
       const d = THREE.MathUtils.clamp(Number(dim) || 0.0, 0.0, 1.0);
       dimUniform.value = d;
       const dimMult = 1.0 - 0.38 * d;
       const m = lastNightMix;
-      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.54, m) * dimMult;
-      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.015, m) * dimMult;
-      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.011, m) * dimMult;
-      nightSoftboxSpot.intensity = THREE.MathUtils.lerp(0.0, 0.072, m) * dimMult;
-      nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.018, m) * dimMult;
+      floorShadowMat.opacity = THREE.MathUtils.lerp(0.48, 0.66, m);
+      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.34, m) * dimMult;
+      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.018, m) * dimMult;
+      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.010, m) * dimMult;
+      nightSoftboxSpot.intensity = THREE.MathUtils.lerp(0.0, 0.095, m) * dimMult;
+      nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.016, m) * dimMult;
     },
     isModelLoaded: () => modelLoaded,
     clampCameraInside(posLocalToShowroom: THREE.Vector3) {
@@ -510,11 +537,12 @@ export function createBayformGarageRoomRig(
       ownedGeos.forEach((g) => g.dispose());
       ownedGeos.length = 0;
       ownedMats.forEach((m) => {
-        m.map?.dispose?.();
-        m.normalMap?.dispose?.();
-        m.roughnessMap?.dispose?.();
-        m.emissiveMap?.dispose?.();
-        m.dispose?.();
+        const std = m as THREE.MeshStandardMaterial;
+        std.map?.dispose?.();
+        std.normalMap?.dispose?.();
+        std.roughnessMap?.dispose?.();
+        std.emissiveMap?.dispose?.();
+        std.dispose?.();
       });
       ownedMats.length = 0;
       ownedTexs.forEach((t) => t.dispose());
