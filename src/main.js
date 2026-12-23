@@ -991,6 +991,10 @@ async function initApp() {
   let garageFxPrewarmed = false;
   let garageShadowDirty = true;
   let lastGarageShadowYaw = NaN;
+  let lastLobbyShadowYaw = NaN;
+  let lastGarageShadowUpdateMs = 0;
+  let lastLobbyShadowUpdateMs = 0;
+  let groundVersion = 0;
   function syncGarageFxAttachment() {
     if (!garageUpgradeFx) return;
     const carRoot =
@@ -1211,6 +1215,8 @@ async function initApp() {
       disposeActivePersonalization();
       disposeGarageNitroVfx();
       garageShadowDirty = true;
+      lobbyShadowDirty = true;
+      groundVersion += 1;
       if (currentAppScreen === 'GARAGE') {
         syncGarageFxAttachment();
         if (activePersonalizationCfg && !isDefaultPersonalization(activePersonalizationCfg)) {
@@ -1841,9 +1847,15 @@ async function initApp() {
   const windscreenWater = createWindscreenWaterSystem();
 
   const HERO_LOBBY_TURNTABLE_ANGLE = -1.60; // Crisp 3/4 hero profile stance overlooking the alpine valley
-  // Sharp 3/4 front-quarter Garage hero angle (~35° off dead-front for dramatic silhouette)
-  const HERO_GARAGE_TURNTABLE_ANGLE = -Math.PI * 0.22 + 0.61;
-  const GARAGE_TURNTABLE_SPEED_RAD_S = 0.16; // Slow, silky showroom rotation ONLY inside Garage
+  // Sharp 3/4 front-quarter Garage hero angle (34° off dead-front; sways gently between 22° and 42°)
+  const GARAGE_HERO_OFFSET_YAW = Math.PI * 0.22;
+  const GARAGE_SWAY_CENTER_DEG = 32;
+  const GARAGE_SWAY_AMP_DEG = 10; // 22° .. 42°
+  const GARAGE_SWAY_SPEED_RAD_S = 0.52; // ~12s smooth sine pendulum cycle
+  const GARAGE_SWAY_START_PHASE = Math.asin((34 - GARAGE_SWAY_CENTER_DEG) / GARAGE_SWAY_AMP_DEG);
+  const HERO_GARAGE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW + THREE.MathUtils.degToRad(34);
+  let garageSwayPhase = GARAGE_SWAY_START_PHASE;
+  let garageUserOrbited = false;
   let currentAppScreen = 'SPLASH';
   let backgroundPrewarmStarted = false;
   let pendingTrafficPrewarm = false;
@@ -5428,16 +5440,10 @@ async function initApp() {
 
   const _showroomCamTarget = new THREE.Vector3();
   const _showroomLookTarget = new THREE.Vector3();
-  const _upgradeFocusWorldPt = new THREE.Vector3();
   const _upgradeSparkPt = new THREE.Vector3();
   let garageDrawerOpen = false;
   let garageFocusPart = 'default';
   let showroomPreviewBounce = 0.0;
-  const upgradeCamPunch = {
-    timer: 0.0,
-    duration: 0.6,
-    part: 'engine',
-  };
   let lastStageMode = '';
 
   function snapHomeStartGridCamera() {
@@ -5953,14 +5959,20 @@ async function initApp() {
             garageFocusPart = 'default';
             statsPanelRectDirty = true;
             turntableAngle = HERO_GARAGE_TURNTABLE_ANGLE;
+            garageSwayPhase = GARAGE_SWAY_START_PHASE;
+            garageUserOrbited = false;
             turntableDragVel = 0.0;
             pendingShowroomRotateDelta = 0.0;
             turntableAutoSpinBlend = 0.0;
             isShowroomDragging = false;
             manualTurntableCooldown = 0.0;
+            garageShadowDirty = true;
+            lastGarageShadowYaw = NaN;
             showroomStudio.ensureHdriLoaded?.('garage');
           } else {
             activeStageMode = 'lobby';
+            lobbyShadowDirty = true;
+            lastLobbyShadowYaw = NaN;
             if (screen === 'MENU' && prev !== 'MENU') {
               turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
               turntableDragVel = 0.0;
@@ -6205,6 +6217,8 @@ async function initApp() {
       }
       if (carChanged && currentAppScreen === 'GARAGE' && !isShowroomDragging) {
         turntableAngle = HERO_GARAGE_TURNTABLE_ANGLE;
+        garageSwayPhase = GARAGE_SWAY_START_PHASE;
+        garageUserOrbited = false;
         turntableDragVel = 0.0;
         pendingShowroomRotateDelta = 0.0;
         manualTurntableCooldown = 0.0;
@@ -6230,9 +6244,11 @@ async function initApp() {
           civilianTrafficManager.setVehicleFuelSpec(fuelSpec);
         }
       }
+      groundVersion += 1;
+      garageShadowDirty = true;
+      lobbyShadowDirty = true;
       if (currentAppScreen === 'GARAGE') {
         statsPanelRectDirty = true;
-        garageShadowDirty = true;
       }
       showroomPreviewBounce = 1.0;
     },
@@ -6265,6 +6281,9 @@ async function initApp() {
       if (microKart.setCustomParts) {
         microKart.setCustomParts(parts);
       }
+      groundVersion += 1;
+      garageShadowDirty = true;
+      lobbyShadowDirty = true;
       if (currentAppScreen === 'GARAGE') {
         statsPanelRectDirty = true;
       }
@@ -6350,12 +6369,18 @@ async function initApp() {
       if (typeof deltaRad === 'number' && !Number.isNaN(deltaRad)) {
         pendingShowroomRotateDelta += deltaRad;
         manualTurntableCooldown = 1.6;
+        if (currentAppScreen === 'GARAGE') {
+          garageUserOrbited = true;
+        }
       }
     },
     setShowroomDragging(active) {
       isShowroomDragging = Boolean(active);
       if (isShowroomDragging) {
         manualTurntableCooldown = 1.6;
+        if (currentAppScreen === 'GARAGE') {
+          garageUserOrbited = true;
+        }
       } else if (Math.abs(pendingShowroomRotateDelta) < 0.0005 && Math.abs(turntableDragVel) < 0.12) {
         turntableDragVel = 0.0;
       }
@@ -6800,31 +6825,40 @@ async function initApp() {
         manualTurntableCooldown = 1.6;
       }
 
-      // Gentle silky showroom turntable ONLY inside Garage; immediately pauses when user touches/drags
+      // Classy front-3/4 pendulum sway ONLY inside Garage; immediately pauses when user touches/drags
+      // and stays where the user placed it until re-entering Garage or switching cars.
       turntableAutoSpinBlend = 0.0;
       if (isGarageMode) {
         if (isShowroomDragging) {
           manualTurntableCooldown = 2.4;
+          garageUserOrbited = true;
         } else if (manualTurntableCooldown > 0) {
           manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
-        } else if (garageFocusPart === 'spoiler' || garageFocusPart === 'plate') {
-          const SPOILER_SHOWCASE_TURNTABLE_ANGLE = -Math.PI * 0.90;
-          const rawDiff = SPOILER_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-          const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-          turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.8));
-        } else if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
-          const RIMS_SHOWCASE_TURNTABLE_ANGLE = -1.04;
-          const rawDiff = RIMS_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-          const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-          turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.8));
-        } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
-          const UPGRADES_SHOWCASE_TURNTABLE_ANGLE = -1.38;
-          const rawDiff = UPGRADES_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-          const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-          turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.4));
-        } else if (garageFocusPart === 'default') {
-          // Very slow, silky turntable rotation in main Garage view (zero auto-spin in Lobby!)
-          turntableAngle += GARAGE_TURNTABLE_SPEED_RAD_S * dt;
+        } else if (!garageUserOrbited) {
+          if (garageFocusPart === 'spoiler' || garageFocusPart === 'plate') {
+            const SPOILER_SHOWCASE_TURNTABLE_ANGLE = -Math.PI * 0.90;
+            const rawDiff = SPOILER_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
+            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.8));
+          } else if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
+            const RIMS_SHOWCASE_TURNTABLE_ANGLE = -1.04;
+            const rawDiff = RIMS_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
+            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.8));
+          } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
+            const UPGRADES_SHOWCASE_TURNTABLE_ANGLE = -1.38;
+            const rawDiff = UPGRADES_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
+            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.4));
+          } else if (garageFocusPart === 'default') {
+            // Smooth front-3/4 pendulum sway oscillating gently between 22° and 42° yaw
+            garageSwayPhase = (garageSwayPhase + GARAGE_SWAY_SPEED_RAD_S * dt) % (Math.PI * 2);
+            const swayDeg = GARAGE_SWAY_CENTER_DEG + GARAGE_SWAY_AMP_DEG * Math.sin(garageSwayPhase);
+            const targetAngle = -GARAGE_HERO_OFFSET_YAW + THREE.MathUtils.degToRad(swayDeg);
+            const rawDiff = targetAngle - turntableAngle;
+            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 6.0));
+          }
         }
       } else if (manualTurntableCooldown > 0) {
         manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
@@ -6885,12 +6919,20 @@ async function initApp() {
       }
       const heightLift = Math.max(0.0, (carBounds.height * activeShowroomScale) - 0.0045);
 
-      // Measure active car assembly's real vertex-accurate world min.y (ignoring shadow/floor-pool/halo planes) and snap flush to floor
+      // Keep front wheels cleanly straight in Garage close-ups (zero oscillating fender poke)
+      // and subtly poised in Lobby overlook.
+      microKart.kartRoot.rotation.set(0, turntableAngle + GARAGE_HERO_OFFSET_YAW - settleYawOffset, 0);
+      microKart.chassisGroup.rotation.set(0, 0, 0);
+      microKart.chassisGroup.position.y = 0.0;
+      microKart.updateWheels(dt, 0.0, isHomeOutdoorMode ? 0.05 : 0.0);
+
+      // Measure active car assembly's real vertex-accurate world min.y AFTER wheel/camber transforms
+      // (excluding shadow quads, floating accessories, and transparent overlays) and snap flush to floor
       const carOffsetX = 0.0;
       const deckSurfaceOffset = isGarageMode ? 0.0 : (alpineLobbyDeck.getDeckSurfaceLocalY?.() || 0.0);
       const targetWorldFloorY = 0.088 + deckSurfaceOffset;
       const activeRoot = microKart.getActiveCarAssemblyRoot?.();
-      const groundCacheKey = `${stageKey}:${currentPlayerCarId}:${activeShowroomScale.toFixed(2)}:${activeRoot?.uuid || 'none'}`;
+      const groundCacheKey = `${stageKey}:${currentPlayerCarId}:${activeShowroomScale.toFixed(2)}:${activeRoot?.uuid || 'none'}:${groundVersion}`;
       if (groundCacheKey !== lastGroundedCarKey) {
         if (activeRoot) {
           microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY, 0.22);
@@ -6899,15 +6941,35 @@ async function initApp() {
           let minWorldY = Infinity;
           activeRoot.traverse((obj) => {
             if (!obj.isMesh || !obj.visible) return;
+            if (obj.userData?.isContactShadow || obj.userData?.isContactShadowRig || obj.userData?.carZone === 'ignore') return;
+            let p = obj.parent;
+            while (p && p !== activeRoot) {
+              if (p.userData?.isContactShadowRig || p.userData?.isContactShadow || p.userData?.carZone === 'ignore') return;
+              const pLow = String(p.name || '').toLowerCase();
+              if (pLow.includes('shadow') || pLow.includes('spoiler') || pLow.includes('plate') || pLow.includes('neon')) return;
+              p = p.parent;
+            }
             const n = String(obj.name || '').toLowerCase();
-            if (n.includes('shadow') || n.includes('pool') || n.includes('halo') || n.includes('glow') || n.includes('neon') || n.includes('plate')) return;
+            if (
+              n.includes('shadow') ||
+              n.includes('pool') ||
+              n.includes('halo') ||
+              n.includes('glow') ||
+              n.includes('neon') ||
+              n.includes('plate') ||
+              n.includes('spoiler') ||
+              n.includes('wing') ||
+              n.includes('widetire')
+            ) {
+              return;
+            }
             const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-            if (mat && mat.transparent && mat.depthWrite === false) return;
+            if (mat && (mat.transparent && mat.depthWrite === false)) return;
+            if (mat && mat.isMeshBasicMaterial && mat.transparent) return;
             const posAttr = obj.geometry?.attributes?.position;
             if (posAttr && posAttr.count > 0) {
-              const step = posAttr.count > 4000 ? 4 : 1;
               const m = obj.matrixWorld.elements;
-              for (let i = 0; i < posAttr.count; i += step) {
+              for (let i = 0; i < posAttr.count; i++) {
                 const vx = posAttr.getX(i);
                 const vy = posAttr.getY(i);
                 const vz = posAttr.getZ(i);
@@ -6942,10 +7004,6 @@ async function initApp() {
         }
       }
       microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY + cachedCarGroundOffsetY + bounceOffset, 0.22);
-      microKart.kartRoot.rotation.set(0, turntableAngle + Math.PI * 0.22 - settleYawOffset, 0);
-      microKart.chassisGroup.rotation.set(0, 0, 0);
-      microKart.chassisGroup.position.y = 0.0;
-      microKart.updateWheels(dt, 0.0, isHomeOutdoorMode ? 0.14 : Math.sin(elapsedTime * 0.95) * 0.14);
       if (microKart.sparkPoints) microKart.sparkPoints.visible = false;
       if (microKart.driftSmokeMesh) microKart.driftSmokeMesh.visible = false;
 
@@ -6954,18 +7012,9 @@ async function initApp() {
       // Ensure near/far planes never clip scaled Bayform garage room or Alpine Lobby deck
       const targetShowroomNear = 0.0008;
       const targetShowroomFar = 2.0;
-      const baseShowroomFov = isGarageMode
+      const targetShowroomFov = isGarageMode
         ? (isPortraitScreen ? 54.0 : 40.0)
         : (isPortraitScreen ? 58.0 : 46.0);
-      const revealStateNow = isGarageMode && garageUpgradeFx ? garageUpgradeFx.getRevealState() : null;
-      const revealFovWeight =
-        revealStateNow && revealStateNow.active && revealStateNow.tier === 'cinematic'
-          ? Math.pow(Math.sin(Math.PI * revealStateNow.progress), 2)
-          : 0.0;
-      const targetShowroomFov =
-        revealFovWeight > 0.001
-          ? THREE.MathUtils.lerp(baseShowroomFov, 34.0, revealFovWeight)
-          : baseShowroomFov;
       if (
         Math.abs(camera.fov - targetShowroomFov) > 0.12 ||
         Math.abs(camera.near - targetShowroomNear) > 0.0002 ||
@@ -7049,29 +7098,12 @@ async function initApp() {
         _showroomCamTarget.add(showroomGroup.position);
       }
 
-      if (upgradeCamPunch.timer > 0) {
-        upgradeCamPunch.timer = Math.max(0.0, upgradeCamPunch.timer - dt);
-        const punchProgress = 1.0 - upgradeCamPunch.timer / upgradeCamPunch.duration;
-        const punchEnv = Math.sin(punchProgress * Math.PI); // 0 -> 1 -> 0 over 0.6s
-        if (upgradeCamPunch.part === 'tires') {
-          _upgradeFocusWorldPt.set(-0.0042, 0.0020, 0.0052);
-        } else if (upgradeCamPunch.part === 'nitro') {
-          _upgradeFocusWorldPt.set(0.0, 0.0018, -0.0088);
-        } else {
-          _upgradeFocusWorldPt.set(0.0, 0.0038, 0.0055);
-        }
-        microKart.kartRoot.localToWorld(_upgradeFocusWorldPt);
-        _showroomLookTarget.lerp(_upgradeFocusWorldPt, punchEnv * 0.78);
-        _showroomCamTarget.lerp(_upgradeFocusWorldPt, punchEnv * 0.40);
-      }
-
       if (stageChanged) {
         camCurrentPos.copy(_showroomCamTarget);
         camCurrentLookAt.copy(_showroomLookTarget);
         lastStageMode = stageKey;
       } else {
-        const camLerpSpeed = upgradeCamPunch.timer > 0 ? 24.0 : 8.0;
-        const camLerp = 1.0 - Math.exp(-dt * camLerpSpeed);
+        const camLerp = 1.0 - Math.exp(-dt * 8.0);
         camCurrentPos.lerp(_showroomCamTarget, camLerp);
         camCurrentLookAt.lerp(_showroomLookTarget, camLerp);
       }
@@ -7166,17 +7198,17 @@ async function initApp() {
         showroomUnderFill.visible = true;
         const dayEnvIntensity = GARAGE_ENV_INTENSITY;
         renderer.toneMappingExposure =
-          THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.72, nMix) * (1.0 - 0.14 * revealDim);
-        scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.34, nMix) * ambientDimMult;
+          THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.82, nMix) * (1.0 - 0.14 * revealDim);
+        scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.48, nMix) * ambientDimMult;
         if (atmosphere.hemiLight) {
-          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.09, nMix) * ambientDimMult;
+          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.14, nMix) * ambientDimMult;
         }
-        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.72, 0.44, nMix) * ambientDimMult;
-        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.22, 0.30, nMix) * ambientDimMult;
-        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.48, 0.20, nMix) * ambientDimMult;
-        showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.11, nMix) * ambientDimMult;
-        showroomRimLight.intensity = THREE.MathUtils.lerp(0.84, 0.36, nMix) * ambientDimMult;
-        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.018, nMix);
+        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.72, 0.56, nMix) * ambientDimMult;
+        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.22, 0.36, nMix) * ambientDimMult;
+        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.48, 0.28, nMix) * ambientDimMult;
+        showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.19, nMix) * ambientDimMult;
+        showroomRimLight.intensity = THREE.MathUtils.lerp(0.84, 0.48, nMix) * ambientDimMult;
+        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.024, nMix);
         showroomRevealSpot.visible = false;
         showroomRevealSpot.intensity = 0.0;
         // Restrained cool overhead/side rim lights keep dark cars metallic & lower bumper/skirts clearly separated from dark floor
@@ -7184,9 +7216,9 @@ async function initApp() {
           showroomNightRimL.visible = true;
           showroomNightRimR.visible = true;
           showroomNightOverheadRim.visible = true;
-          showroomNightRimL.intensity = 0.88 * nMix * (1.0 + 0.15 * revealSpot);
-          showroomNightRimR.intensity = 0.88 * nMix * (1.0 + 0.15 * revealSpot);
-          showroomNightOverheadRim.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
+          showroomNightRimL.intensity = 0.96 * nMix * (1.0 + 0.15 * revealSpot);
+          showroomNightRimR.intensity = 0.96 * nMix * (1.0 + 0.15 * revealSpot);
+          showroomNightOverheadRim.intensity = 1.28 * nMix * (1.0 + 0.15 * revealSpot);
         } else {
           showroomNightRimL.visible = false;
           showroomNightRimR.visible = false;
@@ -8838,30 +8870,42 @@ async function initApp() {
         renderer.render(scene, camera);
       }
     } else {
-      // Keep shadow maps static in BOTH Lobby and Garage once the car & deck settle (zero per-frame shadow rebakes!)
+      // Keep shadow maps static in BOTH Lobby and Garage once settled (zero per-frame shadow rebakes!).
+      // Trigger on-demand updates whenever the car rotates/drags (lightly throttled), switches cars, or changes lighting.
       if ((isGarageMode || isHomeOutdoorMode) && renderer.shadowMap.enabled) {
         renderer.shadowMap.autoUpdate = false;
+        const nowMs = frameStartMs;
         if (isGarageMode) {
-          if (
-            garageShadowDirty ||
+          const yawMoved =
             !Number.isFinite(lastGarageShadowYaw) ||
-            Math.abs(turntableAngle - lastGarageShadowYaw) > 0.06
-          ) {
+            Math.abs(turntableAngle - lastGarageShadowYaw) > 0.03;
+          const throttleOk = !isShowroomDragging || nowMs - lastGarageShadowUpdateMs >= 45;
+          if (garageShadowDirty || (yawMoved && throttleOk)) {
             renderer.shadowMap.needsUpdate = true;
             lastGarageShadowYaw = turntableAngle;
+            lastGarageShadowUpdateMs = nowMs;
             if (bayformGarageRoom.isModelLoaded()) {
               garageShadowDirty = false;
             }
           }
-        } else if (isHomeOutdoorMode && lobbyShadowDirty) {
-          renderer.shadowMap.needsUpdate = true;
-          if (alpineLobbyDeck.isModelLoaded()) {
-            lobbyShadowDirty = false;
+        } else if (isHomeOutdoorMode) {
+          const yawMoved =
+            !Number.isFinite(lastLobbyShadowYaw) ||
+            Math.abs(turntableAngle - lastLobbyShadowYaw) > 0.03;
+          const throttleOk = !isShowroomDragging || nowMs - lastLobbyShadowUpdateMs >= 45;
+          if (lobbyShadowDirty || (yawMoved && throttleOk)) {
+            renderer.shadowMap.needsUpdate = true;
+            lastLobbyShadowYaw = turntableAngle;
+            lastLobbyShadowUpdateMs = nowMs;
+            if (alpineLobbyDeck.isModelLoaded()) {
+              lobbyShadowDirty = false;
+            }
           }
         }
       } else {
         renderer.shadowMap.autoUpdate = true;
         lastGarageShadowYaw = NaN;
+        lastLobbyShadowYaw = NaN;
       }
       renderer.setRenderTarget(null);
       renderer.autoClear = true;

@@ -151,6 +151,8 @@ export function createVehicleContactShadowRig(
 
   const group = new THREE.Group();
   group.name = 'LibreCorsaContactShadowRig';
+  group.userData.isContactShadowRig = true;
+  group.userData.carZone = 'ignore';
 
   const unitQuad = getSharedUnitQuadGeo();
   const materials: THREE.MeshBasicMaterial[] = [];
@@ -161,6 +163,7 @@ export function createVehicleContactShadowRig(
 
   // 1. Under-chassis soft AO + umbra shadow plane (NormalBlending, depthWrite: false)
   const chassisMat = new THREE.MeshBasicMaterial({
+    name: 'ContactShadow_ChassisAO',
     map: getSharedChassisShadowTex(),
     color: 0x000000,
     transparent: true,
@@ -172,12 +175,16 @@ export function createVehicleContactShadowRig(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
+  chassisMat.userData.carZone = 'ignore';
+  chassisMat.userData.isContactShadow = true;
   materials.push(chassisMat);
 
   const chassisW = width * 1.16;
   const chassisL = length * 1.07;
   const chassisMesh = new THREE.Mesh(unitQuad, chassisMat);
   chassisMesh.name = 'ChassisContactAO';
+  chassisMesh.userData.carZone = 'ignore';
+  chassisMesh.userData.isContactShadow = true;
   chassisMesh.scale.set(chassisW, 1, chassisL);
   chassisMesh.position.set(0, chassisOffsetY, 0);
   chassisMesh.renderOrder = 2;
@@ -218,6 +225,7 @@ export function createVehicleContactShadowRig(
     // For traffic vehicles share 1 wheel material to keep memory tiny; for player/hero cars use 4 individual mats for per-wheel load modulation
     const sharedTrafficWheelMat = isTraffic
       ? new THREE.MeshBasicMaterial({
+          name: 'ContactShadow_WheelPad_Traffic',
           map: wheelTex,
           color: 0x000000,
           transparent: true,
@@ -230,13 +238,18 @@ export function createVehicleContactShadowRig(
           polygonOffsetUnits: -3,
         })
       : null;
-    if (sharedTrafficWheelMat) materials.push(sharedTrafficWheelMat);
+    if (sharedTrafficWheelMat) {
+      sharedTrafficWheelMat.userData.carZone = 'ignore';
+      sharedTrafficWheelMat.userData.isContactShadow = true;
+      materials.push(sharedTrafficWheelMat);
+    }
 
     for (let i = 0; i < offsets.length; i++) {
       const [wx, wz] = offsets[i];
       const wMat =
         sharedTrafficWheelMat ||
         new THREE.MeshBasicMaterial({
+          name: `ContactShadow_WheelPad_${i}`,
           map: wheelTex,
           color: 0x000000,
           transparent: true,
@@ -249,12 +262,16 @@ export function createVehicleContactShadowRig(
           polygonOffsetUnits: -3,
         });
       if (!sharedTrafficWheelMat) {
+        wMat.userData.carZone = 'ignore';
+        wMat.userData.isContactShadow = true;
         materials.push(wMat);
         wheelMaterials.push(wMat);
       }
 
       const wMesh = new THREE.Mesh(unitQuad, wMat);
       wMesh.name = `WheelContactShadow_${i}`;
+      wMesh.userData.carZone = 'ignore';
+      wMesh.userData.isContactShadow = true;
       wMesh.position.set(wx, wheelOffsetY, wz);
       wMesh.scale.set(baseWheelScaleX, 1, baseWheelScaleZ);
       wMesh.renderOrder = 3;

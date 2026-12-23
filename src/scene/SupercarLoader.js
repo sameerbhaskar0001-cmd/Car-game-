@@ -2625,10 +2625,12 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     caliperMesh.visible = false;
     steerGrp.add(caliperMesh);
 
-    // Wide-Tire Outer Shoulder Ring (visibly widens tire profile on Tires Lv.2..5!)
+    // Wide-Tire Outer Shoulder Ring (kept tucked inside arch & excluded from body paint)
     const wideTireRing = new THREE.Mesh(unitGeos.wideTireGeo, wideTireSidewallMat);
-    wideTireRing.scale.setScalar(tireRadius);
-    wideTireRing.position.set(-sideSign * rimRadius * 0.06, 0, 0);
+    wideTireRing.name = `CustomWideTireRing_${qIdx}`;
+    wideTireRing.userData.carZone = 'ignore';
+    wideTireRing.scale.setScalar(tireRadius * 0.95);
+    wideTireRing.position.set(-sideSign * rimRadius * 0.22, 0, 0);
     wideTireRing.visible = false;
     spinGrp.add(wideTireRing);
 
@@ -2759,8 +2761,15 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     opacity: 0.88,
   });
   contactShadowRig.group.userData.isContactShadowRig = true;
+  contactShadowRig.group.userData.carZone = 'ignore';
+  contactShadowRig.group.traverse((obj) => {
+    obj.userData.carZone = 'ignore';
+    obj.userData.isContactShadow = true;
+  });
   assemblyRoot.add(contactShadowRig.group);
   for (let sm = 0; sm < contactShadowRig.materials.length; sm++) {
+    contactShadowRig.materials[sm].userData.carZone = 'ignore';
+    contactShadowRig.materials[sm].userData.isContactShadow = true;
     ownedMaterials.push(contactShadowRig.materials[sm]);
   }
 
@@ -2769,6 +2778,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   // ---------------------------------------------------------------------------
   const spoilerAnchor = new THREE.Group();
   spoilerAnchor.name = 'CustomSpoilerAnchor';
+  spoilerAnchor.userData.carZone = 'ignore';
   const deckY =
     rearDeckSamples > 8
       ? THREE.MathUtils.clamp(rearDeckMaxY, carHeight * 0.56, carHeight * 0.80)
@@ -2807,6 +2817,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     metalness: 0.52,
     roughness: 0.22,
   });
+  carbonWingMat.userData.carZone = 'ignore';
+  billetStrutMat.userData.carZone = 'ignore';
+  wingAccentMat.userData.carZone = 'ignore';
   ownedMaterials.push(carbonWingMat, billetStrutMat, wingAccentMat);
 
   // --- SPOILER 1: CARBON LIP WING (ExtrudeGeometry Swept Ducktail Airfoil + Corner Aero Winglets) ---
@@ -3141,8 +3154,11 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     for (let i = 0; i < frontSteerPivots.length; i++) {
       frontSteerPivots[i].rotation.y = currentSteerY;
     }
+    // Only steer aftermarket rim overlays when the GLB actually exposes separate steerable wheel nodes;
+    // otherwise custom rims would pivot out of fused static tyres.
+    const rimAngle = frontSteerPivots.length > 0 ? currentSteerY : 0;
     for (let i = 0; i < rimSteerPivots.length; i++) {
-      rimSteerPivots[i].rotation.y = currentSteerY;
+      rimSteerPivots[i].rotation.y = rimAngle;
     }
     if (steeringWheelNode) {
       steeringWheelNode.rotation.z = steeringWheelBaseZ - currentSteerY * 2.2;
@@ -3275,10 +3291,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     const nit = THREE.MathUtils.clamp(levels?.nitro ?? 1, 1, 5);
     activeUpgrades = { engine: eng, turbo: trb, tires: tir, nitro: nit };
 
-    // 1. TIRES (Lv.1 -> Lv.5): Visibly widen wheel/tire profile & upgrade brake caliper metallic finish
+    // 1. TIRES (Lv.1 -> Lv.5): Subtle street-clean widening kept strictly inside wheel arches (zero fender poke or floor slice)
     const tireSteps = tir - 1; // 0..4
-    const tireWideScaleX = 1.0 + tireSteps * 0.075; // 1.0 -> 1.30
-    const tireOutwardShift = tireSteps * carWidth * 0.0095;
+    const tireWideScaleX = 1.0 + tireSteps * 0.025; // 1.0 -> 1.10
+    const tireOutwardShift = tireSteps * carWidth * 0.002;
 
     for (let i = 0; i < wheelRecords.length; i++) {
       const rec = wheelRecords[i];
@@ -3291,14 +3307,16 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       if (slot.caliperMesh) {
         slot.caliperMesh.visible = showUpgradeCaliper;
       }
-      slot.wideTireRing.visible = tir >= 2;
-      if (tir >= 2) {
-        const ringWidthScale = 0.85 + tireSteps * 0.24;
+      // Keep procedural outer shoulder ring disabled on fused-wheel GLBs (prevents floating tyre torus outside fenders)
+      const showRing = tir >= 2 && wheelRecords.length > 0;
+      slot.wideTireRing.visible = showRing;
+      if (showRing) {
+        const ringWidthScale = 0.35 + tireSteps * 0.06;
         const tr = slot.tireRadius || 0.0022;
         slot.wideTireRing.scale.set(
           tr * ringWidthScale,
-          tr * (1.0 + tireSteps * 0.012),
-          tr * (1.0 + tireSteps * 0.012)
+          tr * 0.95,
+          tr * 0.95
         );
       }
     }

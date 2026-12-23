@@ -979,24 +979,66 @@ export function applyNitroFlameColor(
 type Classified = CarZone | 'ignore';
 
 const RX = {
+  // Strict non-body denylist checked BEFORE any zone classification or fallback paint assignment.
+  hardExclude:
+    /shadow|contact[-_ ]?ao|contact[-_ ]?shadow|floor[-_ ]?pool|pool|halo|glow|neon|underbody|undercar|underside|ground|floor|plane|quad|turntable|pedestal|decal|spoiler|wing|customspoiler|carbonlip|gtprodual|endplate|strut|billet|aeroaccent|splitter|diffuser|exhaust|muffler|pipe|nozzle|tire|tyre|rubber|padanga|widetire|disc|rotor|interior|seat|steer|dash|engine|bottom|chassis[-_ ]?ao/,
   caliper: /calip|brake[-_ ]?cal/,
   ignore:
-    /tire|tyre|rubber|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|engine|underbody|undercar|underside/,
+    /tire|tyre|rubber|padanga|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|muffler|engine|underbody|undercar|underside|bottom|grille|grill|vent|wiper|spoiler|wing|splitter|diffuser|carbon|plastic|shadow|contact|pool|halo|glow|neon|ground|floor|plane|quad|decal|turntable|pedestal/,
   plate: /licen[sc]e|number[-_ ]?plate|registration|plate/,
   drl: /drl|daytime/,
-  light: /head[-_ ]?(light|lamp)|tail|lamp|light|indicator|signal|reflector|lens/,
-  glass: /glass|window|windshield|windscreen|wind[-_ ]?shield|screen/,
+  light: /head[-_ ]?(light|lamp)|tail|lamp|light|indicator|signal|reflector|lens|reverse_light|emissive/,
+  glass: /glass|window|windshield|windscreen|wind[-_ ]?shield|canopy|visor|screen/,
   rim: /rim|wheel|alloy|spoke|hubcap|hub/,
   roof: /roof|sunroof|moonroof/,
   hood: /hood|bonnet/,
-  body: /body|paint|shell|panel|door|fender|bumper|trunk|boot|spoiler|quarter|skirt|sill|wing|splitter|diffuser/,
+  body: /body|paint|shell|panel|door|fender|bumper|trunk|boot|quarter|skirt|sill/,
 } as const;
 
 const ZONE_NAMES: ReadonlySet<string> = new Set(['body', 'roof', 'hood', 'rim', 'caliper', 'glass', 'plate', 'drl', 'ignore']);
 
+function isHardExcludedObject(mesh: Mesh, material: Material, root: Object3D): boolean {
+  if (
+    mesh.userData?.isContactShadow ||
+    mesh.userData?.isContactShadowRig ||
+    mesh.userData?.carZone === 'ignore' ||
+    material.userData?.isContactShadow ||
+    material.userData?.carZone === 'ignore'
+  ) {
+    return true;
+  }
+  const matName = String(material.name || '').toLowerCase();
+  if (matName && RX.hardExclude.test(matName)) return true;
+
+  const meshName = String(mesh.name || '').toLowerCase();
+  if (meshName && RX.hardExclude.test(meshName)) return true;
+
+  let parent: Object3D | null = mesh.parent;
+  while (parent && parent !== root) {
+    if (parent.userData?.isContactShadowRig || parent.userData?.isContactShadow || parent.userData?.carZone === 'ignore') {
+      return true;
+    }
+    const pName = String(parent.name || '').toLowerCase();
+    if (pName && RX.hardExclude.test(pName)) return true;
+    parent = parent.parent;
+  }
+
+  // Never let transparent depthWrite:false shadow/decal/glow MeshBasicMaterials be overridden
+  if ((material as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial) {
+    if (material.transparent || material.depthWrite === false || matName.includes('shadow') || meshName.includes('shadow')) {
+      return true;
+    }
+  }
+  if (material.transparent && material.depthWrite === false && !RX.glass.test(matName) && !RX.glass.test(meshName)) {
+    return true;
+  }
+  return false;
+}
+
 function classifyName(raw: string): Classified | null {
   const n = raw.toLowerCase();
   if (!n) return null;
+  if (RX.hardExclude.test(n)) return 'ignore';
   if (RX.caliper.test(n)) return 'caliper';
   if (RX.ignore.test(n)) return 'ignore';
   if (RX.plate.test(n)) return 'plate';
@@ -1015,11 +1057,14 @@ function explicitZone(value: unknown): Classified | null {
 }
 
 /**
- * Classify a material slot. Order: explicit `userData.carZone` override
+ * Classify a material slot. Order: hard non-body denylist (contact shadows, ground planes,
+ * custom wings/spoilers, tyres, exhausts, lights) → explicit `userData.carZone` override
  * (mesh or material) → material name → mesh name → up to 3 ancestor names
- * → material flags (transparent / transmission ⇒ glass).
+ * → non-shadow transparent/transmission material flags (⇒ glass).
  */
 function classifySlot(mesh: Mesh, material: Material, root: Object3D): Classified | null {
+  if (isHardExcludedObject(mesh, material, root)) return 'ignore';
+
   const forced = explicitZone(material.userData?.carZone) ?? explicitZone(mesh.userData?.carZone);
   if (forced) return forced;
 
@@ -1036,7 +1081,10 @@ function classifySlot(mesh: Mesh, material: Material, root: Object3D): Classifie
   }
 
   const phys = material as MeshPhysicalMaterial;
-  if ((material.transparent && material.opacity < 0.95) || (phys.transmission ?? 0) > 0) return 'glass';
+  const isBasic = Boolean((material as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial);
+  if (!isBasic && ((material.transparent && material.depthWrite !== false && material.opacity < 0.95) || (phys.transmission ?? 0) > 0)) {
+    return 'glass';
+  }
   return null;
 }
 
@@ -1104,6 +1152,11 @@ class CarPersonalization implements CarPersonalizationHandle {
         if (zone) {
           this.targets.push({ mesh: obj, slot, zone });
         } else {
+          // Only opaque Standard/Physical non-excluded meshes are eligible for fallback body classification.
+          const isBasic = Boolean((mat as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial);
+          if (isBasic || mat.transparent || mat.depthWrite === false || isHardExcludedObject(obj, mat, this.root)) {
+            return;
+          }
           if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
           obj.getWorldScale(scale);
           const r = (obj.geometry.boundingSphere?.radius ?? 0) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
@@ -1113,7 +1166,7 @@ class CarPersonalization implements CarPersonalizationHandle {
       });
     });
 
-    // Fallback: if no paintable body was recognised, treat the large unnamed meshes as body.
+    // Fallback: if no paintable body was recognised, treat the large unnamed opaque meshes as body.
     const hasBody = this.targets.some((t) => t.zone === 'body' || t.zone === 'roof' || t.zone === 'hood');
     if (!hasBody) {
       for (const u of unclassified) {
@@ -1187,6 +1240,8 @@ class CarPersonalization implements CarPersonalizationHandle {
     for (const t of this.targets) {
       const orig = this.originals.get(t.mesh);
       if (!orig) continue;
+      const origSlotMat = Array.isArray(orig) ? orig[t.slot] : orig;
+      if (!origSlotMat || isHardExcludedObject(t.mesh, origSlotMat, this.root)) continue;
       let arr = pending.get(t.mesh);
       if (!arr) {
         arr = Array.isArray(orig) ? orig.slice() : [orig];

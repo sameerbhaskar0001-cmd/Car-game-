@@ -324,17 +324,11 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     };
   }, [isFocusMode]);
 
-  // Smart In-Room Camera Focus: paint/livery/glass (hero), rims (front-left wheel), spoiler/plate (rear 3/4), upgrades (low front 3/4)
+  // Smart In-Room Camera Focus: keep Upgrades view completely steady (no post-upgrade wheel/exhaust zoom)
   useEffect(() => {
     const focusPart =
       isUnlocked && activeTab === 'upgrades'
-        ? selectedUpgradePart === 'nitro'
-          ? 'nitro'
-          : selectedUpgradePart === 'tires'
-            ? 'rims'
-            : selectedUpgradePart === 'engine'
-              ? 'engine'
-              : 'turbo'
+        ? 'upgrades'
         : isUnlocked && activeTab === 'customize'
           ? customizeSubTab === 'spoiler'
             ? 'spoiler'
@@ -350,7 +344,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     return () => {
       window.__theRaceEngine?.setGarageFocusPart?.('default');
     };
-  }, [isUnlocked, activeTab, customizeSubTab, selectedUpgradePart]);
+  }, [isUnlocked, activeTab, customizeSubTab]);
 
   // Sync saved personalization cleanly whenever active car changes
   useEffect(() => {
@@ -1658,6 +1652,35 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                             e.stopPropagation();
                             setSelectedUpgradePart(row.key);
                             const nextLvl = Math.min(5, lvl + 1);
+                            const beforePerf = getEffectiveCarPerformance(activeKit, activeUpgrades);
+                            const afterPerf = getEffectiveCarPerformance(activeKit, {
+                              ...activeUpgrades,
+                              [row.key]: nextLvl,
+                            });
+                            const fmtDeltaInt = (a: number, b: number) =>
+                              `${Math.round(a)} → ${Math.round(b)} (${b >= a ? '+' : ''}${Math.round(b - a)})`;
+                            const fmtDeltaSec = (a: number, b: number, digits = 1) =>
+                              `${a.toFixed(digits)}s → ${b.toFixed(digits)}s (${b >= a ? '+' : ''}${(b - a).toFixed(digits)}s)`;
+                            const numericDeltas: string[] =
+                              row.key === 'nitro'
+                                ? [
+                                    `NITRO TANK|${fmtDeltaSec(beforePerf.fuel.maxFuelSeconds, afterPerf.fuel.maxFuelSeconds, 1)}`,
+                                    `BOOST TIME|${fmtDeltaSec(beforePerf.realPhysics.nitroDurationSec, afterPerf.realPhysics.nitroDurationSec, 2)}`,
+                                  ]
+                                : row.key === 'engine'
+                                  ? [
+                                      `SPEED|${fmtDeltaInt(beforePerf.stats.speed, afterPerf.stats.speed)}`,
+                                      `ACCEL|${fmtDeltaInt(beforePerf.stats.acceleration, afterPerf.stats.acceleration)}`,
+                                    ]
+                                  : row.key === 'turbo'
+                                    ? [
+                                        `ACCEL|${fmtDeltaInt(beforePerf.stats.acceleration, afterPerf.stats.acceleration)}`,
+                                        `TOP SPD|${beforePerf.realPhysics.topSpeedKmh.toFixed(0)} → ${afterPerf.realPhysics.topSpeedKmh.toFixed(0)} km/h`,
+                                      ]
+                                    : [
+                                        `GRIP|${fmtDeltaInt(beforePerf.stats.handling, afterPerf.stats.handling)}`,
+                                        `DRIFT|${fmtDeltaInt(beforePerf.stats.drift, afterPerf.stats.drift)}`,
+                                      ];
                             onUpgradePart(activeKit, row.key, true);
                             showUnlockPopup(
                               {
@@ -1666,7 +1689,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                                 accentHex: row.accent,
                                 icon: 'upgrade',
                                 level: nextLvl,
-                                deltas: row.deltaPills,
+                                deltas: numericDeltas,
                               },
                               'upgrade'
                             );
