@@ -919,17 +919,71 @@ function bakeLemansProtoNormalsOnce(sceneRoot) {
   sceneRoot.userData.lemansNormalsBaked = true;
 }
 
-export function loadSupercarGlb(carId) {
+const isMobileGlbRuntime =
+  typeof navigator !== 'undefined' &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+    (typeof window !== 'undefined' &&
+      ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
+      Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
+const MAX_RAW_SUPERCAR_CACHE = isMobileGlbRuntime ? 4 : 6;
+const activeGlbRequests = new Map();
+
+function touchRawSupercarLru(key, gltf) {
+  if (rawSupercarCache.has(key)) {
+    rawSupercarCache.delete(key);
+  }
+  rawSupercarCache.set(key, gltf);
+}
+
+function evictExcessRawSupercarGlbs(protectedKeys = []) {
+  if (rawSupercarCache.size <= MAX_RAW_SUPERCAR_CACHE) return;
+  const protectedSet = new Set(
+    (protectedKeys || []).map((k) => String(k || '').trim().toLowerCase()).filter(Boolean)
+  );
+  for (const [evictKey] of rawSupercarCache.entries()) {
+    if (rawSupercarCache.size <= MAX_RAW_SUPERCAR_CACHE) break;
+    if (protectedSet.has(evictKey) || loadPromises.has(evictKey)) continue;
+    evictSupercarGlbCache(evictKey);
+  }
+}
+
+export function abortSupercarLoad(carId) {
+  const key = String(carId || '').trim().toLowerCase();
+  if (!key) return;
+  const entry = activeGlbRequests.get(key);
+  if (entry) {
+    entry.aborted = true;
+    try {
+      entry.request?.abort?.();
+    } catch {
+      // ignore abort edge cases
+    }
+    activeGlbRequests.delete(key);
+  }
+  loadPromises.delete(key);
+}
+
+export function loadSupercarGlb(carId, opts = {}) {
   const key = String(carId || '').trim().toLowerCase();
   const cfg = SUPERCAR_CATALOG[key];
+  const protectedKeys = Array.isArray(opts?.protectedKeys) ? opts.protectedKeys : [key];
+  const signal = opts?.signal || null;
+
   if (!cfg) {
     return Promise.reject(new Error(`Unknown supercar id: ${carId}`));
+  }
+  if (signal?.aborted) {
+    const abortErr = new Error(`Aborted loading supercar ${key}`);
+    abortErr.name = 'AbortError';
+    return Promise.reject(abortErr);
   }
   if (cfg.packVehicleId) {
     return loadExtractedTrafficVehicle(cfg.packVehicleId);
   }
   if (rawSupercarCache.has(key)) {
-    return Promise.resolve(rawSupercarCache.get(key));
+    const hit = rawSupercarCache.get(key);
+    touchRawSupercarLru(key, hit);
+    return Promise.resolve(hit);
   }
   if (loadPromises.has(key)) {
     return loadPromises.get(key);
@@ -939,42 +993,105 @@ export function loadSupercarGlb(carId) {
   const p = (async () => {
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) {
+        const abortErr = new Error(`Aborted loading supercar ${key}`);
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       let timedOut = false;
       try {
         const gltf = await new Promise((resolve, reject) => {
           let settled = false;
-          let request;
+          let request = null;
+          const reqState = { request: null, aborted: false };
+          activeGlbRequests.set(key, reqState);
+
+          const onAbort = () => {
+            if (settled) return;
+            settled = true;
+            reqState.aborted = true;
+            clearTimeout(timeout);
+            try {
+              request?.abort?.();
+            } catch {
+              // ignore
+            }
+            const abortErr = new Error(`Aborted loading ${cfg.modelFile}`);
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          };
+
+          if (signal) {
+            signal.addEventListener('abort', onAbort, { once: true });
+          }
+
+          const cleanup = () => {
+            clearTimeout(timeout);
+            if (signal) {
+              signal.removeEventListener('abort', onAbort);
+            }
+            if (activeGlbRequests.get(key) === reqState) {
+              activeGlbRequests.delete(key);
+            }
+          };
+
           const timeout = setTimeout(() => {
             if (settled) return;
             settled = true;
             timedOut = true;
-            request?.abort?.();
+            reqState.aborted = true;
+            cleanup();
+            try {
+              request?.abort?.();
+            } catch {
+              // ignore
+            }
             reject(new Error(`Timed out loading ${cfg.modelFile} after 12000ms`));
           }, 12000);
+
           request = loader.load(
             cfg.modelFile,
             (value) => {
-              if (settled) return;
+              if (settled || reqState.aborted || signal?.aborted) {
+                cleanup();
+                if (!settled) {
+                  settled = true;
+                  const abortErr = new Error(`Aborted loading ${cfg.modelFile}`);
+                  abortErr.name = 'AbortError';
+                  reject(abortErr);
+                }
+                return;
+              }
               settled = true;
-              clearTimeout(timeout);
+              cleanup();
               resolve(value);
             },
             undefined,
             (error) => {
               if (settled) return;
               settled = true;
-              clearTimeout(timeout);
+              cleanup();
               reject(error);
             }
           );
+          reqState.request = request;
         });
+        if (signal?.aborted) {
+          const abortErr = new Error(`Aborted loading supercar ${key}`);
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         if (key === 'lemans_proto' && gltf?.scene) {
           bakeLemansProtoNormalsOnce(gltf.scene);
         }
-        rawSupercarCache.set(key, gltf);
+        touchRawSupercarLru(key, gltf);
+        evictExcessRawSupercarGlbs([key, ...protectedKeys]);
         return gltf;
       } catch (err) {
         lastErr = err;
+        if (err?.name === 'AbortError' || signal?.aborted) {
+          throw err;
+        }
         // Never double-wait after a full 12s timeout; only retry once on a fast transient error
         if (attempt === 0 && !timedOut) {
           await new Promise((r) => setTimeout(r, 220));
@@ -986,6 +1103,7 @@ export function loadSupercarGlb(carId) {
     throw lastErr || new Error(`Failed loading supercar ${key}`);
   })().finally(() => {
     loadPromises.delete(key);
+    activeGlbRequests.delete(key);
   });
 
   loadPromises.set(key, p);
@@ -1409,7 +1527,15 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     }
     return inst;
   }
-  const gltf = await loadSupercarGlb(key);
+  const gltf = await loadSupercarGlb(key, {
+    signal: options?.signal || null,
+    protectedKeys: options?.protectedKeys || [key],
+  });
+  if (options?.signal?.aborted) {
+    const abortErr = new Error(`Aborted creating supercar ${key}`);
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }
 
   const assemblyRoot = new THREE.Group();
   assemblyRoot.name = `Supercar_${key}`;
@@ -3290,15 +3416,18 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const _nightHeadTargetColor = new THREE.Color(0xfff4e0);
   const _nightTailTargetColor = new THREE.Color(0xff1a1a);
 
-  function setShowroomNightMix(mix = 0.0) {
+  function setShowroomNightMix(mix = 0.0, allowHeadlightFloorPools = false) {
     const t = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
-    // Crisp emissive strictly on actual headlight lens meshes (zero floating white haze sprite blobs!)
+    const hasActiveHeadPools = Boolean(allowHeadlightFloorPools) && headlightMaterials.length > 0 && key !== 'lemans_proto';
+    // Crisp emissive strictly on actual calibrated headlight lens meshes (zero floating white haze sprite blobs!)
     for (let i = 0; i < headlightMaterials.length; i++) {
       const hm = headlightMaterials[i];
       if (!hm || !hm.emissive) continue;
       const dayHex = hm.userData?.dayEmissiveHex ?? 0xe0f2fe;
       const dayInt = hm.userData?.dayEmissiveIntensity ?? 1.45;
-      const nightInt = hm.userData?.nightEmissiveIntensity ?? 4.2;
+      const nightInt = hasActiveHeadPools
+        ? (hm.userData?.nightEmissiveIntensity ?? 4.2)
+        : Math.min(hm.userData?.nightEmissiveIntensity ?? 2.2, 2.2);
       _nightDayColor.setHex(dayHex);
       hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, key === 'lemans_proto' ? 0.0 : t);
       if (hm.map && hm.emissiveMap !== hm.map) {
@@ -3312,8 +3441,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     for (let i = 0; i < headHaloSprites.length; i++) {
       headHaloSprites[i].visible = false;
     }
-    // Project 2 soft feathered cool-white headlight beam pools onto the concrete/studio floor (subtle ~0.30 at Night)
-    const headPoolOp = THREE.MathUtils.lerp(0.0, 0.30, t);
+    // Detached floor headlight projection pools are OFF inside Garage (only enabled outdoors for calibrated lenses)
+    const headPoolOp = hasActiveHeadPools ? THREE.MathUtils.lerp(0.0, 0.28, t) : 0.0;
     headFloorPoolMat.opacity = headPoolOp;
     for (let i = 0; i < headFloorPoolMeshes.length; i++) {
       headFloorPoolMeshes[i].visible = headPoolOp > 0.01;
@@ -3326,23 +3455,23 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       const dayInt = tm.userData?.dayEmissiveIntensity ?? 2.4;
       _nightDayColor.setHex(dayHex);
       tm.emissive.copy(_nightDayColor).lerp(_nightTailTargetColor, t);
-      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, 3.6, t);
+      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, allowHeadlightFloorPools ? 3.6 : 2.8, t);
     }
-    const tailHaloOp = THREE.MathUtils.lerp(0.10, 0.27, t);
-    const tailHaloScale = THREE.MathUtils.lerp(0.56, 0.70, t);
+    const tailHaloOp = THREE.MathUtils.lerp(0.10, allowHeadlightFloorPools ? 0.27 : 0.18, t);
+    const tailHaloScale = THREE.MathUtils.lerp(0.56, 0.68, t);
     tailHaloMat.opacity = tailHaloOp;
     for (let i = 0; i < tailHaloSprites.length; i++) {
       tailHaloSprites[i].visible = tailHaloOp > 0.02;
       tailHaloSprites[i].scale.set(baseHaloW * tailHaloScale, baseHaloH * tailHaloScale, 1.0);
     }
-    // Subtle crimson floor spill pool beneath rear bumper taillights in Night Mode
-    const tailPoolOp = THREE.MathUtils.lerp(0.0, 0.16, t);
+    // Subtle crimson floor spill pool beneath rear bumper taillights (restrained inside dark Garage studio)
+    const tailPoolOp = THREE.MathUtils.lerp(0.0, allowHeadlightFloorPools ? 0.16 : 0.06, t);
     tailFloorPoolMat.opacity = tailPoolOp;
     for (let i = 0; i < tailFloorPoolMeshes.length; i++) {
       tailFloorPoolMeshes[i].visible = tailPoolOp > 0.01;
     }
-    // Deepen dual-layer grounding underbody AO from Day (0.88) to Night (0.94); wheel pads stay 0.92
-    contactShadowRig.setOpacity(THREE.MathUtils.lerp(0.88, 0.94, t));
+    // Deep dual-layer grounding underbody AO from Day (0.90) to Night (0.96); wheel pads stay 0.94
+    contactShadowRig.setOpacity(THREE.MathUtils.lerp(0.90, 0.96, t));
   }
 
   assemblyRoot.userData.__sourceModelRoot = clonedScene;

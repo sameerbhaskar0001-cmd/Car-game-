@@ -155,9 +155,9 @@ export function createVehicleContactShadowRig(
   const unitQuad = getSharedUnitQuadGeo();
   const materials: THREE.MeshBasicMaterial[] = [];
 
-  const chassisOffsetY = length * 0.0018;
-  const wheelOffsetY = length * 0.0022;
-  const wheelBaseOpacity = isTraffic ? baseOpacity * 0.90 : 0.92;
+  const chassisOffsetY = length * 0.0009;
+  const wheelOffsetY = length * 0.0011;
+  const wheelBaseOpacity = isTraffic ? baseOpacity * 0.90 : 0.94;
 
   // 1. Under-chassis soft AO + umbra shadow plane (NormalBlending, depthWrite: false)
   const chassisMat = new THREE.MeshBasicMaterial({
@@ -174,8 +174,8 @@ export function createVehicleContactShadowRig(
   });
   materials.push(chassisMat);
 
-  const chassisW = width * 1.24;
-  const chassisL = length * 1.12;
+  const chassisW = width * 1.16;
+  const chassisL = length * 1.07;
   const chassisMesh = new THREE.Mesh(unitQuad, chassisMat);
   chassisMesh.name = 'ChassisContactAO';
   chassisMesh.scale.set(chassisW, 1, chassisL);
@@ -188,8 +188,8 @@ export function createVehicleContactShadowRig(
   // 2. Per-wheel elliptical tyre contact-patch AO pads (FL, FR, RL, RR)
   const wheelMeshes: THREE.Mesh[] = [];
   const wheelMaterials: THREE.MeshBasicMaterial[] = [];
-  const baseWheelScaleX = Math.max(0.32 * WU, width * 0.25);
-  const baseWheelScaleZ = Math.max(0.68 * WU, length * 0.16);
+  const baseWheelScaleX = Math.max(0.30 * WU, width * 0.23);
+  const baseWheelScaleZ = Math.max(0.64 * WU, length * 0.145);
 
   if (includeWheels) {
     // Normalize/sort wheel offsets into [FL, FR, RL, RR] order if 4 are provided

@@ -7,6 +7,7 @@ import {
   MapId,
   RaceModeId,
   RivalId,
+  calculateCarPR,
 } from '../types/game';
 import { DriverAvatarIcon } from './DriverAvatarIcon';
 import { BossBadgeIcon } from './BossBadgeIcon';
@@ -27,6 +28,7 @@ interface MainMenuProps {
     handling: number;
     drift: number;
   };
+  equippedPr?: number;
   driverLevel: number;
   driverLevelProgressPct: number;
   totalWins: number;
@@ -51,6 +53,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
   equippedKit,
   equippedStats,
+  equippedPr,
   driverLevel,
   driverProfile,
   claimableAchievementsCount,
@@ -75,13 +78,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       ? driverProfile.equippedBossBadgeId
       : null;
 
-  const avgRating = Math.round(
-    (equippedStats.speed +
-      equippedStats.acceleration +
-      equippedStats.handling +
-      equippedStats.drift) /
-      4
-  );
+  const displayPr =
+    typeof equippedPr === 'number' && Number.isFinite(equippedPr)
+      ? Math.round(equippedPr)
+      : calculateCarPR(equippedKit);
+  void equippedStats;
 
   // Interactive horizontal touch/mouse drag to rotate the hero car in the Alpine Lobby
   const dragStateRef = useRef<{ active: boolean; lastX: number }>({
@@ -327,7 +328,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               {equippedKit.tier || 'S'}
             </span>
             <span className="px-2 py-0.5 text-white font-['Orbitron'] italic font-bold text-[10px] tabular-nums leading-none">
-              {avgRating}
+              PR {displayPr}
             </span>
           </div>
           <h1 className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white uppercase tracking-[-0.02em] leading-none truncate">

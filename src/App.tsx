@@ -57,6 +57,7 @@ import {
   findPaintSpec,
   getCompositeRecordKey,
   getDriverLevelInfo,
+  calculateCarPR,
   getEffectiveCarPerformance,
   getNextRotatedMapId,
   getNextUnlockableProgress,
@@ -81,6 +82,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { DriverProfileModal } from './components/DriverProfileModal';
 import { RivalInboxModal } from './components/RivalInboxModal';
 import { MenuSkin } from './components/MenuScreensUI';
+import type { CarPersonalizationConfig } from './rendering/carPersonalizationFX';
 
 const STORAGE_COINS_KEY = 'the_race_3d_coins_v1';
 const STORAGE_ECONOMY_V2_KEY = 'the_race_3d_economy_v2';
@@ -106,6 +108,7 @@ const STORAGE_DRIVER_PROFILE_KEY = 'chase_master_driver_profile_v1';
 const STORAGE_RIVAL_INBOX_KEY = 'chase_master_rival_inbox_v1';
 const STORAGE_HIGHWAY_BOUNTY_IDX_KEY = 'chase_master_highway_bounty_idx_v1';
 const STORAGE_SHOWROOM_NIGHT_KEY = 'the_race_3d_showroom_night_v1';
+const STORAGE_PERSONALIZATION_KEY = 'chase_master_personalization_v1';
 
 const DEFAULT_COINS = 25000;
 
@@ -845,6 +848,32 @@ export default function App() {
   driverProfileRef.current = driverProfile;
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
 
+  // Per-car visual personalization (finish, roof/hood, stripes, calipers, rim finish, tint, DRL, plateStyle, nitro flame)
+  const [carPersonalizationMap, setCarPersonalizationMap] = useState<
+    Partial<Record<BodyKitId, CarPersonalizationConfig>>
+  >(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_PERSONALIZATION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
+
+  const handleSaveCarPersonalization = useCallback(
+    (kitId: BodyKitId, cfg: CarPersonalizationConfig) => {
+      setCarPersonalizationMap((prev) => ({
+        ...prev,
+        [kitId]: cfg,
+      }));
+    },
+    []
+  );
+
   // Phase 4B: Rival Inbox Threads, 1v1 Showdown Duels & Pre-Race Intel State
   const [rivalThreads, setRivalThreads] = useState<Record<RivalId, RivalThreadState>>(() =>
     loadRivalThreadsState()
@@ -1055,6 +1084,18 @@ export default function App() {
       // ignore
     }
   }, [driverProfile]);
+
+  // Persist per-car visual personalization config
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_PERSONALIZATION_KEY,
+        JSON.stringify(carPersonalizationMap)
+      );
+    } catch {
+      // ignore
+    }
+  }, [carPersonalizationMap]);
 
   // Persist Rival Inbox threads
   useEffect(() => {
@@ -2762,7 +2803,8 @@ export default function App() {
       rimId: RimId,
       spoilerId: SpoilerId,
       paintHex?: string | null,
-      paintId?: string | null
+      paintId?: string | null,
+      opts?: { playWhoosh?: boolean; silent?: boolean; playRev?: boolean }
     ) => {
       const engine = getEngine();
       if (engine) {
@@ -2770,7 +2812,9 @@ export default function App() {
         const perf = getEffectiveCarPerformance(kit, activeLvls);
         const resolvedPaintHex = paintHex !== undefined ? paintHex : null;
         const paintFinish = resolvedPaintHex ? findPaintSpec(paintId || resolvedPaintHex) : null;
-        engine.playUiClick('click');
+        if (!opts?.silent) {
+          engine.playUiClick(opts?.playWhoosh ? 'whoosh' : 'click');
+        }
         engine.setBodyKit(kit.id, perf.physics, {
           rimId,
           spoilerId,
@@ -2778,7 +2822,9 @@ export default function App() {
           paintFinish,
           upgradeLevels: activeLvls,
         });
-        engine.playCarRevPreview?.(kit.id);
+        if (opts?.playRev) {
+          engine.playCarRevPreview?.(kit.id);
+        }
       }
     },
     [carUpgradesMap, getEngine]
@@ -2790,7 +2836,8 @@ export default function App() {
       rimId: RimId,
       spoilerId: SpoilerId,
       paintHex?: string | null,
-      paintId?: string | null
+      paintId?: string | null,
+      opts?: { skipRev?: boolean; skipClick?: boolean }
     ): { ok: boolean; unlocked?: boolean; viaCareerLevel?: boolean; error?: string } => {
       const engine = getEngine();
       let justUnlockedCar = false;
@@ -2843,8 +2890,12 @@ export default function App() {
             engine.playUnlockOrStuntVoice?.();
           }
         } else {
-          engine.playUiClick('equip');
-          engine.playCarRevPreview?.(kit.id);
+          if (!opts?.skipClick) {
+            engine.playUiClick('equip');
+          }
+          if (!opts?.skipRev) {
+            engine.playCarRevPreview?.(kit.id);
+          }
         }
       }
       return { ok: true, unlocked: justUnlockedCar, viaCareerLevel };
@@ -3054,6 +3105,7 @@ export default function App() {
           selectedModeId={selectedModeId}
           equippedKit={equippedKit}
           equippedStats={equippedPerformance.stats}
+          equippedPr={calculateCarPR(equippedKit, carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES)}
           driverLevel={driverLevel.level}
           driverLevelProgressPct={driverLevel.progressPct}
           totalWins={career.totalWins}
@@ -3119,6 +3171,9 @@ export default function App() {
           unlockedRims={unlockedRims}
           unlockedSpoilers={unlockedSpoilers}
           carUpgradesMap={carUpgradesMap}
+          driverPlateText={driverProfile.plateText || 'SAM'}
+          carPersonalizationMap={carPersonalizationMap}
+          onSaveCarPersonalization={handleSaveCarPersonalization}
           onSelectKit={handleSelectKit}
           onPreviewKit={handlePreviewKit}
           onBuyCustomItem={handleBuyCustomItem}
@@ -3128,6 +3183,7 @@ export default function App() {
             if (engine) {
               const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
               engine.setGarageDrawerOpen?.(false);
+              engine.clearCarPersonalizationCache?.();
               engine.setBodyKit(equippedKit.id, equippedPerformance.physics, {
                 rimId: equippedRimId,
                 spoilerId: equippedSpoilerId,
@@ -3138,7 +3194,10 @@ export default function App() {
             }
             setGameState('MENU');
           }}
-          onStartRace={() => handleStartRace()}
+          onStartRace={() => {
+            getEngine()?.clearCarPersonalizationCache?.();
+            handleStartRace();
+          }}
           isNightMode={showroomNightMode}
           onToggleNightMode={handleToggleShowroomNightMode}
         />

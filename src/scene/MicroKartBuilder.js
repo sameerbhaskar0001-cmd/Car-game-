@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { createCosmoCarInstance, evictCosmoGlbCache, loadCosmoGlb } from './CosmoCarLoader.js';
+import {
+  createCosmoCarInstance,
+  evictCosmoGlbCache,
+  loadCosmoGlb,
+  abortCosmoLoad,
+} from './CosmoCarLoader.js';
 import { BODY_KITS, normalizeCarId } from '../types/game';
 import {
   createUnderbodyNeonController,
@@ -1551,13 +1556,14 @@ export function buildMicroKart() {
       (typeof window !== 'undefined' &&
         ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
         Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
-  // Cap resident garage cars cleanly (6 on mobile / 10 on desktop) to eliminate LRU thrashing during car browsing
-  const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 6 : 10;
+  // Cap resident garage cars cleanly (3 on mobile / 5 on desktop) to prevent Android ANR & VRAM OOM during rapid car browsing
+  const MAX_CACHED_GARAGE_CARS = isMobileRuntime ? 3 : 5;
   let onCarCachedCallback = null;
   let onCarAttachedCallback = null;
   let currentShowroomNightMix = 0.0;
   let lastNightMixApplied = -1.0;
   let lastNightMixCar = null;
+  let pendingLoadAbortController = null;
 
   function setOnCarCachedCallback(cb) {
     onCarCachedCallback = typeof cb === 'function' ? cb : null;
@@ -1567,20 +1573,27 @@ export function buildMicroKart() {
     onCarAttachedCallback = typeof cb === 'function' ? cb : null;
   }
 
-  function setShowroomNightMix(mix = 0.0) {
+  let lastAllowFloorPools = false;
+  let currentAllowFloorPools = false;
+
+  function setShowroomNightMix(mix = 0.0, allowHeadlightFloorPools = false) {
     const nextMix = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+    const nextAllowPools = Boolean(allowHeadlightFloorPools);
     currentShowroomNightMix = nextMix;
+    currentAllowFloorPools = nextAllowPools;
     if (
       attachedCosmoCar &&
       attachedCosmoCar === lastNightMixCar &&
-      Math.abs(nextMix - lastNightMixApplied) < 1e-4
+      Math.abs(nextMix - lastNightMixApplied) < 1e-4 &&
+      nextAllowPools === lastAllowFloorPools
     ) {
       return;
     }
     lastNightMixCar = attachedCosmoCar || null;
     lastNightMixApplied = nextMix;
+    lastAllowFloorPools = nextAllowPools;
     if (attachedCosmoCar && attachedCosmoCar.setShowroomNightMix) {
-      attachedCosmoCar.setShowroomNightMix(nextMix);
+      attachedCosmoCar.setShowroomNightMix(nextMix, nextAllowPools);
     }
   }
 
@@ -1606,11 +1619,44 @@ export function buildMicroKart() {
       } catch (_err) {
         // ignore disposal edge cases
       }
-      // Keep raw downloaded GLB in loader cache so switching back never triggers a re-download
+      // Dispose raw GLB buffers/textures for evicted unused car so mobile Android VRAM stays bounded
+      try {
+        evictCosmoGlbCache(evictId);
+      } catch (_err) {
+        // ignore if still referenced by rivals
+      }
     }
   }
 
-  function getOrCreateCachedCosmoCar(targetCarId, paintHex = null) {
+  function abortPendingCarLoad(exceptCarId = null) {
+    const keepId = exceptCarId ? normalizeCarId(exceptCarId) : null;
+    if (pendingAttachCarId && pendingAttachCarId !== keepId) {
+      try {
+        abortCosmoLoad(pendingAttachCarId);
+      } catch (_err) {
+        // ignore
+      }
+      inflightCosmoLoads.delete(pendingAttachCarId);
+      if (pendingLoadAbortController) {
+        try {
+          pendingLoadAbortController.abort();
+        } catch (_err) {
+          // ignore
+        }
+        pendingLoadAbortController = null;
+      }
+      pendingAttachCarId = null;
+      pendingAttachPromise = null;
+    }
+  }
+
+  function isCarCached(carId) {
+    const normId = normalizeCarId(carId);
+    if (normId === 's64') return Boolean(attachedS64Car);
+    return cachedCosmoCars.has(normId);
+  }
+
+  function getOrCreateCachedCosmoCar(targetCarId, paintHex = null, loadOpts = null) {
     const existing = cachedCosmoCars.get(targetCarId);
     if (existing) {
       touchGarageCarLru(targetCarId, existing);
@@ -1620,7 +1666,12 @@ export function buildMicroKart() {
     if (pending) {
       return pending;
     }
-    const loadPromise = createCosmoCarInstance(targetCarId, paintHex)
+    const protectedKeys = [targetCarId];
+    if (attachedCosmoCar?.carId) protectedKeys.push(attachedCosmoCar.carId);
+    const loadPromise = createCosmoCarInstance(targetCarId, paintHex, {
+      signal: loadOpts?.signal || null,
+      protectedKeys,
+    })
       .then((instance) => {
         inflightCosmoLoads.delete(targetCarId);
         // Cache contact shadow node once and measure exact 3D bounding box (excluding contact shadow plane)
@@ -1861,8 +1912,7 @@ export function buildMicroKart() {
     if (cached) {
       activePreviewRequestId++;
       clearPendingLoadTimeout();
-      pendingAttachCarId = null;
-      pendingAttachPromise = null;
+      abortPendingCarLoad(targetCarId);
       touchGarageCarLru(targetCarId, cached);
       if (attachedCosmoCar && attachedCosmoCar !== cached) {
         attachedCosmoCar.assemblyRoot.visible = false;
@@ -1877,7 +1927,10 @@ export function buildMicroKart() {
         currentUpgradeLevels
       );
       if (cached.setShowroomNightMix) {
-        cached.setShowroomNightMix(isIdleShowroom ? currentShowroomNightMix : 0.0);
+        cached.setShowroomNightMix(
+          isIdleShowroom ? currentShowroomNightMix : 0.0,
+          isIdleShowroom ? currentAllowFloorPools : false
+        );
       }
       syncActiveCarVisibility();
       emitCarLoadState(false, targetCarId);
@@ -1895,7 +1948,12 @@ export function buildMicroKart() {
       return pendingAttachPromise;
     }
 
+    // Cancel any stale in-flight GLB load before starting the new car load
+    abortPendingCarLoad(targetCarId);
+
     const reqId = ++activePreviewRequestId;
+    const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    pendingLoadAbortController = abortController;
     clearPendingLoadTimeout();
     pendingAttachCarId = targetCarId;
     emitCarLoadState(true, targetCarId);
@@ -1907,6 +1965,7 @@ export function buildMicroKart() {
         if (pendingAttachCarId === targetCarId) {
           pendingAttachCarId = null;
           pendingAttachPromise = null;
+          pendingLoadAbortController = null;
         }
       }
       pendingLoadTimeoutId = null;
@@ -1914,9 +1973,11 @@ export function buildMicroKart() {
 
     const loadTask = (async () => {
       try {
-        const cosmoInstance = await getOrCreateCachedCosmoCar(targetCarId, resolvedPaint);
-        if (reqId !== activePreviewRequestId) {
-          // Keep the pre-instantiated model cached & hidden for instant future switches!
+        const cosmoInstance = await getOrCreateCachedCosmoCar(targetCarId, resolvedPaint, {
+          signal: abortController?.signal || null,
+        });
+        if (reqId !== activePreviewRequestId || abortController?.signal?.aborted) {
+          // Discard stale visual attachment cleanly
           cosmoInstance.assemblyRoot.visible = false;
           return cosmoInstance;
         }
@@ -1933,7 +1994,10 @@ export function buildMicroKart() {
           currentUpgradeLevels
         );
         if (cosmoInstance.setShowroomNightMix) {
-          cosmoInstance.setShowroomNightMix(isIdleShowroom ? currentShowroomNightMix : 0.0);
+          cosmoInstance.setShowroomNightMix(
+            isIdleShowroom ? currentShowroomNightMix : 0.0,
+            isIdleShowroom ? currentAllowFloorPools : false
+          );
         }
         syncActiveCarVisibility();
         if (onCarAttachedCallback) {
@@ -1945,11 +2009,14 @@ export function buildMicroKart() {
         }
         return cosmoInstance;
       } catch (err) {
-        console.warn('attachCosmoCar error:', err);
+        if (err?.name !== 'AbortError') {
+          console.warn('attachCosmoCar error:', err);
+        }
       } finally {
         if (reqId === activePreviewRequestId) {
           clearPendingLoadTimeout();
           emitCarLoadState(false, targetCarId);
+          pendingLoadAbortController = null;
         }
         if (reqId === activePreviewRequestId && pendingAttachCarId === targetCarId) {
           pendingAttachCarId = null;
@@ -2350,6 +2417,8 @@ export function buildMicroKart() {
     attachS64ModularCar,
     attachCosmoCar,
     prefetchGarageCar,
+    isCarCached,
+    abortPendingCarLoad,
     onCarLoadStateChange,
     prewarmAllGarageCars,
     setAllCachedCarsVisibleForCompile,

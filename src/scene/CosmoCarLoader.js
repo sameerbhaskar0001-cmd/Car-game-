@@ -6,6 +6,7 @@ import {
   loadSupercarGlb,
   createSupercarInstance,
   evictSupercarGlbCache,
+  abortSupercarLoad,
 } from './SupercarLoader.js';
 import { createRearLicensePlateMesh } from './CarCosmetics3D.js';
 
@@ -16,10 +17,18 @@ const loadPromises = new Map();
 /**
  * Loads a Cosmo or AAA Supercar GLB model with caching and Draco support.
  */
-export function loadCosmoGlb(carId) {
+export function abortCosmoLoad(carId) {
   const normId = normalizeCarId(carId);
   if (isSupercarId(normId)) {
-    return loadSupercarGlb(normId);
+    abortSupercarLoad(normId);
+  }
+  loadPromises.delete(normId);
+}
+
+export function loadCosmoGlb(carId, opts = {}) {
+  const normId = normalizeCarId(carId);
+  if (isSupercarId(normId)) {
+    return loadSupercarGlb(normId, opts);
   }
   if (rawGlbCache.has(normId)) {
     return Promise.resolve(rawGlbCache.get(normId));

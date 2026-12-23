@@ -1,7 +1,19 @@
 import * as T from 'three'
 
 export const WORLD_UNITS_PER_METER = 0.003388
-export type PartType = 'paint' | 'spoiler' | 'rims' | 'upgrade'
+export type PartType =
+  | 'paint'
+  | 'spoiler'
+  | 'rims'
+  | 'upgrade'
+  | 'engine'
+  | 'turbo'
+  | 'tyres'
+  | 'nitro'
+  | 'plate'
+  | 'tint'
+  | 'livery'
+  | 'calipers'
 export type RevealTier = 'quick' | 'cinematic'
 export type RevealPartType = PartType | 'unlock'
 
@@ -17,7 +29,9 @@ export interface GarageRevealOptions {
   tier?: RevealTier
   partType: RevealPartType
   paintColor?: T.ColorRepresentation | null
+  accentColor?: T.ColorRepresentation | null
   onMidpoint?: () => void
+  onNitroBurst?: () => void
   onComplete?: () => void
 }
 
@@ -73,27 +87,40 @@ export interface GarageEffects {
 const smooth = T.MathUtils.smoothstep
 const TAU = Math.PI * 2
 
-// Tight car-hugging Box3 footprint scale ratio (strictly inside 1.05x–1.15x, never bleeds onto walls)
-export const RING_FOOTPRINT_SCALE = 1.09
 export const TIER_A_DURATION_SEC = 0.50
-export const TIER_B_DURATION_SEC = 2.60
+export const TIER_B_DURATION_SEC = 3.10
+export const GROUND_PULSE_START_SCALE = 1.06
+export const GROUND_PULSE_END_SCALE = 1.42
 
 // Neutral silver/white fallback (NEVER cyan/blue when equipping STOCK paint!)
 const tintStockSilver = 0xe8edf5
 const tintGold = 0xffb347
 const tintIce = 0x56d8ff
+const tintEngineHeat = 0xff6b2b
+const tintTurboAmber = 0xffb84d
+const tintTyreGrip = 0x22e59a
+const tintNitroBlue = 0x38a8ff
 
 interface Pulse {
   node: T.Object3D
   base: T.Vector3
 }
 
-function normalizePaintHex(color: T.ColorRepresentation | null | undefined): T.ColorRepresentation {
-  if (color === null || color === undefined) return tintStockSilver
+interface SavedEmissive {
+  mat: T.MeshStandardMaterial
+  color: T.Color
+  intensity: number
+}
+
+function normalizeColorHex(
+  color: T.ColorRepresentation | null | undefined,
+  fallback: T.ColorRepresentation = tintStockSilver,
+): T.ColorRepresentation {
+  if (color === null || color === undefined) return fallback
   if (typeof color === 'string') {
     const trimmed = color.trim().toLowerCase()
     if (!trimmed || trimmed === 'stock' || trimmed === 'default' || trimmed === 'none') {
-      return tintStockSilver
+      return fallback
     }
     return color
   }
@@ -110,6 +137,7 @@ function luminous(vertexShader: string, fragmentShader: string) {
       size: { value: 0 },
       scanY: { value: 0 },
       carHeight: { value: 1 },
+      ringProgress: { value: 0 },
     },
     vertexShader,
     fragmentShader: `uniform vec3 tint; uniform float intensity;\n${fragmentShader}`,
@@ -123,38 +151,47 @@ function luminous(vertexShader: string, fragmentShader: string) {
   })
 }
 
-/** Single slim car-hugging contour scan ring (no giant floor hula-hoop wave, no ghost halo). */
-function makeScanRing() {
-  const geometry = new T.CylinderGeometry(1, 1, 1, 80, 1, true)
+/**
+ * Expanding elliptical floor pulse ring strictly flush on the garage floor.
+ * Expands outside the car's Box3 footprint (1.06x -> 1.42x) — ZERO car clipping.
+ */
+function makeGroundPulseRing() {
+  const geometry = new T.PlaneGeometry(2, 2, 1, 1)
+  geometry.rotateX(-Math.PI / 2)
   const material = luminous(
     `
-    varying float band;
-    varying float fresnel;
+    varying vec2 vUv;
     void main() {
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      band = position.y * 2.0;
-      vec3 n = normalize(normalMatrix * normal);
-      fresnel = pow(1.0 - min(1.0, abs(dot(n, normalize(-mv.xyz)))), 1.65);
-      gl_Position = projectionMatrix * mv;
+      vUv = uv * 2.0 - 1.0;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
     `
-    varying float band;
-    varying float fresnel;
+    uniform float ringProgress;
+    varying vec2 vUv;
     void main() {
-      float d = abs(band);
-      float core = 1.0 - smoothstep(0.015, 0.085 + fwidth(band), d);
-      float halo = exp(-6.5 * d) * (1.0 - smoothstep(0.55, 1.0, d));
-      vec3 light = tint * (halo * 0.65 + core * 2.15) + vec3(core * 0.55);
-      gl_FragColor = vec4(light * (0.72 + 0.68 * fresnel) * intensity, 0.0);
+      float r = length(vUv);
+      float outerR = mix(0.74, 0.99, ringProgress);
+      float innerR = outerR - mix(0.11, 0.045, ringProgress);
+      // Primary crisp expanding pulse band
+      float band = smoothstep(innerR - 0.03, innerR + 0.015, r) * (1.0 - smoothstep(outerR - 0.012, outerR + 0.018, r));
+      // Soft inner trailing halo strictly outside the car body
+      float trail = exp(-12.0 * abs(r - outerR)) * (1.0 - smoothstep(0.95, 1.02, r)) * smoothstep(0.50, 0.68, r);
+      // Secondary faint leading wave during cinematic reveals
+      float echoR = clamp(outerR - 0.14, 0.55, 0.96);
+      float echo = exp(-28.0 * abs(r - echoR)) * smoothstep(0.52, 0.68, r) * 0.42;
+      float alphaFade = (1.0 - smoothstep(0.68, 1.0, r > 1.0 ? 1.0 : ringProgress));
+      vec3 glow = tint * (band * 1.45 + trail * 0.72 + echo) + vec3(band * 0.35);
+      gl_FragColor = vec4(glow * intensity * alphaFade, 0.0);
       #include <colorspace_fragment>
     }`
   )
   const mesh = new T.Mesh(geometry, material)
-  mesh.name = 'GarageScanRing'
+  mesh.name = 'GarageGroundPulseRing'
+  mesh.frustumCulled = false
   return mesh
 }
 
-/** Tight body-silhouette edge sparks riding strictly along the active scan band. */
+/** Lightweight perimeter sparks orbiting STRICTLY outside the car silhouette (1.04x - 1.18x). */
 function makeSilhouetteSparks() {
   const count = 72
   const g = new T.InstancedBufferGeometry()
@@ -177,17 +214,17 @@ function makeSilhouetteSparks() {
     varying vec2 corner;
     varying float power;
     void main() {
-      float life = clamp((time - seed.y * 0.30) / (0.42 + 0.24 * seed.z), 0.0, 1.0);
-      // Hug the tight car silhouette perimeter (0.94..1.08 of the Box3 ellipse) — zero room scatter
-      float a = seed.x + 0.08 * sin(life * 5.0 + seed.w * 6.28318);
-      float r = mix(0.95, 1.05, seed.z) + life * (0.04 + 0.03 * reveal);
-      float driftY = (life - 0.15) * (0.12 + 0.06 * reveal) * carHeight;
-      float bandJitter = (seed.w - 0.5) * 0.14 * carHeight;
-      float yLocal = clamp(scanY + bandJitter + driftY, 0.015 * carHeight, 1.06 * carHeight);
+      float life = clamp((time - seed.y * 0.34) / (0.46 + 0.28 * seed.z), 0.0, 1.0);
+      // Strictly outside the car silhouette perimeter (1.04x .. 1.18x) — ZERO door/glass clipping
+      float a = seed.x + 0.14 * sin(life * 4.5 + seed.w * 6.28318);
+      float r = mix(1.04, 1.14, seed.z) + life * (0.03 + 0.04 * reveal);
+      float driftY = (life - 0.05) * (0.16 + 0.12 * reveal) * carHeight;
+      float bandJitter = (seed.w - 0.5) * 0.22 * carHeight;
+      float yLocal = clamp(scanY + bandJitter + driftY, 0.03 * carHeight, 1.10 * carHeight);
       vec4 mv = modelViewMatrix * vec4(cos(a) * r, yLocal, sin(a) * r, 1.0);
       corner = position.xy;
-      mv.xy += corner * size * (0.45 + 0.65 * seed.w) * vec2(0.75, 1.25 + 0.35 * reveal);
-      power = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.45, 1.0, life));
+      mv.xy += corner * size * (0.45 + 0.65 * seed.w) * vec2(0.72, 1.25 + 0.35 * reveal);
+      power = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.42, 1.0, life));
       gl_Position = projectionMatrix * mv;
     }`,
     `
@@ -195,7 +232,7 @@ function makeSilhouetteSparks() {
     varying float power;
     void main() {
       float d = dot(corner, corner);
-      vec3 glow = tint * exp(-5.5 * d) + (tint + vec3(0.45)) * 2.2 * exp(-24.0 * d);
+      vec3 glow = tint * exp(-5.5 * d) + (tint + vec3(0.45)) * 2.1 * exp(-24.0 * d);
       gl_FragColor = vec4(glow * power * intensity, 0.0);
       #include <colorspace_fragment>
     }`
@@ -216,8 +253,9 @@ function isNonBodyHelperMesh(obj: T.Object3D): boolean {
     n.includes('neon') ||
     n.includes('plate') ||
     n.includes('garageupgradefx') ||
-    n.includes('garagescanring') ||
-    n.includes('garagesilhouettesparks')
+    n.includes('garagegroundpulsering') ||
+    n.includes('garagesilhouettesparks') ||
+    n.includes('nitro')
   ) {
     return true
   }
@@ -229,10 +267,26 @@ function isNonBodyHelperMesh(obj: T.Object3D): boolean {
   return false
 }
 
+function isEmissiveScanCandidate(mesh: T.Mesh, mat: T.Material): mat is T.MeshStandardMaterial {
+  if (!(mat instanceof T.MeshStandardMaterial)) return false
+  if (mat.transparent && mat.opacity < 0.92) return false
+  const mn = (mesh.name || '').toLowerCase()
+  const matName = (mat.name || '').toLowerCase()
+  const combined = `${mn} ${matName}`
+  if (
+    /tyre|tire|rubber|glass|window|windscreen|windshield|headlight|taillight|lamp|light|drl|brake[-_ ]?light|plate|shadow|neon|interior|seat|dash|mirror|chrome_badge/.test(
+      combined,
+    )
+  ) {
+    return false
+  }
+  return true
+}
+
 export class GarageUpgradeFX implements GarageEffects {
   readonly dimensions: GarageDimensions = { carLen: 0, carWidth: 0, carHeight: 0 }
   private readonly group = new T.Group()
-  private readonly scan = makeScanRing()
+  private readonly groundPulse = makeGroundPulseRing()
   private readonly sparks = makeSilhouetteSparks()
   private readonly rim = new T.DirectionalLight(tintStockSilver, 0)
   private readonly paint = new T.Color(tintStockSilver)
@@ -256,6 +310,8 @@ export class GarageUpgradeFX implements GarageEffects {
   }
   private readonly parts: Record<'spoiler' | 'rims', Pulse[]> = { spoiler: [], rims: [] }
   private activeParts: Pulse[] | null = null
+  private savedEmissives: SavedEmissive[] = []
+  private readonly _emissiveScratch = new T.Color()
   private readonly axis?: 'x' | 'z'
 
   private elapsed = 0
@@ -263,20 +319,23 @@ export class GarageUpgradeFX implements GarageEffects {
   private currentTier: RevealTier = 'quick'
   private currentType: RevealPartType = 'paint'
   private midpointFired = false
+  private nitroBurstFired = false
   private onMidpointCb: (() => void) | null = null
+  private onNitroBurstCb: (() => void) | null = null
   private onCompleteCb: (() => void) | null = null
   private disposed = false
   private worldHeight = 0
   private worldLength = 0
   private worldWidth = 0
+  private carRootRef: T.Object3D | null = null
 
   constructor(options: GarageFXOptions = {}) {
     this.axis = options.lengthAxis
-    this.paint.set(normalizePaintHex(options.paintColor))
+    this.paint.set(normalizeColorHex(options.paintColor))
     const order = options.renderOrder ?? 900
-    this.scan.renderOrder = order + 1
+    this.groundPulse.renderOrder = order + 1
     this.sparks.renderOrder = order + 2
-    this.group.add(this.scan, this.sparks, this.rim, this.rim.target)
+    this.group.add(this.groundPulse, this.sparks, this.rim, this.rim.target)
     this.group.visible = false
     this.group.name = 'GarageUpgradeFX'
   }
@@ -285,10 +344,16 @@ export class GarageUpgradeFX implements GarageEffects {
     if (this.disposed) throw new Error('GarageUpgradeFX has been disposed')
     const keepRunning = this.running
     const keepMid = this.onMidpointCb
+    const keepNitro = this.onNitroBurstCb
     const keepComplete = this.onCompleteCb
     const keepFired = this.midpointFired
+    const keepNitroFired = this.nitroBurstFired
+
+    // Always restore original material emissives before moving off old car
+    this.restoreEmissives()
     this.group.removeFromParent()
     this.parts.rims.length = this.parts.spoiler.length = 0
+    this.carRootRef = carRoot
 
     carRoot.updateWorldMatrix(true, true)
     const inverse = new T.Matrix4().copy(carRoot.matrixWorld).invert()
@@ -296,7 +361,6 @@ export class GarageUpgradeFX implements GarageEffects {
     const bounds = new T.Box3()
     const scratch = new T.Box3()
 
-    // Union strictly solid car body/wheel meshes in root space so headlight pools & shadows NEVER inflate the ring!
     carRoot.traverseVisible((node) => {
       if (!(node instanceof T.Mesh)) return
       if (isNonBodyHelperMesh(node)) return
@@ -331,12 +395,17 @@ export class GarageUpgradeFX implements GarageEffects {
     this.group.position.y = bounds.min.y
     this.group.rotation.y = alongX ? 0 : Math.PI / 2
 
-    // Scale strictly to 1.09x the car's actual Box3 half-extents (zero room bleed!)
-    const halfLen = d.carLen * 0.5 * RING_FOOTPRINT_SCALE
-    const halfWid = d.carWidth * 0.5 * RING_FOOTPRINT_SCALE
-    const bandHeight = d.carHeight * 0.14
-    this.scan.scale.set(halfLen, bandHeight, halfWid)
-    this.sparks.scale.set(halfLen * 0.98, 1.0, halfWid * 0.98)
+    // Floor pulse sits strictly flush just above floor (0.00018 local ≈ 0.00013 world) so zero z-fighting & zero car clipping
+    this.groundPulse.position.set(0, Math.max(0.00012, d.carHeight * 0.012), 0)
+    const halfLenBase = d.carLen * 0.5
+    const halfWidBase = d.carWidth * 0.5
+    this.groundPulse.scale.set(
+      halfLenBase * GROUND_PULSE_START_SCALE,
+      1.0,
+      halfWidBase * GROUND_PULSE_START_SCALE,
+    )
+    // Silhouette sparks orbit strictly outside car perimeter (1.04x - 1.18x)
+    this.sparks.scale.set(halfLenBase, 1.0, halfWidBase)
     this.sparks.material.uniforms.carHeight.value = d.carHeight
     this.rim.position.set(-d.carLen * 0.55, d.carHeight * 1.45, -d.carWidth * 0.95)
     this.rim.target.position.set(0, d.carHeight * 0.35, 0)
@@ -347,15 +416,63 @@ export class GarageUpgradeFX implements GarageEffects {
     this.worldHeight = d.carHeight * Math.hypot(e[4], e[5], e[6])
     this.worldLength = d.carLen * Math.hypot(e[0], e[1], e[2])
     this.worldWidth = d.carWidth * Math.hypot(e[8], e[9], e[10])
-    this.sparks.material.uniforms.size.value = Math.max(0.00018, this.worldHeight * 0.017)
+    this.sparks.material.uniforms.size.value = Math.max(0.00018, this.worldHeight * 0.018)
 
     if (!keepRunning) {
       this.group.visible = false
     } else {
       this.onMidpointCb = keepMid
+      this.onNitroBurstCb = keepNitro
       this.onCompleteCb = keepComplete
       this.midpointFired = keepFired
+      this.nitroBurstFired = keepNitroFired
+      this.captureEmissives()
     }
+  }
+
+  private captureEmissives() {
+    this.restoreEmissives()
+    if (!this.carRootRef) return
+    const seen = new Set<T.Material>()
+    this.carRootRef.traverseVisible((node) => {
+      if (!(node instanceof T.Mesh)) return
+      if (isNonBodyHelperMesh(node)) return
+      const mats = Array.isArray(node.material) ? node.material : [node.material]
+      for (const m of mats) {
+        if (!m || seen.has(m)) continue
+        if (!isEmissiveScanCandidate(node, m)) continue
+        seen.add(m)
+        this.savedEmissives.push({
+          mat: m,
+          color: m.emissive.clone(),
+          intensity: m.emissiveIntensity,
+        })
+      }
+    })
+  }
+
+  private applyEmissiveSweep(strength: number) {
+    if (this.savedEmissives.length === 0) return
+    for (let i = 0; i < this.savedEmissives.length; i++) {
+      const entry = this.savedEmissives[i]
+      if (strength <= 0.0005) {
+        entry.mat.emissive.copy(entry.color)
+        entry.mat.emissiveIntensity = entry.intensity
+      } else {
+        this._emissiveScratch.copy(entry.color).lerp(this.accent, Math.min(1, strength * 0.85))
+        entry.mat.emissive.copy(this._emissiveScratch)
+        entry.mat.emissiveIntensity = entry.intensity + strength * 0.58
+      }
+    }
+  }
+
+  private restoreEmissives() {
+    for (let i = 0; i < this.savedEmissives.length; i++) {
+      const entry = this.savedEmissives[i]
+      entry.mat.emissive.copy(entry.color)
+      entry.mat.emissiveIntensity = entry.intensity
+    }
+    this.savedEmissives.length = 0
   }
 
   setParts(type: 'spoiler' | 'rims', parts: readonly T.Object3D[]) {
@@ -367,7 +484,7 @@ export class GarageUpgradeFX implements GarageEffects {
   }
 
   setPaintColor(color: T.ColorRepresentation | null | undefined) {
-    this.paint.set(normalizePaintHex(color))
+    this.paint.set(normalizeColorHex(color))
   }
 
   /** Backward-compatible Tier A quick equip sweep (0.50s). */
@@ -375,7 +492,7 @@ export class GarageUpgradeFX implements GarageEffects {
     this.triggerReveal({ tier: 'quick', partType })
   }
 
-  /** Backward-compatible Tier B cinematic unlock reveal (2.60s). */
+  /** Backward-compatible Tier B cinematic unlock reveal (3.10s). */
   triggerCarUnlockReveal() {
     this.triggerReveal({ tier: 'cinematic', partType: 'unlock' })
   }
@@ -383,13 +500,12 @@ export class GarageUpgradeFX implements GarageEffects {
   /** Two-Tier reveal entrypoint with exact mid-sweep swap callback. */
   triggerReveal(options: GarageRevealOptions) {
     if (!this.group.parent || this.disposed) {
-      // Ensure swap always completes even if FX rig isn't attached yet
       options.onMidpoint?.()
+      options.onNitroBurst?.()
       options.onComplete?.()
       return
     }
     const nextTier: RevealTier = options.tier || 'quick'
-    // If replacing an in-progress reveal, flush its midpoint callback so no purchase/equip is ever lost!
     if (this.running) {
       this.flushMidpoint()
       const prevComplete = this.onCompleteCb
@@ -399,33 +515,32 @@ export class GarageUpgradeFX implements GarageEffects {
     this.resetInternal()
 
     if (options.partType === 'paint') {
-      this.paint.set(normalizePaintHex(options.paintColor))
+      this.paint.set(normalizeColorHex(options.paintColor))
     }
 
     this.currentTier = nextTier
     this.currentType = options.partType
     this.onMidpointCb = options.onMidpoint || null
+    this.onNitroBurstCb = options.onNitroBurst || null
     this.onCompleteCb = options.onComplete || null
     this.midpointFired = false
+    this.nitroBurstFired = false
     this.elapsed = 0
     this.running = true
     this.group.visible = true
 
-    const color =
-      options.partType === 'unlock' || options.partType === 'spoiler'
-        ? tintGold
-        : options.partType === 'paint'
-          ? this.paint
-          : options.partType === 'upgrade'
-            ? tintGold
-            : tintIce
+    const fallbackColor = this.resolveAccentColor(options.partType)
+    const color = normalizeColorHex(options.accentColor, fallbackColor)
     this.accent.set(color)
-    this.scan.material.uniforms.tint.value.copy(this.accent)
+    this.groundPulse.material.uniforms.tint.value.copy(this.accent)
     this.sparks.material.uniforms.tint.value.copy(this.accent)
     this.rim.color.copy(this.accent)
     this.revealState.accentColor.copy(this.accent)
-    this.sparks.geometry.instanceCount = nextTier === 'cinematic' ? 72 : 44
-    this.sparks.material.uniforms.reveal.value = nextTier === 'cinematic' ? 1.0 : 0.2
+    this.sparks.geometry.instanceCount = nextTier === 'cinematic' ? 72 : 42
+    this.sparks.material.uniforms.reveal.value = nextTier === 'cinematic' ? 1.0 : 0.25
+
+    // Snapshot original body material emissives cleanly before sweep
+    this.captureEmissives()
 
     if (options.partType === 'rims' || options.partType === 'spoiler') {
       this.activeParts = this.parts[options.partType]
@@ -437,7 +552,33 @@ export class GarageUpgradeFX implements GarageEffects {
     this.update(0)
   }
 
-  /** Immediately finish the active reveal (tap-to-skip), completing swap and restoring lights/camera. */
+  private resolveAccentColor(partType: RevealPartType): T.ColorRepresentation {
+    switch (partType) {
+      case 'paint':
+      case 'livery':
+      case 'tint':
+        return this.paint
+      case 'engine':
+        return tintEngineHeat
+      case 'turbo':
+        return tintTurboAmber
+      case 'tyres':
+      case 'rims':
+      case 'calipers':
+        return partType === 'tyres' ? tintTyreGrip : tintIce
+      case 'nitro':
+        return tintNitroBlue
+      case 'spoiler':
+      case 'plate':
+      case 'unlock':
+      case 'upgrade':
+        return tintGold
+      default:
+        return tintStockSilver
+    }
+  }
+
+  /** Immediately finish the active reveal (tap-to-skip), completing swap and restoring lights/camera/materials. */
   skip() {
     if (!this.running) return
     this.flushMidpoint()
@@ -458,13 +599,13 @@ export class GarageUpgradeFX implements GarageEffects {
   prewarm(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.Camera) {
     if (this.disposed || !this.group.parent) return
     const prevVis = this.group.visible
-    const prevScan = this.scan.visible
+    const prevPulse = this.groundPulse.visible
     const prevSparks = this.sparks.visible
-    const prevInt = this.scan.material.uniforms.intensity.value
+    const prevInt = this.groundPulse.material.uniforms.intensity.value
     const prevSparksInt = this.sparks.material.uniforms.intensity.value
     this.group.visible = true
-    this.scan.visible = this.sparks.visible = true
-    this.scan.material.uniforms.intensity.value = 0
+    this.groundPulse.visible = this.sparks.visible = true
+    this.groundPulse.material.uniforms.intensity.value = 0
     this.sparks.material.uniforms.intensity.value = 0
     try {
       renderer.compile(this.group, camera, scene)
@@ -472,9 +613,9 @@ export class GarageUpgradeFX implements GarageEffects {
       // ignore if renderer doesn't support targeted compile
     }
     this.group.visible = prevVis
-    this.scan.visible = prevScan
+    this.groundPulse.visible = prevPulse
     this.sparks.visible = prevSparks
-    this.scan.material.uniforms.intensity.value = prevInt
+    this.groundPulse.material.uniforms.intensity.value = prevInt
     this.sparks.material.uniforms.intensity.value = prevSparksInt
   }
 
@@ -493,30 +634,57 @@ export class GarageUpgradeFX implements GarageEffects {
     }
 
     const h = this.dimensions.carHeight
-    const scanStart = isCinematic ? 0.48 : 0.0
-    const scanDur = isCinematic ? 1.24 : TIER_A_DURATION_SEC
+    const scanStart = isCinematic ? 0.50 : 0.0
+    const scanDur = isCinematic ? 1.48 : TIER_A_DURATION_SEC
     const scanP = (t - scanStart) / scanDur
 
-    // Fire exact mid-sweep swap callback at 50% of the ring travel across the car!
-    if (!this.midpointFired && scanP >= 0.5) {
+    // Fire exact mid-sweep swap callback at 50% of the pulse sweep (no instant pop before sweep!)
+    if (!this.midpointFired && scanP >= 0.48) {
       this.flushMidpoint()
     }
+    // Fire nitro exhaust burst right after midpoint when revealing Nitro upgrades
+    if (
+      this.currentType === 'nitro' &&
+      !this.nitroBurstFired &&
+      t >= (isCinematic ? 0.85 : 0.08)
+    ) {
+      this.nitroBurstFired = true
+      const cb = this.onNitroBurstCb
+      this.onNitroBurstCb = null
+      cb?.()
+    }
 
-    const easedScan = smooth(Math.max(0, Math.min(1, scanP)), 0, 1)
-    const scanY = h * (0.02 + 1.02 * easedScan)
+    // 1. Expanding elliptical ground pulse ring flush on the floor (1.06x -> 1.42x Box3 footprint)
+    const pulseClamped = Math.max(0, Math.min(1, scanP))
+    const easedPulse = smooth(pulseClamped, 0, 1)
+    const scaleMult = T.MathUtils.lerp(GROUND_PULSE_START_SCALE, GROUND_PULSE_END_SCALE, easedPulse)
+    const halfLen = this.dimensions.carLen * 0.5 * scaleMult
+    const halfWid = this.dimensions.carWidth * 0.5 * scaleMult
+    this.groundPulse.visible = scanP >= 0 && scanP < 1
+    this.groundPulse.scale.set(halfLen, 1.0, halfWid)
+    this.groundPulse.material.uniforms.ringProgress.value = easedPulse
+    this.groundPulse.material.uniforms.intensity.value =
+      (isCinematic ? 1.42 : 1.05) * smooth(scanP, 0, 0.14) * (1 - smooth(scanP, 0.72, 1))
 
-    this.scan.visible = scanP >= 0 && scanP < 1
-    this.scan.position.y = scanY
-    this.scan.material.uniforms.intensity.value =
-      (isCinematic ? 1.45 : 1.20) * smooth(scanP, 0, 0.12) * (1 - smooth(scanP, 0.78, 1))
+    // 2. Body-hugging emissive Fresnel/sheen sweep (zero rigid cylinder clipping!)
+    const emissivePeak =
+      this.currentType === 'engine' || this.currentType === 'turbo'
+        ? isCinematic ? 0.82 : 0.42
+        : isCinematic ? 0.60 : 0.36
+    const emissiveEnv =
+      scanP >= 0 && scanP < 1
+        ? Math.sin(Math.PI * pulseClamped) * (0.65 + 0.35 * Math.sin(pulseClamped * Math.PI * 3.0))
+        : 0
+    this.applyEmissiveSweep(Math.max(0, emissiveEnv) * emissivePeak)
 
-    // Tightly hugging edge sparks ride strictly along the active scan height
-    const sparkP = (t - scanStart) / (scanDur + (isCinematic ? 0.34 : 0.0))
+    // 3. Tightly orbiting perimeter sparks strictly outside car body (1.04x - 1.18x)
+    const sparkP = (t - scanStart) / (scanDur + (isCinematic ? 0.38 : 0.0))
+    const scanY = h * (0.14 + 0.76 * easedPulse)
     this.sparks.visible = sparkP >= 0 && sparkP < 1
     this.sparks.material.uniforms.time.value = Math.max(0, Math.min(1, sparkP))
     this.sparks.material.uniforms.scanY.value = scanY
     this.sparks.material.uniforms.intensity.value =
-      (isCinematic ? 1.65 : 1.25) * smooth(sparkP, 0, 0.1) * (1 - smooth(sparkP, 0.72, 1))
+      (isCinematic ? 1.55 : 1.15) * smooth(sparkP, 0, 0.1) * (1 - smooth(sparkP, 0.72, 1))
 
     // Subtle mechanical pop settle strictly on swapped rims/spoiler right after midpoint
     if (this.activeParts && scanP >= 0.48) {
@@ -529,59 +697,89 @@ export class GarageUpgradeFX implements GarageEffects {
       if (localT >= 0.42) this.restoreParts()
     }
 
-    // Update ambient room dimming & overhead pedestal spotlight state
+    // 4. Room dim & overhead pedestal spotlight state
     this.revealState.active = true
     this.revealState.tier = this.currentTier
     this.revealState.partType = this.currentType
     this.revealState.progress = Math.max(0, Math.min(1, t / totalDur))
     if (isCinematic) {
-      // Smoothly dim ambient lights/back window over first 0.22s, hold through reveal, restore cleanly over last 0.55s
       const dimIn = smooth(t, 0.0, 0.22)
-      const dimOut = 1.0 - smooth(t, totalDur - 0.58, totalDur)
+      const dimOut = 1.0 - smooth(t, totalDur - 0.62, totalDur)
       const env = dimIn * dimOut
       this.revealState.dimFactor = env
-      this.revealState.spotFactor = smooth(t, 0.06, 0.34) * (1.0 - smooth(t, totalDur - 0.52, totalDur))
-      this.rim.intensity = 4.6 * smooth(t, 0.38, 0.92) * (1.0 - smooth(t, 1.55, 2.25))
+      this.revealState.spotFactor = smooth(t, 0.06, 0.34) * (1.0 - smooth(t, totalDur - 0.56, totalDur))
+      this.rim.intensity = 4.6 * smooth(t, 0.38, 0.96) * (1.0 - smooth(t, 1.95, 2.75))
     } else {
       this.revealState.dimFactor = 0
       this.revealState.spotFactor = 0
-      this.rim.intensity = 2.4 * smooth(scanP, 0.08, 0.35) * (1.0 - smooth(scanP, 0.62, 1.0))
+      this.rim.intensity = 2.2 * smooth(scanP, 0.08, 0.35) * (1.0 - smooth(scanP, 0.62, 1.0))
     }
   }
 
-  /** Sample after update(dt); Tier A leaves camera untouched, Tier B runs slow-motion hero sweep + FOV squeeze. */
+  /** Sample after update(dt); Tier A leaves camera untouched, Tier B runs part-specific hero sweep + FOV 40 -> 34. */
   getCameraOverride(_dt: number): GarageCameraOverride | null {
     if (!this.running || this.currentTier !== 'cinematic') return null
     const p = Math.max(0, Math.min(1, this.elapsed / TIER_B_DURATION_SEC))
     const c = this.camera
     const env = Math.sin(Math.PI * p)
     const k = (c.weight = env * env * (3 - 2 * env))
-    c.fovTarget = 36.0 // Tighter heroic reveal lens (FOV ~45° -> 36°)
+    c.fovTarget = 34.0 // Cinematic telephoto squeeze (~40° -> 34°)
 
-    if (this.currentType === 'rims') {
-      // Low macro pass orbiting tightly across the front-left wheel
-      c.azimuth = k * (0.28 - 0.56 * p)
-      c.polar = 0.03 * k
-      c.radiusMultiplier = 1 - 0.22 * k
-      c.targetOffset.set(-this.worldWidth * 0.14 * k, -this.worldHeight * 0.06 * k, 0)
-    } else if (this.currentType === 'spoiler') {
-      // Dramatic rear 3/4 wing sweep
-      c.azimuth = k * (-0.36 + 0.72 * p)
-      c.polar = -0.06 * k
-      c.radiusMultiplier = 1 - 0.16 * k
-      c.targetOffset.set(0, this.worldHeight * 0.14 * k, 0)
-    } else if (this.currentType === 'paint') {
-      // Smooth 3/4 body curve hero arc
-      c.azimuth = k * (0.48 - 0.92 * p)
-      c.polar = -0.05 * k
-      c.radiusMultiplier = 1 - 0.14 * k
-      c.targetOffset.set(0, this.worldHeight * 0.05 * k, 0)
-    } else {
-      // Upgrades / Car Unlock: heroic low front 3/4 tilt
-      c.azimuth = k * (0.44 - 0.86 * p)
-      c.polar = 0.065 * k
-      c.radiusMultiplier = 1 - 0.18 * k
-      c.targetOffset.set(0, this.worldHeight * 0.04 * k, 0)
+    switch (this.currentType) {
+      case 'tyres':
+      case 'rims':
+      case 'calipers':
+        // Low close-up pass focused cleanly on front-left wheel & brake caliper
+        c.azimuth = k * (-0.36 + 0.52 * p)
+        c.polar = 0.085 * k
+        c.radiusMultiplier = 1 - 0.36 * k
+        c.targetOffset.set(-this.worldWidth * 0.19 * k, -this.worldHeight * 0.14 * k, this.worldLength * 0.18 * k)
+        break
+      case 'engine':
+        // Front hood/bay 3/4 sweep highlighting engine heat & stance
+        c.azimuth = k * (0.28 - 0.54 * p)
+        c.polar = -0.10 * k
+        c.radiusMultiplier = 1 - 0.25 * k
+        c.targetOffset.set(0, this.worldHeight * 0.04 * k, this.worldLength * 0.24 * k)
+        break
+      case 'turbo':
+        // Low aggressive front grille / intercooler 3/4 pass
+        c.azimuth = k * (0.48 - 0.88 * p)
+        c.polar = 0.095 * k
+        c.radiusMultiplier = 1 - 0.27 * k
+        c.targetOffset.set(0, -this.worldHeight * 0.06 * k, this.worldLength * 0.28 * k)
+        break
+      case 'nitro':
+        // Rear exhaust sweep showing nitroBoostVFX.ts live flames clearly
+        c.azimuth = k * (2.52 + 0.54 * p)
+        c.polar = 0.055 * k
+        c.radiusMultiplier = 1 - 0.20 * k
+        c.targetOffset.set(0, -this.worldHeight * 0.04 * k, -this.worldLength * 0.26 * k)
+        break
+      case 'spoiler':
+      case 'plate':
+        // Rear 3/4 trunk / wing / plate sweep
+        c.azimuth = k * (2.68 - 0.62 * p)
+        c.polar = -0.05 * k
+        c.radiusMultiplier = 1 - 0.18 * k
+        c.targetOffset.set(0, this.worldHeight * 0.10 * k, -this.worldLength * 0.22 * k)
+        break
+      case 'paint':
+      case 'livery':
+      case 'tint':
+        // Smooth 3/4 hero body arc showcasing finish & reflections
+        c.azimuth = k * (0.48 - 0.92 * p)
+        c.polar = -0.05 * k
+        c.radiusMultiplier = 1 - 0.16 * k
+        c.targetOffset.set(0, this.worldHeight * 0.04 * k, 0)
+        break
+      default:
+        // Car unlock / general upgrade: dramatic low front 3/4 hero orbit
+        c.azimuth = k * (0.50 - 0.96 * p)
+        c.polar = 0.075 * k
+        c.radiusMultiplier = 1 - 0.20 * k
+        c.targetOffset.set(0, this.worldHeight * 0.03 * k, 0)
+        break
     }
     return c
   }
@@ -609,16 +807,19 @@ export class GarageUpgradeFX implements GarageEffects {
 
   private resetInternal() {
     this.restoreParts()
+    this.restoreEmissives()
     this.running = false
     this.group.visible = false
     this.elapsed = 0
     this.midpointFired = false
+    this.nitroBurstFired = false
     this.onMidpointCb = null
+    this.onNitroBurstCb = null
     this.onCompleteCb = null
     this.rim.intensity = 0
-    this.scan.visible = false
+    this.groundPulse.visible = false
     this.sparks.visible = false
-    this.scan.material.uniforms.intensity.value = 0
+    this.groundPulse.material.uniforms.intensity.value = 0
     this.sparks.material.uniforms.intensity.value = 0
     this.revealState.active = false
     this.revealState.dimFactor = 0
@@ -638,7 +839,8 @@ export class GarageUpgradeFX implements GarageEffects {
     this.group.removeFromParent()
     this.group.clear()
     this.parts.spoiler.length = this.parts.rims.length = 0
-    for (const mesh of [this.scan, this.sparks]) {
+    this.carRootRef = null
+    for (const mesh of [this.groundPulse, this.sparks]) {
       mesh.geometry.dispose()
       mesh.material.dispose()
     }

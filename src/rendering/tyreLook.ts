@@ -12,12 +12,12 @@ import * as THREE from 'three';
  *    `customProgramCacheKey()` (`lc26_tyre_look_v2`).
  */
 
-export const TYRE_RUBBER_HEX = 0x1c1f24; // subtle matte vulcanised charcoal (never pure #000000 cutout)
+export const TYRE_RUBBER_HEX = 0x262b33; // subtle matte vulcanised charcoal (reads cleanly in dark studio, never pure #000000 cutout)
 export const TYRE_ROUGHNESS = 0.88; // multiplied by roughnessMap (0.89-0.97) => exact 0.78-0.86 matte rubber
-export const TYRE_SHEEN = 0.08; // gentle curved sidewall edge catchlight (zero waxy plastic glare)
-export const TYRE_SHEEN_ROUGHNESS = 0.82;
-export const TYRE_SHEEN_COLOR_HEX = 0x454c57;
-export const TYRE_ENV_INTENSITY = 0.36; // soft sky/sun reflection across curved sidewalls
+export const TYRE_SHEEN = 0.13; // gentle curved sidewall edge catchlight (zero waxy plastic glare)
+export const TYRE_SHEEN_ROUGHNESS = 0.78;
+export const TYRE_SHEEN_COLOR_HEX = 0x566070;
+export const TYRE_ENV_INTENSITY = 0.46; // soft overhead/sky reflection across curved sidewalls
 export const TYRE_BUMP_SCALE = 0.00024; // tuned cleanly to WORLD_UNITS_PER_METER car scale
 
 export interface RubberGrainTextures {
@@ -347,15 +347,15 @@ export function patchTyreLook(
           float ringRib = smoothstep(0.55, 0.92, sin(rad * 2600.0)) * 0.14;
           float grain = lc26TyreNoise(vec2(angle * 22.0, acrossTread * 0.55));
 
-          // Deep charcoal vulcanized rubber (darker recessed grooves, subtly lighter scuffed blocks)
-          vec3 dryTread = vec3(0.036, 0.039, 0.045) * (0.76 + 0.34 * (1.0 - treadDepth));
+          // Matte charcoal vulcanized rubber (darker recessed grooves, subtle sidewall contrast against dark rims)
+          vec3 dryTread = vec3(0.048, 0.053, 0.062) * (0.76 + 0.34 * (1.0 - treadDepth));
           dryTread += vec3(0.022, 0.022, 0.024) * (uTyreScuff * 0.72 + uTyreGraining * grain * 0.65);
-          dryTread = mix(dryTread, vec3(0.024, 0.026, 0.031), uTyreWear * 0.45);
+          dryTread = mix(dryTread, vec3(0.030, 0.033, 0.039), uTyreWear * 0.45);
           // Warm thermal sheen from high-speed drifting
           dryTread += vec3(0.014, 0.008, 0.004) * uTyreHeat;
 
-          // Richer dark satin sidewall with subtle rim-guard rib definition
-          vec3 drySidewall = vec3(0.026, 0.029, 0.035) * (0.90 + ringRib);
+          // Textured dark charcoal satin sidewall with subtle rim-guard rib definition
+          vec3 drySidewall = vec3(0.042, 0.047, 0.056) * (0.88 + ringRib);
 
           vec3 rubber = mix(dryTread, drySidewall, sidewallMask);
 

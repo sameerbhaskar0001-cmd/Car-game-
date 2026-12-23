@@ -1575,6 +1575,16 @@ export function getEffectiveCarPerformance(
   };
 }
 
+/**
+ * Single shared Performance Rating (PR) helper used across Lobby, Garage, and Upgrades.
+ */
+export function calculateCarPR(
+  car: BodyKitSpec,
+  upgrades?: Partial<CarUpgradeLevels>
+): number {
+  return getEffectiveCarPerformance(car, upgrades).pr;
+}
+
 export interface TrackRecord {
   bestLap: number | null;
   bestTotalTime: number | null;
@@ -2076,16 +2086,69 @@ export interface TheRaceEngineBridge {
     underbodyId: UnderbodyNeonId;
   }) => void;
   setGarageDrawerOpen?: (isOpen: boolean) => void;
-  setGarageFocusPart?: (part: 'default' | 'paint' | 'spoiler' | 'rims' | 'upgrades') => void;
+  setGarageFocusPart?: (
+    part:
+      | 'default'
+      | 'paint'
+      | 'livery'
+      | 'tint'
+      | 'spoiler'
+      | 'plate'
+      | 'rims'
+      | 'calipers'
+      | 'upgrades'
+      | 'engine'
+      | 'turbo'
+      | 'nitro'
+  ) => void;
+  setCarPersonalization?: (
+    cfg: import('../rendering/carPersonalizationFX').CarPersonalizationConfig | null,
+    driverPlateText?: string
+  ) => void;
+  clearCarPersonalizationCache?: () => void;
+  triggerGarageNitroBurst?: (
+    flameColor?: import('../rendering/carPersonalizationFX').NitroFlameColor,
+    durationSec?: number
+  ) => void;
   setGarageNightMode?: (on: boolean) => boolean;
   getGarageNightMode?: () => boolean;
   setLobbyPreset?: (preset: 'day' | 'sunset' | 'night', instant?: boolean) => 'day' | 'sunset' | 'night';
   getLobbyPreset?: () => 'day' | 'sunset' | 'night';
-  triggerGarageFX?: (partType: 'paint' | 'spoiler' | 'rims' | 'upgrade', paintColor?: string | null) => void;
+  triggerGarageFX?: (
+    partType:
+      | 'paint'
+      | 'spoiler'
+      | 'rims'
+      | 'upgrade'
+      | 'engine'
+      | 'turbo'
+      | 'tyres'
+      | 'nitro'
+      | 'plate'
+      | 'tint'
+      | 'livery'
+      | 'calipers',
+    paintColor?: string | null
+  ) => void;
   triggerGarageReveal?: (opts: {
     tier: 'quick' | 'cinematic';
-    partType: 'paint' | 'spoiler' | 'rims' | 'upgrade' | 'unlock';
+    partType:
+      | 'paint'
+      | 'spoiler'
+      | 'rims'
+      | 'upgrade'
+      | 'unlock'
+      | 'engine'
+      | 'turbo'
+      | 'tyres'
+      | 'nitro'
+      | 'plate'
+      | 'tint'
+      | 'livery'
+      | 'calipers';
     paintColor?: string | null;
+    accentColor?: string | null;
+    nitroFlameColor?: import('../rendering/carPersonalizationFX').NitroFlameColor;
     kitId?: BodyKitId;
     onMidpoint?: () => void;
     onComplete?: () => void;
@@ -2120,8 +2183,9 @@ export interface TheRaceEngineBridge {
   }) => void;
   setHapticsEnabled?: (enabled: boolean) => void;
   playSplashImpact: () => void;
-  playUiClick: (variant?: 'click' | 'equip') => void;
+  playUiClick: (variant?: 'click' | 'equip' | 'whoosh') => void;
   playCarRevPreview?: (kitId: BodyKitId) => void;
+  stopCarRevPreview?: () => void;
   triggerUpgradePurchaseFeedback?: (
     part: UpgradePartKey,
     kitId: BodyKitId,
@@ -2130,6 +2194,7 @@ export interface TheRaceEngineBridge {
   triggerCarUnlockCeremony?: (kitId: BodyKitId) => void;
   prefetchCar?: (kitId: BodyKitId) => void;
   prewarmGarageCars?: (kitIds?: BodyKitId[]) => void;
+  isCarCached?: (kitId: BodyKitId) => boolean;
   onCarLoadStateChange?: (cb: (state: { loading: boolean; carId: string | null }) => void) => () => void;
   playVictoryVoice?: () => void;
   playGameOverVoice?: () => void;
