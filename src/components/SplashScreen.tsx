@@ -33,8 +33,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   const [progress, setProgress] = useState(0);
   const [engineReady, setEngineReady] = useState<boolean>(() =>
     Boolean(
-      (window as unknown as { __theRaceFirstFrameRendered?: boolean })
-        .__theRaceFirstFrameRendered
+      (window as unknown as { __theRaceLobbyDeckReady?: boolean })
+        .__theRaceLobbyDeckReady ||
+        window.__theRaceEngine?.isLobbyDeckReady?.()
     )
   );
   const [fadingOut, setFadingOut] = useState(false);
@@ -80,14 +81,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
 
   const finishSplash = (force = false) => {
     if (completedRef.current) return;
-    const is3DReady =
-      force ||
+    const isLobbyReady =
       engineReadyRef.current ||
       Boolean(
-        (window as unknown as { __theRaceFirstFrameRendered?: boolean })
-          .__theRaceFirstFrameRendered
+        (window as unknown as { __theRaceLobbyDeckReady?: boolean })
+          .__theRaceLobbyDeckReady ||
+          window.__theRaceEngine?.isLobbyDeckReady?.()
       );
-    if (!is3DReady && progressRef.current < 35) return;
+    // Never dismiss loading screen before lobby_overlook.glb has loaded & rendered 1 frame (unless network hard-fails)
+    if (!isLobbyReady && !force) return;
     completedRef.current = true;
     triggerBassImpact();
     progressRef.current = 100;
@@ -95,7 +97,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
     setFadingOut(true);
     window.setTimeout(() => {
       onCompleteRef.current();
-    }, 200);
+    }, 180);
   };
 
   useEffect(() => {
@@ -103,52 +105,55 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       triggerBassImpact();
     }, 140);
 
-    const onFirstFrame = () => {
+    const onLobbyReady = () => {
       engineReadyRef.current = true;
       setEngineReady(true);
     };
-    window.addEventListener('the-race-first-frame-ready', onFirstFrame);
+    window.addEventListener('the-race-lobby-ready', onLobbyReady);
 
-    // Snappy Zero-Lag Splash Timings
     const start = performance.now();
-    const fillDuration = 1350;
-    const autoEnterDelayAfter100 = 260;
-    const hardTimeout = 1950;
+    const fillDuration = 1200;
+    const autoEnterDelayAfter100 = 220;
+    // Generous safeguard only if GLB fetch completely fails on offline/broken network
+    const hardNetworkTimeout = 12000;
 
     const interval = setInterval(() => {
       const elapsed = performance.now() - start;
-      const is3DReady =
+      const isLobbyReady =
         engineReadyRef.current ||
         Boolean(
-          (window as unknown as { __theRaceFirstFrameRendered?: boolean })
-            .__theRaceFirstFrameRendered
-        ) ||
-        elapsed >= hardTimeout;
+          (window as unknown as { __theRaceLobbyDeckReady?: boolean })
+            .__theRaceLobbyDeckReady ||
+            window.__theRaceEngine?.isLobbyDeckReady?.()
+        );
 
-      if (is3DReady && !engineReadyRef.current) {
+      if (isLobbyReady && !engineReadyRef.current) {
         engineReadyRef.current = true;
         setEngineReady(true);
       }
 
-      if (elapsed >= fillDuration && is3DReady) {
+      if (isLobbyReady && elapsed >= fillDuration) {
         progressRef.current = 100;
         setProgress(100);
-        if (elapsed >= fillDuration + autoEnterDelayAfter100 || elapsed >= hardTimeout + 220) {
+        if (elapsed >= fillDuration + autoEnterDelayAfter100) {
           clearInterval(interval);
           finishSplash(true);
         }
+      } else if (elapsed >= hardNetworkTimeout) {
+        clearInterval(interval);
+        finishSplash(true);
       } else {
         const rawPct = Math.min(100, Math.round((elapsed / fillDuration) * 100));
-        const nextPct = is3DReady ? rawPct : Math.min(96, rawPct);
+        const nextPct = isLobbyReady ? rawPct : Math.min(92, rawPct);
         progressRef.current = nextPct;
         setProgress(nextPct);
       }
-    }, 32);
+    }, 48);
 
     return () => {
       clearTimeout(soundTimer);
       clearInterval(interval);
-      window.removeEventListener('the-race-first-frame-ready', onFirstFrame);
+      window.removeEventListener('the-race-lobby-ready', onLobbyReady);
     };
   }, []);
 
@@ -157,12 +162,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
 
   return (
     <div
-      onClick={() => finishSplash(progressRef.current >= 35)}
-      onTouchStart={() => finishSplash(progressRef.current >= 35)}
+      onClick={() => finishSplash(false)}
+      onTouchStart={() => finishSplash(false)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') finishSplash(true);
+        if (e.key === 'Enter' || e.key === ' ') finishSplash(false);
       }}
       aria-label="Chase Master Splash Screen - Tap to Ignite"
       className={`fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden select-none cursor-pointer font-['Plus_Jakarta_Sans'] transition-opacity duration-200 bg-[#050507] ${

@@ -115,14 +115,16 @@ vec3 col = diffuseColor.rgb;
   // Slight dim on side windows so the dead-center back frosted bay remains the moody focal anchor
   nightWinCore *= mix(1.0, 0.58, isSideWin);
   // Soft horizontal mullion-band falloff so window reads as atmospheric frosted glass, never a flat slab
-  float frostHorizon = 0.72 + 0.28 * exp(-pow((winV - 0.52) * 2.8, 2.0));
+  float frostBand = (winV - 0.52) * 2.8;
+  float frostHorizon = 0.72 + 0.28 * exp(-(frostBand * frostBand));
   vec3 nightWin = mix(winBase * vec3(0.04, 0.08, 0.19), nightWinCore * frostHorizon * 1.24, 0.88);
   col = mix(dayWin, nightWin, uBayNight);
 #elif KIND == 7
   col = led * mix(3.2, 1.55, uBayNight);
 #else
   float occ = mix(0.36, 0.16, uBayNight) + mix(0.64, 0.84, uBayNight) * smoothstep(0.0, mix(0.85, 1.60, uBayNight), min(y, 5.65 - y));
-  float wash = exp(-1.25 * pow(max(0.0, 4.84 - y), 2.0) - 0.35 * abs(mod(z, 3.0) - 1.5));
+  float washDy = max(0.0, 4.84 - y);
+  float wash = exp(-1.25 * (washDy * washDy) - 0.35 * abs(mod(z, 3.0) - 1.5));
   // Softened rib shading to reduce high-frequency shimmer/moire on dark ribbed walls
   float rib = mix(0.68, 1.0, max(0.0, dot(n, normalize(vec3(-p.x, 2.7 - y, -p.z)))));
   vec3 spec = vec3(0.0);
@@ -130,7 +132,7 @@ vec3 col = diffuseColor.rgb;
   float specGain = mix(0.08, 0.045, uBayNight);
   for (int i = -1; i <= 1; i++) {
     vec3 l = normalize(vec3(float(i) * 2.42, 4.7, clamp(z, -6.0, 6.0)) - p);
-    spec += led * pow(max(0.0, dot(normalize(eye + l), n)), specPow) * specGain;
+    spec += led * pow(max(1e-4, dot(normalize(eye + l), n)), specPow) * specGain;
   }
   vec3 wallBase = max(col, vec3(0.028, 0.031, 0.038));
   float wallAmb = mix(0.46, 0.095, uBayNight);
@@ -168,6 +170,7 @@ export function createBayformGarageRoomRig(
   options: {
     isSoftwareGl?: boolean;
     maxAnisotropy?: number;
+    onModelLoaded?: () => void;
   } = {}
 ): BayformGarageRoomRig {
   const isSoftwareGl = Boolean(options.isSoftwareGl);
@@ -335,6 +338,7 @@ export function createBayformGarageRoomRig(
             `localPos=(${roomPos.x.toFixed(5)}, ${roomPos.y.toFixed(5)}, ${roomPos.z.toFixed(5)})`
         );
         modelLoaded = true;
+        options.onModelLoaded?.();
       },
       undefined,
       (err) => {

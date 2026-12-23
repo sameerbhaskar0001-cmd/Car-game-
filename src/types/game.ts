@@ -2061,6 +2061,8 @@ export interface TheRaceEngineBridge {
   setTimeOfDay?: (timeOfDay: TimeOfDayMode) => TimeOfDayMode;
   getTimeOfDay?: () => TimeOfDayMode;
   isFirstFrameReady?: () => boolean;
+  isLobbyDeckReady?: () => boolean;
+  playUnlockChime?: (variant?: 'item' | 'upgrade' | 'car') => void;
   setBodyKit: (
     kitId: BodyKitId,
     stats?: CarPhysicsMultipliers,

@@ -153,6 +153,7 @@ export function createAlpineLobbyDeckRig(
     initialPreset?: LobbyLightingPreset;
     isSoftwareGl?: boolean;
     onEnvUpdated?: (preset: LobbyLightingPreset, envTex: THREE.Texture, bgTex: THREE.Texture) => void;
+    onModelLoaded?: () => void;
   } = {}
 ): AlpineLobbyDeckRig {
   const isSoftwareGl = Boolean(options.isSoftwareGl);
@@ -446,6 +447,7 @@ export function createAlpineLobbyDeckRig(
 
         modelLoaded = true;
         sunLight.shadow.needsUpdate = true;
+        options.onModelLoaded?.();
       },
       undefined,
       (err) => {
@@ -586,6 +588,8 @@ export function createAlpineLobbyDeckRig(
         if (scene.background !== bgTex) {
           scene.background = bgTex;
         }
+      } else if (scene.background !== _fogColorWork) {
+        scene.background = _fogColorWork;
       }
       scene.backgroundBlurriness = 0.0;
       // Slightly restrain Day background brightness (0.94) so brightest white clouds keep wispy detail under ACES Filmic

@@ -319,13 +319,7 @@ float gt7EvaluateCurve(float x) {
 }
 
 vec3 gt7ToneMapSdr(vec3 linearRec709) {
-#if __VERSION__ >= 300
-  vec3 safeIn = any(equal(floatBitsToUint(linearRec709) & uvec3(0x7f800000u), uvec3(0x7f800000u)))
-    ? vec3(0.0)
-    : max(linearRec709, vec3(0.0));
-#else
   vec3 safeIn = clamp(max(linearRec709, vec3(0.0)), vec3(0.0), vec3(65504.0));
-#endif
   vec3 rgb2020 = GT7_REC709_TO_REC2020 * (safeIn * GT7_INPUT_SCALE);
   vec3 lmsP = gt7PqEncode3(GT7_REC2020_TO_LMS * rgb2020);
   float intensity = 0.5 * (lmsP.x + lmsP.y);
