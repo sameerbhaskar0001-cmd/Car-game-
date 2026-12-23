@@ -49,8 +49,9 @@ function getSharedMetallicFlakeNormalMap(): THREE.DataTexture {
   };
 
   for (let i = 0; i < size * size; i++) {
-    const nx = (nextRand() - 0.5) * 0.24;
-    const ny = (nextRand() - 0.5) * 0.24;
+    // Subtle silky flake perturbation eliminates grainy white pixel shimmer on hood vents & fender creases
+    const nx = (nextRand() - 0.5) * 0.06;
+    const ny = (nextRand() - 0.5) * 0.06;
     const nz = Math.sqrt(Math.max(0.01, 1.0 - nx * nx - ny * ny));
     data[i * 4 + 0] = Math.round((nx * 0.5 + 0.5) * 255);
     data[i * 4 + 1] = Math.round((ny * 0.5 + 0.5) * 255);
@@ -61,7 +62,7 @@ function getSharedMetallicFlakeNormalMap(): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(16, 16);
+  tex.repeat.set(10, 10);
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;

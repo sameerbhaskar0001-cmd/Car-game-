@@ -2076,12 +2076,22 @@ export interface TheRaceEngineBridge {
     underbodyId: UnderbodyNeonId;
   }) => void;
   setGarageDrawerOpen?: (isOpen: boolean) => void;
-  setGarageFocusPart?: (part: 'default' | 'spoiler' | 'rims') => void;
+  setGarageFocusPart?: (part: 'default' | 'paint' | 'spoiler' | 'rims' | 'upgrades') => void;
   setGarageNightMode?: (on: boolean) => boolean;
   getGarageNightMode?: () => boolean;
   setLobbyPreset?: (preset: 'day' | 'sunset' | 'night', instant?: boolean) => 'day' | 'sunset' | 'night';
   getLobbyPreset?: () => 'day' | 'sunset' | 'night';
-  triggerGarageFX?: (partType: 'paint' | 'spoiler' | 'rims' | 'upgrade', paintColor?: string) => void;
+  triggerGarageFX?: (partType: 'paint' | 'spoiler' | 'rims' | 'upgrade', paintColor?: string | null) => void;
+  triggerGarageReveal?: (opts: {
+    tier: 'quick' | 'cinematic';
+    partType: 'paint' | 'spoiler' | 'rims' | 'upgrade' | 'unlock';
+    paintColor?: string | null;
+    kitId?: BodyKitId;
+    onMidpoint?: () => void;
+    onComplete?: () => void;
+  }) => void;
+  skipGarageReveal?: () => void;
+  isGarageRevealActive?: () => boolean;
   rotateShowroom?: (deltaRad: number) => void;
   setShowroomDragging?: (active: boolean) => void;
   setTouchControl: (

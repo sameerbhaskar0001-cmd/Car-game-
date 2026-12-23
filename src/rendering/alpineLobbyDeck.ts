@@ -37,16 +37,22 @@ const PRESET_INDEX: Record<LobbyLightingPreset, number> = {
   night: 2,
 };
 
-const SUN_COLORS = [0xe8f2ff, 0xffb36c, 0xa8c8ff].map((h) => new THREE.Color(h));
-const SKY_COLORS = [0xe6f0ff, 0xffe8da, 0x8fb8ff].map((h) => new THREE.Color(h));
-const GROUND_BOUNCE_COLORS = [0x6e7885, 0x675b6a, 0x24314a].map((h) => new THREE.Color(h));
-const FOG_COLORS = [0xbed3ea, 0xa88275, 0x101c34].map((h) => new THREE.Color(h));
+const SUN_COLORS = [0xf4f8ff, 0xffb062, 0xb2d0ff].map((h) => new THREE.Color(h));
+const SKY_COLORS = [0xdff2ff, 0xffeadc, 0x8eb8ff].map((h) => new THREE.Color(h));
+const GROUND_BOUNCE_COLORS = [0x98b3d1, 0x726475, 0x2e3f5e].map((h) => new THREE.Color(h));
+const FOG_COLORS = [0xc6dff5, 0xd9a78e, 0x142340].map((h) => new THREE.Color(h));
 
-const SUN_INTENSITIES = [2.65, 3.15, 1.45];
-const SKY_INTENSITIES = [1.05, 0.88, 0.64];
-const ENV_INTENSITIES = [0.76, 0.78, 0.76]; // lifted Night env reflection so dark cars stay readable
-const EXPOSURES = [0.95, 0.97, 0.94];
-const LAMP_POWER = [0.0, 1.15, 1.85];
+export const LOBBY_EXPOSURES = {
+  day: 1.24,
+  sunset: 1.08,
+  night: 1.02,
+} as const;
+
+const SUN_INTENSITIES = [3.45, 3.25, 1.65];
+const SKY_INTENSITIES = [1.58, 1.05, 0.78];
+const ENV_INTENSITIES = [1.12, 0.96, 0.86];
+const EXPOSURES = [LOBBY_EXPOSURES.day, LOBBY_EXPOSURES.sunset, LOBBY_EXPOSURES.night];
+const LAMP_POWER = [0.0, 1.05, 1.65];
 
 // Exact raw-meter coordinates of the 4 corner bollards + overhead pole lamp in lobby_overlook.glb
 const LAMP_COORDS_RAW: [number, number, number][] = [
@@ -64,11 +70,13 @@ function createLampGlowTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
+    // Neutral tintable smooth Gaussian falloff (tinted warm amber in Sunset, cool/neutral white #dce8ff in Night)
     const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    grad.addColorStop(0.0, 'rgba(255, 206, 138, 1.0)');
-    grad.addColorStop(0.14, 'rgba(255, 178, 86, 0.68)');
-    grad.addColorStop(0.32, 'rgba(255, 152, 58, 0.24)');
-    grad.addColorStop(0.62, 'rgba(255, 128, 40, 0.06)');
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.72)');
+    grad.addColorStop(0.14, 'rgba(248, 250, 255, 0.42)');
+    grad.addColorStop(0.30, 'rgba(238, 244, 255, 0.18)');
+    grad.addColorStop(0.54, 'rgba(224, 236, 255, 0.06)');
+    grad.addColorStop(0.78, 'rgba(216, 232, 255, 0.015)');
     grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
@@ -154,7 +162,7 @@ export function createAlpineLobbyDeckRig(
   let modelLoadStarted = false;
   let deckSurfaceLocalY = 0.0;
   let curPower = LAMP_POWER[PRESET_INDEX[activePreset]];
-  let currentExposure = EXPOSURES[PRESET_INDEX[activePreset]];
+  let currentExposure: number = EXPOSURES[PRESET_INDEX[activePreset]];
   let currentEnvIntensity = ENV_INTENSITIES[PRESET_INDEX[activePreset]];
 
   const rootGroup = new THREE.Group();
@@ -215,11 +223,18 @@ export function createAlpineLobbyDeckRig(
   nightCarRimLight.target = sunTarget;
   rootGroup.add(nightCarRimLight);
 
+  // Warm golden Sunset rim highlight wrapping across car roof, hood & rear wing
+  const sunsetRimLight = new THREE.DirectionalLight(0xffbe6b, 0.0);
+  sunsetRimLight.position.set(0.022, 0.015, -0.028);
+  sunsetRimLight.target = sunTarget;
+  rootGroup.add(sunsetRimLight);
+
   function applySunPosition(preset: LobbyLightingPreset) {
     const idx = PRESET_INDEX[preset];
-    const sx = idx === 0 ? -15 : 15;
-    const sy = idx === 0 ? 25 : idx === 1 ? 8 : 18;
-    const sz = idx === 2 ? 12 : -26; // soft front-elevated moonlight in night mode lifts car curves
+    // Day: clean left-rear alpine sun; Sunset: low center-right valley sun casting shadow forward-left; Night: upper-right crescent moon
+    const sx = idx === 0 ? -15 : idx === 1 ? 24 : 16;
+    const sy = idx === 0 ? 25 : idx === 1 ? 7.2 : 20;
+    const sz = idx === 0 ? -26 : idx === 1 ? -26 : -18;
     sunLight.position.set(
       sx * WORLD_UNITS_PER_METER,
       sy * WORLD_UNITS_PER_METER,
@@ -243,7 +258,7 @@ export function createAlpineLobbyDeckRig(
     lampBaseWorldPositions.push(new THREE.Vector3(wx, wy, wz));
 
     const pLight = new THREE.PointLight(
-      0xffb466,
+      0xdce8ff,
       0.0,
       (isPole ? 12.5 : 4.6) * WORLD_UNITS_PER_METER,
       1.5
@@ -255,6 +270,7 @@ export function createAlpineLobbyDeckRig(
 
     const flareMat = new THREE.SpriteMaterial({
       map: glowTex,
+      color: new THREE.Color(isPole ? 0xdce8ff : 0xffcfa0),
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
@@ -263,8 +279,8 @@ export function createAlpineLobbyDeckRig(
     const flare = new THREE.Sprite(flareMat);
     flare.position.set(wx, wy, wz);
     flare.scale.set(
-      (isPole ? 2.55 : 1.38) * WORLD_UNITS_PER_METER,
-      (isPole ? 2.25 : 1.24) * WORLD_UNITS_PER_METER,
+      (isPole ? 2.10 : 1.20) * WORLD_UNITS_PER_METER,
+      (isPole ? 1.85 : 1.08) * WORLD_UNITS_PER_METER,
       1.0
     );
     flare.frustumCulled = false;
@@ -365,12 +381,13 @@ export function createAlpineLobbyDeckRig(
             const mat = rawMat as THREE.MeshStandardMaterial;
             if (mat.name === 'Opal glass') {
               opalLensMat = mat;
-              mat.emissive.setRGB(1.0, 0.50, 0.14);
-              mat.emissiveIntensity = LAMP_POWER[PRESET_INDEX[activePreset]] * 3.0;
+              mat.emissive.setRGB(1.0, 0.56, 0.20);
+              mat.emissiveIntensity = LAMP_POWER[PRESET_INDEX[activePreset]] * 1.85;
             } else if (mat.name === 'Honed basalt') {
-              // Subtle weathered/wet concrete deck reflections
-              mat.roughness = Math.min(mat.roughness ?? 0.60, 0.54);
-              mat.envMapIntensity = 0.72;
+              // Fresh silver-grey concrete deck clarity with subtle sky/sun roughness sheen
+              mat.roughness = Math.min(mat.roughness ?? 0.58, 0.44);
+              mat.envMapIntensity = 0.96;
+              if (mat.color) mat.color.multiplyScalar(1.14);
               basaltTopMeshes.push(mesh);
             } else if (mat.name === 'Satin stainless') {
               mat.envMapIntensity = 1.08;
@@ -446,6 +463,12 @@ export function createAlpineLobbyDeckRig(
   const _drawSize = new THREE.Vector2();
   const _fogColorWork = FOG_COLORS[PRESET_INDEX[activePreset]].clone();
   const _lobbyFog = new THREE.Fog(_fogColorWork.getHex(), 0.14, 0.95);
+  const _sunsetPoleColor = new THREE.Color(0xffb662);
+  const _nightPoleColor = new THREE.Color(0xdce8ff);
+  const _sunsetBollardColor = new THREE.Color(0xffae56);
+  const _nightBollardColor = new THREE.Color(0xcfdfff);
+  const _poleColWork = new THREE.Color();
+  const _bollardColWork = new THREE.Color();
 
   function setPreset(preset: LobbyLightingPreset, instant = false) {
     const valid: LobbyLightingPreset =
@@ -509,20 +532,29 @@ export function createAlpineLobbyDeckRig(
       currentExposure = THREE.MathUtils.lerp(currentExposure, EXPOSURES[idx], alpha);
       currentEnvIntensity = THREE.MathUtils.lerp(currentEnvIntensity, ENV_INTENSITIES[idx], alpha);
 
-      // Soft front-quarter fill & Night rim light so dark cars remain sharp against night sky
-      const targetFrontFill = idx === 2 ? 0.92 : idx === 1 ? 0.56 : 0.44;
-      const targetNightRim = idx === 2 ? 1.15 : idx === 1 ? 0.25 : 0.0;
+      // Soft front-quarter fill, warm Sunset golden rim & cool Night moonlight rim
+      const targetFrontFill = idx === 2 ? 1.05 : idx === 1 ? 0.64 : 0.72;
+      const targetNightRim = idx === 2 ? 1.25 : 0.0;
+      const targetSunsetRim = idx === 1 ? 1.35 : 0.0;
       frontFillLight.intensity = THREE.MathUtils.lerp(frontFillLight.intensity, targetFrontFill, alpha);
       nightCarRimLight.intensity = THREE.MathUtils.lerp(nightCarRimLight.intensity, targetNightRim, alpha);
+      sunsetRimLight.intensity = THREE.MathUtils.lerp(sunsetRimLight.intensity, targetSunsetRim, alpha);
 
+      // Match overhead lamppost color to bulb: cool/neutral white (#dce8ff) at Night, warm amber at Sunset
+      const lampNightMix = idx === 2 ? 1.0 : 0.0;
+      _poleColWork.copy(_sunsetPoleColor).lerp(_nightPoleColor, lampNightMix);
+      _bollardColWork.copy(_sunsetBollardColor).lerp(_nightBollardColor, lampNightMix);
       if (opalLensMat) {
-        opalLensMat.emissiveIntensity = curPower * 3.0;
+        opalLensMat.emissive.lerp(_poleColWork, alpha);
+        opalLensMat.emissiveIntensity = curPower * 1.65;
       }
 
       rootGroup.getWorldPosition(_rootWorld);
       for (let i = 0; i < lampLights.length; i++) {
         const isPole = i === 4;
-        lampLights[i].intensity = (isPole ? 0.022 : 0.0044) * curPower;
+        const targetCol = isPole ? _poleColWork : _bollardColWork;
+        lampLights[i].color.lerp(targetCol, alpha);
+        lampLights[i].intensity = (isPole ? 0.018 : 0.0034) * curPower;
         const flare = lampFlares[i];
         flare.visible = curPower > 0.02;
         if (flare.visible) {
@@ -537,7 +569,9 @@ export function createAlpineLobbyDeckRig(
               .copy(lampBaseWorldPositions[i])
               .addScaledVector(_toCam, (isPole ? 0.24 : 0.20) * WORLD_UNITS_PER_METER);
           }
-          (flare.material as THREE.SpriteMaterial).opacity = Math.min(0.92, curPower * 0.58);
+          const fm = flare.material as THREE.SpriteMaterial;
+          fm.color.lerp(targetCol, alpha);
+          fm.opacity = Math.min(0.68, curPower * 0.40);
         }
       }
 
@@ -554,7 +588,8 @@ export function createAlpineLobbyDeckRig(
         }
       }
       scene.backgroundBlurriness = 0.0;
-      scene.backgroundIntensity = idx === 2 ? 0.90 : idx === 1 ? 0.98 : 1.0;
+      // Slightly restrain Day background brightness (0.94) so brightest white clouds keep wispy detail under ACES Filmic
+      scene.backgroundIntensity = idx === 2 ? 0.92 : idx === 1 ? 0.96 : 0.94;
       scene.backgroundRotation.y = 0.0;
 
       const envTex = pmremTargets[activePreset]?.texture;
@@ -564,9 +599,10 @@ export function createAlpineLobbyDeckRig(
       scene.environmentIntensity = currentEnvIntensity;
       targetRenderer.toneMappingExposure = currentExposure;
 
+      // Gentle horizon haze blends back railing & right-cliff edge into distant valley while keeping car razor-sharp
       _lobbyFog.color.copy(_fogColorWork);
-      _lobbyFog.near = 0.14;
-      _lobbyFog.far = 0.95;
+      _lobbyFog.near = 0.056;
+      _lobbyFog.far = 0.28;
       scene.fog = _lobbyFog;
     },
     dispose() {

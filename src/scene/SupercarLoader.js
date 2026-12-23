@@ -538,48 +538,56 @@ function getSharedHeadlightFloorPoolTexture() {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
-    // Outer soft automotive low-beam penumbra (starts flush at bumper y=h*0.04 -> expands forward)
-    const outerGrad = ctx.createRadialGradient(w * 0.5, h * 0.08, 6, w * 0.5, h * 0.42, h * 0.52);
-    outerGrad.addColorStop(0.0, 'rgba(244, 249, 255, 0.82)');
-    outerGrad.addColorStop(0.18, 'rgba(222, 238, 255, 0.44)');
-    outerGrad.addColorStop(0.52, 'rgba(186, 214, 248, 0.14)');
-    outerGrad.addColorStop(0.84, 'rgba(140, 180, 230, 0.03)');
-    outerGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+
+    // Pure soft elliptical/radial feathered low-beam glow (ZERO hard clipped polygon edges!)
     ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(w * 0.36, h * 0.02);
-    ctx.lineTo(w * 0.64, h * 0.02);
-    ctx.lineTo(w * 0.96, h * 0.96);
-    ctx.lineTo(w * 0.04, h * 0.96);
-    ctx.closePath();
-    ctx.clip();
+    ctx.translate(w * 0.5, h * 0.40);
+    ctx.scale(1.0, 1.48);
+    const outerGrad = ctx.createRadialGradient(0, -h * 0.14, 2, 0, 0, w * 0.46);
+    outerGrad.addColorStop(0.0, 'rgba(238, 244, 255, 0.85)');
+    outerGrad.addColorStop(0.22, 'rgba(238, 244, 255, 0.46)');
+    outerGrad.addColorStop(0.52, 'rgba(214, 232, 255, 0.15)');
+    outerGrad.addColorStop(0.80, 'rgba(190, 216, 250, 0.03)');
+    outerGrad.addColorStop(1.0, 'rgba(190, 216, 250, 0.0)');
     ctx.fillStyle = outerGrad;
-    ctx.fillRect(0, 0, w, h);
+    ctx.beginPath();
+    ctx.arc(0, 0, w * 0.46, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
 
-    // Inner bright focused LED beam core (warm-white hotspot falling naturally onto slate floor)
-    const coreGrad = ctx.createRadialGradient(w * 0.5, h * 0.10, 2, w * 0.5, h * 0.28, h * 0.32);
-    coreGrad.addColorStop(0.0, 'rgba(255, 252, 245, 0.88)');
-    coreGrad.addColorStop(0.32, 'rgba(235, 244, 255, 0.42)');
-    coreGrad.addColorStop(0.75, 'rgba(195, 222, 255, 0.08)');
-    coreGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    // Soft bright inner core directly in front of the headlight lens
+    ctx.save();
+    ctx.translate(w * 0.5, h * 0.17);
+    ctx.scale(0.82, 1.25);
+    const coreGrad = ctx.createRadialGradient(0, -h * 0.04, 1, 0, 0, w * 0.30);
+    coreGrad.addColorStop(0.0, 'rgba(248, 251, 255, 0.90)');
+    coreGrad.addColorStop(0.35, 'rgba(238, 244, 255, 0.42)');
+    coreGrad.addColorStop(0.72, 'rgba(216, 232, 255, 0.08)');
+    coreGrad.addColorStop(1.0, 'rgba(216, 232, 255, 0.0)');
     ctx.fillStyle = coreGrad;
-    ctx.fillRect(0, 0, w, h);
+    ctx.beginPath();
+    ctx.arc(0, 0, w * 0.30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
-    // Soft lateral & forward vignette mask so quad edges are 100% invisible
+    // Gentle radial edge feather mask guarantees zero quad-edge clipping on all 4 sides
     ctx.globalCompositeOperation = 'destination-in';
     const xFade = ctx.createLinearGradient(0, 0, w, 0);
     xFade.addColorStop(0.0, 'rgba(0,0,0,0)');
-    xFade.addColorStop(0.20, 'rgba(0,0,0,1)');
-    xFade.addColorStop(0.80, 'rgba(0,0,0,1)');
+    xFade.addColorStop(0.10, 'rgba(0,0,0,0.45)');
+    xFade.addColorStop(0.28, 'rgba(0,0,0,1)');
+    xFade.addColorStop(0.72, 'rgba(0,0,0,1)');
+    xFade.addColorStop(0.90, 'rgba(0,0,0,0.45)');
     xFade.addColorStop(1.0, 'rgba(0,0,0,0)');
     ctx.fillStyle = xFade;
     ctx.fillRect(0, 0, w, h);
 
     const yFade = ctx.createLinearGradient(0, 0, 0, h);
     yFade.addColorStop(0.0, 'rgba(0,0,0,0)');
-    yFade.addColorStop(0.09, 'rgba(0,0,0,1)');
-    yFade.addColorStop(0.68, 'rgba(0,0,0,0.65)');
+    yFade.addColorStop(0.08, 'rgba(0,0,0,1)');
+    yFade.addColorStop(0.46, 'rgba(0,0,0,0.68)');
+    yFade.addColorStop(0.74, 'rgba(0,0,0,0.20)');
+    yFade.addColorStop(0.88, 'rgba(0,0,0,0)');
     yFade.addColorStop(1.0, 'rgba(0,0,0,0)');
     ctx.fillStyle = yFade;
     ctx.fillRect(0, 0, w, h);
@@ -1267,14 +1275,14 @@ export function applyStandardCarMaterials(car) {
       if ('sheen' in mat) mat.sheen = TYRE_SHEEN;
       if ('sheenRoughness' in mat) mat.sheenRoughness = TYRE_SHEEN_ROUGHNESS;
       if ('sheenColor' in mat && mat.sheenColor) mat.sheenColor.setHex(TYRE_SHEEN_COLOR_HEX);
-      if ('specularIntensity' in mat) mat.specularIntensity = 0.14;
+      if ('specularIntensity' in mat) mat.specularIntensity = 0.34;
       if (!mat.normalMap && !mat.bumpMap) {
         mat.bumpMap = bumpMap;
         mat.bumpScale = TYRE_BUMP_SCALE;
       }
       mat.envMapIntensity = TYRE_ENV_INTENSITY;
       if (mat.color) {
-        mat.color.setHex(mat.map ? 0x1f2228 : TYRE_RUBBER_HEX);
+        mat.color.setHex(mat.map ? 0x8c94a0 : TYRE_RUBBER_HEX);
       }
       mat.needsUpdate = true;
       mat.userData.__standardApplied = true;
@@ -1790,7 +1798,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         const hasSidewallMap = Boolean(srcMat.map);
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(hasSidewallMap ? 0x1f2228 : TYRE_RUBBER_HEX),
+          color: new THREE.Color(hasSidewallMap ? 0x8c94a0 : TYRE_RUBBER_HEX),
           map: hasSidewallMap ? srcMat.map : null,
           roughnessMap: tyreRough,
           metalnessMap: null,
@@ -1802,7 +1810,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           metalness: 0.0,
           clearcoat: 0.0,
           clearcoatRoughness: 1.0,
-          specularIntensity: 0.14,
+          specularIntensity: 0.34,
           sheen: TYRE_SHEEN,
           sheenRoughness: TYRE_SHEEN_ROUGHNESS,
           sheenColor: new THREE.Color(TYRE_SHEEN_COLOR_HEX),
@@ -2261,12 +2269,12 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     headHaloSprites.push(sprite);
   }
 
-  // Grounded forward-aimed headlight floor beam pools (replaces floating white haze blobs in Garage & Lobby Night Mode)
-  const headFloorPoolLen = Math.max(0.015, carLen * 0.92);
-  const headFloorPoolWid = Math.max(0.0062, carWidth * 0.78);
+  // Grounded soft feathered twin headlight projection pools fading smoothly before the deck edge
+  const headFloorPoolLen = Math.max(0.013, carLen * 0.72);
+  const headFloorPoolWid = Math.max(0.0068, carWidth * 0.72);
   const headFloorPoolGeo = new THREE.PlaneGeometry(headFloorPoolWid, headFloorPoolLen);
   headFloorPoolGeo.rotateX(-Math.PI * 0.5);
-  // Flip V so narrow bright base sits flush at bumper (z=0) and fades outward along +Z
+  // Flip V so soft bright base sits directly ahead of the headlight lens (z=0) and fades smoothly outward along +Z
   const hPoolUv = headFloorPoolGeo.attributes.uv;
   for (let i = 0; i < hPoolUv.count; i++) {
     hPoolUv.setY(i, 1.0 - hPoolUv.getY(i));
@@ -2276,14 +2284,15 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   const headFloorPoolMat = new THREE.MeshBasicMaterial({
     map: getSharedHeadlightFloorPoolTexture(),
-    color: new THREE.Color(0xf4f8ff),
+    color: new THREE.Color(0xeef4ff),
     transparent: true,
     opacity: 0.0,
     blending: THREE.AdditiveBlending,
+    depthTest: true,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
+    polygonOffsetFactor: -6,
+    polygonOffsetUnits: -6,
   });
   ownedMaterials.push(headFloorPoolMat);
 
@@ -2295,10 +2304,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     const bz = q.count > 0 ? Math.max(q.maxZ, carLen * 0.38) : carLen * 0.475;
     const pool = new THREE.Mesh(headFloorPoolGeo, headFloorPoolMat);
     pool.name = `HeadlightFloorBeamPool_${sideIdx === 0 ? 'L' : 'R'}`;
-    pool.position.set(bx, carLen * 0.0025, bz - carLen * 0.015);
-    pool.rotation.y = sgn * 0.045;
+    pool.position.set(bx, carLen * 0.0045, bz - carLen * 0.01);
+    pool.rotation.y = sgn * 0.04;
     pool.visible = false;
-    pool.renderOrder = 4;
+    pool.renderOrder = 6;
     pool.castShadow = false;
     pool.receiveShadow = false;
     assemblyRoot.add(pool);
@@ -3303,8 +3312,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     for (let i = 0; i < headHaloSprites.length; i++) {
       headHaloSprites[i].visible = false;
     }
-    // Project 2 clean, forward-aimed warm/ice-white headlight beam pools onto the studio floor
-    const headPoolOp = THREE.MathUtils.lerp(0.0, 0.36, t);
+    // Project 2 soft feathered cool-white headlight beam pools onto the concrete/studio floor (subtle ~0.30 at Night)
+    const headPoolOp = THREE.MathUtils.lerp(0.0, 0.30, t);
     headFloorPoolMat.opacity = headPoolOp;
     for (let i = 0; i < headFloorPoolMeshes.length; i++) {
       headFloorPoolMeshes[i].visible = headPoolOp > 0.01;

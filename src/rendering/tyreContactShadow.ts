@@ -15,8 +15,8 @@ import { WORLD_UNITS_PER_METER } from './worldScale';
  */
 
 const WU = WORLD_UNITS_PER_METER;
-const CHASSIS_SHADOW_OFFSET_Y = 0.00010;
-const WHEEL_SHADOW_OFFSET_Y = 0.00014;
+const CHASSIS_SHADOW_OFFSET_Y = 0.00002;
+const WHEEL_SHADOW_OFFSET_Y = 0.00003;
 
 let sharedChassisShadowTex: THREE.CanvasTexture | null = null;
 let sharedWheelContactTex: THREE.CanvasTexture | null = null;

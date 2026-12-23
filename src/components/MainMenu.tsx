@@ -137,23 +137,41 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         aria-label="Drag horizontally to rotate showroom car"
       />
 
+      {/* Subtle top-left corner scrim so orange CHASE MASTER logo stays razor-sharp against bright sunlit alpine sky */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed top-0 left-0 z-[5] w-[360px] max-w-[78vw] h-[108px]"
+        style={{
+          background:
+            'radial-gradient(ellipse at top left, rgba(2, 6, 14, 0.52) 0%, rgba(2, 6, 14, 0.20) 48%, rgba(2, 6, 14, 0) 78%)',
+        }}
+      />
+
       {/* FRAMELESS GLASS TOP BAR (MenuScreensUI.tsx Design Language) */}
       <header className="relative z-10 pointer-events-none w-full flex items-center justify-between gap-2 shrink-0">
         {/* Left: Slanted Triple-Slash CHASE MASTER Emblem + Frosted Wallet/Profile Pill */}
         <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
           <div
             className="flex items-center gap-1 select-none shrink-0"
-            style={{ filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.65))' }}
+            style={{
+              filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88)) drop-shadow(0 0 2px rgba(0,0,0,0.95))',
+            }}
           >
             <div className="flex items-center gap-[3px] mr-1" aria-hidden="true">
               <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
               <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
               <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
             </div>
-            <span className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none">
+            <span
+              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
+            >
               Chase
             </span>
-            <span className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none">
+            <span
+              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.45)' }}
+            >
               Master
             </span>
           </div>

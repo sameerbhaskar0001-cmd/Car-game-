@@ -48,6 +48,7 @@ vRoomWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
 
 const BAYFORM_FRAGMENT_DECL = `
 uniform float uBayNight;
+uniform float uBayDim;
 varying vec3 vRoomPos;
 varying vec3 vRoomWorldPos;
 `;
@@ -80,15 +81,24 @@ vec3 col = diffuseColor.rgb;
   float reflection = exp(-strip * strip * 1.9) * (1.0 - smoothstep(4.0, 10.0, abs(up.z)));
   float light = exp(-0.035 * x * x - 0.025 * z * z);
   vec3 floorBase = max(col, vec3(0.028, 0.031, 0.038));
-  float reflScale = max(diffuseColor.r, 0.06) * 6.2;
-  col = floorBase * (led * (0.20 + 0.82 * light) * ao + sky * daylight * 0.44)
-      + (sky * win * 0.34 + led * reflection * 0.14) * reflScale;
-  col *= clamp(0.98 + rough * 1.8, 0.82, 1.18);
+  float reflScale = max(diffuseColor.r, 0.06) * 6.8;
+  float ledReflStrength = mix(0.24, 0.16, uBayNight);
+  float winReflStrength = mix(0.44, 0.28, uBayNight);
+  col = floorBase * (led * (0.22 + 0.80 * light) * ao + sky * daylight * 0.46)
+      + (sky * win * winReflStrength + led * reflection * ledReflStrength) * reflScale;
+  col *= clamp(0.98 + rough * 1.8, 0.84, 1.16);
 #elif KIND == 5
   vec3 winBase = max(totalEmissiveRadiance, diffuseColor.rgb);
-  col = winBase * mix(vec3(1.58, 1.62, 1.68), vec3(0.08, 0.34, 1.05), uBayNight);
-  // Subtle crisp frosted window glow even if emissive map is dark
-  col += sky * mix(0.42, 0.26, uBayNight);
+  // Soft vertical + radial gradient glow in Night mode (eliminates flat solid electric-blue slab)
+  float winU = clamp((p.x + 3.16) / 6.32, 0.0, 1.0);
+  float winV = clamp((p.y - 0.31) / 4.43, 0.0, 1.0);
+  float radDist = length(vec2((winU - 0.5) * 1.55, (winV - 0.48) * 1.25));
+  float radialGlow = exp(-radDist * radDist * 1.65);
+  float vertFade = 0.48 + 0.52 * smoothstep(0.0, 0.72, winV);
+  vec3 dayWin = winBase * vec3(1.56, 1.60, 1.66) + sky * 0.38;
+  vec3 nightWinCore = mix(vec3(0.06, 0.14, 0.34), vec3(0.24, 0.52, 0.96), radialGlow) * vertFade;
+  vec3 nightWin = mix(winBase * vec3(0.10, 0.24, 0.56), nightWinCore * 1.32, 0.78);
+  col = mix(dayWin, nightWin, uBayNight);
 #elif KIND == 7
   col = led * mix(3.2, 1.45, uBayNight);
 #else
@@ -111,7 +121,7 @@ vec3 col = diffuseColor.rgb;
     col += led * 0.068 * exp(-lane * 1.35) * smoothstep(4.86, 5.3, y);
   #endif
 #endif
-outgoingLight = col;
+outgoingLight = col * (1.0 - 0.38 * clamp(uBayDim, 0.0, 1.0));
 #include <opaque_fragment>
 `;
 
@@ -120,6 +130,7 @@ export interface BayformGarageRoomRig {
   setVisible: (visible: boolean) => void;
   preload: () => void;
   setNightMix: (nightMix: number) => void;
+  setRevealDim: (dim: number) => void;
   isModelLoaded: () => boolean;
   clampCameraInside: (posLocalToShowroom: THREE.Vector3) => THREE.Vector3;
   dispose: () => void;
@@ -133,6 +144,8 @@ export function createBayformGarageRoomRig(
 ): BayformGarageRoomRig {
   const isSoftwareGl = Boolean(options.isSoftwareGl);
   const nightUniform = { value: 0.0 };
+  const dimUniform = { value: 0.0 };
+  let lastNightMix = 0.0;
   let disposed = false;
   let modelLoaded = false;
   let modelLoadStarted = false;
@@ -162,14 +175,19 @@ export function createBayformGarageRoomRig(
   backWindowBounce.position.set(0, 2.4 * WORLD_UNITS_PER_METER, -7.2 * WORLD_UNITS_PER_METER);
   rootGroup.add(backWindowBounce);
 
+  // Subtle low cool floor bounce fill so front splitter, lower bumper & side skirts stay crisp in Night mode
+  const nightFloorBounce = new THREE.PointLight(0x88b4ff, 0.0, 14 * WORLD_UNITS_PER_METER, 1.5);
+  nightFloorBounce.position.set(0.4 * WORLD_UNITS_PER_METER, 0.85 * WORLD_UNITS_PER_METER, 4.6 * WORLD_UNITS_PER_METER);
+  rootGroup.add(nightFloorBounce);
+
   const _dayHemiSky = new THREE.Color(0xf2f7ff);
-  const _nightHemiSky = new THREE.Color(0x5d8cff);
+  const _nightHemiSky = new THREE.Color(0x6b96f0);
   const _dayHemiGround = new THREE.Color(0x2a303c);
-  const _nightHemiGround = new THREE.Color(0x0c1730);
+  const _nightHemiGround = new THREE.Color(0x162544);
   const _dayStripCol = new THREE.Color(0xffffff);
-  const _nightStripCol = new THREE.Color(0x4b82ff);
+  const _nightStripCol = new THREE.Color(0x6a98ff);
   const _dayWinCol = new THREE.Color(0xe6f1ff);
-  const _nightWinCol = new THREE.Color(0x1f5eff);
+  const _nightWinCol = new THREE.Color(0x3a70d8);
 
   const ownedGeos: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.MeshStandardMaterial[] = [];
@@ -216,9 +234,10 @@ export function createBayformGarageRoomRig(
             if (idx === 0 || idx === 1) {
               mat.roughness = isSoftwareGl ? 0.55 : 0.42;
             }
-            mat.customProgramCacheKey = () => `bayform_room_v2_${idx}_${mIdx}`;
+            mat.customProgramCacheKey = () => `bayform_room_v3_${idx}_${mIdx}`;
             mat.onBeforeCompile = (shader) => {
               shader.uniforms.uBayNight = nightUniform;
+              shader.uniforms.uBayDim = dimUniform;
               shader.vertexShader =
                 BAYFORM_VERTEX_DECL +
                 shader.vertexShader.replace('#include <begin_vertex>', BAYFORM_VERTEX_BODY);
@@ -281,14 +300,27 @@ export function createBayformGarageRoomRig(
     },
     setNightMix(mix: number) {
       const m = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
+      lastNightMix = m;
       nightUniform.value = m;
+      const dimMult = 1.0 - 0.38 * dimUniform.value;
       interiorHemi.color.copy(_dayHemiSky).lerp(_nightHemiSky, m);
       interiorHemi.groundColor.copy(_dayHemiGround).lerp(_nightHemiGround, m);
-      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.56, m);
+      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.56, m) * dimMult;
       ceilingStripLight.color.copy(_dayStripCol).lerp(_nightStripCol, m);
-      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.015, m);
+      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.015, m) * dimMult;
       backWindowBounce.color.copy(_dayWinCol).lerp(_nightWinCol, m);
-      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.014, m);
+      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.015, m) * dimMult;
+      nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.011, m) * dimMult;
+    },
+    setRevealDim(dim: number) {
+      const d = THREE.MathUtils.clamp(Number(dim) || 0.0, 0.0, 1.0);
+      dimUniform.value = d;
+      const dimMult = 1.0 - 0.38 * d;
+      const m = lastNightMix;
+      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.56, m) * dimMult;
+      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.015, m) * dimMult;
+      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.015, m) * dimMult;
+      nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.011, m) * dimMult;
     },
     isModelLoaded: () => modelLoaded,
     clampCameraInside(posLocalToShowroom: THREE.Vector3) {

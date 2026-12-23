@@ -2860,6 +2860,188 @@ export function createDeskRacerHybridAudio(options = {}) {
     }
   }
 
+  let activeRevealGainNode = null;
+  let activeRevealOscs = [];
+
+  function stopCinematicRevealAudio() {
+    if (!ctx) {
+      activeRevealGainNode = null;
+      activeRevealOscs = [];
+      return;
+    }
+    const now = ctx.currentTime;
+    try {
+      if (activeRevealGainNode) {
+        activeRevealGainNode.gain.cancelScheduledValues(now);
+        activeRevealGainNode.gain.setValueAtTime(
+          Math.max(0.0001, activeRevealGainNode.gain.value || 0.001),
+          now
+        );
+        activeRevealGainNode.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+      }
+      for (const n of activeRevealOscs) {
+        try {
+          n.stop(now + 0.06);
+        } catch {}
+      }
+    } catch {}
+    activeRevealGainNode = null;
+    activeRevealOscs = [];
+  }
+
+  /**
+   * Layered Web Audio sequence for Tier B cinematic buy/unlock/upgrade reveals (~2.6s):
+   * 1. Deep sub-bass drop + subtle filtered whoosh as lights dim (0.00s - 0.65s)
+   * 2. Soft high-tech energy sweep/hum matching scan ring travel (0.48s - 1.72s)
+   * 3. Crisp metallic unlock chime + gentle exhaust rev/blip at completion (1.58s - 2.40s)
+   * Gracefully silent if muted or AudioContext locked.
+   */
+  function playCinematicRevealSequence(partType = 'upgrade', kitId) {
+    if (kitId) setCarProfile(kitId);
+    if (!enabled || userMuted) return;
+    if (!ctx || ctx.state !== 'running') {
+      if (!ensureRunningForPlayback() || !ctx || ctx.state !== 'running') return;
+    }
+    stopCinematicRevealAudio();
+
+    const now = ctx.currentTime;
+    const masterOut = ctx.createGain();
+    masterOut.gain.setValueAtTime(0.95, now);
+    masterOut.connect(uiBus || sfxBus || ctx.destination);
+    activeRevealGainNode = masterOut;
+    const trackedNodes = [];
+    activeRevealOscs = trackedNodes;
+
+    const sharedNoiseBuf = getUpgradeNoiseBuffer();
+    const isHeavy = partType === 'upgrade' || partType === 'unlock';
+    const pitchMult = Math.max(
+      0.86,
+      Math.min(1.18, (carProfile.stemPitchMult || 1.0))
+    );
+
+    // 1. Sub-bass drop + cinematic dimming whoosh (0.00s -> 0.72s)
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(isHeavy ? 112 : 98, now);
+    subOsc.frequency.exponentialRampToValueAtTime(34, now + 0.62);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(isHeavy ? 0.34 : 0.24, now + 0.045);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+    subOsc.connect(subGain);
+    subGain.connect(masterOut);
+    subOsc.start(now);
+    subOsc.stop(now + 0.74);
+    trackedNodes.push(subOsc);
+
+    if (sharedNoiseBuf) {
+      const whooshSrc = ctx.createBufferSource();
+      whooshSrc.buffer = sharedNoiseBuf;
+      const whooshLp = ctx.createBiquadFilter();
+      whooshLp.type = 'bandpass';
+      whooshLp.frequency.setValueAtTime(220, now);
+      whooshLp.frequency.exponentialRampToValueAtTime(640, now + 0.22);
+      whooshLp.frequency.exponentialRampToValueAtTime(140, now + 0.62);
+      whooshLp.Q.value = 1.6;
+      const whooshGain = ctx.createGain();
+      whooshGain.gain.setValueAtTime(0.0001, now);
+      whooshGain.gain.linearRampToValueAtTime(0.14, now + 0.14);
+      whooshGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+      whooshSrc.connect(whooshLp);
+      whooshLp.connect(whooshGain);
+      whooshGain.connect(masterOut);
+      whooshSrc.start(now);
+      whooshSrc.stop(now + 0.68);
+      trackedNodes.push(whooshSrc);
+    }
+
+    // 2. Soft high-tech energy sweep/hum matching scan ring travel (0.48s -> 1.72s)
+    const sweepStart = now + 0.48;
+    const sweepDur = 1.24;
+    const humOsc1 = ctx.createOscillator();
+    const humOsc2 = ctx.createOscillator();
+    const humFilter = ctx.createBiquadFilter();
+    const humGain = ctx.createGain();
+    humOsc1.type = 'triangle';
+    humOsc2.type = 'sine';
+    humOsc1.frequency.setValueAtTime(185, sweepStart);
+    humOsc1.frequency.exponentialRampToValueAtTime(520, sweepStart + sweepDur * 0.55);
+    humOsc1.frequency.exponentialRampToValueAtTime(340, sweepStart + sweepDur);
+    humOsc2.frequency.setValueAtTime(370, sweepStart);
+    humOsc2.frequency.exponentialRampToValueAtTime(1040, sweepStart + sweepDur * 0.55);
+    humOsc2.frequency.exponentialRampToValueAtTime(680, sweepStart + sweepDur);
+    humFilter.type = 'bandpass';
+    humFilter.frequency.setValueAtTime(420, sweepStart);
+    humFilter.frequency.exponentialRampToValueAtTime(1450, sweepStart + sweepDur * 0.6);
+    humFilter.frequency.exponentialRampToValueAtTime(680, sweepStart + sweepDur);
+    humFilter.Q.value = 2.0;
+    humGain.gain.setValueAtTime(0.0001, sweepStart);
+    humGain.gain.linearRampToValueAtTime(0.095, sweepStart + 0.28);
+    humGain.gain.setValueAtTime(0.095, sweepStart + sweepDur * 0.62);
+    humGain.gain.exponentialRampToValueAtTime(0.0001, sweepStart + sweepDur);
+    humOsc1.connect(humFilter);
+    humOsc2.connect(humFilter);
+    humFilter.connect(humGain);
+    humGain.connect(masterOut);
+    humOsc1.start(sweepStart);
+    humOsc2.start(sweepStart);
+    humOsc1.stop(sweepStart + sweepDur + 0.03);
+    humOsc2.stop(sweepStart + sweepDur + 0.03);
+    trackedNodes.push(humOsc1, humOsc2);
+
+    // 3. Crisp metallic unlock chime (1.56s -> 2.38s)
+    const chimeStart = now + 1.56;
+    const chimeNotes = isHeavy
+      ? [
+          { freq: 880.0, offset: 0.0, dur: 0.58, amp: 0.14 },
+          { freq: 1318.5, offset: 0.07, dur: 0.62, amp: 0.13 },
+          { freq: 1760.0, offset: 0.14, dur: 0.72, amp: 0.15 },
+        ]
+      : [
+          { freq: 987.77, offset: 0.0, dur: 0.48, amp: 0.12 },
+          { freq: 1479.98, offset: 0.08, dur: 0.56, amp: 0.13 },
+        ];
+    for (const note of chimeNotes) {
+      const t0 = chimeStart + note.offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(note.amp, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + note.dur);
+      osc.connect(g);
+      g.connect(masterOut);
+      osc.start(t0);
+      osc.stop(t0 + note.dur + 0.02);
+      trackedNodes.push(osc);
+    }
+
+    // 4. Gentle exhaust rev/blip at completion (stronger for Upgrades/Unlock)
+    const revStart = now + 1.64;
+    const revAmp = isHeavy ? 0.16 : 0.065;
+    const revOsc = ctx.createOscillator();
+    const revLp = ctx.createBiquadFilter();
+    const revGain = ctx.createGain();
+    revOsc.type = 'sawtooth';
+    revOsc.frequency.setValueAtTime(86 * pitchMult, revStart);
+    revOsc.frequency.exponentialRampToValueAtTime((isHeavy ? 255 : 195) * pitchMult, revStart + 0.24);
+    revOsc.frequency.exponentialRampToValueAtTime(112 * pitchMult, revStart + 0.56);
+    revLp.type = 'lowpass';
+    revLp.frequency.setValueAtTime(480, revStart);
+    revLp.frequency.exponentialRampToValueAtTime(isHeavy ? 1550 : 980, revStart + 0.24);
+    revLp.frequency.exponentialRampToValueAtTime(520, revStart + 0.56);
+    revGain.gain.setValueAtTime(0.0001, revStart);
+    revGain.gain.linearRampToValueAtTime(revAmp, revStart + 0.06);
+    revGain.gain.exponentialRampToValueAtTime(0.0001, revStart + 0.58);
+    revOsc.connect(revLp);
+    revLp.connect(revGain);
+    revGain.connect(masterOut);
+    revOsc.start(revStart);
+    revOsc.stop(revStart + 0.60);
+    trackedNodes.push(revOsc);
+  }
+
   return {
     preload,
     unlock,
@@ -2870,6 +3052,8 @@ export function createDeskRacerHybridAudio(options = {}) {
     playCarRevPreview,
     playUpgradePurchaseSequence,
     playCarUnlockEngineStart,
+    playCinematicRevealSequence,
+    stopCinematicRevealAudio,
     playGridEngineRoar,
     playFlybyWhoosh,
     playNearMissWhoosh,

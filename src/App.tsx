@@ -2871,8 +2871,6 @@ export default function App() {
         }
         setCoins((prev) => Math.max(0, prev - spec.cost));
         setUnlockedPaints((prev) => (prev.includes(itemId) ? prev : [...prev, itemId]));
-        engine?.playUiClick('equip');
-        engine?.triggerGarageFX?.('paint', spec.hex);
         return { ok: true, purchased: true };
       }
       if (category === 'rim') {
@@ -2889,8 +2887,6 @@ export default function App() {
         }
         setCoins((prev) => Math.max(0, prev - spec.cost));
         setUnlockedRims((prev) => (prev.includes(rimId) ? prev : [...prev, rimId]));
-        engine?.playUiClick('equip');
-        engine?.triggerGarageFX?.('rims');
         return { ok: true, purchased: true };
       }
       const spoilerId = itemId as SpoilerId;
@@ -2906,15 +2902,13 @@ export default function App() {
       }
       setCoins((prev) => Math.max(0, prev - spec.cost));
       setUnlockedSpoilers((prev) => (prev.includes(spoilerId) ? prev : [...prev, spoilerId]));
-      engine?.playUiClick('equip');
-      engine?.triggerGarageFX?.('spoiler');
       return { ok: true, purchased: true };
     },
     [coins, unlockedPaints, unlockedRims, unlockedSpoilers, getEngine]
   );
 
   const handleUpgradePart = useCallback(
-    (kit: BodyKitSpec, part: UpgradePartKey) => {
+    (kit: BodyKitSpec, part: UpgradePartKey, skipImmediateFx = false) => {
       if (!unlockedKits.includes(kit.id)) return;
       const currentLevels = carUpgradesMap[kit.id] || DEFAULT_CAR_UPGRADES;
       const currentLvl = currentLevels[part] || 1;
@@ -2967,14 +2961,16 @@ export default function App() {
           paintFinish: findPaintSpec(equippedPaintId || equippedPaintHex),
           upgradeLevels: nextLevels,
         });
-        if (engine.triggerUpgradePurchaseFeedback) {
-          engine.triggerUpgradePurchaseFeedback(
-            part,
-            kit.id,
-            afterPerf.isMaxUpgraded
-          );
-        } else {
-          engine.playCarRevPreview?.(kit.id);
+        if (!skipImmediateFx) {
+          if (engine.triggerUpgradePurchaseFeedback) {
+            engine.triggerUpgradePurchaseFeedback(
+              part,
+              kit.id,
+              afterPerf.isMaxUpgraded
+            );
+          } else {
+            engine.playCarRevPreview?.(kit.id);
+          }
         }
       }
     },
