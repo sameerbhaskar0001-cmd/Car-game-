@@ -7198,27 +7198,27 @@ async function initApp() {
         showroomUnderFill.visible = true;
         const dayEnvIntensity = GARAGE_ENV_INTENSITY;
         renderer.toneMappingExposure =
-          THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.82, nMix) * (1.0 - 0.14 * revealDim);
-        scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.48, nMix) * ambientDimMult;
+          THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.78, nMix) * (1.0 - 0.14 * revealDim);
+        scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.56, nMix) * ambientDimMult;
         if (atmosphere.hemiLight) {
-          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.14, nMix) * ambientDimMult;
+          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.08, nMix) * ambientDimMult;
         }
-        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.72, 0.56, nMix) * ambientDimMult;
-        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.22, 0.36, nMix) * ambientDimMult;
-        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.48, 0.28, nMix) * ambientDimMult;
-        showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.19, nMix) * ambientDimMult;
-        showroomRimLight.intensity = THREE.MathUtils.lerp(0.84, 0.48, nMix) * ambientDimMult;
-        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.024, nMix);
+        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.76, 0.72, nMix) * ambientDimMult;
+        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.22, 0.42, nMix) * ambientDimMult;
+        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.48, 0.34, nMix) * ambientDimMult;
+        showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.14, nMix) * ambientDimMult;
+        showroomRimLight.intensity = THREE.MathUtils.lerp(0.84, 0.62, nMix) * ambientDimMult;
+        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.018, nMix);
         showroomRevealSpot.visible = false;
         showroomRevealSpot.intensity = 0.0;
-        // Restrained cool overhead/side rim lights keep dark cars metallic & lower bumper/skirts clearly separated from dark floor
+        // Crisp cool overhead/side rim lights carve heroic supercar silhouettes against the moody dark studio
         if (nMix > 0.005) {
           showroomNightRimL.visible = true;
           showroomNightRimR.visible = true;
           showroomNightOverheadRim.visible = true;
-          showroomNightRimL.intensity = 0.96 * nMix * (1.0 + 0.15 * revealSpot);
-          showroomNightRimR.intensity = 0.96 * nMix * (1.0 + 0.15 * revealSpot);
-          showroomNightOverheadRim.intensity = 1.28 * nMix * (1.0 + 0.15 * revealSpot);
+          showroomNightRimL.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
+          showroomNightRimR.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
+          showroomNightOverheadRim.intensity = 1.52 * nMix * (1.0 + 0.15 * revealSpot);
         } else {
           showroomNightRimL.visible = false;
           showroomNightRimR.visible = false;

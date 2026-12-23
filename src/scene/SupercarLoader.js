@@ -2085,6 +2085,26 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     });
 
     obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
+
+    // CRITICAL FIX: Three.js still casts solid opaque shadows from meshes whose materials have
+    // opacity === 0 or visible === false (e.g. razor_f82.glb's 2.46x6.19m invisible Misc/Misc.001
+    // flat planes and solstice_ie.glb's alpha=0 helper shells). Disable castShadow on them so
+    // non-default cars cast crisp real body/wing silhouettes instead of giant rectangular boxes!
+    const validMats = nextMats.filter(Boolean);
+    const allInvisibleOrAlphaZero =
+      validMats.length > 0 &&
+      validMats.every(
+        (m) =>
+          m.visible === false ||
+          (m.transparent === true && (typeof m.opacity === 'number' ? m.opacity < 0.08 : false))
+      );
+    if (allInvisibleOrAlphaZero) {
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      if (validMats.every((m) => m.visible === false || (m.transparent && m.opacity < 0.02))) {
+        obj.visible = false;
+      }
+    }
   });
 
   // ---------------------------------------------------------------------------
