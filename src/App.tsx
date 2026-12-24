@@ -258,8 +258,8 @@ function loadDriverProfileState(): DriverProfileState {
 
     const driverName =
       typeof parsed.driverName === 'string' && parsed.driverName.trim()
-        ? sanitizeDriverNameInput(parsed.driverName.trim()) || 'RACER'
-        : 'RACER';
+        ? sanitizeDriverNameInput(parsed.driverName.trim()) || 'SAM'
+        : 'SAM';
     const plateTextCustom = Boolean(parsed.plateTextCustom);
     const plateText =
       typeof parsed.plateText === 'string' && parsed.plateText.trim()
@@ -1558,7 +1558,7 @@ export default function App() {
   // Synchronize Driver Profile 3D Cosmetics (Live 3D Rear Number Plate & Ground-Projected Underbody Neon)
   const lastSyncedCosmeticsKeyRef = useRef<string>('');
   useEffect(() => {
-    const plateText = driverProfile.plateText || driverProfile.driverName || 'RACER';
+    const plateText = driverProfile.plateText || driverProfile.driverName || 'SAM';
     const plateStyleId = driverProfile.equippedPlateStyleId || 'classic_white';
     const underbodyId = driverProfile.equippedUnderbodyId || 'none';
     const cosmeticsKey = `${plateText}|${plateStyleId}|${underbodyId}`;

@@ -82,7 +82,7 @@ interface GarageScreenProps {
 }
 
 type WorkshopTab = 'upgrades' | 'customize';
-type CustomizePartTab = 'paint' | 'livery' | 'rims' | 'glass' | 'spoiler';
+type CustomizePartTab = 'paint' | 'livery' | 'rims' | 'glass' | 'plate' | 'spoiler' | 'nitro';
 type CarClassTier = 'D' | 'C' | 'B' | 'A' | 'S';
 type UnlockPopupState = UnlockRewardPayload;
 
@@ -334,16 +334,24 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         : isUnlocked && activeTab === 'customize'
           ? customizeSubTab === 'spoiler'
             ? 'spoiler'
-            : customizeSubTab === 'rims'
-              ? 'rims'
-              : customizeSubTab === 'livery'
-                ? 'livery'
-                : customizeSubTab === 'glass'
-                  ? 'tint'
-                  : 'paint'
+            : customizeSubTab === 'plate'
+              ? 'plate'
+              : customizeSubTab === 'nitro'
+                ? 'nitro'
+                : customizeSubTab === 'rims'
+                  ? 'rims'
+                  : customizeSubTab === 'livery'
+                    ? 'livery'
+                    : customizeSubTab === 'glass'
+                      ? 'tint'
+                      : 'paint'
           : 'default';
+    if (focusPart !== 'nitro') {
+      window.__theRaceEngine?.stopGarageNitroPreview?.();
+    }
     window.__theRaceEngine?.setGarageFocusPart?.(focusPart);
     return () => {
+      window.__theRaceEngine?.stopGarageNitroPreview?.();
       window.__theRaceEngine?.setGarageFocusPart?.('default');
     };
   }, [isUnlocked, activeTab, customizeSubTab]);
@@ -742,12 +750,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
   const handleExitFocusMode = () => {
     window.__theRaceEngine?.playUiClick('click');
+    window.__theRaceEngine?.stopGarageNitroPreview?.();
     revertPreviewToEquipped();
     setActiveTab(null);
   };
 
   const executeCarSelect = (kit: BodyKitSpec) => {
     setToastMsg(null);
+    window.__theRaceEngine?.stopGarageNitroPreview?.();
     // Cancel any previous engine rev immediately before switching cars
     window.__theRaceEngine?.stopCarRevPreview?.();
     window.__theRaceEngine?.playUiClick('click');
@@ -1224,7 +1234,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     { id: 'livery', label: 'LIVERY' },
                     { id: 'rims', label: 'RIMS' },
                     { id: 'glass', label: 'GLASS' },
+                    { id: 'plate', label: 'PLATE' },
                     { id: 'spoiler', label: 'WING' },
+                    { id: 'nitro', label: 'NITRO' },
                   ] as const
                 ).map((sub) => (
                   <button
@@ -1234,6 +1246,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     onClick={() => {
                       window.__theRaceEngine?.playUiClick('click');
                       if (sub.id !== customizeSubTab) {
+                        window.__theRaceEngine?.stopGarageNitroPreview?.();
                         revertUnownedPreviews();
                       }
                       setCustomizeSubTab(sub.id);
@@ -2209,7 +2222,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         className={`h-8 px-2.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
                           previewPers.windowTint === t.id
                             ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12'
+                            : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
                         }`}
                       >
                         {t.label}
@@ -2230,40 +2243,55 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         className={`h-8 px-2.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
                           previewPers.drlTint === d.id
                             ? 'bg-sky-300 text-slate-950 border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12'
+                            : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
                         }`}
                       >
                         {d.label}
                       </button>
                     ))}
                   </div>
+                  <div className="shrink-0 w-4" aria-hidden="true" />
+                </div>
+              )}
 
-                  <div className="flex items-center gap-1.5 pl-2 border-l border-white/15 shrink-0">
+              {customizeSubTab === 'plate' && (
+                <div
+                  className="flex items-center gap-2 w-max"
+                  style={{
+                    paddingRight:
+                      hasUnsavedPersonalization || !isUnlocked
+                        ? '28px'
+                        : 'max(32px, calc(env(safe-area-inset-right) + 22px))',
+                  }}
+                >
+                  <div className="flex items-center gap-1.5 pl-1 shrink-0">
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider">
-                      Nitro Flame
+                      Profile Plate
                     </span>
-                    {NITRO_FLAME_OPTIONS.map((nf) => (
+                    <span
+                      className="px-2 py-1 rounded-md bg-white/12 border border-white/25 font-mono font-black text-[10px] tracking-[0.16em] text-white uppercase"
+                      title="Synced from Driver Profile"
+                    >
+                      {driverPlateText}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 pl-2 border-l border-white/15 shrink-0">
+                    <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pr-0.5">
+                      Style
+                    </span>
+                    {PLATE_STYLE_OPTIONS.map((ps) => (
                       <button
-                        key={nf.id}
+                        key={ps.id}
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() =>
-                          patchPersonalizationPreview(
-                            { nitroFlameColor: nf.id },
-                            { triggerNitroPreview: nf.id }
-                          )
-                        }
-                        className={`h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-[9px] font-bold uppercase cursor-pointer whitespace-nowrap ${
-                          previewPers.nitroFlameColor === nf.id
-                            ? 'bg-white/18 border-white text-white'
-                            : 'bg-white/[0.05] border-white/12 text-white/75'
+                        onClick={() => patchPersonalizationPreview({ plateStyle: ps.id })}
+                        className={`h-8 px-3 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
+                          previewPers.plateStyle === ps.id
+                            ? 'bg-white text-black border-white'
+                            : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
                         }`}
                       >
-                        <span
-                          className="w-3 h-3 rounded-full border border-white/50 shrink-0"
-                          style={{ backgroundColor: NITRO_FLAME_PRESETS[nf.id].swatch }}
-                        />
-                        {nf.label}
+                        {ps.label}
                       </button>
                     ))}
                   </div>
@@ -2327,31 +2355,47 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
+                  <div className="shrink-0 w-4" aria-hidden="true" />
+                </div>
+              )}
 
-                  {/* Plate Style Selector — reads plateText strictly from Driver Profile (NO duplicate input!) */}
-                  <div className="flex items-center gap-1 pl-2 border-l border-white/15 shrink-0">
-                    <span
-                      className="px-1.5 py-0.5 rounded bg-white/10 border border-white/20 font-mono font-black text-[9px] tracking-widest text-white/90 uppercase mr-0.5"
-                      title="Edited in Driver Profile"
+              {customizeSubTab === 'nitro' && (
+                <div
+                  className="flex items-center gap-2 w-max"
+                  style={{
+                    paddingRight:
+                      hasUnsavedPersonalization || !isUnlocked
+                        ? '28px'
+                        : 'max(32px, calc(env(safe-area-inset-right) + 22px))',
+                  }}
+                >
+                  <span className="text-[8.5px] font-bold uppercase text-white/55 tracking-wider pl-1">
+                    Exhaust Flame
+                  </span>
+                  {NITRO_FLAME_OPTIONS.map((nf) => (
+                    <button
+                      key={nf.id}
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() =>
+                        patchPersonalizationPreview(
+                          { nitroFlameColor: nf.id },
+                          { triggerNitroPreview: nf.id }
+                        )
+                      }
+                      className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-[9.5px] font-bold uppercase cursor-pointer whitespace-nowrap transition-colors ${
+                        previewPers.nitroFlameColor === nf.id
+                          ? 'bg-white/18 border-white text-white'
+                          : 'bg-white/[0.05] border-white/12 text-white/75 hover:border-white/30'
+                      }`}
                     >
-                      {driverPlateText}
-                    </span>
-                    {PLATE_STYLE_OPTIONS.map((ps) => (
-                      <button
-                        key={ps.id}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ plateStyle: ps.id })}
-                        className={`h-8 px-2.5 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                          previewPers.plateStyle === ps.id
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12'
-                        }`}
-                      >
-                        {ps.label}
-                      </button>
-                    ))}
-                  </div>
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/60 shrink-0"
+                        style={{ backgroundColor: NITRO_FLAME_PRESETS[nf.id].swatch }}
+                      />
+                      {nf.label}
+                    </button>
+                  ))}
                   <div className="shrink-0 w-4" aria-hidden="true" />
                 </div>
               )}

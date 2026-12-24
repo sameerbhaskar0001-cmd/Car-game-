@@ -50,7 +50,7 @@ function ensureSharedPlateResources() {
     metalness: 0.72,
   });
 
-  drawLicensePlateCanvas('RACER', 'classic_white');
+  drawLicensePlateCanvas('SAM', 'jdm_white');
 }
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -67,15 +67,20 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function drawLicensePlateCanvas(rawText = 'RACER', styleId = 'classic_white') {
+export function drawLicensePlateCanvas(rawText = 'SAM', styleId = 'classic_white') {
   ensureSharedPlateResources();
-  const cleanText = String(rawText || 'RACER')
+  const cleanText = String(rawText || 'SAM')
     .toUpperCase()
     .replace(/[^A-Z0-9 -]/g, '')
     .trim()
-    .slice(0, 8) || 'RACER';
+    .slice(0, 8) || 'SAM';
   const normStyle =
-    styleId === 'carbon_fiber' || styleId === 'neon_cyan' || styleId === 'gold_vip'
+    styleId === 'carbon_fiber' ||
+    styleId === 'stealth_black' ||
+    styleId === 'neon_cyan' ||
+    styleId === 'gold_vip' ||
+    styleId === 'euro_plate' ||
+    styleId === 'jdm_white'
       ? styleId
       : 'classic_white';
 
@@ -93,7 +98,68 @@ export function drawLicensePlateCanvas(rawText = 'RACER', styleId = 'classic_whi
   const H = canvas.height;
   ctx.clearRect(0, 0, W, H);
 
-  if (normStyle === 'carbon_fiber') {
+  if (normStyle === 'stealth_black') {
+    // Matte obsidian stealth plate with subtle charcoal border and silver characters
+    ctx.fillStyle = '#090a0d';
+    ctx.fillRect(0, 0, W, H);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#2d323b';
+    drawRoundedRect(ctx, 5, 5, W - 10, H - 10, 14);
+    ctx.stroke();
+
+    for (const [bx, by] of [
+      [34, H * 0.5],
+      [W - 34, H * 0.5],
+    ]) {
+      ctx.fillStyle = '#252930';
+      ctx.beginPath();
+      ctx.arc(bx, by, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#9aa3b2';
+    ctx.font = '900 72px "Orbitron", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cleanText, W * 0.5, H * 0.52);
+
+    sharedPlateFaceMaterial.emissiveIntensity = 0.16;
+    sharedPlateFaceMaterial.roughness = 0.78;
+    sharedPlateFaceMaterial.metalness = 0.12;
+  } else if (normStyle === 'euro_plate') {
+    const whiteGrad = ctx.createLinearGradient(0, 0, 0, H);
+    whiteGrad.addColorStop(0.0, '#f8fafc');
+    whiteGrad.addColorStop(1.0, '#e2e8f0');
+    ctx.fillStyle = whiteGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#0a3a9e';
+    ctx.fillRect(0, 0, 72, H);
+    ctx.fillStyle = '#ffd400';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(36 + Math.cos(a) * 18, H * 0.38 + Math.sin(a) * 18, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 22px "Orbitron", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('EU', 36, H * 0.74);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#111827';
+    drawRoundedRect(ctx, 5, 5, W - 10, H - 10, 14);
+    ctx.stroke();
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 68px "Orbitron", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cleanText, 72 + (W - 72) * 0.5, H * 0.52);
+
+    sharedPlateFaceMaterial.emissiveIntensity = 0.44;
+    sharedPlateFaceMaterial.roughness = 0.24;
+    sharedPlateFaceMaterial.metalness = 0.14;
+  } else if (normStyle === 'carbon_fiber') {
     // Dark woven carbon texture with crisp white characters and red trim
     ctx.fillStyle = '#0e1218';
     ctx.fillRect(0, 0, W, H);

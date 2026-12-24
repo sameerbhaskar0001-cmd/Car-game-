@@ -154,7 +154,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     (id) => bossBadgesMap[id] === 'unlocked'
   ).length;
 
-  const displayPlateText = (profile.plateText || 'RACER').toUpperCase();
+  const displayPlateText = (profile.plateText || 'SAM').toUpperCase();
   const activeAvatar =
     AVATAR_EMBLEMS.find((a) => a.id === profile.avatarId) || AVATAR_EMBLEMS[0];
 
@@ -171,19 +171,19 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     onUpdateProfile((prev) => {
       const nextPlate = prev.plateTextCustom
         ? prev.plateText
-        : sanitizePlateTextInput(cleaned || 'RACER');
+        : sanitizePlateTextInput(cleaned || 'SAM');
       return { ...prev, driverName: cleaned, plateText: nextPlate };
     });
   };
 
   const handleDriverNameBlur = () => {
     onUpdateProfile((prev) => {
-      const trimmed = prev.driverName.trim() || 'RACER';
+      const trimmed = prev.driverName.trim() || 'SAM';
       return {
         ...prev,
         driverName: trimmed,
         plateText: prev.plateTextCustom
-          ? prev.plateText.trim() || 'RACER'
+          ? prev.plateText.trim() || 'SAM'
           : sanitizePlateTextInput(trimmed),
       };
     });
@@ -200,7 +200,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
       if (!trimmed) {
         return {
           ...prev,
-          plateText: sanitizePlateTextInput(prev.driverName || 'RACER'),
+          plateText: sanitizePlateTextInput(prev.driverName || 'SAM'),
           plateTextCustom: false,
         };
       }
@@ -212,7 +212,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     onPlayClick?.('click');
     onUpdateProfile((prev) => ({
       ...prev,
-      plateText: sanitizePlateTextInput(prev.driverName || 'RACER'),
+      plateText: sanitizePlateTextInput(prev.driverName || 'SAM'),
       plateTextCustom: false,
     }));
   };

@@ -26,6 +26,8 @@ import {
   CanvasTexture,
   ClampToEdgeWrapping,
   Color,
+  DoubleSide,
+  FrontSide,
   Matrix4,
   Mesh,
   MeshPhysicalMaterial,
@@ -777,9 +779,9 @@ interface GlassPreset {
 
 export const WINDOW_TINT_PRESETS: Readonly<Record<WindowTint, GlassPreset>> = {
   clear: { color: '#cfe6f5', opacity: 0.16, metalness: 0, roughness: 0.03, envMapIntensity: 1 },
-  smoke: { color: '#14171c', opacity: 0.56, metalness: 0.1, roughness: 0.04, envMapIntensity: 1 },
-  limo: { color: '#040506', opacity: 0.9, metalness: 0.1, roughness: 0.05, envMapIntensity: 1 },
-  mirror: { color: '#aeb8c4', opacity: 0.94, metalness: 1, roughness: 0.03, envMapIntensity: 2.4 },
+  smoke: { color: '#14171c', opacity: 0.62, metalness: 0.12, roughness: 0.04, envMapIntensity: 1.1 },
+  limo: { color: '#030405', opacity: 0.92, metalness: 0.12, roughness: 0.04, envMapIntensity: 1.05 },
+  mirror: { color: '#c4ceda', opacity: 0.94, metalness: 1.0, roughness: 0.025, envMapIntensity: 2.65 },
 };
 
 /** Cheap tinted glass (alpha blend; deliberately avoids `transmission` on mobile). */
@@ -793,6 +795,7 @@ export function createWindowMaterial(tint: WindowTint): MeshStandardMaterial {
     envMapIntensity: p.envMapIntensity,
     transparent: true,
     depthWrite: false,
+    side: DoubleSide,
   });
   mat.name = `fx_glass_${tint}`;
   return mat;
@@ -835,21 +838,26 @@ export interface DrlPreset {
 }
 
 export const DRL_TINT_PRESETS: Readonly<Record<DrlTint, DrlPreset>> = {
-  white: { color: '#f4f8ff', emissive: '#f4f8ff', intensity: 2.2 },
-  gt3_yellow: { color: '#ffd23a', emissive: '#ffc61a', intensity: 2.4 },
-  ice_blue: { color: '#aee2ff', emissive: '#7fd0ff', intensity: 2.4 },
+  white: { color: '#f4f8ff', emissive: '#eaf4ff', intensity: 2.0 },
+  gt3_yellow: { color: '#ffd426', emissive: '#ffbe0b', intensity: 2.35 },
+  ice_blue: { color: '#8bd8ff', emissive: '#38bdf8', intensity: 2.35 },
 };
 
-export function createDrlMaterial(tint: DrlTint): MeshStandardMaterial {
+export function createDrlMaterial(tint: DrlTint, translucentLens = false): MeshStandardMaterial {
   const p = DRL_TINT_PRESETS[tint];
   const mat = new MeshStandardMaterial({
     color: p.color,
     emissive: p.emissive,
-    emissiveIntensity: p.intensity,
-    roughness: 0.25,
-    metalness: 0,
+    emissiveIntensity: translucentLens ? p.intensity * 0.72 : p.intensity,
+    roughness: translucentLens ? 0.08 : 0.22,
+    metalness: 0.05,
+    transparent: translucentLens,
+    opacity: translucentLens ? (tint === 'white' ? 0.46 : 0.68) : 1.0,
+    depthWrite: !translucentLens,
+    side: translucentLens ? DoubleSide : FrontSide,
+    toneMapped: false,
   });
-  mat.name = `fx_drl_${tint}`;
+  mat.name = translucentLens ? `fx_drl_lens_${tint}` : `fx_drl_${tint}`;
   return mat;
 }
 
@@ -865,15 +873,23 @@ export function createGlossBlackMaterial(): MeshPhysicalMaterial {
   return mat;
 }
 
-/** Applies plate texture + roughness for the style onto an existing material (in place). */
+/** Applies plate texture + roughness + emissiveMap sync so STEALTH BLACK never glows white. */
 export function applyPlateTexture(
   material: MeshStandardMaterial,
   style: PlateStyle,
   plateText?: string,
 ): void {
-  material.map = getPlateTexture(style, plateText);
-  material.roughness = style === 'stealth_black' ? 0.75 : 0.45;
-  material.metalness = 0.05;
+  const tex = getPlateTexture(style, plateText);
+  const mapChanged = material.map !== tex || material.emissiveMap !== tex;
+  material.map = tex;
+  material.emissiveMap = tex;
+  material.emissive.setHex(0xffffff);
+  material.emissiveIntensity = style === 'stealth_black' ? 0.16 : 0.38;
+  material.roughness = style === 'stealth_black' ? 0.78 : 0.38;
+  material.metalness = style === 'stealth_black' ? 0.12 : 0.08;
+  if (mapChanged) {
+    material.needsUpdate = true;
+  }
 }
 
 export function createPlateMaterial(style: PlateStyle, plateText?: string): MeshStandardMaterial {
@@ -1036,9 +1052,13 @@ const RX = {
   ignore:
     /tire|tyre|rubber|padanga|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|muffler|engine|underbody|undercar|underside|bottom|grille|grill|vent|wiper|spoiler|wing|splitter|diffuser|carbon|plastic|shadow|contact|pool|halo|glow|neon|ground|floor|plane|quad|decal|turntable|pedestal/,
   plate: /licen[sc]e|number[-_ ]?plate|registration|plate/,
-  drl: /drl|daytime/,
-  light: /head[-_ ]?(light|lamp)|tail|lamp|light|indicator|signal|reflector|lens|reverse_light|emissive/,
-  glass: /glass|window|windshield|windscreen|wind[-_ ]?shield|canopy|visor|screen/,
+  // Rear/tail/brake/reverse/mirror glass must NEVER be tinted by Window Tint or DRL
+  glassExclude: /mirror|redglass|glass[-_ ]?red|detail[-_ ]?glass[-_ ]?red|tail[-_ ]?light[-_ ]?glass|taillight[-_ ]?glass|brake[-_ ]?lamp|reverse[-_ ]?light|black[-_ ]?glass|int[-_ ]?glass/,
+  // Front headlight/DRL lenses & strips (excludes tail/rear/brake/reverse/interior)
+  drl: /drl|daytime|running[-_ ]?light|head[-_ ]?(light|lamp)[-_ ]?(glass|lens|cover|strip)?|projector[-_ ]?glass|left[-_ ]?front[-_ ]?light|right[-_ ]?front[-_ ]?light|lightd[-_ ]?material|lighta[-_ ]?material|glass2|ligth[-_ ]?glass/,
+  drlExclude: /tail|rear|brake|reverse|redglass|glass[-_ ]?red|detail[-_ ]?glass[-_ ]?red|interior|inside[-_ ]?black|inside[-_ ]?glass/,
+  light: /tail|lamp|light|indicator|signal|reflector|lens|reverse_light|emissive/,
+  glass: /window|windshield|windscreen|wind[-_ ]?shield|canopy|visor|car[-_ ]?glass|glass[-_ ]?translucent|glass[-_ ]?gray|glass/,
   rim: /rim|wheel|alloy|spoke|hubcap|hub/,
   roof: /roof|sunroof|moonroof/,
   hood: /hood|bonnet/,
@@ -1079,7 +1099,14 @@ function isHardExcludedObject(mesh: Mesh, material: Material, root: Object3D): b
       return true;
     }
   }
-  if (material.transparent && material.depthWrite === false && !RX.glass.test(matName) && !RX.glass.test(meshName)) {
+  if (
+    material.transparent &&
+    material.depthWrite === false &&
+    !RX.glass.test(matName) &&
+    !RX.glass.test(meshName) &&
+    !RX.drl.test(matName) &&
+    !RX.drl.test(meshName)
+  ) {
     return true;
   }
   return false;
@@ -1092,7 +1119,8 @@ function classifyName(raw: string): Classified | null {
   if (RX.caliper.test(n)) return 'caliper';
   if (RX.ignore.test(n)) return 'ignore';
   if (RX.plate.test(n)) return 'plate';
-  if (RX.drl.test(n)) return 'drl';
+  if (RX.drl.test(n) && !RX.drlExclude.test(n)) return 'drl';
+  if (RX.glassExclude.test(n)) return 'ignore';
   if (RX.light.test(n)) return 'ignore';
   if (RX.glass.test(n)) return 'glass';
   if (RX.rim.test(n)) return 'rim';
@@ -1132,6 +1160,11 @@ function classifySlot(mesh: Mesh, material: Material, root: Object3D): Classifie
 
   const phys = material as MeshPhysicalMaterial;
   const isBasic = Boolean((material as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial);
+  const matName = String(material.name || '').toLowerCase();
+  const meshName = String(mesh.name || '').toLowerCase();
+  if (RX.glassExclude.test(matName) || RX.glassExclude.test(meshName) || RX.light.test(matName) || RX.light.test(meshName)) {
+    return null;
+  }
   if (!isBasic && ((material.transparent && material.depthWrite !== false && material.opacity < 0.95) || (phys.transmission ?? 0) > 0)) {
     return 'glass';
   }
@@ -1348,7 +1381,7 @@ class CarPersonalization implements CarPersonalizationHandle {
     return this.paint(this.config.finish);
   }
 
-  private materialFor(zone: CarZone): Material {
+  private materialFor(zone: CarZone, origMat?: Material): Material {
     const c = this.config;
     switch (zone) {
       case 'body':
@@ -1365,8 +1398,13 @@ class CarPersonalization implements CarPersonalizationHandle {
         return this.owned(`caliper:${c.caliperColor}`, () => createCaliperMaterial(c.caliperColor));
       case 'glass':
         return this.owned(`glass:${c.windowTint}`, () => createWindowMaterial(c.windowTint));
-      case 'drl':
-        return this.owned(`drl:${c.drlTint}`, () => createDrlMaterial(c.drlTint));
+      case 'drl': {
+        const isLens = Boolean(
+          origMat && (origMat.transparent || origMat.opacity < 0.99 || /glass|lens|cover/i.test(origMat.name || '')),
+        );
+        const key = isLens ? `drl_lens:${c.drlTint}` : `drl:${c.drlTint}`;
+        return this.owned(key, () => createDrlMaterial(c.drlTint, isLens));
+      }
       case 'plate': {
         const mat = this.owned('plate', () => createPlateMaterial(c.plateStyle, this.plateText));
         applyPlateTexture(mat, c.plateStyle, this.plateText);
@@ -1392,7 +1430,7 @@ class CarPersonalization implements CarPersonalizationHandle {
         arr = Array.isArray(orig) ? orig.slice() : [orig];
         pending.set(t.mesh, arr);
       }
-      arr[t.slot] = this.materialFor(t.zone);
+      arr[t.slot] = this.materialFor(t.zone, origSlotMat);
       counts[t.zone] = (counts[t.zone] ?? 0) + 1;
     }
     for (const [mesh, arr] of pending) {

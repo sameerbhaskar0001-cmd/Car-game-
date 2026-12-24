@@ -2355,7 +2355,7 @@ export function buildMicroKart() {
   }
 
   function setDriverProfileCosmetics({
-    plateText = 'RACER',
+    plateText = 'SAM',
     plateStyleId = 'classic_white',
     underbodyId = 'none',
   } = {}) {
@@ -2396,6 +2396,17 @@ export function buildMicroKart() {
     return attachedGlbScene || null;
   }
 
+  function getActiveExhaustSockets() {
+    const nozzle = attachedCosmoCar?.exhaustNozzlePos;
+    if (nozzle && Number.isFinite(nozzle.x) && Number.isFinite(nozzle.y) && Number.isFinite(nozzle.z)) {
+      return [
+        { x: -Math.abs(nozzle.x), y: nozzle.y, z: nozzle.z },
+        { x: Math.abs(nozzle.x), y: nozzle.y, z: nozzle.z },
+      ];
+    }
+    return null;
+  }
+
   return {
     kartRoot,
     chassisGroup,
@@ -2430,5 +2441,6 @@ export function buildMicroKart() {
     setShowroomNightMix,
     getActiveCarBounds,
     getActiveCarAssemblyRoot,
+    getActiveExhaustSockets,
   };
 }
