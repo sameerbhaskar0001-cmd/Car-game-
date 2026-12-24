@@ -856,7 +856,19 @@ export default function App() {
       const raw = window.localStorage.getItem(STORAGE_PERSONALIZATION_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          const cleaned: Partial<Record<BodyKitId, CarPersonalizationConfig>> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (!v || typeof v !== 'object') continue;
+            const rec = v as Record<string, unknown>;
+            const rawFinish = String(rec.finish || '').toLowerCase();
+            cleaned[k as BodyKitId] = {
+              ...(rec as unknown as CarPersonalizationConfig),
+              finish: (rawFinish === 'chameleon' ? 'metallic' : rawFinish || 'gloss') as CarPersonalizationConfig['finish'],
+            };
+          }
+          return cleaned;
+        }
       }
     } catch {
       // ignore

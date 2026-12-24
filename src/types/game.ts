@@ -2107,6 +2107,7 @@ export interface TheRaceEngineBridge {
     cfg: import('../rendering/carPersonalizationFX').CarPersonalizationConfig | null,
     driverPlateText?: string
   ) => void;
+  getCarPersonalizationCapabilities?: () => import('../rendering/carPersonalizationFX').CarPersonalizationCapabilities;
   clearCarPersonalizationCache?: () => void;
   triggerGarageNitroBurst?: (
     flameColor?: import('../rendering/carPersonalizationFX').NitroFlameColor,

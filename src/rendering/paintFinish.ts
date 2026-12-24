@@ -333,7 +333,7 @@ export function resolveGaragePaintFinish(
       peel: finishSpec?.peel ?? 0.01,
     };
   }
-  if (kind === 'pearl' || kind === 'chameleon' || kind === 'iridescent') {
+  if (kind === 'pearl' || kind === 'iridescent') {
     return {
       clearcoat: finishSpec?.clearcoat ?? 0.96,
       clearcoatRoughness: finishSpec?.clearcoatRoughness ?? 0.07,

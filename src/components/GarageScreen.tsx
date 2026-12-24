@@ -23,7 +23,9 @@ import {
   CALIPER_COLORS,
   DEFAULT_PERSONALIZATION,
   NITRO_FLAME_PRESETS,
+  normalizePaintFinish,
   type CaliperColor,
+  type CarPersonalizationCapabilities,
   type CarPersonalizationConfig,
   type DrlTint,
   type NitroFlameColor,
@@ -90,7 +92,6 @@ const FINISH_OPTIONS: { id: PaintFinish; label: string }[] = [
   { id: 'matte', label: 'Matte' },
   { id: 'candy', label: 'Candy' },
   { id: 'carbon', label: 'Carbon' },
-  { id: 'chameleon', label: 'Chameleon' },
 ];
 const ZONE_OPTIONS: { id: SecondaryZoneFinish; label: string }[] = [
   { id: 'body', label: 'Body' },
@@ -148,6 +149,7 @@ function buildPersCfg(
   return {
     ...DEFAULT_PERSONALIZATION,
     ...(base || {}),
+    finish: normalizePaintFinish(base?.finish ?? DEFAULT_PERSONALIZATION.finish),
     primaryHex: base?.primaryHex || paintHex || DEFAULT_PERSONALIZATION.primaryHex,
   };
 }
@@ -346,17 +348,41 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     };
   }, [isUnlocked, activeTab, customizeSubTab]);
 
+  const [carCaps, setCarCaps] = useState<CarPersonalizationCapabilities>({
+    body: true,
+    roof: false,
+    hood: false,
+    rim: true,
+    caliper: false,
+    glass: true,
+    plate: true,
+    drl: true,
+  });
+
   // Sync saved personalization cleanly whenever active car changes
   useEffect(() => {
-    const saved = buildPersCfg(carPersonalizationMap[activeKit.id], previewPaintHex);
+    const saved = buildPersCfg(carPersonalizationMap[activeKit.id], equippedPaintHex);
     setPreviewPers(saved);
     if (isUnlocked && carPersonalizationMap[activeKit.id]) {
       window.__theRaceEngine?.setCarPersonalization?.(saved, driverPlateText);
     } else {
       window.__theRaceEngine?.setCarPersonalization?.(null, driverPlateText);
     }
+    const caps = window.__theRaceEngine?.getCarPersonalizationCapabilities?.();
+    if (caps) setCarCaps(caps);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKit.id, isUnlocked, driverPlateText]);
+
+  // Re-check capabilities after model load finishes or rim/tab changes (e.g. custom caliper visibility)
+  useEffect(() => {
+    const refreshCaps = () => {
+      const caps = window.__theRaceEngine?.getCarPersonalizationCapabilities?.();
+      if (caps) setCarCaps(caps);
+    };
+    refreshCaps();
+    const tid = window.setTimeout(refreshCaps, 120);
+    return () => window.clearTimeout(tid);
+  }, [activeKit.id, isCarModelLoading, activeTab, customizeSubTab, previewRimId]);
 
   useEffect(() => {
     return () => {
@@ -628,16 +654,63 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     });
   };
 
+  // Revert ONLY unowned preview items when switching Customize sub-tabs (keeps owned unsaved finish/livery edits intact)
+  const revertUnownedPreviews = () => {
+    const eq = getEquippedCustomizationForCar(isUnlocked);
+    const hasUnownedPaint = previewPaintId !== null && !unlockedPaints.includes(previewPaintId);
+    const hasUnownedRim = !unlockedRims.includes(previewRimId);
+    const hasUnownedSpoiler = !unlockedSpoilers.includes(previewSpoilerId);
+    if (!hasUnownedPaint && !hasUnownedRim && !hasUnownedSpoiler) return;
+
+    const nextRim = hasUnownedRim ? eq.rim : previewRimId;
+    const nextSpoiler = hasUnownedSpoiler ? eq.spoiler : previewSpoilerId;
+    const nextPaintHex = hasUnownedPaint ? eq.paintHex : previewPaintHex;
+    const nextPaintId = hasUnownedPaint ? eq.paintId : previewPaintId;
+
+    if (hasUnownedRim) setPreviewRimId(nextRim);
+    if (hasUnownedSpoiler) setPreviewSpoilerId(nextSpoiler);
+    if (hasUnownedPaint) {
+      setPreviewPaintHex(nextPaintHex);
+      setPreviewPaintId(nextPaintId);
+    }
+
+    onPreviewKit(activeKit, nextRim, nextSpoiler, nextPaintHex, nextPaintId, {
+      silent: true,
+      playRev: false,
+    });
+
+    if (hasUnownedPaint) {
+      const basePers = buildPersCfg(carPersonalizationMap[activeKit.id], eq.paintHex);
+      const nextPers: CarPersonalizationConfig = {
+        ...previewPers,
+        finish: normalizePaintFinish(previewPers.finish),
+        primaryHex: nextPaintHex || DEFAULT_PERSONALIZATION.primaryHex,
+      };
+      setPreviewPers(nextPers);
+      window.__theRaceEngine?.setCarPersonalization?.(
+        isUnlocked && (carPersonalizationMap[activeKit.id] || personalizationDiffers(nextPers, basePers))
+          ? nextPers
+          : null,
+        driverPlateText
+      );
+    }
+  };
+
   const patchPersonalizationPreview = (
     patch: Partial<CarPersonalizationConfig>,
     opts?: { triggerNitroPreview?: NitroFlameColor }
   ) => {
     window.__theRaceEngine?.playUiClick('click');
+    const safeOwnedPaintHex =
+      previewPaintId === null || unlockedPaints.includes(previewPaintId)
+        ? previewPaintHex
+        : equippedPaintHex;
     setPreviewPers((prev) => {
       const next: CarPersonalizationConfig = {
         ...prev,
         ...patch,
-        primaryHex: patch.primaryHex ?? previewPaintHex ?? prev.primaryHex,
+        finish: normalizePaintFinish(patch.finish ?? prev.finish),
+        primaryHex: patch.primaryHex ?? safeOwnedPaintHex ?? prev.primaryHex,
       };
       window.__theRaceEngine?.setCarPersonalization?.(next, driverPlateText);
       return next;
@@ -649,9 +722,21 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
   const handleApplyPersonalization = () => {
     if (!isUnlocked) return;
+    const hasUnownedPaint = previewPaintId !== null && !unlockedPaints.includes(previewPaintId);
+    const hasUnownedRim = !unlockedRims.includes(previewRimId);
+    const hasUnownedSpoiler = !unlockedSpoilers.includes(previewSpoilerId);
+    if (hasUnownedPaint || hasUnownedRim || hasUnownedSpoiler) {
+      showToast('Purchase this item first before applying.', 'error');
+      return;
+    }
     window.__theRaceEngine?.playUiClick('equip');
-    onSaveCarPersonalization?.(activeKit.id, previewPers);
-    window.__theRaceEngine?.setCarPersonalization?.(previewPers, driverPlateText);
+    const cleanPers: CarPersonalizationConfig = {
+      ...previewPers,
+      finish: normalizePaintFinish(previewPers.finish),
+      primaryHex: previewPaintHex || equippedPaintHex || previewPers.primaryHex,
+    };
+    onSaveCarPersonalization?.(activeKit.id, cleanPers);
+    window.__theRaceEngine?.setCarPersonalization?.(cleanPers, driverPlateText);
     showToast('Style saved!', 'success');
   };
 
@@ -807,14 +892,27 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       window.__theRaceEngine?.playUiClick('click');
     }
 
-    // Keep personalization primaryHex aligned silently only if custom finish/zones are already active
-    if (carPersonalizationMap[activeKit.id] || previewPers.finish !== DEFAULT_PERSONALIZATION.finish) {
-      const nextCfg: CarPersonalizationConfig = {
-        ...previewPers,
-        primaryHex: nextHex || DEFAULT_PERSONALIZATION.primaryHex,
-      };
-      setPreviewPers(nextCfg);
-      window.__theRaceEngine?.setCarPersonalization?.(nextCfg, driverPlateText);
+    // Keep personalization primaryHex strictly aligned to OWNED paints so unowned swatches never leak into APPLY.
+    if (isOwned && isUnlocked) {
+      if (carPersonalizationMap[activeKit.id] || previewPers.finish !== DEFAULT_PERSONALIZATION.finish) {
+        const nextCfg: CarPersonalizationConfig = {
+          ...previewPers,
+          finish: normalizePaintFinish(previewPers.finish),
+          primaryHex: nextHex || DEFAULT_PERSONALIZATION.primaryHex,
+        };
+        setPreviewPers(nextCfg);
+        window.__theRaceEngine?.setCarPersonalization?.(nextCfg, driverPlateText);
+      }
+    } else if (carPersonalizationMap[activeKit.id] || previewPers.finish !== DEFAULT_PERSONALIZATION.finish) {
+      // Live 3D preview only — never store unowned hex in previewPers state!
+      window.__theRaceEngine?.setCarPersonalization?.(
+        {
+          ...previewPers,
+          finish: normalizePaintFinish(previewPers.finish),
+          primaryHex: nextHex || DEFAULT_PERSONALIZATION.primaryHex,
+        },
+        driverPlateText
+      );
     }
   };
 
@@ -985,29 +1083,29 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     previewPerf.stats.drift
   );
 
-  // Detect if the currently previewed Customize item is unowned so we show a crisp Buy & Equip CTA
+  // Detect if any currently previewed Customize item is unowned across ALL tabs so green APPLY can never leak
   const activePreviewPaintSpec = previewPaintId
     ? PAINT_OPTIONS.find((p) => p.id === previewPaintId) || null
     : null;
   const unownedPaintPreview =
-    customizeSubTab === 'paint' &&
-    activePreviewPaintSpec &&
-    !unlockedPaints.includes(activePreviewPaintSpec.id)
+    activePreviewPaintSpec && !unlockedPaints.includes(activePreviewPaintSpec.id)
       ? activePreviewPaintSpec
       : null;
 
   const activePreviewRimSpec = RIM_OPTIONS.find((r) => r.id === previewRimId) || RIM_OPTIONS[0];
-  const unownedRimPreview =
-    customizeSubTab === 'rims' && !unlockedRims.includes(activePreviewRimSpec.id)
-      ? activePreviewRimSpec
-      : null;
+  const unownedRimPreview = !unlockedRims.includes(activePreviewRimSpec.id)
+    ? activePreviewRimSpec
+    : null;
 
   const activePreviewSpoilerSpec =
     SPOILER_OPTIONS.find((s) => s.id === previewSpoilerId) || SPOILER_OPTIONS[0];
-  const unownedSpoilerPreview =
-    customizeSubTab === 'spoiler' && !unlockedSpoilers.includes(activePreviewSpoilerSpec.id)
-      ? activePreviewSpoilerSpec
-      : null;
+  const unownedSpoilerPreview = !unlockedSpoilers.includes(activePreviewSpoilerSpec.id)
+    ? activePreviewSpoilerSpec
+    : null;
+
+  const hasAnyUnownedPreview = Boolean(
+    unownedPaintPreview || unownedRimPreview || unownedSpoilerPreview
+  );
 
   const pendingBuyItem: {
     category: 'paint' | 'rim' | 'spoiler';
@@ -1037,10 +1135,11 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           }
         : null;
 
-  const savedPersForActive = buildPersCfg(carPersonalizationMap[activeKit.id], previewPaintHex);
+  const savedPersForActive = buildPersCfg(carPersonalizationMap[activeKit.id], equippedPaintHex);
   const hasUnsavedPersonalization =
     activeTab === 'customize' &&
     isUnlocked &&
+    !hasAnyUnownedPreview &&
     personalizationDiffers(previewPers, savedPersForActive);
 
   const renderLockIcon = (className = 'w-3.5 h-3.5') => (
@@ -1134,6 +1233,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       window.__theRaceEngine?.playUiClick('click');
+                      if (sub.id !== customizeSubTab) {
+                        revertUnownedPreviews();
+                      }
                       setCustomizeSubTab(sub.id);
                     }}
                     style={{ touchAction: 'manipulation' }}
@@ -1912,39 +2014,57 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pr-0.5">
                       Roof
                     </span>
-                    {ZONE_OPTIONS.map((z) => (
-                      <button
-                        key={`roof-${z.id}`}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ roofZone: z.id })}
-                        className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                          previewPers.roofZone === z.id
-                            ? 'bg-amber-400 text-black border-amber-200'
-                            : 'bg-white/[0.05] text-white/75 border-white/12'
-                        }`}
+                    {carCaps.roof ? (
+                      ZONE_OPTIONS.map((z) => (
+                        <button
+                          key={`roof-${z.id}`}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ roofZone: z.id })}
+                          className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
+                            previewPers.roofZone === z.id
+                              ? 'bg-amber-400 text-black border-amber-200'
+                              : 'bg-white/[0.05] text-white/75 border-white/12'
+                          }`}
+                        >
+                          {z.label}
+                        </button>
+                      ))
+                    ) : (
+                      <span
+                        title="This car GLB merges roof into the main body mesh"
+                        className="h-7 px-2 rounded-lg text-[8px] font-bold uppercase border border-white/10 bg-white/[0.03] text-white/35 flex items-center whitespace-nowrap cursor-not-allowed"
                       >
-                        {z.label}
-                      </button>
-                    ))}
+                        Merged
+                      </span>
+                    )}
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pl-1 pr-0.5">
                       Hood
                     </span>
-                    {ZONE_OPTIONS.map((z) => (
-                      <button
-                        key={`hood-${z.id}`}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ hoodZone: z.id })}
-                        className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                          previewPers.hoodZone === z.id
-                            ? 'bg-amber-400 text-black border-amber-200'
-                            : 'bg-white/[0.05] text-white/75 border-white/12'
-                        }`}
+                    {carCaps.hood ? (
+                      ZONE_OPTIONS.map((z) => (
+                        <button
+                          key={`hood-${z.id}`}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ hoodZone: z.id })}
+                          className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
+                            previewPers.hoodZone === z.id
+                              ? 'bg-amber-400 text-black border-amber-200'
+                              : 'bg-white/[0.05] text-white/75 border-white/12'
+                          }`}
+                        >
+                          {z.label}
+                        </button>
+                      ))
+                    ) : (
+                      <span
+                        title="This car GLB merges hood into the main body mesh"
+                        className="h-7 px-2 rounded-lg text-[8px] font-bold uppercase border border-white/10 bg-white/[0.03] text-white/35 flex items-center whitespace-nowrap cursor-not-allowed"
                       >
-                        {z.label}
-                      </button>
-                    ))}
+                        Merged
+                      </span>
+                    )}
                   </div>
                   <div className="shrink-0 w-4" aria-hidden="true" />
                 </div>
@@ -2037,21 +2157,30 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider">
                       Caliper
                     </span>
-                    {CALIPER_OPTIONS.map((cal) => (
-                      <button
-                        key={cal.id}
-                        type="button"
-                        title={`Caliper: ${cal.label}`}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ caliperColor: cal.id })}
-                        className={`w-6 h-6 rounded-full border-2 cursor-pointer transition-transform active:scale-90 ${
-                          previewPers.caliperColor === cal.id
-                            ? 'border-white scale-110'
-                            : 'border-white/35'
-                        }`}
-                        style={{ backgroundColor: CALIPER_COLORS[cal.id] }}
-                      />
-                    ))}
+                    {carCaps.caliper ? (
+                      CALIPER_OPTIONS.map((cal) => (
+                        <button
+                          key={cal.id}
+                          type="button"
+                          title={`Caliper: ${cal.label}`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ caliperColor: cal.id })}
+                          className={`w-6 h-6 rounded-full border-2 cursor-pointer transition-transform active:scale-90 ${
+                            previewPers.caliperColor === cal.id
+                              ? 'border-white scale-110'
+                              : 'border-white/35'
+                          }`}
+                          style={{ backgroundColor: CALIPER_COLORS[cal.id] }}
+                        />
+                      ))
+                    ) : (
+                      <span
+                        title="No separate stock caliper mesh — equip custom rims or Tires Lv.2+ to paint calipers"
+                        className="h-7 px-2 rounded-lg text-[8px] font-bold uppercase border border-white/10 bg-white/[0.03] text-white/35 flex items-center whitespace-nowrap cursor-not-allowed"
+                      >
+                        N/A (Stock)
+                      </span>
+                    )}
                   </div>
                   <div className="shrink-0 w-4" aria-hidden="true" />
                 </div>

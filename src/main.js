@@ -99,6 +99,8 @@ import {
   createCarPersonalization,
   disposePersonalizationCache,
   getNitroFlameColors,
+  inspectCarPersonalizationCapabilities,
+  normalizePaintFinish,
 } from './rendering/carPersonalizationFX';
 import {
   NitroBoostVFX,
@@ -1177,8 +1179,7 @@ async function initApp() {
     if (!carRoot) return;
     const mergedCfg = {
       primaryHex: cfg.primaryHex || currentPlayerPaintHex || '#d81f26',
-      shiftHex: cfg.shiftHex,
-      finish: cfg.finish || 'gloss',
+      finish: normalizePaintFinish(cfg.finish),
       stripe: cfg.stripe || 'none',
       stripeColor: cfg.stripeColor || '#ffffff',
       stripeAxis: cfg.stripeAxis || 'v',
@@ -6317,12 +6318,22 @@ async function initApp() {
       if (garageFocusPart !== nextPart) {
         garageFocusPart = nextPart;
         manualTurntableCooldown = 0.0;
+        if (nextPart !== 'default') {
+          garageUserOrbited = false;
+        }
       } else if (nextPart !== 'default') {
         manualTurntableCooldown = 0.0;
       }
     },
     setCarPersonalization(cfg, driverPlateText) {
       applyCarPersonalizationToActiveRoot(cfg, driverPlateText);
+    },
+    getCarPersonalizationCapabilities() {
+      const carRoot = microKart.getActiveCarAssemblyRoot?.() || null;
+      if (activePersonalizationHandle && activePersonalizationCarRoot === carRoot) {
+        return { ...activePersonalizationHandle.capabilities };
+      }
+      return inspectCarPersonalizationCapabilities(carRoot);
     },
     clearCarPersonalizationCache() {
       disposeGarageNitroVfx();
@@ -6841,10 +6852,11 @@ async function initApp() {
             const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
             turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.8));
           } else if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
-            const RIMS_SHOWCASE_TURNTABLE_ANGLE = -1.04;
+            // Side profile (~-82° yaw): car's left face (+X) points straight toward camera (+Z) for crisp wheel/spoke inspection
+            const RIMS_SHOWCASE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW - Math.PI * 0.5 + 0.14;
             const rawDiff = RIMS_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
             const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.8));
+            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 6.2));
           } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
             const UPGRADES_SHOWCASE_TURNTABLE_ANGLE = -1.38;
             const rawDiff = UPGRADES_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
@@ -7030,9 +7042,15 @@ async function initApp() {
         const portraitPull = THREE.MathUtils.clamp((0.95 - camera.aspect) / 0.55, 0.0, 1.0);
         if (isGarageMode) {
           if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
-            // Smooth low close-up focused on the front-left wheel & caliper
-            _showroomCamTarget.set(-0.0068, 0.088 + 0.0024 + heightLift * 0.12, 0.220 + 0.0128);
-            _showroomLookTarget.set(-0.0018, 0.088 + 0.0015 + heightLift * 0.08, 0.220 + 0.0018);
+            // Crisp low side close-up framing the front-left wheel, spokes & caliper (never the grille)
+            microKart.kartRoot.updateMatrixWorld(true);
+            const flX = (carBounds.width || 0.0094) * 0.43;
+            const flY = (carBounds.height || 0.0062) * 0.24;
+            const flZ = (carBounds.length || 0.0212) * 0.305;
+            _showroomLookTarget.set(flX, flY, flZ);
+            _showroomCamTarget.set(flX + 0.0155, flY + 0.0008, flZ + 0.0022);
+            microKart.kartRoot.localToWorld(_showroomLookTarget);
+            microKart.kartRoot.localToWorld(_showroomCamTarget);
           } else if (garageFocusPart === 'spoiler' || garageFocusPart === 'plate') {
             // Rear 3/4 showcase highlighting trunk, wing & license plate cleanly above slim strip
             _showroomCamTarget.set(0.0046, 0.088 + 0.0048 + heightLift * 0.26, 0.220 - 0.0218);
@@ -7066,9 +7084,15 @@ async function initApp() {
       } else {
         // Smart In-Room Focus Camera Presets (landscape) inside Bayform room
         if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
-          // Low macro close-up focused on the front-left wheel arch & caliper
-          _showroomCamTarget.set(-0.0072, 0.088 + 0.0022 + heightLift * 0.12, 0.220 + 0.0116);
-          _showroomLookTarget.set(-0.0016, 0.088 + 0.0014 + heightLift * 0.08, 0.220 + 0.0016);
+          // Crisp low side close-up framing the front-left wheel arch, spokes & caliper (never the grille)
+          microKart.kartRoot.updateMatrixWorld(true);
+          const flX = (carBounds.width || 0.0094) * 0.43;
+          const flY = (carBounds.height || 0.0062) * 0.24;
+          const flZ = (carBounds.length || 0.0212) * 0.305;
+          _showroomLookTarget.set(flX, flY, flZ);
+          _showroomCamTarget.set(flX + 0.0128, flY + 0.0007, flZ + 0.0018);
+          microKart.kartRoot.localToWorld(_showroomLookTarget);
+          microKart.kartRoot.localToWorld(_showroomCamTarget);
         } else if (garageFocusPart === 'spoiler' || garageFocusPart === 'plate') {
           // Rear 3/4 showcase highlighting trunk, wing & plate cleanly above slim strip
           _showroomCamTarget.set(0.0048, 0.088 + 0.0046 + heightLift * 0.26, 0.220 - 0.0212);

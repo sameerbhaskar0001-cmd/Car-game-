@@ -2638,7 +2638,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     steerGrp.add(spinGrp);
 
     // 3D Brake Caliper Arc (hidden on stock rim0/Lv1 so native GLB brakes stay crisp with zero clipping arcs; upgrades visibly on Tires Lv.2..5 or custom rims)
+    upgradeCaliperMat.name = 'CustomBrakeCaliperMat';
     const caliperMesh = new THREE.Mesh(unitGeos.caliperGeo, upgradeCaliperMat);
+    caliperMesh.name = `CustomBrakeCaliper_${qIdx}`;
     caliperMesh.scale.setScalar(rimRadius);
     caliperMesh.position.set(-sideSign * rimRadius * 0.12, 0, 0);
     caliperMesh.rotation.x = isFront ? -0.45 : 2.35;
