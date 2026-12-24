@@ -1,6 +1,10 @@
 import circuitSunsetCoastImg from '../assets/images/circuit_sunset_coast_1795180167058.jpg';
 import circuitNeonCityImg from '../assets/images/circuit_neon_city_1795180030711.jpg';
 import circuitAlpineSnowImg from '../assets/images/circuit_alpine_snow_1795180030553.jpg';
+import {
+  UNIFIED_PLATE_CATALOG,
+  type UnifiedPlateStyleId,
+} from '../rendering/plateRenderer';
 
 export type GameState =
   | 'SPLASH'
@@ -2482,20 +2486,115 @@ export const RIVAL_PROFILES: RivalProfileSpec[] = [
   },
 ];
 
-export type PlateStyleId = 'classic_white' | 'carbon_fiber' | 'neon_cyan' | 'gold_vip';
+export type PlateStyleId = UnifiedPlateStyleId;
 
 export interface PlateStyleSpec {
   id: PlateStyleId;
   name: string;
   accentHex: string;
+  cost: number;
   unlockHint?: string;
 }
 
-export const PLATE_STYLES: PlateStyleSpec[] = [
-  { id: 'classic_white', name: 'Classic White', accentHex: '#E2E8F0' },
-  { id: 'carbon_fiber', name: 'Carbon Fiber', accentHex: '#94A3B8', unlockHint: 'Sideways Mastery · Gold' },
-  { id: 'neon_cyan', name: 'Neon Cyan', accentHex: '#22D3EE', unlockHint: 'Velocity Demon · Gold' },
-  { id: 'gold_vip', name: '24K Gold VIP', accentHex: '#FACC15', unlockHint: 'Showroom Mogul · Apex' },
+export const PLATE_STYLES: PlateStyleSpec[] = UNIFIED_PLATE_CATALOG.map((p) => ({
+  id: p.id,
+  name: p.name,
+  accentHex: p.accentHex,
+  cost: p.cost,
+  unlockHint: p.unlockHint,
+}));
+
+export type CustomizeOptionCategory =
+  | 'finish'
+  | 'stripe'
+  | 'zone'
+  | 'rimFinish'
+  | 'caliper'
+  | 'windowTint'
+  | 'drlTint'
+  | 'plate'
+  | 'nitro';
+
+/** Single source of truth for non-starter Customize coin prices (0 = true free starter default). */
+export const CUSTOMIZE_OPTION_PRICES: Record<CustomizeOptionCategory, Record<string, number>> = {
+  finish: {
+    gloss: 0,
+    metallic: 1500,
+    matte: 1800,
+    candy: 2500,
+    carbon: 3500,
+  },
+  stripe: {
+    none: 0,
+    twin_center: 1500,
+    gt_offset: 2200,
+    side_rocker: 2000,
+  },
+  zone: {
+    body: 0,
+    gloss_black: 1600,
+    carbon: 2800,
+  },
+  rimFinish: {
+    gunmetal: 0,
+    satin_black: 1500,
+    bronze: 1800,
+    chrome: 2000,
+    body_matched: 2400,
+  },
+  caliper: {
+    red: 0,
+    silver: 1000,
+    yellow: 1200,
+    orange: 1200,
+    cyan: 1500,
+  },
+  windowTint: {
+    clear: 0,
+    smoke: 1200,
+    limo: 1800,
+    mirror: 2400,
+  },
+  drlTint: {
+    white: 0,
+    gt3_yellow: 1500,
+    ice_blue: 1800,
+  },
+  plate: {
+    classic_white: 0,
+    euro_plate: 1800,
+    jdm_white: 2000,
+    stealth_black: 3200,
+    carbon_fiber: 4200,
+    neon_cyan: 6500,
+    gold_vip: 9500,
+  },
+  nitro: {
+    blue: 0,
+    purple: 3500,
+    gold: 4200,
+    emerald: 5000,
+  },
+};
+
+export function getCustomizeOptionKey(category: CustomizeOptionCategory, itemId: string): string {
+  return `${category}:${itemId}`;
+}
+
+export function getCustomizeOptionPrice(category: CustomizeOptionCategory, itemId: string): number {
+  return CUSTOMIZE_OPTION_PRICES[category]?.[itemId] ?? 0;
+}
+
+export const DEFAULT_FREE_CUSTOMIZE_KEYS: readonly string[] = [
+  'finish:gloss',
+  'stripe:none',
+  'zone:body',
+  'rimFinish:gunmetal',
+  'caliper:red',
+  'windowTint:clear',
+  'drlTint:white',
+  'plate:classic_white',
+  'nitro:blue',
 ];
 
 export type UnderbodyNeonId =

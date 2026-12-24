@@ -2413,6 +2413,12 @@ export function buildMicroKart() {
     }
   }
 
+  function setDrlTint(tint = 'white') {
+    if (attachedCosmoCar && typeof attachedCosmoCar.setDrlTint === 'function') {
+      attachedCosmoCar.setDrlTint(tint);
+    }
+  }
+
   return {
     kartRoot,
     chassisGroup,
@@ -2449,5 +2455,6 @@ export function buildMicroKart() {
     getActiveCarAssemblyRoot,
     getActiveExhaustSockets,
     setRimFinish,
+    setDrlTint,
   };
 }

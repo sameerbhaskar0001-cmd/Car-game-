@@ -4,9 +4,12 @@ import {
   BodyKitId,
   BodyKitSpec,
   CarUpgradeLevels,
+  CustomizeOptionCategory,
   DEFAULT_CAR_UPGRADES,
+  DEFAULT_FREE_CUSTOMIZE_KEYS,
   PAINT_OPTIONS,
   PaintSpec,
+  PlateStyleId,
   RIM_OPTIONS,
   RimId,
   SPOILER_OPTIONS,
@@ -15,6 +18,8 @@ import {
   UPGRADE_STAT_DELTAS,
   calculateCarPR,
   findPaintSpec,
+  getCustomizeOptionKey,
+  getCustomizeOptionPrice,
   getEffectiveCarPerformance,
   getUpgradeCost,
   normalizeCarId,
@@ -36,6 +41,7 @@ import {
   type StripeStyle,
   type WindowTint,
 } from '../rendering/carPersonalizationFX';
+import { UNIFIED_PLATE_CATALOG, normalizePlateStyle } from '../rendering/plateRenderer';
 import { UnlockRewardCard, type UnlockRewardPayload } from './UnlockRewardCard';
 
 interface GarageScreenProps {
@@ -50,6 +56,8 @@ interface GarageScreenProps {
   unlockedPaints: string[];
   unlockedRims: RimId[];
   unlockedSpoilers: SpoilerId[];
+  unlockedCustomizeKeys?: string[];
+  unlockedPlateStyleIds?: PlateStyleId[];
   carUpgradesMap: Partial<Record<BodyKitId, CarUpgradeLevels>>;
   driverPlateText?: string;
   carPersonalizationMap?: Partial<Record<BodyKitId, CarPersonalizationConfig>>;
@@ -72,6 +80,10 @@ interface GarageScreenProps {
   ) => void;
   onBuyCustomItem: (
     category: 'paint' | 'rim' | 'spoiler',
+    itemId: string
+  ) => { ok: boolean; purchased?: boolean; error?: string };
+  onBuyCustomizeOption?: (
+    category: CustomizeOptionCategory,
     itemId: string
   ) => { ok: boolean; purchased?: boolean; error?: string };
   onUpgradePart: (kit: BodyKitSpec, part: UpgradePartKey, skipImmediateFx?: boolean) => void;
@@ -136,11 +148,13 @@ const NITRO_FLAME_OPTIONS: { id: NitroFlameColor; label: string }[] = [
   { id: 'gold', label: 'Gold' },
   { id: 'emerald', label: 'Emerald' },
 ];
-const PLATE_STYLE_OPTIONS: { id: PlateStyle; label: string }[] = [
-  { id: 'jdm_white', label: 'JDM' },
-  { id: 'euro_plate', label: 'EURO' },
-  { id: 'stealth_black', label: 'STEALTH' },
-];
+const PLATE_STYLE_OPTIONS: { id: PlateStyle; label: string; name: string; accentHex: string }[] =
+  UNIFIED_PLATE_CATALOG.map((p) => ({
+    id: p.id,
+    label: p.label,
+    name: p.name,
+    accentHex: p.accentHex,
+  }));
 
 function buildPersCfg(
   base: CarPersonalizationConfig | undefined,
@@ -150,6 +164,8 @@ function buildPersCfg(
     ...DEFAULT_PERSONALIZATION,
     ...(base || {}),
     finish: normalizePaintFinish(base?.finish ?? DEFAULT_PERSONALIZATION.finish),
+    windowTint: base?.windowTint ?? DEFAULT_PERSONALIZATION.windowTint,
+    plateStyle: normalizePlateStyle(String(base?.plateStyle ?? DEFAULT_PERSONALIZATION.plateStyle)),
     primaryHex: base?.primaryHex || paintHex || DEFAULT_PERSONALIZATION.primaryHex,
   };
 }
@@ -227,6 +243,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   unlockedPaints,
   unlockedRims,
   unlockedSpoilers,
+  unlockedCustomizeKeys = DEFAULT_FREE_CUSTOMIZE_KEYS as string[],
+  unlockedPlateStyleIds = ['classic_white'],
   carUpgradesMap,
   driverPlateText = 'SAM',
   carPersonalizationMap = {},
@@ -234,12 +252,26 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   onSelectKit,
   onPreviewKit,
   onBuyCustomItem,
+  onBuyCustomizeOption,
   onUpgradePart,
   onBackToMenu,
   onStartRace,
   isNightMode: controlledNightMode,
   onToggleNightMode,
 }) => {
+  const isOwnedCustomOption = (
+    category: CustomizeOptionCategory,
+    itemId: string
+  ): boolean => {
+    const price = getCustomizeOptionPrice(category, itemId);
+    if (price <= 0) return true;
+    const key = getCustomizeOptionKey(category, itemId);
+    if (unlockedCustomizeKeys.includes(key)) return true;
+    if (category === 'plate') {
+      return unlockedPlateStyleIds.includes(normalizePlateStyle(itemId));
+    }
+    return false;
+  };
   const [selectedKitId, setSelectedKitId] = useState<BodyKitId>(() =>
     normalizeCarId(equippedKitId)
   );
@@ -673,10 +705,36 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   // Revert ONLY unowned preview items when switching Customize sub-tabs (keeps owned unsaved finish/livery edits intact)
   const revertUnownedPreviews = () => {
     const eq = getEquippedCustomizationForCar(isUnlocked);
+    const savedPers = buildPersCfg(carPersonalizationMap[activeKit.id], eq.paintHex);
     const hasUnownedPaint = previewPaintId !== null && !unlockedPaints.includes(previewPaintId);
     const hasUnownedRim = !unlockedRims.includes(previewRimId);
     const hasUnownedSpoiler = !unlockedSpoilers.includes(previewSpoilerId);
-    if (!hasUnownedPaint && !hasUnownedRim && !hasUnownedSpoiler) return;
+
+    // Check every personalization option category for unowned preview selections
+    const nextPers: CarPersonalizationConfig = { ...previewPers };
+    let persReverted = false;
+    const ensureOwned = <K extends keyof CarPersonalizationConfig>(
+      field: K,
+      cat: CustomizeOptionCategory
+    ) => {
+      const val = String(nextPers[field] ?? '');
+      if (val && !isOwnedCustomOption(cat, val)) {
+        nextPers[field] = savedPers[field];
+        persReverted = true;
+      }
+    };
+    ensureOwned('finish', 'finish');
+    ensureOwned('stripe', 'stripe');
+    ensureOwned('roofZone', 'zone');
+    ensureOwned('hoodZone', 'zone');
+    ensureOwned('rimFinish', 'rimFinish');
+    ensureOwned('caliperColor', 'caliper');
+    ensureOwned('windowTint', 'windowTint');
+    ensureOwned('drlTint', 'drlTint');
+    ensureOwned('plateStyle', 'plate');
+    ensureOwned('nitroFlameColor', 'nitro');
+
+    if (!hasUnownedPaint && !hasUnownedRim && !hasUnownedSpoiler && !persReverted) return;
 
     const nextRim = hasUnownedRim ? eq.rim : previewRimId;
     const nextSpoiler = hasUnownedSpoiler ? eq.spoiler : previewSpoilerId;
@@ -690,22 +748,25 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       setPreviewPaintId(nextPaintId);
     }
 
-    onPreviewKit(activeKit, nextRim, nextSpoiler, nextPaintHex, nextPaintId, {
-      silent: true,
-      playRev: false,
-    });
+    if (hasUnownedPaint || hasUnownedRim || hasUnownedSpoiler) {
+      onPreviewKit(activeKit, nextRim, nextSpoiler, nextPaintHex, nextPaintId, {
+        silent: true,
+        playRev: false,
+      });
+    }
 
-    if (hasUnownedPaint) {
-      const basePers = buildPersCfg(carPersonalizationMap[activeKit.id], eq.paintHex);
-      const nextPers: CarPersonalizationConfig = {
-        ...previewPers,
-        finish: normalizePaintFinish(previewPers.finish),
-        primaryHex: nextPaintHex || DEFAULT_PERSONALIZATION.primaryHex,
+    if (hasUnownedPaint || persReverted) {
+      const finalPers: CarPersonalizationConfig = {
+        ...nextPers,
+        finish: normalizePaintFinish(nextPers.finish),
+        primaryHex: hasUnownedPaint
+          ? (nextPaintHex || DEFAULT_PERSONALIZATION.primaryHex)
+          : nextPers.primaryHex,
       };
-      setPreviewPers(nextPers);
+      setPreviewPers(finalPers);
       window.__theRaceEngine?.setCarPersonalization?.(
-        isUnlocked && (carPersonalizationMap[activeKit.id] || personalizationDiffers(nextPers, basePers))
-          ? nextPers
+        isUnlocked && (carPersonalizationMap[activeKit.id] || personalizationDiffers(finalPers, savedPers))
+          ? finalPers
           : null,
         driverPlateText
       );
@@ -741,7 +802,18 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     const hasUnownedPaint = previewPaintId !== null && !unlockedPaints.includes(previewPaintId);
     const hasUnownedRim = !unlockedRims.includes(previewRimId);
     const hasUnownedSpoiler = !unlockedSpoilers.includes(previewSpoilerId);
-    if (hasUnownedPaint || hasUnownedRim || hasUnownedSpoiler) {
+    const hasUnownedOpt =
+      !isOwnedCustomOption('finish', previewPers.finish) ||
+      !isOwnedCustomOption('stripe', previewPers.stripe) ||
+      !isOwnedCustomOption('zone', previewPers.roofZone) ||
+      !isOwnedCustomOption('zone', previewPers.hoodZone) ||
+      !isOwnedCustomOption('rimFinish', previewPers.rimFinish) ||
+      !isOwnedCustomOption('caliper', previewPers.caliperColor) ||
+      !isOwnedCustomOption('windowTint', previewPers.windowTint) ||
+      !isOwnedCustomOption('drlTint', previewPers.drlTint) ||
+      !isOwnedCustomOption('plate', previewPers.plateStyle) ||
+      !isOwnedCustomOption('nitro', previewPers.nitroFlameColor);
+    if (hasUnownedPaint || hasUnownedRim || hasUnownedSpoiler || hasUnownedOpt) {
       showToast('Purchase this item first before applying.', 'error');
       return;
     }
@@ -749,6 +821,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     const cleanPers: CarPersonalizationConfig = {
       ...previewPers,
       finish: normalizePaintFinish(previewPers.finish),
+      plateStyle: normalizePlateStyle(String(previewPers.plateStyle)),
       primaryHex: previewPaintHex || equippedPaintHex || previewPers.primaryHex,
     };
     onSaveCarPersonalization?.(activeKit.id, cleanPers);
@@ -1131,22 +1204,146 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       ? activePreviewSpoilerSpec
       : null;
 
+  // Authoritative ownership check across ALL 9 Customize option categories
+  const unownedCustomOption: {
+    kind: 'option';
+    category: CustomizeOptionCategory;
+    id: string;
+    name: string;
+    cost: number;
+    subtitle: string;
+    accentHex: string;
+  } | null = (() => {
+    const check = (
+      category: CustomizeOptionCategory,
+      id: string,
+      name: string,
+      subtitle: string,
+      accentHex = '#38bdf8'
+    ) => {
+      if (!id || isOwnedCustomOption(category, id)) return null;
+      return {
+        kind: 'option' as const,
+        category,
+        id,
+        name,
+        cost: getCustomizeOptionPrice(category, id),
+        subtitle,
+        accentHex,
+      };
+    };
+    const finishLabel = FINISH_OPTIONS.find((f) => f.id === previewPers.finish)?.label || previewPers.finish;
+    const stripeLabel = STRIPE_OPTIONS.find((s) => s.id === previewPers.stripe)?.label || previewPers.stripe;
+    const roofLabel = `Roof ${ZONE_OPTIONS.find((z) => z.id === previewPers.roofZone)?.label || previewPers.roofZone}`;
+    const hoodLabel = `Hood ${ZONE_OPTIONS.find((z) => z.id === previewPers.hoodZone)?.label || previewPers.hoodZone}`;
+    const rimFinLabel = RIM_FINISH_OPTIONS.find((r) => r.id === previewPers.rimFinish)?.label || previewPers.rimFinish;
+    const calLabel = `${CALIPER_OPTIONS.find((c) => c.id === previewPers.caliperColor)?.label || previewPers.caliperColor} Caliper`;
+    const tintLabel = `${WINDOW_TINT_OPTIONS.find((t) => t.id === previewPers.windowTint)?.label || previewPers.windowTint} Tint`;
+    const drlLabel = `${DRL_OPTIONS.find((d) => d.id === previewPers.drlTint)?.label || previewPers.drlTint} DRL`;
+    const plateMeta = PLATE_STYLE_OPTIONS.find((p) => p.id === previewPers.plateStyle);
+    const nitroLabel = `${NITRO_FLAME_OPTIONS.find((n) => n.id === previewPers.nitroFlameColor)?.label || previewPers.nitroFlameColor} Nitro`;
+    return (
+      check('plate', previewPers.plateStyle, plateMeta?.name || previewPers.plateStyle, 'LICENSE PLATE', plateMeta?.accentHex || '#38bdf8') ||
+      check('nitro', previewPers.nitroFlameColor, nitroLabel, 'NITRO FLAME', NITRO_FLAME_PRESETS[previewPers.nitroFlameColor]?.swatch || '#38bdf8') ||
+      check('finish', previewPers.finish, finishLabel, 'PAINT FINISH', '#fb923c') ||
+      check('stripe', previewPers.stripe, `${stripeLabel} Stripe`, 'LIVERY STRIPE', previewPers.stripeColor || '#ffffff') ||
+      check('zone', previewPers.roofZone, roofLabel, 'ROOF FINISH', '#f59e0b') ||
+      check('zone', previewPers.hoodZone, hoodLabel, 'HOOD FINISH', '#f59e0b') ||
+      check('rimFinish', previewPers.rimFinish, rimFinLabel, 'RIM FINISH', '#e2e8f0') ||
+      check('caliper', previewPers.caliperColor, calLabel, 'BRAKE CALIPER', CALIPER_COLORS[previewPers.caliperColor] || '#ef4444') ||
+      check('windowTint', previewPers.windowTint, tintLabel, 'WINDOW TINT', '#94a3b8') ||
+      check('drlTint', previewPers.drlTint, drlLabel, 'HEADLIGHT DRL', '#7dd3fc') ||
+      null
+    );
+  })();
+
+  const handleBuyCustomizeOptionPreview = (
+    category: CustomizeOptionCategory,
+    id: string,
+    name: string,
+    subtitle: string,
+    accentHex: string
+  ) => {
+    if (!isUnlocked) return;
+    if (isOwnedCustomOption(category, id)) return;
+    const cost = getCustomizeOptionPrice(category, id);
+    if (coins < cost) {
+      window.__theRaceEngine?.playUiClick('click');
+      showToast(`Need ${(cost - coins).toLocaleString()} more coins for ${name}.`, 'error');
+      return;
+    }
+    const res = onBuyCustomizeOption?.(category, id);
+    if (!res || !res.ok) {
+      if (res?.error) showToast(res.error, 'error');
+      return;
+    }
+    window.__theRaceEngine?.playUiClick('equip');
+    // Immediately persist the newly unlocked option onto the car if no other unowned item remains
+    const nextCfg: CarPersonalizationConfig = {
+      ...previewPers,
+      finish: normalizePaintFinish(previewPers.finish),
+      plateStyle: normalizePlateStyle(String(previewPers.plateStyle)),
+    };
+    const allOwnedAfter =
+      (previewPaintId === null || unlockedPaints.includes(previewPaintId)) &&
+      unlockedRims.includes(previewRimId) &&
+      unlockedSpoilers.includes(previewSpoilerId) &&
+      (category === 'finish' && id === nextCfg.finish ? true : isOwnedCustomOption('finish', nextCfg.finish)) &&
+      (category === 'stripe' && id === nextCfg.stripe ? true : isOwnedCustomOption('stripe', nextCfg.stripe)) &&
+      (category === 'zone' && id === nextCfg.roofZone ? true : isOwnedCustomOption('zone', nextCfg.roofZone)) &&
+      (category === 'zone' && id === nextCfg.hoodZone ? true : isOwnedCustomOption('zone', nextCfg.hoodZone)) &&
+      (category === 'rimFinish' && id === nextCfg.rimFinish ? true : isOwnedCustomOption('rimFinish', nextCfg.rimFinish)) &&
+      (category === 'caliper' && id === nextCfg.caliperColor ? true : isOwnedCustomOption('caliper', nextCfg.caliperColor)) &&
+      (category === 'windowTint' && id === nextCfg.windowTint ? true : isOwnedCustomOption('windowTint', nextCfg.windowTint)) &&
+      (category === 'drlTint' && id === nextCfg.drlTint ? true : isOwnedCustomOption('drlTint', nextCfg.drlTint)) &&
+      (category === 'plate' && id === nextCfg.plateStyle ? true : isOwnedCustomOption('plate', nextCfg.plateStyle)) &&
+      (category === 'nitro' && id === nextCfg.nitroFlameColor ? true : isOwnedCustomOption('nitro', nextCfg.nitroFlameColor));
+    if (allOwnedAfter) {
+      onSaveCarPersonalization?.(activeKit.id, nextCfg);
+      window.__theRaceEngine?.setCarPersonalization?.(nextCfg, driverPlateText);
+    }
+    showUnlockPopup(
+      {
+        title: name,
+        subtitle,
+        accentHex,
+        finishLabel: 'UNLOCKED',
+        icon: category === 'rimFinish' || category === 'caliper' ? 'rim' : 'paint',
+      },
+      'item'
+    );
+  };
+
   const hasAnyUnownedPreview = Boolean(
     unownedPaintPreview ||
       unownedRimPreview ||
       unownedSpoilerPreview ||
+      unownedCustomOption ||
       !isOwnedItem('paint', previewPaintId) ||
       !isOwnedItem('rim', previewRimId) ||
       !isOwnedItem('spoiler', previewSpoilerId)
   );
 
-  const pendingBuyItem: {
-    category: 'paint' | 'rim' | 'spoiler';
-    id: string;
-    name: string;
-    cost: number;
-  } | null = unownedPaintPreview
+  const pendingBuyItem:
+    | {
+        kind: 'part';
+        category: 'paint' | 'rim' | 'spoiler';
+        id: string;
+        name: string;
+        cost: number;
+      }
+    | {
+        kind: 'option';
+        category: CustomizeOptionCategory;
+        id: string;
+        name: string;
+        cost: number;
+        subtitle: string;
+        accentHex: string;
+      }
+    | null = unownedPaintPreview
     ? {
+        kind: 'part',
         category: 'paint',
         id: unownedPaintPreview.id,
         name: unownedPaintPreview.name,
@@ -1154,6 +1351,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       }
     : unownedRimPreview
       ? {
+          kind: 'part',
           category: 'rim',
           id: unownedRimPreview.id,
           name: unownedRimPreview.name,
@@ -1161,12 +1359,13 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         }
       : unownedSpoilerPreview
         ? {
+            kind: 'part',
             category: 'spoiler',
             id: unownedSpoilerPreview.id,
             name: unownedSpoilerPreview.name,
             cost: unownedSpoilerPreview.cost,
           }
-        : null;
+        : unownedCustomOption;
 
   const savedPersForActive = buildPersCfg(carPersonalizationMap[activeKit.id], equippedPaintHex);
   const hasUnsavedPersonalization =
@@ -1990,42 +2189,68 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pr-0.5">
                       Finish
                     </span>
-                    {FINISH_OPTIONS.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ finish: f.id })}
-                        style={{ touchAction: 'manipulation' }}
-                        className={`h-8 px-2 rounded-lg text-[8.5px] font-bold uppercase tracking-wide border whitespace-nowrap cursor-pointer transition-colors ${
-                          previewPers.finish === f.id
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
+                    {FINISH_OPTIONS.map((f) => {
+                      const owned = isOwnedCustomOption('finish', f.id);
+                      const price = getCustomizeOptionPrice('finish', f.id);
+                      const selected = previewPers.finish === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ finish: f.id })}
+                          style={{ touchAction: 'manipulation' }}
+                          title={`${f.label}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                          className={`h-8 px-2 rounded-lg text-[8.5px] font-bold uppercase tracking-wide border whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                            selected
+                              ? owned
+                                ? 'bg-white text-black border-white'
+                                : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                              : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
+                          }`}
+                        >
+                          <span>{f.label}</span>
+                          {!owned && (
+                            <span className="text-[7.5px] font-mono text-amber-300 tabular-nums">
+                              {price.toLocaleString()}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                   <span className="text-[8.5px] font-bold uppercase text-white/55 tracking-wider pl-1">
                     Stripes
                   </span>
-                  {STRIPE_OPTIONS.map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => patchPersonalizationPreview({ stripe: st.id })}
-                      style={{ touchAction: 'manipulation' }}
-                      className={`h-8 px-2.5 rounded-lg border text-[9px] font-bold uppercase cursor-pointer whitespace-nowrap ${
-                        previewPers.stripe === st.id
-                          ? 'bg-white text-black border-white'
-                          : 'bg-white/[0.05] text-white/80 border-white/12 hover:border-white/30'
-                      }`}
-                    >
-                      {st.label}
-                    </button>
-                  ))}
+                  {STRIPE_OPTIONS.map((st) => {
+                    const owned = isOwnedCustomOption('stripe', st.id);
+                    const price = getCustomizeOptionPrice('stripe', st.id);
+                    const selected = previewPers.stripe === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => patchPersonalizationPreview({ stripe: st.id })}
+                        style={{ touchAction: 'manipulation' }}
+                        title={`${st.label}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                        className={`h-8 px-2.5 rounded-lg border text-[9px] font-bold uppercase cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
+                          selected
+                            ? owned
+                              ? 'bg-white text-black border-white'
+                              : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                            : 'bg-white/[0.05] text-white/80 border-white/12 hover:border-white/30'
+                        }`}
+                      >
+                        <span>{st.label}</span>
+                        {!owned && (
+                          <span className="text-[7.5px] font-mono text-amber-300 tabular-nums">
+                            {price.toLocaleString()}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                   <div className="flex items-center gap-1.5 pl-2 border-l border-white/15 shrink-0">
                     <span className="text-[8.5px] font-bold uppercase text-white/55 tracking-wider">
                       Accent
@@ -2051,21 +2276,33 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       Roof
                     </span>
                     {carCaps.roof ? (
-                      ZONE_OPTIONS.map((z) => (
-                        <button
-                          key={`roof-${z.id}`}
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => patchPersonalizationPreview({ roofZone: z.id })}
-                          className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                            previewPers.roofZone === z.id
-                              ? 'bg-amber-400 text-black border-amber-200'
-                              : 'bg-white/[0.05] text-white/75 border-white/12'
-                          }`}
-                        >
-                          {z.label}
-                        </button>
-                      ))
+                      ZONE_OPTIONS.map((z) => {
+                        const owned = isOwnedCustomOption('zone', z.id);
+                        const price = getCustomizeOptionPrice('zone', z.id);
+                        const selected = previewPers.roofZone === z.id;
+                        return (
+                          <button
+                            key={`roof-${z.id}`}
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => patchPersonalizationPreview({ roofZone: z.id })}
+                            className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                              selected
+                                ? owned
+                                  ? 'bg-amber-400 text-black border-amber-200'
+                                  : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                                : 'bg-white/[0.05] text-white/75 border-white/12'
+                            }`}
+                          >
+                            <span>{z.label}</span>
+                            {!owned && (
+                              <span className="text-[7px] font-mono text-amber-300 tabular-nums">
+                                {price.toLocaleString()}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
                     ) : (
                       <span
                         title="This car GLB merges roof into the main body mesh"
@@ -2078,21 +2315,33 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       Hood
                     </span>
                     {carCaps.hood ? (
-                      ZONE_OPTIONS.map((z) => (
-                        <button
-                          key={`hood-${z.id}`}
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => patchPersonalizationPreview({ hoodZone: z.id })}
-                          className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                            previewPers.hoodZone === z.id
-                              ? 'bg-amber-400 text-black border-amber-200'
-                              : 'bg-white/[0.05] text-white/75 border-white/12'
-                          }`}
-                        >
-                          {z.label}
-                        </button>
-                      ))
+                      ZONE_OPTIONS.map((z) => {
+                        const owned = isOwnedCustomOption('zone', z.id);
+                        const price = getCustomizeOptionPrice('zone', z.id);
+                        const selected = previewPers.hoodZone === z.id;
+                        return (
+                          <button
+                            key={`hood-${z.id}`}
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => patchPersonalizationPreview({ hoodZone: z.id })}
+                            className={`h-7 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                              selected
+                                ? owned
+                                  ? 'bg-amber-400 text-black border-amber-200'
+                                  : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                                : 'bg-white/[0.05] text-white/75 border-white/12'
+                            }`}
+                          >
+                            <span>{z.label}</span>
+                            {!owned && (
+                              <span className="text-[7px] font-mono text-amber-300 tabular-nums">
+                                {price.toLocaleString()}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
                     ) : (
                       <span
                         title="This car GLB merges hood into the main body mesh"
@@ -2172,21 +2421,34 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pr-0.5">
                       Finish
                     </span>
-                    {RIM_FINISH_OPTIONS.map((rf) => (
-                      <button
-                        key={rf.id}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ rimFinish: rf.id })}
-                        className={`h-8 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                          previewPers.rimFinish === rf.id
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12'
-                        }`}
-                      >
-                        {rf.label}
-                      </button>
-                    ))}
+                    {RIM_FINISH_OPTIONS.map((rf) => {
+                      const owned = isOwnedCustomOption('rimFinish', rf.id);
+                      const price = getCustomizeOptionPrice('rimFinish', rf.id);
+                      const selected = previewPers.rimFinish === rf.id;
+                      return (
+                        <button
+                          key={rf.id}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ rimFinish: rf.id })}
+                          title={`${rf.label}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                          className={`h-8 px-2 rounded-lg text-[8.5px] font-bold uppercase border whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                            selected
+                              ? owned
+                                ? 'bg-white text-black border-white'
+                                : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                              : 'bg-white/[0.05] text-white/75 border-white/12'
+                          }`}
+                        >
+                          <span>{rf.label}</span>
+                          {!owned && (
+                            <span className="text-[7.5px] font-mono text-amber-300 tabular-nums">
+                              {price.toLocaleString()}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex items-center gap-1.5 pl-2 border-l border-white/15 shrink-0">
@@ -2194,21 +2456,37 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       Caliper
                     </span>
                     {carCaps.caliper ? (
-                      CALIPER_OPTIONS.map((cal) => (
-                        <button
-                          key={cal.id}
-                          type="button"
-                          title={`Caliper: ${cal.label}`}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => patchPersonalizationPreview({ caliperColor: cal.id })}
-                          className={`w-6 h-6 rounded-full border-2 cursor-pointer transition-transform active:scale-90 ${
-                            previewPers.caliperColor === cal.id
-                              ? 'border-white scale-110'
-                              : 'border-white/35'
-                          }`}
-                          style={{ backgroundColor: CALIPER_COLORS[cal.id] }}
-                        />
-                      ))
+                      CALIPER_OPTIONS.map((cal) => {
+                        const owned = isOwnedCustomOption('caliper', cal.id);
+                        const price = getCustomizeOptionPrice('caliper', cal.id);
+                        const selected = previewPers.caliperColor === cal.id;
+                        return (
+                          <button
+                            key={cal.id}
+                            type="button"
+                            title={`Caliper: ${cal.label}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => patchPersonalizationPreview({ caliperColor: cal.id })}
+                            className={`h-7 pl-1 pr-1.5 rounded-full border flex items-center gap-1 cursor-pointer transition-transform active:scale-95 ${
+                              selected
+                                ? owned
+                                  ? 'border-white bg-white/18'
+                                  : 'border-[#fb923c] bg-[#f97316]/25'
+                                : 'border-white/20 bg-white/[0.04]'
+                            }`}
+                          >
+                            <span
+                              className="w-4 h-4 rounded-full border border-white/60 shrink-0"
+                              style={{ backgroundColor: CALIPER_COLORS[cal.id] }}
+                            />
+                            {!owned && (
+                              <span className="text-[7.5px] font-mono font-bold text-amber-300 tabular-nums">
+                                {price.toLocaleString()}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
                     ) : (
                       <span
                         title="No separate stock caliper mesh — equip custom rims or Tires Lv.2+ to paint calipers"
@@ -2236,42 +2514,68 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pl-1 pr-0.5">
                       Tint
                     </span>
-                    {WINDOW_TINT_OPTIONS.map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ windowTint: t.id })}
-                        className={`h-8 px-2.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                          previewPers.windowTint === t.id
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
+                    {WINDOW_TINT_OPTIONS.map((t) => {
+                      const owned = isOwnedCustomOption('windowTint', t.id);
+                      const price = getCustomizeOptionPrice('windowTint', t.id);
+                      const selected = previewPers.windowTint === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ windowTint: t.id })}
+                          title={`${t.label}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                          className={`h-8 px-2.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                            selected
+                              ? owned
+                                ? 'bg-white text-black border-white'
+                                : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                              : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
+                          }`}
+                        >
+                          <span>{t.label}</span>
+                          {!owned && (
+                            <span className="text-[7.5px] font-mono text-amber-300 tabular-nums">
+                              {price.toLocaleString()}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="flex items-center gap-1 pl-2 border-l border-white/15 shrink-0">
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pr-0.5">
                       DRL
                     </span>
-                    {DRL_OPTIONS.map((d) => (
-                      <button
-                        key={d.id}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ drlTint: d.id })}
-                        className={`h-8 px-2.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                          previewPers.drlTint === d.id
-                            ? 'bg-sky-300 text-slate-950 border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
-                        }`}
-                      >
-                        {d.label}
-                      </button>
-                    ))}
+                    {DRL_OPTIONS.map((d) => {
+                      const owned = isOwnedCustomOption('drlTint', d.id);
+                      const price = getCustomizeOptionPrice('drlTint', d.id);
+                      const selected = previewPers.drlTint === d.id;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ drlTint: d.id })}
+                          title={`${d.label}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                          className={`h-8 px-2.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
+                            selected
+                              ? owned
+                                ? 'bg-sky-300 text-slate-950 border-white'
+                                : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                              : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
+                          }`}
+                        >
+                          <span>{d.label}</span>
+                          {!owned && (
+                            <span className="text-[7.5px] font-mono text-amber-300 tabular-nums">
+                              {price.toLocaleString()}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="shrink-0 w-4" aria-hidden="true" />
                 </div>
@@ -2282,7 +2586,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   className="flex items-center gap-2 w-max"
                   style={{
                     paddingRight:
-                      hasUnsavedPersonalization || !isUnlocked
+                      pendingBuyItem || hasUnsavedPersonalization || !isUnlocked
                         ? '28px'
                         : 'max(32px, calc(env(safe-area-inset-right) + 22px))',
                   }}
@@ -2302,21 +2606,44 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     <span className="text-[8px] font-bold uppercase text-white/55 tracking-wider pr-0.5">
                       Style
                     </span>
-                    {PLATE_STYLE_OPTIONS.map((ps) => (
-                      <button
-                        key={ps.id}
-                        type="button"
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => patchPersonalizationPreview({ plateStyle: ps.id })}
-                        className={`h-8 px-3 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer ${
-                          previewPers.plateStyle === ps.id
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
-                        }`}
-                      >
-                        {ps.label}
-                      </button>
-                    ))}
+                    {PLATE_STYLE_OPTIONS.map((ps) => {
+                      const owned = isOwnedCustomOption('plate', ps.id);
+                      const price = getCustomizeOptionPrice('plate', ps.id);
+                      const selected = previewPers.plateStyle === ps.id;
+                      return (
+                        <button
+                          key={ps.id}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => patchPersonalizationPreview({ plateStyle: ps.id })}
+                          title={`${ps.name}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                          className={`h-8 px-2.5 rounded-lg text-[9px] font-bold uppercase border whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                            selected
+                              ? owned
+                                ? 'bg-white text-black border-white'
+                                : 'bg-[#f97316]/25 text-white border-[#fb923c]'
+                              : 'bg-white/[0.05] text-white/75 border-white/12 hover:border-white/30'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-white/50 shrink-0"
+                            style={{ backgroundColor: ps.accentHex }}
+                          />
+                          <span>{ps.label}</span>
+                          {owned ? (
+                            selected && (
+                              <span className="text-[7px] font-black text-emerald-700 leading-none">
+                                ✓
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-[7.5px] font-mono text-amber-300 tabular-nums">
+                              {price.toLocaleString()}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="shrink-0 w-4" aria-hidden="true" />
                 </div>
@@ -2387,7 +2714,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   className="flex items-center gap-2 w-max"
                   style={{
                     paddingRight:
-                      hasUnsavedPersonalization || !isUnlocked
+                      pendingBuyItem || hasUnsavedPersonalization || !isUnlocked
                         ? '28px'
                         : 'max(32px, calc(env(safe-area-inset-right) + 22px))',
                   }}
@@ -2395,36 +2722,49 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   <span className="text-[8.5px] font-bold uppercase text-white/55 tracking-wider pl-1">
                     Exhaust Flame
                   </span>
-                  {NITRO_FLAME_OPTIONS.map((nf) => (
-                    <button
-                      key={nf.id}
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() =>
-                        patchPersonalizationPreview(
-                          { nitroFlameColor: nf.id },
-                          { triggerNitroPreview: nf.id }
-                        )
-                      }
-                      className={`h-9 px-3 rounded-xl border flex items-center gap-2 text-[9.5px] font-bold uppercase cursor-pointer whitespace-nowrap transition-colors ${
-                        previewPers.nitroFlameColor === nf.id
-                          ? 'bg-white/18 border-white text-white'
-                          : 'bg-white/[0.05] border-white/12 text-white/75 hover:border-white/30'
-                      }`}
-                    >
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border border-white/60 shrink-0"
-                        style={{ backgroundColor: NITRO_FLAME_PRESETS[nf.id].swatch }}
-                      />
-                      {nf.label}
-                    </button>
-                  ))}
+                  {NITRO_FLAME_OPTIONS.map((nf) => {
+                    const owned = isOwnedCustomOption('nitro', nf.id);
+                    const price = getCustomizeOptionPrice('nitro', nf.id);
+                    const selected = previewPers.nitroFlameColor === nf.id;
+                    return (
+                      <button
+                        key={nf.id}
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() =>
+                          patchPersonalizationPreview(
+                            { nitroFlameColor: nf.id },
+                            { triggerNitroPreview: nf.id }
+                          )
+                        }
+                        title={`${nf.label}${owned ? ' · Owned' : ` · ${price.toLocaleString()} coins`}`}
+                        className={`h-9 px-3 rounded-xl border flex items-center gap-1.5 text-[9.5px] font-bold uppercase cursor-pointer whitespace-nowrap transition-colors ${
+                          selected
+                            ? owned
+                              ? 'bg-white/18 border-white text-white'
+                              : 'bg-[#f97316]/25 border-[#fb923c] text-white'
+                            : 'bg-white/[0.05] border-white/12 text-white/75 hover:border-white/30'
+                        }`}
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-white/60 shrink-0"
+                          style={{ backgroundColor: NITRO_FLAME_PRESETS[nf.id].swatch }}
+                        />
+                        <span>{nf.label}</span>
+                        {!owned && (
+                          <span className="text-[8px] font-mono text-amber-300 tabular-nums">
+                            {price.toLocaleString()}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                   <div className="shrink-0 w-4" aria-hidden="true" />
                 </div>
               )}
             </div>
 
-            {/* Pinned right action area: Preview-Only lock indicator, BUY pill for unowned parts, or APPLY for saved personalization */}
+            {/* Pinned right action area: Preview-Only lock indicator, BUY pill for unowned parts/options, APPLY for unsaved owned changes, or EQUIPPED */}
             {!isUnlocked ? (
               <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
                 <div className="h-9 px-3 rounded-xl bg-white/8 border border-white/18 text-[9.5px] font-['Orbitron'] font-bold tracking-[0.06em] uppercase text-white/75 whitespace-nowrap flex items-center gap-1.5">
@@ -2438,13 +2778,23 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   type="button"
                   aria-disabled={coins < pendingBuyItem.cost}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() =>
-                    handleBuyActivePreviewItem(
-                      pendingBuyItem.category,
-                      pendingBuyItem.id,
-                      pendingBuyItem.name
-                    )
-                  }
+                  onClick={() => {
+                    if (pendingBuyItem.kind === 'option') {
+                      handleBuyCustomizeOptionPreview(
+                        pendingBuyItem.category,
+                        pendingBuyItem.id,
+                        pendingBuyItem.name,
+                        pendingBuyItem.subtitle,
+                        pendingBuyItem.accentHex
+                      );
+                    } else {
+                      handleBuyActivePreviewItem(
+                        pendingBuyItem.category,
+                        pendingBuyItem.id,
+                        pendingBuyItem.name
+                      );
+                    }
+                  }}
                   style={{ touchAction: 'manipulation' }}
                   className={`h-9 px-3 rounded-xl text-[10px] font-bold border transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
                     coins >= pendingBuyItem.cost
@@ -2460,19 +2810,25 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   </span>
                 </button>
               </div>
+            ) : hasUnsavedPersonalization && !hasAnyUnownedPreview ? (
+              <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={handleApplyPersonalization}
+                  style={{ touchAction: 'manipulation' }}
+                  className="h-9 px-3 rounded-xl text-[10px] font-['Orbitron'] font-bold tracking-[0.08em] uppercase bg-emerald-400 hover:bg-emerald-300 border border-emerald-200 text-slate-950 transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+                >
+                  APPLY
+                </button>
+              </div>
             ) : (
-              hasUnsavedPersonalization &&
               !hasAnyUnownedPreview && (
                 <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={handleApplyPersonalization}
-                    style={{ touchAction: 'manipulation' }}
-                    className="h-9 px-3 rounded-xl text-[10px] font-['Orbitron'] font-bold tracking-[0.08em] uppercase bg-emerald-400 hover:bg-emerald-300 border border-emerald-200 text-slate-950 transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
-                  >
-                    APPLY
-                  </button>
+                  <div className="h-8 px-2.5 rounded-xl bg-emerald-400/12 border border-emerald-300/35 text-[8.5px] font-['Orbitron'] font-bold tracking-[0.08em] uppercase text-emerald-200 whitespace-nowrap flex items-center gap-1">
+                    <span>✓</span>
+                    <span>Equipped</span>
+                  </div>
                 </div>
               )
             )}

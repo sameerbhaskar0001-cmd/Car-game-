@@ -1204,8 +1204,8 @@ async function initApp() {
       (!cfg.roofZone || cfg.roofZone === 'body') &&
       (!cfg.hoodZone || cfg.hoodZone === 'body') &&
       (!cfg.caliperColor || cfg.caliperColor === 'red') &&
-      (!cfg.windowTint || cfg.windowTint === 'smoke') &&
-      (!cfg.plateStyle || cfg.plateStyle === 'jdm_white') &&
+      (!cfg.windowTint || cfg.windowTint === 'clear') &&
+      (!cfg.plateStyle || cfg.plateStyle === 'classic_white') &&
       (!cfg.rimFinish || cfg.rimFinish === 'gunmetal') &&
       (!cfg.drlTint || cfg.drlTint === 'white') &&
       (!cfg.nitroFlameColor || cfg.nitroFlameColor === 'blue') &&
@@ -1223,9 +1223,11 @@ async function initApp() {
     }
     const carRoot = microKart.getActiveCarAssemblyRoot?.() || null;
     const effectiveRimFinish = cfg?.rimFinish || 'gunmetal';
+    const effectiveDrlTint = cfg?.drlTint || 'white';
     const effectiveBodyHex = cfg?.primaryHex || currentPlayerPaintHex || '#d81f26';
-    // Always update swapped custom rim materials in place (zero shader recompile, zero shadow map churn)
+    // Always update swapped custom rim materials & DRL headlight pool tint in place (zero shader recompile)
     microKart.setRimFinish?.(effectiveRimFinish, effectiveBodyHex);
+    microKart.setDrlTint?.(effectiveDrlTint);
 
     if (!cfg || isDefaultPersonalization(cfg)) {
       if (activePersonalizationHandle) {
@@ -1245,10 +1247,10 @@ async function initApp() {
       roofZone: cfg.roofZone || 'body',
       hoodZone: cfg.hoodZone || 'body',
       caliperColor: cfg.caliperColor || 'red',
-      windowTint: cfg.windowTint || 'smoke',
-      plateStyle: cfg.plateStyle || 'jdm_white',
+      windowTint: cfg.windowTint || 'clear',
+      plateStyle: cfg.plateStyle || 'classic_white',
       rimFinish: effectiveRimFinish,
-      drlTint: cfg.drlTint || 'white',
+      drlTint: effectiveDrlTint,
       nitroFlameColor: cfg.nitroFlameColor || 'blue',
     };
     try {
@@ -7404,7 +7406,7 @@ async function initApp() {
       prevGarageNightMix = nMix;
       if (microKart.setShowroomNightMix) {
         const carNightVal = isGarageMode ? nMix : lobbyPreset === 'night' ? 1.0 : lobbyPreset === 'sunset' ? 0.35 : 0.0;
-        microKart.setShowroomNightMix(carNightVal, !isGarageMode);
+        microKart.setShowroomNightMix(carNightVal, true);
       }
       if (microKart.setHeadlightIntensity) {
         microKart.setHeadlightIntensity(0.0, true);

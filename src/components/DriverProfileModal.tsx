@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Check, Coins, Lock, Shield, Trophy, User, X } from 'lucide-react';
 import {
   ACHIEVEMENT_CATEGORIES,
@@ -23,6 +23,11 @@ import {
   sanitizeDriverNameInput,
   sanitizePlateTextInput,
 } from '../types/game';
+import {
+  drawUnifiedPlateCanvas,
+  UNIFIED_PLATE_HEIGHT,
+  UNIFIED_PLATE_WIDTH,
+} from '../rendering/plateRenderer';
 import { DriverAvatarIcon } from './DriverAvatarIcon';
 import { BossBadgeIcon } from './BossBadgeIcon';
 
@@ -49,52 +54,29 @@ function formatProgressNumber(val: number, unit?: string): string {
   return unit ? `${formatted}${unit === 'm' ? 'm' : ` ${unit}`}` : formatted;
 }
 
-function getPlatePreviewClasses(styleId: PlateStyleId): {
-  outer: string;
-  band: string;
+const UnifiedPlatePreviewCanvas: React.FC<{
+  styleId: PlateStyleId;
   text: string;
-  subText: string;
-  bolt: string;
-} {
-  switch (styleId) {
-    case 'carbon_fiber':
-      return {
-        outer:
-          'bg-[repeating-linear-gradient(135deg,#1e2430_0px,#1e2430_4px,#111620_4px,#111620_8px)] border-slate-500 shadow-md',
-        band: 'bg-slate-800 border-r border-slate-600 text-slate-200',
-        text: 'text-white',
-        subText: 'text-slate-400',
-        bolt: 'bg-slate-400',
-      };
-    case 'neon_cyan':
-      return {
-        outer:
-          'bg-gradient-to-b from-[#082032] to-[#04101a] border-cyan-500 shadow-[0_6px_20px_rgba(6,182,212,0.22)]',
-        band: 'bg-cyan-500/20 border-r border-cyan-500/50 text-cyan-300',
-        text: 'text-[#22D3EE]',
-        subText: 'text-cyan-300/80',
-        bolt: 'bg-cyan-400',
-      };
-    case 'gold_vip':
-      return {
-        outer:
-          'bg-gradient-to-br from-[#fde047] via-[#eab308] to-[#b45309] border-amber-300 shadow-[0_6px_20px_rgba(234,179,8,0.24)]',
-        band: 'bg-[#1c1303] border-r border-amber-300/50 text-[#FACC15]',
-        text: 'text-[#1c1303]',
-        subText: 'text-[#451a03]',
-        bolt: 'bg-[#451a03]/70',
-      };
-    case 'classic_white':
-    default:
-      return {
-        outer: 'bg-gradient-to-b from-white to-slate-100 border-slate-300 shadow-sm',
-        band: 'bg-[#1d4ed8] border-r border-blue-900/30 text-white',
-        text: 'text-[#0f172a]',
-        subText: 'text-slate-500',
-        bolt: 'bg-slate-400',
-      };
-  }
-}
+}> = ({ styleId, text }) => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawUnifiedPlateCanvas(ctx, styleId, text, UNIFIED_PLATE_WIDTH, UNIFIED_PLATE_HEIGHT);
+  }, [styleId, text]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={UNIFIED_PLATE_WIDTH}
+      height={UNIFIED_PLATE_HEIGHT}
+      className="w-full max-w-[260px] h-[81px] rounded-lg shadow-lg"
+      aria-label={`License plate preview ${text}`}
+    />
+  );
+};
 
 export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
   profile,
@@ -136,7 +118,6 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     DRIVER_TITLES.find((t) => t.id === profile.equippedTitleId) ?? DRIVER_TITLES[0];
   const equippedNeonSpec =
     UNDERBODY_NEONS.find((n) => n.id === profile.equippedUnderbodyId) ?? UNDERBODY_NEONS[1];
-  const plateTheme = getPlatePreviewClasses(profile.equippedPlateStyleId);
 
   const bossBadgeOrder: RivalId[] = ['bot_goku', 'bot_ghost', 'bot_erwin', 'bot_kira', 'bot_daddy'];
   const bossBadgesMap = profile.rivalBossBadges || {
@@ -414,7 +395,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                       value={profile.driverName}
                       onChange={handleDriverNameChange}
                       onBlur={handleDriverNameBlur}
-                      placeholder="RACER"
+                      placeholder="SAM"
                       className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 focus:border-sky-500 focus:outline-none text-sm font-bold uppercase tracking-[0.1em] text-slate-900 select-text"
                     />
                   </div>
@@ -449,43 +430,18 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                       value={profile.plateText}
                       onChange={handlePlateTextChange}
                       onBlur={handlePlateTextBlur}
-                      placeholder="RACER"
+                      placeholder="SAM"
                       className="w-full px-3.5 py-2 rounded-xl bg-white border border-slate-200 focus:border-sky-500 focus:outline-none text-sm font-bold uppercase tracking-[0.14em] text-slate-900 select-text"
                     />
                   </div>
                 </div>
 
-                {/* Live Plate Preview */}
+                {/* Live Plate Preview (same shared canvas renderer as the 3D rear car plate!) */}
                 <div className="flex flex-col items-center justify-center rounded-xl bg-slate-900/95 p-4">
-                  <div
-                    className={`relative w-full max-w-[260px] h-[66px] rounded-lg border-2 flex overflow-hidden transition-all duration-200 ${plateTheme.outer}`}
-                  >
-                    <div
-                      className={`w-9 shrink-0 flex flex-col items-center justify-center gap-0.5 ${plateTheme.band}`}
-                    >
-                      <span className="text-[8px] font-black tracking-widest">GT</span>
-                      <span className="text-[9px] font-black tracking-wider">CM</span>
-                    </div>
-                    <div className="flex-1 flex flex-col items-center justify-center relative px-2">
-                      <span
-                        className={`absolute top-1.5 left-2 w-1.5 h-1.5 rounded-full ${plateTheme.bolt}`}
-                      />
-                      <span
-                        className={`absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full ${plateTheme.bolt}`}
-                      />
-                      <span
-                        className={`text-xl font-black tracking-[0.18em] leading-none tabular-nums whitespace-nowrap ${plateTheme.text}`}
-                        style={{ fontFamily: "'Orbitron', sans-serif" }}
-                      >
-                        {displayPlateText}
-                      </span>
-                      <span
-                        className={`text-[8px] font-bold uppercase tracking-[0.22em] mt-1 whitespace-nowrap ${plateTheme.subText}`}
-                      >
-                        CHASE MASTER
-                      </span>
-                    </div>
-                  </div>
+                  <UnifiedPlatePreviewCanvas
+                    styleId={profile.equippedPlateStyleId}
+                    text={displayPlateText}
+                  />
                   {equippedNeonSpec.id !== 'none' && (
                     <div
                       className="mt-2.5 w-40 h-1 rounded-full"

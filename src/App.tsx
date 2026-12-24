@@ -10,11 +10,13 @@ import {
   BodyKitSpec,
   BossBadgeStatus,
   CarUpgradeLevels,
+  CustomizeOptionCategory,
   DAILY_STREAK_REWARDS,
   DEFAULT_APP_SETTINGS,
   DEFAULT_CAREER_STATE,
   DEFAULT_CAR_UPGRADES,
   DEFAULT_DRIVER_PROFILE,
+  DEFAULT_FREE_CUSTOMIZE_KEYS,
   DEFAULT_RIVAL_BOSS_BADGES,
   DRIVER_TITLES,
   DailyStreakState,
@@ -56,6 +58,8 @@ import {
   WeatherMode,
   findPaintSpec,
   getCompositeRecordKey,
+  getCustomizeOptionKey,
+  getCustomizeOptionPrice,
   getDriverLevelInfo,
   calculateCarPR,
   getEffectiveCarPerformance,
@@ -83,6 +87,7 @@ import { DriverProfileModal } from './components/DriverProfileModal';
 import { RivalInboxModal } from './components/RivalInboxModal';
 import { MenuSkin } from './components/MenuScreensUI';
 import type { CarPersonalizationConfig } from './rendering/carPersonalizationFX';
+import { normalizePlateStyle } from './rendering/plateRenderer';
 
 const STORAGE_COINS_KEY = 'the_race_3d_coins_v1';
 const STORAGE_ECONOMY_V2_KEY = 'the_race_3d_economy_v2';
@@ -94,6 +99,7 @@ const STORAGE_PAINT_ID_KEY = 'the_race_3d_equipped_paint_id_v1';
 const STORAGE_UNLOCKED_PAINTS_KEY = 'the_race_3d_unlocked_paints_v1';
 const STORAGE_UNLOCKED_RIMS_KEY = 'the_race_3d_unlocked_rims_v1';
 const STORAGE_UNLOCKED_SPOILERS_KEY = 'the_race_3d_unlocked_spoilers_v1';
+const STORAGE_UNLOCKED_CUSTOM_KEY = 'chase_master_unlocked_custom_v1';
 const STORAGE_UNLOCKED_KEY = 'the_race_3d_unlocked_kits_v2';
 const STORAGE_MAP_KEY = 'the_race_3d_selected_map_v1';
 const STORAGE_TRACK_ID_KEY = 'the_race_3d_selected_track_v1';
@@ -278,7 +284,9 @@ function loadDriverProfileState(): DriverProfileState {
       new Set<PlateStyleId>([
         'classic_white',
         ...(Array.isArray(parsed.unlockedPlateStyleIds)
-          ? parsed.unlockedPlateStyleIds.filter((id): id is PlateStyleId => validPlateIds.has(id))
+          ? parsed.unlockedPlateStyleIds
+              .map((id) => normalizePlateStyle(String(id)))
+              .filter((id): id is PlateStyleId => validPlateIds.has(id))
           : []),
       ])
     );
@@ -300,9 +308,12 @@ function loadDriverProfileState(): DriverProfileState {
       parsed.equippedTitleId && unlockedTitleIds.includes(parsed.equippedTitleId)
         ? parsed.equippedTitleId
         : 'street_rookie';
+    const normalizedEquippedPlate = parsed.equippedPlateStyleId
+      ? normalizePlateStyle(String(parsed.equippedPlateStyleId))
+      : 'classic_white';
     const equippedPlateStyleId: PlateStyleId =
-      parsed.equippedPlateStyleId && unlockedPlateStyleIds.includes(parsed.equippedPlateStyleId)
-        ? parsed.equippedPlateStyleId
+      unlockedPlateStyleIds.includes(normalizedEquippedPlate)
+        ? normalizedEquippedPlate
         : 'classic_white';
     const equippedUnderbodyId: UnderbodyNeonId =
       parsed.equippedUnderbodyId &&
@@ -848,6 +859,30 @@ export default function App() {
   driverProfileRef.current = driverProfile;
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
 
+  // Persistent unlocked Customize options (all non-starter finishes, liveries, rims finishes, calipers, tints, DRLs, plates, nitro flames)
+  const [unlockedCustomizeKeys, setUnlockedCustomizeKeys] = useState<string[]>(() => {
+    const merged = new Set<string>(DEFAULT_FREE_CUSTOMIZE_KEYS);
+    for (const plateId of driverProfile.unlockedPlateStyleIds || []) {
+      merged.add(getCustomizeOptionKey('plate', normalizePlateStyle(String(plateId))));
+    }
+    try {
+      const raw = window.localStorage.getItem(STORAGE_UNLOCKED_CUSTOM_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const k of parsed) {
+            if (typeof k === 'string' && k.includes(':')) {
+              merged.add(k);
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return Array.from(merged);
+  });
+
   // Per-car visual personalization (finish, roof/hood, stripes, calipers, rim finish, tint, DRL, plateStyle, nitro flame)
   const [carPersonalizationMap, setCarPersonalizationMap] = useState<
     Partial<Record<BodyKitId, CarPersonalizationConfig>>
@@ -862,9 +897,12 @@ export default function App() {
             if (!v || typeof v !== 'object') continue;
             const rec = v as Record<string, unknown>;
             const rawFinish = String(rec.finish || '').toLowerCase();
+            const normalizedPlate = normalizePlateStyle(String(rec.plateStyle || 'classic_white'));
             cleaned[k as BodyKitId] = {
               ...(rec as unknown as CarPersonalizationConfig),
               finish: (rawFinish === 'chameleon' ? 'metallic' : rawFinish || 'gloss') as CarPersonalizationConfig['finish'],
+              windowTint: (rec.windowTint || 'clear') as CarPersonalizationConfig['windowTint'],
+              plateStyle: normalizedPlate,
             };
           }
           return cleaned;
@@ -878,10 +916,29 @@ export default function App() {
 
   const handleSaveCarPersonalization = useCallback(
     (kitId: BodyKitId, cfg: CarPersonalizationConfig) => {
+      const normalizedPlate = normalizePlateStyle(String(cfg.plateStyle || 'classic_white'));
+      const cleanCfg: CarPersonalizationConfig = {
+        ...cfg,
+        plateStyle: normalizedPlate,
+      };
       setCarPersonalizationMap((prev) => ({
         ...prev,
-        [kitId]: cfg,
+        [kitId]: cleanCfg,
       }));
+      // Sync Garage plate selection back to Driver Profile when owned
+      setDriverProfile((prev) => {
+        if (prev.equippedPlateStyleId === normalizedPlate) return prev;
+        if (
+          normalizedPlate !== 'classic_white' &&
+          !prev.unlockedPlateStyleIds.includes(normalizedPlate)
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          equippedPlateStyleId: normalizedPlate,
+        };
+      });
     },
     []
   );
@@ -1118,16 +1175,17 @@ export default function App() {
     }
   }, [rivalThreads]);
 
-  // Persist unlocked paints, rims, spoilers
+  // Persist unlocked paints, rims, spoilers & customize options
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_UNLOCKED_PAINTS_KEY, JSON.stringify(unlockedPaints));
       window.localStorage.setItem(STORAGE_UNLOCKED_RIMS_KEY, JSON.stringify(unlockedRims));
       window.localStorage.setItem(STORAGE_UNLOCKED_SPOILERS_KEY, JSON.stringify(unlockedSpoilers));
+      window.localStorage.setItem(STORAGE_UNLOCKED_CUSTOM_KEY, JSON.stringify(unlockedCustomizeKeys));
     } catch {
       // ignore
     }
-  }, [unlockedPaints, unlockedRims, unlockedSpoilers]);
+  }, [unlockedPaints, unlockedRims, unlockedSpoilers, unlockedCustomizeKeys]);
 
   // Persist equipped kit, rim, spoiler, and paint
   useEffect(() => {
@@ -2970,6 +3028,48 @@ export default function App() {
     [coins, unlockedPaints, unlockedRims, unlockedSpoilers, getEngine]
   );
 
+  const handleBuyCustomizeOption = useCallback(
+    (
+      category: CustomizeOptionCategory,
+      itemId: string
+    ): { ok: boolean; purchased?: boolean; error?: string } => {
+      const engine = getEngine();
+      const key = getCustomizeOptionKey(category, itemId);
+      const price = getCustomizeOptionPrice(category, itemId);
+      if (price <= 0 || unlockedCustomizeKeys.includes(key)) {
+        return { ok: true, purchased: false };
+      }
+      if (category === 'plate') {
+        const plateId = normalizePlateStyle(itemId);
+        if (driverProfileRef.current.unlockedPlateStyleIds.includes(plateId)) {
+          setUnlockedCustomizeKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+          return { ok: true, purchased: false };
+        }
+      }
+      if (coins < price) {
+        engine?.playUiClick('click');
+        return {
+          ok: false,
+          error: `Not enough coins! Need ${(price - coins).toLocaleString()} more coins.`,
+        };
+      }
+      setCoins((prev) => Math.max(0, prev - price));
+      setUnlockedCustomizeKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+      if (category === 'plate') {
+        const plateId = normalizePlateStyle(itemId);
+        setDriverProfile((prev) => ({
+          ...prev,
+          unlockedPlateStyleIds: prev.unlockedPlateStyleIds.includes(plateId)
+            ? prev.unlockedPlateStyleIds
+            : [...prev.unlockedPlateStyleIds, plateId],
+          equippedPlateStyleId: plateId,
+        }));
+      }
+      return { ok: true, purchased: true };
+    },
+    [coins, unlockedCustomizeKeys, getEngine]
+  );
+
   const handleUpgradePart = useCallback(
     (kit: BodyKitSpec, part: UpgradePartKey, skipImmediateFx = false) => {
       if (!unlockedKits.includes(kit.id)) return;
@@ -3182,6 +3282,8 @@ export default function App() {
           unlockedPaints={unlockedPaints}
           unlockedRims={unlockedRims}
           unlockedSpoilers={unlockedSpoilers}
+          unlockedCustomizeKeys={unlockedCustomizeKeys}
+          unlockedPlateStyleIds={driverProfile.unlockedPlateStyleIds}
           carUpgradesMap={carUpgradesMap}
           driverPlateText={driverProfile.plateText || 'SAM'}
           carPersonalizationMap={carPersonalizationMap}
@@ -3189,6 +3291,7 @@ export default function App() {
           onSelectKit={handleSelectKit}
           onPreviewKit={handlePreviewKit}
           onBuyCustomItem={handleBuyCustomItem}
+          onBuyCustomizeOption={handleBuyCustomizeOption}
           onUpgradePart={handleUpgradePart}
           onBackToMenu={() => {
             const engine = getEngine();
