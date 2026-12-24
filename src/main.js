@@ -1106,41 +1106,53 @@ async function initApp() {
             core: blPal.core.getHex(),
             mid: blPal.mid.getHex(),
             edge: blPal.outer.getHex(),
-            flameLength: 0.24,
-            flameRadius: 0.017,
-            wobble: 0.04,
-            diamonds: 0.65,
-            glow: 0.28,
+            coreHdr: 2.15,
+            midHdr: 1.32,
+            edgeHdr: 0.85,
+            flameLength: 0.31,
+            flameRadius: 0.019,
+            wobble: 0.025,
+            diamonds: 0.92,
+            glow: 0.38,
           },
           purple_overdrive: {
             core: puPal.core.getHex(),
             mid: puPal.mid.getHex(),
             edge: puPal.outer.getHex(),
-            flameLength: 0.26,
-            flameRadius: 0.018,
-            wobble: 0.04,
-            diamonds: 0.72,
-            glow: 0.30,
+            coreHdr: 2.15,
+            midHdr: 1.32,
+            edgeHdr: 0.85,
+            flameLength: 0.32,
+            flameRadius: 0.019,
+            wobble: 0.025,
+            diamonds: 0.92,
+            glow: 0.38,
           },
           orange_combustion: {
             core: gdPal.core.getHex(),
             mid: gdPal.mid.getHex(),
             edge: gdPal.outer.getHex(),
-            flameLength: 0.28,
-            flameRadius: 0.019,
-            wobble: 0.05,
-            diamonds: 0.60,
-            glow: 0.32,
+            coreHdr: 2.15,
+            midHdr: 1.32,
+            edgeHdr: 0.85,
+            flameLength: 0.33,
+            flameRadius: 0.020,
+            wobble: 0.025,
+            diamonds: 0.88,
+            glow: 0.40,
           },
           white_hot_max: {
             core: emPal.core.getHex(),
             mid: emPal.mid.getHex(),
             edge: emPal.outer.getHex(),
-            flameLength: 0.27,
-            flameRadius: 0.018,
-            wobble: 0.04,
-            diamonds: 0.78,
-            glow: 0.30,
+            coreHdr: 2.15,
+            midHdr: 1.32,
+            edgeHdr: 0.85,
+            flameLength: 0.32,
+            flameRadius: 0.019,
+            wobble: 0.025,
+            diamonds: 0.94,
+            glow: 0.38,
           },
         },
       });
@@ -1159,14 +1171,18 @@ async function initApp() {
     return 'blue_standard';
   }
 
-  function triggerGarageNitroBurst(flameColor, durationSec = 1.6) {
+  function triggerGarageNitroBurst(flameColor, durationSec = 1.9) {
     const colorKey = flameColor || activeNitroFlameColor || 'blue';
     activeNitroFlameColor = colorKey;
     const vfx = ensureGarageNitroVfx();
     if (!vfx) return;
     vfx.setTier(mapFlameColorToTier(colorKey), true);
-    vfx.setIntensity(0.95);
-    vfx.setActive(true);
+    vfx.setIntensity(1.0);
+    if (typeof vfx.setInstantActive === 'function') {
+      vfx.setInstantActive(true);
+    } else {
+      vfx.setActive(true);
+    }
     garageNitroBurstTimer = Math.max(garageNitroBurstTimer, durationSec);
   }
 
@@ -1206,6 +1222,11 @@ async function initApp() {
       activeNitroFlameColor = cfg.nitroFlameColor;
     }
     const carRoot = microKart.getActiveCarAssemblyRoot?.() || null;
+    const effectiveRimFinish = cfg?.rimFinish || 'gunmetal';
+    const effectiveBodyHex = cfg?.primaryHex || currentPlayerPaintHex || '#d81f26';
+    // Always update swapped custom rim materials in place (zero shader recompile, zero shadow map churn)
+    microKart.setRimFinish?.(effectiveRimFinish, effectiveBodyHex);
+
     if (!cfg || isDefaultPersonalization(cfg)) {
       if (activePersonalizationHandle) {
         try {
@@ -1216,7 +1237,7 @@ async function initApp() {
     }
     if (!carRoot) return;
     const mergedCfg = {
-      primaryHex: cfg.primaryHex || currentPlayerPaintHex || '#d81f26',
+      primaryHex: effectiveBodyHex,
       finish: normalizePaintFinish(cfg.finish),
       stripe: cfg.stripe || 'none',
       stripeColor: cfg.stripeColor || '#ffffff',
@@ -1226,7 +1247,7 @@ async function initApp() {
       caliperColor: cfg.caliperColor || 'red',
       windowTint: cfg.windowTint || 'smoke',
       plateStyle: cfg.plateStyle || 'jdm_white',
-      rimFinish: cfg.rimFinish || 'gunmetal',
+      rimFinish: effectiveRimFinish,
       drlTint: cfg.drlTint || 'white',
       nitroFlameColor: cfg.nitroFlameColor || 'blue',
     };
@@ -1242,7 +1263,7 @@ async function initApp() {
           plateText: activePersonalizationPlate,
         });
       }
-      garageShadowDirty = true;
+      // NOTE: Do NOT mark garageShadowDirty here — swatch/color/tab clicks never move the car silhouette.
     } catch (err) {
       console.warn('[Personalization] Apply skipped:', err);
     }
@@ -1739,6 +1760,8 @@ async function initApp() {
   let turntableAutoSpinBlend = 0.0; // auto-spin disabled; smooth drag-to-orbit only
   let lastGroundedCarKey = '';
   let cachedCarGroundOffsetY = 0.0;
+  const groundedOffsetCache = new Map();
+  const SHOWROOM_TYRE_CLEARANCE_Y = 0.00012;
   const _groundMeasureBox = new THREE.Box3();
   const _groundTempBox = new THREE.Box3();
   let showroomAtmosphereDirty = true;
@@ -6381,7 +6404,8 @@ async function initApp() {
     },
     clearCarPersonalizationCache() {
       stopGarageNitroPreview();
-      disposePersonalizationCache();
+      // Keep shared procedural LRU/carbon/flake textures warm across Garage<->Lobby transitions
+      // so returning to Garage never triggers synchronous canvas rebuild + GPU upload ANR stalls.
     },
     triggerGarageNitroBurst(flameColor, durationSec = 1.6) {
       triggerGarageNitroBurst(flameColor, durationSec);
@@ -7001,9 +7025,12 @@ async function initApp() {
       const deckSurfaceOffset = isGarageMode ? 0.0 : (alpineLobbyDeck.getDeckSurfaceLocalY?.() || 0.0);
       const targetWorldFloorY = 0.088 + deckSurfaceOffset;
       const activeRoot = microKart.getActiveCarAssemblyRoot?.();
-      const groundCacheKey = `${stageKey}:${currentPlayerCarId}:${activeShowroomScale.toFixed(2)}:${activeRoot?.uuid || 'none'}:${groundVersion}`;
+      const groundCacheKey = `${stageKey}:${currentPlayerCarId}:${activeShowroomScale.toFixed(2)}`;
       if (groundCacheKey !== lastGroundedCarKey) {
-        if (activeRoot) {
+        if (groundedOffsetCache.has(groundCacheKey)) {
+          cachedCarGroundOffsetY = groundedOffsetCache.get(groundCacheKey);
+          lastGroundedCarKey = groundCacheKey;
+        } else if (activeRoot) {
           microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY, 0.22);
           microKart.chassisGroup.position.y = 0.0;
           microKart.kartRoot.updateWorldMatrix(true, true);
@@ -7061,15 +7088,20 @@ async function initApp() {
             }
           }
           if (Number.isFinite(minWorldY)) {
-            const rawDelta = targetWorldFloorY - minWorldY;
+            const rawDelta = targetWorldFloorY + SHOWROOM_TYRE_CLEARANCE_Y - minWorldY;
             cachedCarGroundOffsetY = THREE.MathUtils.clamp(rawDelta, -0.004, 0.008);
+            groundedOffsetCache.set(groundCacheKey, cachedCarGroundOffsetY);
             lastGroundedCarKey = groundCacheKey;
             console.info(
-              `[ShowroomGrounding] ${stageKey} ${currentPlayerCarId} (scale=${activeShowroomScale.toFixed(2)}): floorWorldY=${targetWorldFloorY.toFixed(5)}, measuredVertexMinY=${minWorldY.toFixed(5)}, snappedKartY=${(targetWorldFloorY + cachedCarGroundOffsetY).toFixed(5)} (localOffset=${cachedCarGroundOffsetY.toFixed(5)})`
+              `[ShowroomGrounding] ${stageKey} ${currentPlayerCarId} (scale=${activeShowroomScale.toFixed(2)}): floorWorldY=${targetWorldFloorY.toFixed(5)}, clearance=${SHOWROOM_TYRE_CLEARANCE_Y.toFixed(5)}, measuredVertexMinY=${minWorldY.toFixed(5)}, snappedKartY=${(targetWorldFloorY + cachedCarGroundOffsetY).toFixed(5)} (localOffset=${cachedCarGroundOffsetY.toFixed(5)})`
             );
           }
         } else {
-          cachedCarGroundOffsetY = THREE.MathUtils.clamp(-(carBounds.minY || 0.0) * activeShowroomScale, -0.0025, 0.0025);
+          cachedCarGroundOffsetY = THREE.MathUtils.clamp(
+            -(carBounds.minY || 0.0) * activeShowroomScale + SHOWROOM_TYRE_CLEARANCE_Y,
+            -0.0025,
+            0.0028
+          );
         }
       }
       microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY + cachedCarGroundOffsetY + bounceOffset, 0.22);

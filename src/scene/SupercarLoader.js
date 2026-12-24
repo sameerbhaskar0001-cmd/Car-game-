@@ -2517,6 +2517,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     metalness: 0.45,
     roughness: 0.52,
   });
+  rimBackingMat.userData.carZone = 'ignore';
   const rimNeonBladeMat = new THREE.MeshPhysicalMaterial({
     name: 'CustomRim_NeonBladeBody',
     color: new THREE.Color(0x161c28),
@@ -2534,6 +2535,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     metalness: 0.25,
     toneMapped: false,
   });
+  rimNeonGlowMat.userData.carZone = 'ignore';
   const rimGoldMeshMat = new THREE.MeshPhysicalMaterial({
     name: 'CustomRim_24KGold',
     color: new THREE.Color(0xfbbf24),
@@ -3348,6 +3350,42 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     }
   }
 
+  let activeRimFinish = 'gunmetal';
+  function setRimFinish(finishId = 'gunmetal', bodyHex = null) {
+    activeRimFinish = finishId || 'gunmetal';
+    const presets = {
+      chrome: { color: 0xf3f6fb, hub: 0xc8d2de, metalness: 1.0, roughness: 0.05, envMapIntensity: 2.35 },
+      bronze: { color: 0xb4783a, hub: 0x6b441e, metalness: 0.94, roughness: 0.26, envMapIntensity: 1.55 },
+      gunmetal: { color: 0x3b424d, hub: 0x1e242c, metalness: 0.92, roughness: 0.30, envMapIntensity: 1.05 },
+      satin_black: { color: 0x14161b, hub: 0x0c0e12, metalness: 0.72, roughness: 0.48, envMapIntensity: 0.68 },
+    };
+    const isMatched = activeRimFinish === 'body_matched' && Boolean(bodyHex);
+    const p = presets[activeRimFinish] || presets.gunmetal;
+    const targetPrimary = isMatched ? new THREE.Color(bodyHex) : new THREE.Color(p.color);
+    const targetHub = isMatched ? targetPrimary.clone().multiplyScalar(0.55) : new THREE.Color(p.hub);
+    const metalness = isMatched ? 0.55 : p.metalness;
+    const roughness = isMatched ? 0.16 : p.roughness;
+    const envMapIntensity = isMatched ? 1.38 : p.envMapIntensity;
+
+    // Update all swapped custom rim face/barrel/spoke materials IN PLACE (zero shader recompile!)
+    // Intentionally leave rimBackingMat dark and rimNeonGlowMat glowing cyan.
+    const primaryMats = [rimNeonBladeMat, rimGoldMeshMat, rimGoldBarrelMat, rimTitaniumMat];
+    for (let i = 0; i < primaryMats.length; i++) {
+      const m = primaryMats[i];
+      if (!m) continue;
+      m.color.copy(targetPrimary);
+      m.metalness = metalness;
+      m.roughness = roughness;
+      m.envMapIntensity = envMapIntensity;
+    }
+    if (rimTitaniumCenterMat) {
+      rimTitaniumCenterMat.color.copy(targetHub);
+      rimTitaniumCenterMat.metalness = metalness;
+      rimTitaniumCenterMat.roughness = Math.min(0.6, roughness + 0.06);
+      rimTitaniumCenterMat.envMapIntensity = envMapIntensity * 0.9;
+    }
+  }
+
   function setSpoiler(spoilerId = 'spoiler0') {
     activeSpoilerId = spoilerId || 'spoiler0';
     spoiler1Group.visible = activeSpoilerId === 'spoiler1';
@@ -3588,6 +3626,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     steerFrontWheels,
     setPaint,
     setRim,
+    setRimFinish,
     setSpoiler,
     setUpgrades,
     setBraking,

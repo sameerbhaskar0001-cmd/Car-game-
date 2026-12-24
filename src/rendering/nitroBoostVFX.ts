@@ -267,9 +267,8 @@ void main() {
   vec3 p = position;
   float w = 0.5 * sin(uTime * 23.0 + v * 9.0 + uSeed * 6.2831)
           + 0.5 * sin(uTime * 37.0 - v * 14.0 + uSeed * 11.0);
+  // Radial pulse only (zero asymmetric lateral/vertical skew so left & right jets stay dead-straight)
   p.xy *= 1.0 + w * uWobble * v;
-  p.x += sin(uTime * 17.0 + v * 6.0 + uSeed * 3.0) * uWobble * 0.4 * v * v;
-  p.y += sin(uTime * 19.0 + v * 5.0 + uSeed * 5.0) * uWobble * 0.25 * v * v;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vN = normalize(normalMatrix * normal);
   vV = normalize(-mv.xyz);
@@ -799,6 +798,16 @@ export class NitroBoostVFX {
       this.root.add(mesh);
       this.flames.push({ mesh, uIntensity, phase: seed * 6.2831 });
 
+      // coaxial bright white-hot inner spear (reuses flameGeo, zero extra geometry allocation)
+      const coreMesh: FlameMesh = new THREE.Mesh(this.flameGeo, mat);
+      coreMesh.name = 'nitro_flame_core_' + i;
+      coreMesh.position.copy(this.socketPos[i]);
+      coreMesh.quaternion.copy(quat);
+      coreMesh.renderOrder = 11;
+      coreMesh.visible = false;
+      this.root.add(coreMesh);
+      this.flames.push({ mesh: coreMesh, uIntensity, phase: (seed + 0.25) * 6.2831 });
+
       // backfire flame (own colours: blue-white core, orange body)
       const bIntensity: THREE.IUniform<number> = { value: 0 };
       const bMid: THREE.IUniform<THREE.Color> = { value: bfMid.clone() };
@@ -1008,6 +1017,20 @@ export class NitroBoostVFX {
     }
   }
 
+  /** Immediately ignites or extinguishes nitro on frame 1 (ideal for crisp Garage color previews). */
+  setInstantActive(on: boolean): void {
+    if (this.disposed) return;
+    this.active = on;
+    this.level = on ? this.intensity : 0;
+    this.kick = on ? 0.45 : 0;
+    if (!on) {
+      this.stopImmediate();
+      return;
+    }
+    this.updateFlames(0.35);
+    this.updateGlow();
+  }
+
   /** Immediately kills all visible flames, backfires, rings, glow, and sparks (zero fade linger). */
   stopImmediate(): void {
     if (this.disposed) return;
@@ -1169,7 +1192,14 @@ export class NitroBoostVFX {
     this.root.removeFromParent();
     this.sparkPoints.removeFromParent();
 
-    for (let i = 0; i < this.flames.length; i++) this.flames[i].mesh.material.dispose();
+    const disposedMats = new Set<THREE.Material>();
+    for (let i = 0; i < this.flames.length; i++) {
+      const m = this.flames[i].mesh.material;
+      if (!disposedMats.has(m)) {
+        disposedMats.add(m);
+        m.dispose();
+      }
+    }
     for (let i = 0; i < this.backfires.length; i++) this.backfires[i].mesh.material.dispose();
     for (let i = 0; i < this.rings.length; i++) this.rings[i].mesh.material.dispose();
     this.glowMat.dispose();
@@ -1206,15 +1236,17 @@ export class NitroBoostVFX {
     const lenBase = carLen * this.cur.length * speedK * (1 + 0.32 * this.kick) * lvlLen;
     const radBase = carLen * this.cur.radius * (0.55 + 0.45 * lvl) * (1 + 0.25 * this.kick);
     const vis = lvl > 0.003;
-    const intensity = Math.min(1, lvl * 1.1);
+    const intensity = Math.min(1, lvl * 1.15);
     const t = this.time;
     for (let i = 0; i < this.flames.length; i++) {
       const f = this.flames[i];
+      const sockIdx = Math.min(this.socketCount - 1, i >> 1);
+      const isCore = (i & 1) === 1;
       f.mesh.visible = vis;
       if (!vis) continue;
-      const flick = 1 + 0.06 * Math.sin(t * 47 + f.phase) + 0.04 * Math.sin(t * 83 + f.phase * 1.7);
-      const L = Math.max(lenBase * this.socketLen[i] * flick, carLen * 1e-4);
-      const R = radBase * this.socketRad[i];
+      const flick = 1 + 0.05 * Math.sin(t * 47 + f.phase) + 0.03 * Math.sin(t * 83 + f.phase * 1.7);
+      const L = Math.max(lenBase * this.socketLen[sockIdx] * flick * (isCore ? 0.72 : 1.0), carLen * 1e-4);
+      const R = radBase * this.socketRad[sockIdx] * (isCore ? 0.50 : 1.0);
       f.mesh.scale.set(R, R, L);
       f.uIntensity.value = intensity * (0.92 + 0.08 * flick);
     }

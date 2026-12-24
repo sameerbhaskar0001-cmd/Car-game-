@@ -381,16 +381,24 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKit.id, isUnlocked, driverPlateText]);
 
-  // Re-check capabilities after model load finishes or rim/tab changes (e.g. custom caliper visibility)
+  // Re-check capabilities only when car model changes or finishes loading (cached per root in engine)
   useEffect(() => {
-    const refreshCaps = () => {
-      const caps = window.__theRaceEngine?.getCarPersonalizationCapabilities?.();
-      if (caps) setCarCaps(caps);
-    };
-    refreshCaps();
-    const tid = window.setTimeout(refreshCaps, 120);
-    return () => window.clearTimeout(tid);
-  }, [activeKit.id, isCarModelLoading, activeTab, customizeSubTab, previewRimId]);
+    const caps = window.__theRaceEngine?.getCarPersonalizationCapabilities?.();
+    if (caps) {
+      setCarCaps((prev) =>
+        prev.body === caps.body &&
+        prev.roof === caps.roof &&
+        prev.hood === caps.hood &&
+        prev.rim === caps.rim &&
+        prev.caliper === caps.caliper &&
+        prev.glass === caps.glass &&
+        prev.plate === caps.plate &&
+        prev.drl === caps.drl
+          ? prev
+          : caps
+      );
+    }
+  }, [activeKit.id, isCarModelLoading, previewRimId]);
 
   useEffect(() => {
     return () => {
@@ -1093,28 +1101,43 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     previewPerf.stats.drift
   );
 
+  // Single authoritative ownership check so preview transitions or fallbacks can NEVER treat an unowned item as owned
+  const isOwnedItem = (category: 'paint' | 'rim' | 'spoiler', id: string | null): boolean => {
+    if (id === null) return true;
+    if (category === 'paint') return unlockedPaints.includes(id);
+    if (category === 'rim') return unlockedRims.includes(id as RimId);
+    return unlockedSpoilers.includes(id as SpoilerId);
+  };
+
   // Detect if any currently previewed Customize item is unowned across ALL tabs so green APPLY can never leak
   const activePreviewPaintSpec = previewPaintId
     ? PAINT_OPTIONS.find((p) => p.id === previewPaintId) || null
     : null;
   const unownedPaintPreview =
-    activePreviewPaintSpec && !unlockedPaints.includes(activePreviewPaintSpec.id)
+    activePreviewPaintSpec && !isOwnedItem('paint', activePreviewPaintSpec.id)
       ? activePreviewPaintSpec
       : null;
 
-  const activePreviewRimSpec = RIM_OPTIONS.find((r) => r.id === previewRimId) || RIM_OPTIONS[0];
-  const unownedRimPreview = !unlockedRims.includes(activePreviewRimSpec.id)
-    ? activePreviewRimSpec
-    : null;
+  const activePreviewRimSpec = RIM_OPTIONS.find((r) => r.id === previewRimId) || null;
+  const unownedRimPreview =
+    activePreviewRimSpec && !isOwnedItem('rim', activePreviewRimSpec.id)
+      ? activePreviewRimSpec
+      : null;
 
   const activePreviewSpoilerSpec =
-    SPOILER_OPTIONS.find((s) => s.id === previewSpoilerId) || SPOILER_OPTIONS[0];
-  const unownedSpoilerPreview = !unlockedSpoilers.includes(activePreviewSpoilerSpec.id)
-    ? activePreviewSpoilerSpec
-    : null;
+    SPOILER_OPTIONS.find((s) => s.id === previewSpoilerId) || null;
+  const unownedSpoilerPreview =
+    activePreviewSpoilerSpec && !isOwnedItem('spoiler', activePreviewSpoilerSpec.id)
+      ? activePreviewSpoilerSpec
+      : null;
 
   const hasAnyUnownedPreview = Boolean(
-    unownedPaintPreview || unownedRimPreview || unownedSpoilerPreview
+    unownedPaintPreview ||
+      unownedRimPreview ||
+      unownedSpoilerPreview ||
+      !isOwnedItem('paint', previewPaintId) ||
+      !isOwnedItem('rim', previewRimId) ||
+      !isOwnedItem('spoiler', previewSpoilerId)
   );
 
   const pendingBuyItem: {
@@ -1216,7 +1239,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               onPointerDown={(e) => e.stopPropagation()}
               onClick={handleExitFocusMode}
               style={{ touchAction: 'manipulation' }}
-              className="pointer-events-auto h-8 px-3 rounded-full bg-black/60 backdrop-blur-sm border border-white/18 hover:border-white/55 text-[11px] font-semibold text-white/92 hover:text-white flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+              className="pointer-events-auto h-8 px-3 rounded-full bg-black/60 border border-white/18 hover:border-white/55 text-[11px] font-semibold text-white/92 hover:text-white flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
             >
               <span aria-hidden="true">‹</span>
               <span>Back</span>
@@ -1225,7 +1248,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             {activeTab === 'customize' ? (
               <nav
                 aria-label="Customize Categories"
-                className="pointer-events-auto flex items-center gap-0.5 p-1 rounded-full bg-zinc-950/72 backdrop-blur-md border border-white/18 shadow-lg overflow-x-auto max-w-[64vw] sm:max-w-none"
+                className="pointer-events-auto flex items-center gap-0.5 p-1 rounded-full bg-zinc-950/72 border border-white/18 shadow-lg overflow-x-auto max-w-[64vw] sm:max-w-none"
                 style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
               >
                 {(
@@ -1264,7 +1287,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               </nav>
             ) : (
               <div
-                className="pointer-events-none flex items-center gap-2 px-3.5 py-1 rounded-full bg-zinc-950/70 backdrop-blur-md border border-white/18 shadow-lg"
+                className="pointer-events-none flex items-center gap-2 px-3.5 py-1 rounded-full bg-zinc-950/70 border border-white/18 shadow-lg"
                 style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
               >
                 <span className="font-['Orbitron'] font-bold text-[10.5px] sm:text-[11px] tracking-[0.12em] uppercase text-white">
@@ -1283,7 +1306,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             )}
 
             <div
-              className="pointer-events-auto h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1 border border-white/18 shrink-0 whitespace-nowrap bg-black/60 backdrop-blur-sm"
+              className="pointer-events-auto h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1 border border-white/18 shrink-0 whitespace-nowrap bg-black/60"
               title="Coins Balance"
             >
               {renderCoinIcon()}
@@ -1312,7 +1335,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
             {/* Smoked-glass car title pill for crisp Day & Night readability */}
             <div
-              className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[56vw] sm:max-w-none px-3 py-1 rounded-full bg-zinc-950/60 backdrop-blur-sm border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.42)]"
+              className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[56vw] sm:max-w-none px-3 py-1 rounded-full bg-zinc-950/60 border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.42)]"
               style={{ textShadow: '0 1px 8px rgba(0,0,0,0.75)' }}
             >
               <span
@@ -1620,7 +1643,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {!isFocusMode && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1.5 py-2 px-1.5 rounded-full bg-black/35 backdrop-blur-sm border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.4)] select-none transition-opacity duration-200"
+            className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1.5 py-2 px-1.5 rounded-full bg-black/35 border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.4)] select-none transition-opacity duration-200"
             aria-label="Vehicle switcher"
           >
             <button
@@ -1667,7 +1690,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             style={{ top: 'max(48px, calc(env(safe-area-inset-top) + 42px))' }}
           >
             <div
-              className={`px-3.5 py-1 rounded-full text-[11px] font-semibold shadow-xl flex items-center gap-1.5 border backdrop-blur-md ${
+              className={`px-3.5 py-1 rounded-full text-[11px] font-semibold shadow-xl flex items-center gap-1.5 border ${
                 toastMsg.tone === 'success'
                   ? 'bg-[#09090b]/82 border-emerald-400/75 text-emerald-200'
                   : 'bg-[#09090b]/82 border-rose-400/75 text-rose-200'
@@ -1686,7 +1709,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {isUnlocked && activeTab === 'upgrades' && (
           <section
             aria-label="Performance Upgrades"
-            className="pointer-events-auto w-full h-[58px] sm:h-[62px] rounded-2xl bg-[#09090b]/72 backdrop-blur-md border border-white/15 pl-2 pr-1.5 shadow-2xl flex items-center gap-2"
+            className="pointer-events-auto w-full h-[58px] sm:h-[62px] rounded-2xl bg-[#09090b]/72 border border-white/15 pl-2 pr-1.5 shadow-2xl flex items-center gap-2"
           >
             <div
               className="flex-1 min-w-0 overflow-x-auto h-full flex items-center"
@@ -1849,7 +1872,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {isUnlocked && activeTab === 'customize' && (
           <section
             aria-label="Visual Customization"
-            className="pointer-events-auto w-full h-[58px] sm:h-[62px] rounded-2xl bg-[#09090b]/80 backdrop-blur-md border border-white/15 pl-2.5 pr-2 shadow-2xl flex items-center gap-2"
+            className="pointer-events-auto w-full h-[58px] sm:h-[62px] rounded-2xl bg-[#09090b]/80 border border-white/15 pl-2.5 pr-2 shadow-2xl flex items-center gap-2"
           >
             {/* Single-Row Scrollable Swatches / Rims / Spoilers with owned checkmarks & inner trailing clearance so BUY pill never clips swatches */}
             <div
@@ -2413,6 +2436,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
                 <button
                   type="button"
+                  aria-disabled={coins < pendingBuyItem.cost}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() =>
                     handleBuyActivePreviewItem(
@@ -2422,12 +2446,13 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     )
                   }
                   style={{ touchAction: 'manipulation' }}
-                  className={`h-9 px-3 rounded-xl text-[10px] font-bold border transition-colors cursor-pointer active:scale-95 whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                  className={`h-9 px-3 rounded-xl text-[10px] font-bold border transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
                     coins >= pendingBuyItem.cost
-                      ? 'bg-[#fb781e] border-[#ffbe8c] text-[#100f0e]'
-                      : 'bg-white/10 border-rose-400/50 text-rose-200'
+                      ? 'bg-[#fb781e] border-[#ffbe8c] text-[#100f0e] cursor-pointer active:scale-95'
+                      : 'bg-zinc-900/90 border-rose-400/55 text-rose-200 cursor-not-allowed opacity-90'
                   }`}
                 >
+                  {coins < pendingBuyItem.cost && renderLockIcon('w-3 h-3 shrink-0 text-rose-300')}
                   <span>BUY</span>
                   {renderCoinIcon('w-2.5 h-2.5')}
                   <span className="font-mono tabular-nums">
@@ -2436,7 +2461,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 </button>
               </div>
             ) : (
-              hasUnsavedPersonalization && (
+              hasUnsavedPersonalization &&
+              !hasAnyUnownedPreview && (
                 <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
                   <button
                     type="button"
@@ -2455,7 +2481,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
         {/* LOW-PROFILE MAIN GARAGE DOCK — locked cars show ONLY the clean UNLOCK button (zero clutter!) */}
         {!isFocusMode && (
-          <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#09090b]/78 backdrop-blur-md border border-white/15 shadow-2xl w-fit max-w-full">
+          <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#09090b]/78 border border-white/15 shadow-2xl w-fit max-w-full">
             {isUnlocked && (
               <>
                 <nav

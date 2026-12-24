@@ -2407,6 +2407,12 @@ export function buildMicroKart() {
     return null;
   }
 
+  function setRimFinish(finishId = 'gunmetal', bodyHex = null) {
+    if (attachedCosmoCar && typeof attachedCosmoCar.setRimFinish === 'function') {
+      attachedCosmoCar.setRimFinish(finishId, bodyHex);
+    }
+  }
+
   return {
     kartRoot,
     chassisGroup,
@@ -2442,5 +2448,6 @@ export function buildMicroKart() {
     getActiveCarBounds,
     getActiveCarAssemblyRoot,
     getActiveExhaustSockets,
+    setRimFinish,
   };
 }

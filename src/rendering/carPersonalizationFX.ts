@@ -805,13 +805,14 @@ export interface RimPreset {
   color: string;
   metalness: number;
   roughness: number;
+  envMapIntensity: number;
 }
 
 export const RIM_FINISH_PRESETS: Readonly<Record<Exclude<RimFinish, 'body_matched'>, RimPreset>> = {
-  chrome: { color: '#eef1f6', metalness: 1, roughness: 0.06 },
-  bronze: { color: '#a8743a', metalness: 1, roughness: 0.28 },
-  gunmetal: { color: '#3e444d', metalness: 0.95, roughness: 0.3 },
-  satin_black: { color: '#111214', metalness: 0.8, roughness: 0.46 },
+  chrome: { color: '#f3f6fb', metalness: 1.0, roughness: 0.05, envMapIntensity: 2.35 },
+  bronze: { color: '#b4783a', metalness: 0.94, roughness: 0.26, envMapIntensity: 1.55 },
+  gunmetal: { color: '#3b424d', metalness: 0.92, roughness: 0.30, envMapIntensity: 1.05 },
+  satin_black: { color: '#14161b', metalness: 0.72, roughness: 0.48, envMapIntensity: 0.68 },
 };
 
 /**
@@ -826,7 +827,12 @@ export function createRimMaterial(
     return bodyPaint ?? createPaintMaterial('gloss', '#888888');
   }
   const p = RIM_FINISH_PRESETS[finish];
-  const mat = new MeshStandardMaterial({ color: p.color, metalness: p.metalness, roughness: p.roughness });
+  const mat = new MeshStandardMaterial({
+    color: p.color,
+    metalness: p.metalness,
+    roughness: p.roughness,
+    envMapIntensity: p.envMapIntensity,
+  });
   mat.name = `fx_rim_${finish}`;
   return mat;
 }
@@ -873,21 +879,21 @@ export function createGlossBlackMaterial(): MeshPhysicalMaterial {
   return mat;
 }
 
-/** Applies plate texture + roughness + emissiveMap sync so STEALTH BLACK never glows white. */
+/** Applies plate texture + roughness + emissiveMap sync so STEALTH BLACK never glows white (zero shader recompile when maps are already bound). */
 export function applyPlateTexture(
   material: MeshStandardMaterial,
   style: PlateStyle,
   plateText?: string,
 ): void {
   const tex = getPlateTexture(style, plateText);
-  const mapChanged = material.map !== tex || material.emissiveMap !== tex;
+  const hadBothMaps = Boolean(material.map) && Boolean(material.emissiveMap);
   material.map = tex;
   material.emissiveMap = tex;
   material.emissive.setHex(0xffffff);
   material.emissiveIntensity = style === 'stealth_black' ? 0.16 : 0.38;
   material.roughness = style === 'stealth_black' ? 0.78 : 0.38;
   material.metalness = style === 'stealth_black' ? 0.12 : 0.08;
-  if (mapChanged) {
+  if (!hadBothMaps) {
     material.needsUpdate = true;
   }
 }
@@ -1010,10 +1016,10 @@ export interface NitroFlamePreset {
 }
 
 export const NITRO_FLAME_PRESETS: Readonly<Record<NitroFlameColor, NitroFlamePreset>> = {
-  blue: { core: '#e4f6ff', mid: '#38a0ff', outer: '#0a2cff', swatch: '#2f7bff' },
-  purple: { core: '#f6e4ff', mid: '#b05cff', outer: '#5a12d6', swatch: '#9a3dff' },
-  gold: { core: '#fff6d2', mid: '#ffc233', outer: '#ff6a00', swatch: '#ffb800' },
-  emerald: { core: '#e0fff0', mid: '#2fe58f', outer: '#047a4a', swatch: '#10d38a' },
+  blue: { core: '#f0fbff', mid: '#1ec8ff', outer: '#0055ff', swatch: '#22a8ff' },
+  purple: { core: '#f8eaff', mid: '#c04dff', outer: '#6a12ff', swatch: '#a840ff' },
+  gold: { core: '#fff9dc', mid: '#ffc424', outer: '#ff5e00', swatch: '#ffb800' },
+  emerald: { core: '#e6fff4', mid: '#1ef592', outer: '#00995a', swatch: '#10d38a' },
 };
 
 export interface NitroFlamePalette {
@@ -1047,7 +1053,7 @@ type Classified = CarZone | 'ignore';
 const RX = {
   // Strict non-body denylist checked BEFORE any zone classification or fallback paint assignment.
   hardExclude:
-    /shadow|contact[-_ ]?ao|contact[-_ ]?shadow|floor[-_ ]?pool|pool|halo|glow|neon|underbody|undercar|underside|ground|floor|plane|quad|turntable|pedestal|decal|spoiler|wing|customspoiler|carbonlip|gtprodual|endplate|strut|billet|aeroaccent|splitter|diffuser|exhaust|muffler|pipe|nozzle|tire|tyre|rubber|padanga|widetire|disc|rotor|interior|seat|steer|dash|engine|bottom|chassis[-_ ]?ao/,
+    /shadow|contact[-_ ]?ao|contact[-_ ]?shadow|floor[-_ ]?pool|pool|halo|glow|neon|underbody|undercar|underside|ground|floor|plane|quad|turntable|pedestal|decal|spoiler|wing|customspoiler|carbonlip|gtprodual|endplate|strut|billet|aeroaccent|splitter|diffuser|exhaust|muffler|pipe|nozzle|tire|tyre|rubber|padanga|widetire|disc|rotor|interior|seat|steer|dash|engine|bottom|chassis[-_ ]?ao|customrim[-_ ]?backing|customrim[-_ ]?neoncyanring/,
   caliper: /calip|brake[-_ ]?cal/,
   ignore:
     /tire|tyre|rubber|padanga|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|muffler|engine|underbody|undercar|underside|bottom|grille|grill|vent|wiper|spoiler|wing|splitter|diffuser|carbon|plastic|shadow|contact|pool|halo|glow|neon|ground|floor|plane|quad|decal|turntable|pedestal/,
@@ -1252,9 +1258,12 @@ function buildCapabilities(targets: SlotTarget[]): CarPersonalizationCapabilitie
   };
 }
 
+const capabilitiesCache = new WeakMap<Object3D, CarPersonalizationCapabilities>();
+
 /**
  * Pure read-only inspection reporting which personalization zones exist as separable
  * meshes/materials inside a loaded car model (zero material mutation, zero shader compile).
+ * Cached per Object3D root to eliminate repeated full-hierarchy traversals on tab switches.
  */
 export function inspectCarPersonalizationCapabilities(root: Object3D | null | undefined): CarPersonalizationCapabilities {
   if (!root) {
@@ -1269,7 +1278,11 @@ export function inspectCarPersonalizationCapabilities(root: Object3D | null | un
       drl: false,
     };
   }
-  return buildCapabilities(scanSlots(root));
+  const cached = capabilitiesCache.get(root);
+  if (cached) return { ...cached };
+  const caps = buildCapabilities(scanSlots(root));
+  capabilitiesCache.set(root, caps);
+  return { ...caps };
 }
 
 class CarPersonalization implements CarPersonalizationHandle {
@@ -1434,7 +1447,22 @@ class CarPersonalization implements CarPersonalizationHandle {
       counts[t.zone] = (counts[t.zone] ?? 0) + 1;
     }
     for (const [mesh, arr] of pending) {
-      mesh.material = Array.isArray(this.originals.get(mesh)) ? arr : arr[0];
+      const orig = this.originals.get(mesh);
+      if (Array.isArray(orig)) {
+        const curArr = Array.isArray(mesh.material) ? mesh.material : null;
+        let diff = !curArr || curArr.length !== arr.length;
+        if (!diff && curArr) {
+          for (let i = 0; i < arr.length; i++) {
+            if (curArr[i] !== arr[i]) {
+              diff = true;
+              break;
+            }
+          }
+        }
+        if (diff) mesh.material = arr;
+      } else if (mesh.material !== arr[0]) {
+        mesh.material = arr[0];
+      }
     }
 
     this.applyStripes();
