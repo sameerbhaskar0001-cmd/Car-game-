@@ -2107,11 +2107,13 @@ export interface TheRaceEngineBridge {
     cfg: import('../rendering/carPersonalizationFX').CarPersonalizationConfig | null,
     driverPlateText?: string
   ) => void;
+  getCarPersonalizationCapabilities?: () => import('../rendering/carPersonalizationFX').CarPersonalizationCapabilities;
   clearCarPersonalizationCache?: () => void;
   triggerGarageNitroBurst?: (
     flameColor?: import('../rendering/carPersonalizationFX').NitroFlameColor,
     durationSec?: number
   ) => void;
+  stopGarageNitroPreview?: () => void;
   setGarageNightMode?: (on: boolean) => boolean;
   getGarageNightMode?: () => boolean;
   setLobbyPreset?: (preset: 'day' | 'sunset' | 'night', instant?: boolean) => 'day' | 'sunset' | 'night';
@@ -2769,8 +2771,8 @@ export interface DriverProfileState {
 }
 
 export const DEFAULT_DRIVER_PROFILE: DriverProfileState = {
-  driverName: 'RACER',
-  plateText: 'RACER',
+  driverName: 'SAM',
+  plateText: 'SAM',
   plateTextCustom: false,
   avatarId: 'helmet',
   equippedTitleId: 'street_rookie',

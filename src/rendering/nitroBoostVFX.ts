@@ -195,6 +195,8 @@ export interface NitroBoostVFXOptions {
   inheritCarVelocity?: boolean;
   /** Drawing-buffer height in pixels, used for spark point sizes. Call setViewportHeight() on resize. */
   viewportHeightPx?: number;
+  /** Disables expanding shockwave rings/domes (used for clean Garage exhaust previews). */
+  disableShockwave?: boolean;
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -239,9 +241,9 @@ export function collectExhaustSockets(
   const centre = carRoot.worldToLocal(box.getCenter(new THREE.Vector3()));
   const rear = rearDirection.clone().normalize();
   const lateral = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), rear).normalize();
-  const baseY = centre.y - size.y * 0.5 + size.y * 0.28;
+  const baseY = centre.y - size.y * 0.5 + size.y * 0.125;
   for (let s = -1; s <= 1; s += 2) {
-    const p = centre.clone().addScaledVector(rear, carLen * 0.5).addScaledVector(lateral, s * carLen * 0.14);
+    const p = centre.clone().addScaledVector(rear, carLen * 0.5).addScaledVector(lateral, s * size.x * 0.215);
     p.y = baseY;
     out.push({ position: p });
   }
@@ -521,12 +523,12 @@ function setHdrColor(out: THREE.Color, hex: number, targetLuma: number): THREE.C
   return out.multiplyScalar(targetLuma / l);
 }
 
-/** Unit flame cone along +Z: uv.x = around, uv.y = 0 (nozzle) .. 1 (tip). Teardrop radius profile. */
+/** Unit flame cone along +Z: uv.x = around, uv.y = 0 (nozzle) .. 1 (tip). Sleek tapered jet plume. */
 function flameProfile(v: number): number {
   const c = v < 0 ? 0 : v > 1 ? 1 : v;
-  const base = 0.5 + 0.5 * Math.sin(Math.min(c / 0.3, 1) * Math.PI * 0.5);
-  const taper = Math.pow(Math.max(1 - Math.pow(c, 1.6), 0), 0.75);
-  return base * taper;
+  const nozzle = 0.72 + 0.28 * Math.sin(Math.min(c / 0.14, 1) * Math.PI * 0.5);
+  const taper = Math.pow(Math.max(1 - c, 0), 1.08);
+  return nozzle * taper;
 }
 
 function buildFlameGeometry(radial: number, rings: number): THREE.BufferGeometry {
@@ -601,6 +603,7 @@ export class NitroBoostVFX {
   private readonly worldScale: number;
   private readonly bloomThreshold: number;
   private readonly inheritVel: boolean;
+  private readonly disableShockwave: boolean;
   private readonly styles: NitroTierTable;
 
   // sockets (carRoot-local)
@@ -692,6 +695,7 @@ export class NitroBoostVFX {
     this.worldScale = opts.worldScale ?? WORLD_UNITS_PER_METER;
     this.bloomThreshold = opts.bloomThreshold ?? DEFAULT_BLOOM_THRESHOLD;
     this.inheritVel = opts.inheritCarVelocity ?? true;
+    this.disableShockwave = opts.disableShockwave ?? false;
     this.tier = opts.initialTier ?? 'blue_standard';
     this.socketCount = opts.sockets.length;
     this.uViewportH.value = opts.viewportHeightPx ?? 720;
@@ -985,7 +989,7 @@ export class NitroBoostVFX {
       this.uEdge.value.copy(this.tEdge);
     } else if (changed && this.active) {
       this.kick = Math.max(this.kick, 0.7);
-      this.spawnShockwave(0.8);
+      if (!this.disableShockwave) this.spawnShockwave(0.8);
     }
   }
 
@@ -1000,13 +1004,46 @@ export class NitroBoostVFX {
     this.active = on;
     if (on) {
       this.kick = 1;
-      this.spawnShockwave(1);
+      if (!this.disableShockwave) this.spawnShockwave(1);
     }
+  }
+
+  /** Immediately kills all visible flames, backfires, rings, glow, and sparks (zero fade linger). */
+  stopImmediate(): void {
+    if (this.disposed) return;
+    this.active = false;
+    this.level = 0;
+    this.kick = 0;
+    this.shiftGlow = 0;
+    this.sparkAcc = 0;
+    for (let i = 0; i < this.flames.length; i++) {
+      this.flames[i].mesh.visible = false;
+      this.flames[i].uIntensity.value = 0;
+    }
+    for (let i = 0; i < this.backfires.length; i++) {
+      this.backfires[i].active = false;
+      this.backfires[i].mesh.visible = false;
+      this.backfires[i].uIntensity.value = 0;
+    }
+    for (let i = 0; i < this.rings.length; i++) {
+      this.rings[i].active = false;
+      this.rings[i].mesh.visible = false;
+      this.rings[i].uProgress.value = 1;
+    }
+    this.glowMesh.visible = false;
+    this.uGlowIntensity.value = 0;
+    for (let i = 0; i < this.sparkMax; i++) {
+      this.sAlive[i] = 0;
+      this.sMeta[i * 2 + 1] = 1;
+    }
+    this.sparkAlive = 0;
+    this.sparkDirty = false;
+    (this.sparkGeo.getAttribute('aSpark') as THREE.BufferAttribute).needsUpdate = true;
   }
 
   /** Fires only the expanding ring burst (e.g. perfect-start or pickup). */
   triggerShockwave(strength = 1): void {
-    if (this.disposed) return;
+    if (this.disposed || this.disableShockwave) return;
     this.kick = Math.max(this.kick, 0.6 * strength);
     this.spawnShockwave(strength);
   }
@@ -1258,6 +1295,7 @@ export class NitroBoostVFX {
   }
 
   private spawnShockwave(strength: number): void {
+    if (this.disableShockwave) return;
     // pick a free ring, otherwise recycle the oldest
     let pick = this.rings[0];
     for (let i = 0; i < this.rings.length; i++) {

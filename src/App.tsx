@@ -258,8 +258,8 @@ function loadDriverProfileState(): DriverProfileState {
 
     const driverName =
       typeof parsed.driverName === 'string' && parsed.driverName.trim()
-        ? sanitizeDriverNameInput(parsed.driverName.trim()) || 'RACER'
-        : 'RACER';
+        ? sanitizeDriverNameInput(parsed.driverName.trim()) || 'SAM'
+        : 'SAM';
     const plateTextCustom = Boolean(parsed.plateTextCustom);
     const plateText =
       typeof parsed.plateText === 'string' && parsed.plateText.trim()
@@ -856,7 +856,19 @@ export default function App() {
       const raw = window.localStorage.getItem(STORAGE_PERSONALIZATION_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          const cleaned: Partial<Record<BodyKitId, CarPersonalizationConfig>> = {};
+          for (const [k, v] of Object.entries(parsed)) {
+            if (!v || typeof v !== 'object') continue;
+            const rec = v as Record<string, unknown>;
+            const rawFinish = String(rec.finish || '').toLowerCase();
+            cleaned[k as BodyKitId] = {
+              ...(rec as unknown as CarPersonalizationConfig),
+              finish: (rawFinish === 'chameleon' ? 'metallic' : rawFinish || 'gloss') as CarPersonalizationConfig['finish'],
+            };
+          }
+          return cleaned;
+        }
       }
     } catch {
       // ignore
@@ -1546,7 +1558,7 @@ export default function App() {
   // Synchronize Driver Profile 3D Cosmetics (Live 3D Rear Number Plate & Ground-Projected Underbody Neon)
   const lastSyncedCosmeticsKeyRef = useRef<string>('');
   useEffect(() => {
-    const plateText = driverProfile.plateText || driverProfile.driverName || 'RACER';
+    const plateText = driverProfile.plateText || driverProfile.driverName || 'SAM';
     const plateStyleId = driverProfile.equippedPlateStyleId || 'classic_white';
     const underbodyId = driverProfile.equippedUnderbodyId || 'none';
     const cosmeticsKey = `${plateText}|${plateStyleId}|${underbodyId}`;

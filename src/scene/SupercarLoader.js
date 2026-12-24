@@ -25,6 +25,7 @@ import {
   TYRE_SHEEN_ROUGHNESS,
 } from '../rendering/tyreLook';
 import { createVehicleContactShadowRig } from '../rendering/tyreContactShadow';
+import { getCarbonTextures } from '../rendering/carPersonalizationFX';
 
 /**
  * Universal AAA High-Poly Supercar Loader (Draco GLB + Royal Asphalt Material Pipeline).
@@ -2204,6 +2205,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   let rearDeckMaxY = -Infinity;
   let rearDeckMinZ = Infinity;
+  let rearDeckMinX = Infinity;
+  let rearDeckMaxX = -Infinity;
   let rearDeckSamples = 0;
   let rearDiffuserMinZ = Infinity;
   let rearPlateMinZ = Infinity;
@@ -2321,6 +2324,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       ) {
         if (_scanVtx.y > rearDeckMaxY) rearDeckMaxY = _scanVtx.y;
         if (_scanVtx.z < rearDeckMinZ) rearDeckMinZ = _scanVtx.z;
+        if (_scanVtx.x < rearDeckMinX) rearDeckMinX = _scanVtx.x;
+        if (_scanVtx.x > rearDeckMaxX) rearDeckMaxX = _scanVtx.x;
         rearDeckSamples++;
       }
 
@@ -2638,7 +2643,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     steerGrp.add(spinGrp);
 
     // 3D Brake Caliper Arc (hidden on stock rim0/Lv1 so native GLB brakes stay crisp with zero clipping arcs; upgrades visibly on Tires Lv.2..5 or custom rims)
+    upgradeCaliperMat.name = 'CustomBrakeCaliperMat';
     const caliperMesh = new THREE.Mesh(unitGeos.caliperGeo, upgradeCaliperMat);
+    caliperMesh.name = `CustomBrakeCaliper_${qIdx}`;
     caliperMesh.scale.setScalar(rimRadius);
     caliperMesh.position.set(-sideSign * rimRadius * 0.12, 0, 0);
     caliperMesh.rotation.x = isFront ? -0.45 : 2.35;
@@ -2801,192 +2808,235 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   spoilerAnchor.userData.carZone = 'ignore';
   const deckY =
     rearDeckSamples > 8
-      ? THREE.MathUtils.clamp(rearDeckMaxY, carHeight * 0.56, carHeight * 0.80)
+      ? THREE.MathUtils.clamp(rearDeckMaxY, carHeight * 0.56, carHeight * 0.78)
       : carHeight * 0.67;
   const deckZ =
     rearDeckSamples > 8
-      ? THREE.MathUtils.clamp(rearDeckMinZ + carLen * 0.042, -carLen * 0.455, -carLen * 0.375)
+      ? THREE.MathUtils.clamp(rearDeckMinZ + carLen * 0.040, -carLen * 0.455, -carLen * 0.375)
       : -carLen * 0.43;
+  const measuredDeckSpan =
+    rearDeckSamples > 8 && rearDeckMaxX > rearDeckMinX
+      ? (rearDeckMaxX - rearDeckMinX) * 1.45
+      : carWidth * 0.78;
+  const trunkWidth = THREE.MathUtils.clamp(measuredDeckSpan, carWidth * 0.60, carWidth * 0.88);
+  // Cap GT Pro Dual Wing strictly proportional to roofline so it never towers ~2x above the car
+  const maxWingAboveDeck = THREE.MathUtils.clamp(carHeight * 0.98 - deckY, carHeight * 0.13, carHeight * 0.23);
   spoilerAnchor.position.set(0, deckY, deckZ);
   assemblyRoot.add(spoilerAnchor);
 
+  const normalizeWingUvs = (geo, span) => {
+    const uv = geo?.attributes?.uv;
+    if (!uv || !(span > 1e-6)) return;
+    const inv = 1.0 / span;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * inv, uv.getY(i) * inv);
+    }
+    uv.needsUpdate = true;
+  };
+
+  const wingCarbonTex = getCarbonTextures();
   const carbonWingMat = new THREE.MeshPhysicalMaterial({
     name: 'Spoiler_CarbonFiber',
-    color: new THREE.Color(0x364152),
-    metalness: 0.44,
-    roughness: 0.20,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
-    envMapIntensity: 1.65,
+    color: new THREE.Color(0x525864),
+    map: wingCarbonTex.albedo,
+    normalMap: wingCarbonTex.normal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: wingCarbonTex.roughness,
+    metalness: 0.24,
+    roughness: 0.38,
+    clearcoat: 0.94,
+    clearcoatRoughness: 0.07,
+    envMapIntensity: 1.35,
     side: THREE.DoubleSide,
   });
   const billetStrutMat = new THREE.MeshPhysicalMaterial({
     name: 'Spoiler_BilletAluminum',
-    color: new THREE.Color(0xaab6c6),
-    metalness: 0.90,
-    roughness: 0.20,
-    clearcoat: 0.75,
-    envMapIntensity: 1.60,
+    color: new THREE.Color(0x2d333d),
+    metalness: 0.86,
+    roughness: 0.26,
+    clearcoat: 0.7,
+    envMapIntensity: 1.35,
     side: THREE.DoubleSide,
   });
   const wingAccentMat = new THREE.MeshStandardMaterial({
     name: 'Spoiler_AeroAccent',
-    color: new THREE.Color(0xf43f5e),
-    emissive: new THREE.Color(0xe11d48),
-    emissiveIntensity: 0.55,
-    metalness: 0.52,
-    roughness: 0.22,
+    color: new THREE.Color(0x1f242d),
+    metalness: 0.65,
+    roughness: 0.28,
   });
   carbonWingMat.userData.carZone = 'ignore';
   billetStrutMat.userData.carZone = 'ignore';
   wingAccentMat.userData.carZone = 'ignore';
   ownedMaterials.push(carbonWingMat, billetStrutMat, wingAccentMat);
 
-  // --- SPOILER 1: CARBON LIP WING (ExtrudeGeometry Swept Ducktail Airfoil + Corner Aero Winglets) ---
+  // --- SPOILER 1: CARBON LIP WING (Sleek Tucked Ducktail Airfoil + Corner Aero Winglets) ---
   const spoiler1Group = new THREE.Group();
   spoiler1Group.name = 'Spoiler1_CarbonLipWing';
-  const lipWidth = carWidth * 0.84;
+  spoiler1Group.userData.carZone = 'ignore';
+  const lipWidth = Math.min(carWidth * 0.76, trunkWidth * 0.98);
+  const lipHeight = carHeight * 0.082;
   const lipShape = new THREE.Shape();
   lipShape.moveTo(0, 0);
-  lipShape.lineTo(carLen * 0.055, 0);
-  lipShape.quadraticCurveTo(carLen * 0.028, carHeight * 0.098, -carLen * 0.036, carHeight * 0.13);
-  lipShape.lineTo(-carLen * 0.044, carHeight * 0.108);
-  lipShape.quadraticCurveTo(-carLen * 0.008, carHeight * 0.042, 0, 0);
+  lipShape.lineTo(carLen * 0.046, 0);
+  lipShape.quadraticCurveTo(carLen * 0.022, lipHeight * 0.78, -carLen * 0.030, lipHeight);
+  lipShape.lineTo(-carLen * 0.036, lipHeight * 0.82);
+  lipShape.quadraticCurveTo(-carLen * 0.007, lipHeight * 0.34, 0, 0);
 
   const lipGeo = new THREE.ExtrudeGeometry(lipShape, {
     depth: lipWidth,
     bevelEnabled: true,
-    bevelThickness: carWidth * 0.012,
-    bevelSize: carHeight * 0.008,
+    bevelThickness: carWidth * 0.008,
+    bevelSize: carHeight * 0.005,
     bevelSegments: 2,
     curveSegments: 10,
   });
   // Extrude runs along +Z; rotate so extrusion spans X width, profile X runs along Z, profile Y stays up
   lipGeo.translate(0, 0, -lipWidth * 0.5);
   lipGeo.rotateY(-Math.PI / 2);
+  normalizeWingUvs(lipGeo, lipWidth * 0.32);
   const lipMesh = new THREE.Mesh(lipGeo, carbonWingMat);
+  lipMesh.name = 'Spoiler1_CarbonLipBlade';
+  lipMesh.userData.carZone = 'ignore';
   lipMesh.castShadow = true;
   spoiler1Group.add(lipMesh);
   ownedGeometries.push(lipGeo);
 
   // Subtle corner gurney winglets on left & right ends of Carbon Lip Wing
-  const lipCapGeo = new THREE.BoxGeometry(carWidth * 0.016, carHeight * 0.10, carLen * 0.095);
+  const lipCapGeo = new THREE.BoxGeometry(carWidth * 0.012, lipHeight * 0.72, carLen * 0.072);
   ownedGeometries.push(lipCapGeo);
   for (const sgn of [-1, 1]) {
     const cap = new THREE.Mesh(lipCapGeo, carbonWingMat);
-    cap.position.set(sgn * (lipWidth * 0.5 + carWidth * 0.006), carHeight * 0.068, -carLen * 0.002);
-    cap.rotation.x = 0.22;
+    cap.name = `Spoiler1_CarbonLipCap_${sgn < 0 ? 'L' : 'R'}`;
+    cap.userData.carZone = 'ignore';
+    cap.position.set(sgn * (lipWidth * 0.5 + carWidth * 0.004), lipHeight * 0.52, -carLen * 0.004);
+    cap.rotation.x = 0.20;
     spoiler1Group.add(cap);
   }
   spoiler1Group.visible = false;
   spoilerAnchor.add(spoiler1Group);
 
-  // --- SPOILER 2: GT PRO DUAL WING (Twin Swan-Neck Uprights + Dual Carbon Airfoil Blades + Endplates) ---
+  // --- SPOILER 2: GT PRO DUAL WING (Balanced GT3 Proportions: Twin Swan-Neck Uprights + Dual Carbon Blades) ---
   const spoiler2Group = new THREE.Group();
   spoiler2Group.name = 'Spoiler2_GTProDualWing';
-  const gtSpan = carWidth * 0.98;
-  const gtHeight = Math.max(carHeight * 0.34, carLen * 0.088);
+  spoiler2Group.userData.carZone = 'ignore';
+  const gtSpan = Math.min(carWidth * 0.86, trunkWidth * 1.12);
+  const gtHeight = maxWingAboveDeck;
 
   // Swan-neck upright pylon profile (ExtrudeGeometry)
   const strutShape = new THREE.Shape();
-  strutShape.moveTo(0, -carHeight * 0.07);
-  strutShape.lineTo(carLen * 0.048, -carHeight * 0.07);
-  strutShape.quadraticCurveTo(carLen * 0.016, gtHeight * 0.56, -carLen * 0.014, gtHeight * 1.06);
-  strutShape.lineTo(-carLen * 0.044, gtHeight * 1.02);
-  strutShape.quadraticCurveTo(-carLen * 0.016, gtHeight * 0.48, 0, -carHeight * 0.07);
+  strutShape.moveTo(0, -carHeight * 0.04);
+  strutShape.lineTo(carLen * 0.036, -carHeight * 0.04);
+  strutShape.quadraticCurveTo(carLen * 0.012, gtHeight * 0.54, -carLen * 0.010, gtHeight * 0.96);
+  strutShape.lineTo(-carLen * 0.032, gtHeight * 0.92);
+  strutShape.quadraticCurveTo(-carLen * 0.012, gtHeight * 0.44, 0, -carHeight * 0.04);
   const strutGeo = new THREE.ExtrudeGeometry(strutShape, {
-    depth: carWidth * 0.024,
+    depth: carWidth * 0.018,
     bevelEnabled: true,
-    bevelThickness: carWidth * 0.004,
-    bevelSize: carWidth * 0.003,
+    bevelThickness: carWidth * 0.003,
+    bevelSize: carWidth * 0.002,
     bevelSegments: 2,
   });
-  strutGeo.translate(0, 0, -carWidth * 0.012);
+  strutGeo.translate(0, 0, -carWidth * 0.009);
   strutGeo.rotateY(-Math.PI / 2);
   ownedGeometries.push(strutGeo);
 
   for (const sgn of [-1, 1]) {
     const strut = new THREE.Mesh(strutGeo, billetStrutMat);
-    strut.position.set(sgn * carWidth * 0.24, 0, 0);
+    strut.name = `Spoiler2_Strut_${sgn < 0 ? 'L' : 'R'}`;
+    strut.userData.carZone = 'ignore';
+    strut.position.set(sgn * Math.min(carWidth * 0.21, gtSpan * 0.24), 0, 0);
     strut.castShadow = true;
     spoiler2Group.add(strut);
   }
 
   // Lower main NACA airfoil blade (ExtrudeGeometry)
   const mainBladeShape = new THREE.Shape();
-  mainBladeShape.moveTo(carLen * 0.058, 0.0);
-  mainBladeShape.quadraticCurveTo(carLen * 0.010, carHeight * 0.032, -carLen * 0.058, carHeight * 0.028);
-  mainBladeShape.lineTo(-carLen * 0.060, carHeight * 0.012);
-  mainBladeShape.quadraticCurveTo(carLen * 0.005, -carHeight * 0.008, carLen * 0.058, 0.0);
+  mainBladeShape.moveTo(carLen * 0.044, 0.0);
+  mainBladeShape.quadraticCurveTo(carLen * 0.008, carHeight * 0.022, -carLen * 0.044, carHeight * 0.020);
+  mainBladeShape.lineTo(-carLen * 0.046, carHeight * 0.008);
+  mainBladeShape.quadraticCurveTo(carLen * 0.004, -carHeight * 0.006, carLen * 0.044, 0.0);
   const mainBladeGeo = new THREE.ExtrudeGeometry(mainBladeShape, {
     depth: gtSpan,
     bevelEnabled: true,
-    bevelThickness: carWidth * 0.008,
-    bevelSize: carHeight * 0.004,
+    bevelThickness: carWidth * 0.006,
+    bevelSize: carHeight * 0.003,
     bevelSegments: 2,
     curveSegments: 10,
   });
   mainBladeGeo.translate(0, 0, -gtSpan * 0.5);
   mainBladeGeo.rotateY(-Math.PI / 2);
+  normalizeWingUvs(mainBladeGeo, gtSpan * 0.30);
   const mainBlade = new THREE.Mesh(mainBladeGeo, carbonWingMat);
-  mainBlade.position.set(0, gtHeight * 0.90, -carLen * 0.014);
+  mainBlade.name = 'Spoiler2_MainBlade';
+  mainBlade.userData.carZone = 'ignore';
+  mainBlade.position.set(0, gtHeight * 0.80, -carLen * 0.012);
   mainBlade.castShadow = true;
   spoiler2Group.add(mainBlade);
   ownedGeometries.push(mainBladeGeo);
 
-  // Upper high-downforce secondary flap blade (ExtrudeGeometry) + subtle leading accent strip
+  // Upper high-downforce secondary flap blade (ExtrudeGeometry)
   const upperFlapShape = new THREE.Shape();
-  upperFlapShape.moveTo(carLen * 0.038, 0.0);
-  upperFlapShape.quadraticCurveTo(0, carHeight * 0.024, -carLen * 0.044, carHeight * 0.044);
-  upperFlapShape.lineTo(-carLen * 0.046, carHeight * 0.030);
-  upperFlapShape.quadraticCurveTo(0, carHeight * 0.004, carLen * 0.038, 0.0);
+  upperFlapShape.moveTo(carLen * 0.028, 0.0);
+  upperFlapShape.quadraticCurveTo(0, carHeight * 0.016, -carLen * 0.032, carHeight * 0.030);
+  upperFlapShape.lineTo(-carLen * 0.034, carHeight * 0.020);
+  upperFlapShape.quadraticCurveTo(0, carHeight * 0.003, carLen * 0.028, 0.0);
   const upperFlapGeo = new THREE.ExtrudeGeometry(upperFlapShape, {
-    depth: gtSpan * 0.98,
+    depth: gtSpan * 0.96,
     bevelEnabled: true,
-    bevelThickness: carWidth * 0.006,
-    bevelSize: carHeight * 0.003,
+    bevelThickness: carWidth * 0.004,
+    bevelSize: carHeight * 0.002,
     bevelSegments: 2,
     curveSegments: 8,
   });
-  upperFlapGeo.translate(0, 0, -(gtSpan * 0.98) * 0.5);
+  upperFlapGeo.translate(0, 0, -(gtSpan * 0.96) * 0.5);
   upperFlapGeo.rotateY(-Math.PI / 2);
+  normalizeWingUvs(upperFlapGeo, gtSpan * 0.30);
   const upperFlap = new THREE.Mesh(upperFlapGeo, carbonWingMat);
-  upperFlap.position.set(0, gtHeight * 1.13, -carLen * 0.042);
+  upperFlap.name = 'Spoiler2_UpperFlap';
+  upperFlap.userData.carZone = 'ignore';
+  upperFlap.position.set(0, gtHeight * 0.96, -carLen * 0.034);
   upperFlap.castShadow = true;
   spoiler2Group.add(upperFlap);
 
-  const upperTrimGeo = new THREE.BoxGeometry(gtSpan * 0.96, carHeight * 0.011, carLen * 0.010);
+  const upperTrimGeo = new THREE.BoxGeometry(gtSpan * 0.94, carHeight * 0.008, carLen * 0.008);
   const upperTrim = new THREE.Mesh(upperTrimGeo, billetStrutMat);
-  upperTrim.position.set(0, gtHeight * 1.13 + carHeight * 0.040, -carLen * 0.084);
+  upperTrim.name = 'Spoiler2_UpperTrim';
+  upperTrim.userData.carZone = 'ignore';
+  upperTrim.position.set(0, gtHeight * 0.96 + carHeight * 0.026, -carLen * 0.064);
   spoiler2Group.add(upperTrim);
   ownedGeometries.push(upperFlapGeo, upperTrimGeo);
 
-  // Sculpted motorsport GT endplates + accent stripes
+  // Sculpted motorsport GT endplates sized cleanly to wing chord
   const endplateShape = new THREE.Shape();
-  endplateShape.moveTo(carLen * 0.072, -carHeight * 0.065);
-  endplateShape.lineTo(carLen * 0.058, carHeight * 0.090);
-  endplateShape.lineTo(-carLen * 0.076, carHeight * 0.145);
-  endplateShape.lineTo(-carLen * 0.088, -carHeight * 0.055);
+  endplateShape.moveTo(carLen * 0.052, -carHeight * 0.042);
+  endplateShape.lineTo(carLen * 0.042, carHeight * 0.058);
+  endplateShape.lineTo(-carLen * 0.056, carHeight * 0.088);
+  endplateShape.lineTo(-carLen * 0.064, -carHeight * 0.036);
   endplateShape.closePath();
   const endplateGeo = new THREE.ExtrudeGeometry(endplateShape, {
-    depth: carWidth * 0.016,
+    depth: carWidth * 0.012,
     bevelEnabled: true,
-    bevelThickness: carWidth * 0.003,
-    bevelSize: carWidth * 0.003,
+    bevelThickness: carWidth * 0.002,
+    bevelSize: carWidth * 0.002,
     bevelSegments: 2,
   });
-  endplateGeo.translate(0, 0, -carWidth * 0.008);
+  endplateGeo.translate(0, 0, -carWidth * 0.006);
   endplateGeo.rotateY(-Math.PI / 2);
-  const endAccentGeo = new THREE.BoxGeometry(carWidth * 0.020, carHeight * 0.020, carLen * 0.12);
+  normalizeWingUvs(endplateGeo, carLen * 0.14);
+  const endAccentGeo = new THREE.BoxGeometry(carWidth * 0.014, carHeight * 0.014, carLen * 0.088);
   ownedGeometries.push(endplateGeo, endAccentGeo);
 
   for (const sgn of [-1, 1]) {
     const ep = new THREE.Mesh(endplateGeo, carbonWingMat);
-    ep.position.set(sgn * (gtSpan * 0.5 + carWidth * 0.009), gtHeight * 0.97, -carLen * 0.020);
+    ep.name = `Spoiler2_Endplate_${sgn < 0 ? 'L' : 'R'}`;
+    ep.userData.carZone = 'ignore';
+    ep.position.set(sgn * (gtSpan * 0.5 + carWidth * 0.006), gtHeight * 0.86, -carLen * 0.018);
     spoiler2Group.add(ep);
     const accent = new THREE.Mesh(endAccentGeo, wingAccentMat);
-    accent.position.set(sgn * (gtSpan * 0.5 + carWidth * 0.012), gtHeight * 1.05, -carLen * 0.024);
-    accent.rotation.x = 0.20;
+    accent.name = `Spoiler2_EndAccent_${sgn < 0 ? 'L' : 'R'}`;
+    accent.userData.carZone = 'ignore';
+    accent.position.set(sgn * (gtSpan * 0.5 + carWidth * 0.009), gtHeight * 0.90, -carLen * 0.020);
+    accent.rotation.x = 0.18;
     spoiler2Group.add(accent);
   }
   spoiler2Group.visible = false;
@@ -3001,8 +3051,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   exhaustMountGroup.visible = false;
   const exhaustBaseZ =
     rearDiffuserMinZ < Infinity
-      ? Math.max(-carLen * 0.455, rearDiffuserMinZ + carLen * 0.028)
-      : -carLen * 0.435;
+      ? Math.max(-carLen * 0.505, rearDiffuserMinZ - carLen * 0.008)
+      : -carLen * 0.485;
   const exhaustBaseY = Math.max(0.00058, carHeight * 0.125);
   exhaustMountGroup.position.set(0, exhaustBaseY, exhaustBaseZ);
 

@@ -5,10 +5,10 @@
  * Only dependency: `three`.
  *
  * Features
- *  - Paint finishes: gloss | metallic | matte | candy | carbon | chameleon
- *    (chameleon = Fresnel view-angle hue shift injected via onBeforeCompile,
- *     carbon = cached 256x256 twill weave albedo + normal + roughness maps)
- *  - Procedural 512x512 stripe overlays (none | twin_center | gt_offset | side_rocker)
+ *  - Paint finishes: gloss | metallic | matte | candy | carbon
+ *    (carbon = cached 256x256 twill weave albedo + normal + roughness maps
+ *     with object-space triplanar fallback for UV-less GLB body meshes)
+ *  - Procedural 512x512 car-axis planar-projected stripe overlays (none | twin_center | gt_offset | side_rocker)
  *  - Sub-part helpers: roof/hood zone, brake calipers, window tint, license plate
  *  - rimFinish / drlTint / nitroFlameColor presets and helpers
  *  - Texture cache keyed by config + `disposePersonalizationCache()`
@@ -22,9 +22,13 @@
  */
 
 import {
+  Box3,
   CanvasTexture,
   ClampToEdgeWrapping,
   Color,
+  DoubleSide,
+  FrontSide,
+  Matrix4,
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
@@ -43,7 +47,7 @@ import type { Camera, Material, Object3D } from 'three';
 
 export type ColorInput = string | number | Color;
 
-export type PaintFinish = 'gloss' | 'metallic' | 'matte' | 'candy' | 'carbon' | 'chameleon';
+export type PaintFinish = 'gloss' | 'metallic' | 'matte' | 'candy' | 'carbon';
 export type StripeStyle = 'none' | 'twin_center' | 'gt_offset' | 'side_rocker';
 /** Which UV axis the stripes run along. Default 'v'. Use 'u' if your body UVs are rotated. */
 export type StripeAxis = 'u' | 'v';
@@ -58,10 +62,20 @@ export type NitroFlameColor = 'blue' | 'purple' | 'gold' | 'emerald';
 /** Zones that can be personalised. */
 export type CarZone = 'body' | 'roof' | 'hood' | 'rim' | 'caliper' | 'glass' | 'plate' | 'drl';
 
+export type CarPersonalizationCapabilities = Record<CarZone, boolean>;
+
+/** Normalizes any legacy/saved paint finish (e.g. removed 'chameleon') cleanly to a valid finish. */
+export function normalizePaintFinish(raw: unknown): PaintFinish {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'chameleon') return 'metallic';
+  if (v === 'gloss' || v === 'metallic' || v === 'matte' || v === 'candy' || v === 'carbon') {
+    return v;
+  }
+  return 'gloss';
+}
+
 export interface CarPersonalizationConfig {
   primaryHex: ColorInput;
-  /** Second hue for 'chameleon' (seen at grazing angles). Defaults to a hue-shifted primary. */
-  shiftHex?: ColorInput;
   finish: PaintFinish;
   stripe?: StripeStyle;
   stripeColor?: ColorInput;
@@ -99,6 +113,7 @@ export interface CarTextureSet {
 export interface CarPersonalizationHandle {
   readonly config: Readonly<Required<CarPersonalizationConfig>>;
   readonly report: PersonalizationReport;
+  readonly capabilities: CarPersonalizationCapabilities;
   /** Merge a partial config and re-apply. Cheap: no shader recompiles after prewarm. */
   update(patch: Partial<CarPersonalizationConfig>, driver?: DriverProfileLike): PersonalizationReport;
   /** Compile every paint finish ahead of time to avoid first-switch hitches. */
@@ -115,7 +130,6 @@ export interface CarPersonalizationHandle {
 
 export const DEFAULT_PERSONALIZATION: Readonly<Required<CarPersonalizationConfig>> = {
   primaryHex: '#d81f26',
-  shiftHex: '#1f4fd8',
   finish: 'gloss',
   stripe: 'none',
   stripeColor: '#ffffff',
@@ -593,88 +607,7 @@ export function getPlateTexture(style: PlateStyle, plateText?: string): CanvasTe
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
-/* Chameleon (Fresnel view-angle color shift)                                 */
-/* ────────────────────────────────────────────────────────────────────────── */
-
-export interface ChameleonOptions {
-  /** Fresnel exponent: higher = shift confined to grazing angles. Default 2.2 */
-  power?: number;
-  /** Multiplier on the Fresnel term. Default 1.35 */
-  strength?: number;
-}
-
-export interface ChameleonHandle {
-  primary: { value: Color };
-  shift: { value: Color };
-  power: { value: number };
-  strength: { value: number };
-}
-
-const CHAMELEON_KEY = 'chameleon-fresnel-v1';
-
-const CHAMELEON_UNIFORMS_GLSL = /* glsl */ `
-uniform vec3 uChamPrimary;
-uniform vec3 uChamShift;
-uniform float uChamPower;
-uniform float uChamStrength;
-`;
-
-const CHAMELEON_FRAGMENT_GLSL = /* glsl */ `
-#include <normal_fragment_maps>
-{
-  const vec3 chLumW = vec3(0.2126, 0.7152, 0.0722);
-  float chFres = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
-  float chT = smoothstep(0.0, 1.0, clamp(pow(chFres, uChamPower) * uChamStrength, 0.0, 1.0));
-  vec3 chMix = mix(uChamPrimary, uChamShift, chT);
-  // Keep luminance on the primary->shift ramp so the hue travels cleanly (no muddy midpoint).
-  float chTarget = mix(dot(uChamPrimary, chLumW), dot(uChamShift, chLumW), chT);
-  chMix *= clamp(chTarget / max(dot(chMix, chLumW), 1e-4), 0.5, 2.0);
-  diffuseColor.rgb = chMix;
-}
-`;
-
-/**
- * Injects a Fresnel-based hue shift into a Standard/Physical material.
- * Colors are live uniforms: mutate `handle.primary.value` / `handle.shift.value`
- * later without recompiling.
- */
-export function applyChameleonShift(
-  material: MeshStandardMaterial | MeshPhysicalMaterial,
-  primaryHex: ColorInput,
-  shiftHex: ColorInput,
-  options: ChameleonOptions = {},
-): ChameleonHandle {
-  const handle: ChameleonHandle = {
-    primary: { value: toColor(primaryHex) },
-    shift: { value: toColor(shiftHex) },
-    power: { value: options.power ?? 2.2 },
-    strength: { value: options.strength ?? 1.35 },
-  };
-  material.color.set(0xffffff);
-  material.onBeforeCompile = (shader: ShaderParams): void => {
-    shader.uniforms.uChamPrimary = handle.primary;
-    shader.uniforms.uChamShift = handle.shift;
-    shader.uniforms.uChamPower = handle.power;
-    shader.uniforms.uChamStrength = handle.strength;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${CHAMELEON_UNIFORMS_GLSL}`)
-      .replace('#include <normal_fragment_maps>', CHAMELEON_FRAGMENT_GLSL);
-  };
-  material.customProgramCacheKey = (): string => CHAMELEON_KEY;
-  material.userData.chameleon = handle;
-  material.needsUpdate = true;
-  return handle;
-}
-
-/** Auto-derive a shift color (hue rotation) when none supplied. */
-function deriveShiftColor(primary: Color): Color {
-  const hsl = { h: 0, s: 0, l: 0 };
-  primary.getHSL(hsl);
-  return new Color().setHSL((hsl.h + 0.38) % 1, Math.max(0.65, hsl.s), Math.min(0.55, Math.max(0.35, hsl.l)));
-}
-
-/* ────────────────────────────────────────────────────────────────────────── */
-/* Paint materials                                                            */
+/* Paint materials (gloss | metallic | matte | candy | carbon)                */
 /* ────────────────────────────────────────────────────────────────────────── */
 
 interface PaintPreset {
@@ -688,21 +621,74 @@ interface PaintPreset {
 }
 
 export const PAINT_PRESETS: Readonly<Record<PaintFinish, PaintPreset>> = {
-  gloss: { metalness: 0.15, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.0, flake: 0 },
-  metallic: { metalness: 0.85, roughness: 0.34, clearcoat: 0.7, clearcoatRoughness: 0.08, envMapIntensity: 1.1, flake: 0.3 },
-  matte: { metalness: 0.08, roughness: 0.82, clearcoat: 0, clearcoatRoughness: 0.5, envMapIntensity: 0.8, flake: 0 },
-  candy: { metalness: 0.8, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.2, flake: 0.12 },
-  carbon: { metalness: 0.2, roughness: 1, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.0, flake: 0 },
-  chameleon: { metalness: 0.6, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.25, flake: 0.14 },
+  gloss: { metalness: 0.08, roughness: 0.14, clearcoat: 1.0, clearcoatRoughness: 0.02, envMapIntensity: 1.15, flake: 0 },
+  metallic: { metalness: 0.88, roughness: 0.28, clearcoat: 0.78, clearcoatRoughness: 0.07, envMapIntensity: 1.25, flake: 0.42 },
+  matte: { metalness: 0.06, roughness: 0.86, clearcoat: 0.0, clearcoatRoughness: 0.9, envMapIntensity: 0.52, flake: 0 },
+  candy: { metalness: 0.76, roughness: 0.16, clearcoat: 1.0, clearcoatRoughness: 0.015, envMapIntensity: 1.38, flake: 0.18 },
+  carbon: { metalness: 0.28, roughness: 0.42, clearcoat: 0.92, clearcoatRoughness: 0.05, envMapIntensity: 1.15, flake: 0 },
 };
 
-/** Creates a fully configured paint material for a finish (maps + shader hooks included). */
+const CARBON_TRIPLANAR_KEY = 'fx-carbon-triplanar-v1';
+
+/**
+ * Adds lightweight object-space twill weave pattern so `carbon` reads crisply even on
+ * GLB body meshes that lack TEXCOORD_0 UVs (e.g. `scion_gt.glb` Object_31).
+ * Compiled once and reused across all carbon-finished surfaces.
+ */
+function attachCarbonWeaveShader(mat: MeshPhysicalMaterial, texSet: CarTextureSet): void {
+  const scaleUniform = { value: 1.0 };
+  mat.userData.uCarbonScale = scaleUniform;
+  mat.onBeforeCompile = (shader: ShaderParams): void => {
+    shader.uniforms.uCarbonTex = { value: texSet.albedo };
+    shader.uniforms.uCarbonScale = scaleUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vFxCarbonPos;
+varying vec3 vFxCarbonNorm;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vFxCarbonPos = position;
+vFxCarbonNorm = normalize(normal);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform sampler2D uCarbonTex;
+uniform float uCarbonScale;
+varying vec3 vFxCarbonPos;
+varying vec3 vFxCarbonNorm;`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `{
+  vec3 cW = abs(vFxCarbonNorm);
+  cW = pow(cW, vec3(4.0));
+  cW /= max(cW.x + cW.y + cW.z, 1e-4);
+  vec3 cX = texture2D(uCarbonTex, vFxCarbonPos.yz * uCarbonScale).rgb;
+  vec3 cY = texture2D(uCarbonTex, vFxCarbonPos.xz * uCarbonScale).rgb;
+  vec3 cZ = texture2D(uCarbonTex, vFxCarbonPos.xy * uCarbonScale).rgb;
+  vec3 cWeave = cX * cW.x + cY * cW.y + cZ * cW.z;
+  // Crisp dark graphite 2/2 twill contrast without washing into flat grey
+  diffuseColor.rgb = mix(vec3(0.032, 0.035, 0.042), vec3(0.24, 0.258, 0.285), clamp(cWeave.r * 3.1, 0.0, 1.0));
+}`,
+      );
+  };
+  mat.customProgramCacheKey = (): string => CARBON_TRIPLANAR_KEY;
+  mat.needsUpdate = true;
+}
+
+/** Creates a fully configured paint material for a finish (cached maps + one-time shader hooks). */
 export function createPaintMaterial(
   finish: PaintFinish,
   primaryHex: ColorInput,
-  shiftHex?: ColorInput,
 ): MeshPhysicalMaterial {
-  const p = PAINT_PRESETS[finish];
+  const safeFinish = normalizePaintFinish(finish);
+  const p = PAINT_PRESETS[safeFinish];
   const mat = new MeshPhysicalMaterial({
     metalness: p.metalness,
     roughness: p.roughness,
@@ -710,54 +696,48 @@ export function createPaintMaterial(
     clearcoatRoughness: p.clearcoatRoughness,
     envMapIntensity: p.envMapIntensity,
   });
-  mat.name = `fx_paint_${finish}`;
-  mat.userData.fxFinish = finish;
+  mat.name = `fx_paint_${safeFinish}`;
+  mat.userData.fxFinish = safeFinish;
 
   if (p.flake > 0) {
     mat.normalMap = getFlakeNormalTexture();
     mat.normalScale = new Vector2(p.flake, p.flake);
   }
-  if (finish === 'carbon') {
+  if (safeFinish === 'carbon') {
     const set = getCarbonTextures();
-    mat.map = set.albedo;
-    mat.normalMap = set.normal;
-    mat.roughnessMap = set.roughness;
-    mat.normalScale = new Vector2(1, 1);
+    mat.map = null;
+    mat.normalMap = null;
+    mat.roughnessMap = null;
+    attachCarbonWeaveShader(mat, set);
   }
-  if (finish === 'chameleon') {
-    const primary = toColor(primaryHex);
-    applyChameleonShift(mat, primary, shiftHex ?? deriveShiftColor(primary));
-  }
-  setPaintColors(mat, finish, primaryHex, shiftHex);
+  setPaintColors(mat, safeFinish, primaryHex);
   return mat;
 }
 
-/** Mutates paint colors in place (no recompile). */
+/** Mutates paint colors in place (zero shader recompiles). */
 export function setPaintColors(
   material: MeshPhysicalMaterial,
   finish: PaintFinish,
   primaryHex: ColorInput,
-  shiftHex?: ColorInput,
 ): void {
+  const safeFinish = normalizePaintFinish(finish);
   const primary = toColor(primaryHex);
-  switch (finish) {
+  switch (safeFinish) {
     case 'carbon':
       material.color.set(0xffffff);
       break;
-    case 'chameleon': {
-      const h = material.userData.chameleon as ChameleonHandle | undefined;
-      if (h) {
-        h.primary.value.copy(primary);
-        h.shift.value.copy(shiftHex !== undefined ? toColor(shiftHex) : deriveShiftColor(primary));
-      }
-      material.color.set(0xffffff);
-      break;
-    }
     case 'candy': {
-      // Deeper, more saturated tint over a metallic base reads as "wet" candy.
+      // Deeper, hyper-saturated tint over a metallic base reads as rich wet candy lacquer.
       const hsl = { h: 0, s: 0, l: 0 };
       primary.getHSL(hsl);
-      material.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.1 + 0.15), Math.min(0.5, Math.max(0.26, hsl.l)));
+      material.color.setHSL(hsl.h, Math.min(1, hsl.s * 1.18 + 0.16), Math.min(0.48, Math.max(0.24, hsl.l * 0.92)));
+      break;
+    }
+    case 'matte': {
+      // Slightly lifted albedo so matte stays rich & readable without crushing into pure black.
+      const hsl = { h: 0, s: 0, l: 0 };
+      primary.getHSL(hsl);
+      material.color.setHSL(hsl.h, hsl.s * 0.88, Math.min(0.86, Math.max(0.08, hsl.l)));
       break;
     }
     default:
@@ -799,9 +779,9 @@ interface GlassPreset {
 
 export const WINDOW_TINT_PRESETS: Readonly<Record<WindowTint, GlassPreset>> = {
   clear: { color: '#cfe6f5', opacity: 0.16, metalness: 0, roughness: 0.03, envMapIntensity: 1 },
-  smoke: { color: '#14171c', opacity: 0.56, metalness: 0.1, roughness: 0.04, envMapIntensity: 1 },
-  limo: { color: '#040506', opacity: 0.9, metalness: 0.1, roughness: 0.05, envMapIntensity: 1 },
-  mirror: { color: '#aeb8c4', opacity: 0.94, metalness: 1, roughness: 0.03, envMapIntensity: 2.4 },
+  smoke: { color: '#14171c', opacity: 0.62, metalness: 0.12, roughness: 0.04, envMapIntensity: 1.1 },
+  limo: { color: '#030405', opacity: 0.92, metalness: 0.12, roughness: 0.04, envMapIntensity: 1.05 },
+  mirror: { color: '#c4ceda', opacity: 0.94, metalness: 1.0, roughness: 0.025, envMapIntensity: 2.65 },
 };
 
 /** Cheap tinted glass (alpha blend; deliberately avoids `transmission` on mobile). */
@@ -815,6 +795,7 @@ export function createWindowMaterial(tint: WindowTint): MeshStandardMaterial {
     envMapIntensity: p.envMapIntensity,
     transparent: true,
     depthWrite: false,
+    side: DoubleSide,
   });
   mat.name = `fx_glass_${tint}`;
   return mat;
@@ -857,21 +838,26 @@ export interface DrlPreset {
 }
 
 export const DRL_TINT_PRESETS: Readonly<Record<DrlTint, DrlPreset>> = {
-  white: { color: '#f4f8ff', emissive: '#f4f8ff', intensity: 2.2 },
-  gt3_yellow: { color: '#ffd23a', emissive: '#ffc61a', intensity: 2.4 },
-  ice_blue: { color: '#aee2ff', emissive: '#7fd0ff', intensity: 2.4 },
+  white: { color: '#f4f8ff', emissive: '#eaf4ff', intensity: 2.0 },
+  gt3_yellow: { color: '#ffd426', emissive: '#ffbe0b', intensity: 2.35 },
+  ice_blue: { color: '#8bd8ff', emissive: '#38bdf8', intensity: 2.35 },
 };
 
-export function createDrlMaterial(tint: DrlTint): MeshStandardMaterial {
+export function createDrlMaterial(tint: DrlTint, translucentLens = false): MeshStandardMaterial {
   const p = DRL_TINT_PRESETS[tint];
   const mat = new MeshStandardMaterial({
     color: p.color,
     emissive: p.emissive,
-    emissiveIntensity: p.intensity,
-    roughness: 0.25,
-    metalness: 0,
+    emissiveIntensity: translucentLens ? p.intensity * 0.72 : p.intensity,
+    roughness: translucentLens ? 0.08 : 0.22,
+    metalness: 0.05,
+    transparent: translucentLens,
+    opacity: translucentLens ? (tint === 'white' ? 0.46 : 0.68) : 1.0,
+    depthWrite: !translucentLens,
+    side: translucentLens ? DoubleSide : FrontSide,
+    toneMapped: false,
   });
-  mat.name = `fx_drl_${tint}`;
+  mat.name = translucentLens ? `fx_drl_lens_${tint}` : `fx_drl_${tint}`;
   return mat;
 }
 
@@ -887,15 +873,23 @@ export function createGlossBlackMaterial(): MeshPhysicalMaterial {
   return mat;
 }
 
-/** Applies plate texture + roughness for the style onto an existing material (in place). */
+/** Applies plate texture + roughness + emissiveMap sync so STEALTH BLACK never glows white. */
 export function applyPlateTexture(
   material: MeshStandardMaterial,
   style: PlateStyle,
   plateText?: string,
 ): void {
-  material.map = getPlateTexture(style, plateText);
-  material.roughness = style === 'stealth_black' ? 0.75 : 0.45;
-  material.metalness = 0.05;
+  const tex = getPlateTexture(style, plateText);
+  const mapChanged = material.map !== tex || material.emissiveMap !== tex;
+  material.map = tex;
+  material.emissiveMap = tex;
+  material.emissive.setHex(0xffffff);
+  material.emissiveIntensity = style === 'stealth_black' ? 0.16 : 0.38;
+  material.roughness = style === 'stealth_black' ? 0.78 : 0.38;
+  material.metalness = style === 'stealth_black' ? 0.12 : 0.08;
+  if (mapChanged) {
+    material.needsUpdate = true;
+  }
 }
 
 export function createPlateMaterial(style: PlateStyle, plateText?: string): MeshStandardMaterial {
@@ -905,29 +899,101 @@ export function createPlateMaterial(style: PlateStyle, plateText?: string): Mesh
   return mat;
 }
 
-/** Stripe overlay: alpha comes from the texture, color from `material.color` (no dark fringes). */
-export function createStripeOverlayMaterial(texture: CanvasTexture, color: ColorInput): MeshStandardMaterial {
+export interface StripeProjectionUniforms {
+  uStripeMode: { value: number }; // 0 = top (twin_center / gt_offset), 1 = side (side_rocker)
+  uCarMin: { value: Vector3 };
+  uCarSize: { value: Vector3 };
+}
+
+/**
+ * Stripe overlay: projects the cached 512x512 stripe CanvasTexture along the car's
+ * normalized local bounds (top plane for TWIN/GT, lower side rocker panels for ROCKER).
+ * Works cleanly even when GLB body meshes have zero UVs (e.g. `scion_gt.glb` Object_31).
+ * Uses one shared `customProgramCacheKey` so style/color switches NEVER recompile shaders.
+ */
+export function createStripeOverlayMaterial(
+  texture: CanvasTexture,
+  color: ColorInput,
+  sharedUniforms?: StripeProjectionUniforms,
+  meshToCarMatrix?: Matrix4,
+): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({
     map: texture,
     color: toColor(color),
     transparent: true,
     depthWrite: false,
-    metalness: 0.1,
-    roughness: 0.35,
+    metalness: 0.14,
+    roughness: 0.28,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
   mat.name = 'fx_stripe_overlay';
+  const modeU = sharedUniforms?.uStripeMode ?? { value: 0 };
+  const minU = sharedUniforms?.uCarMin ?? { value: new Vector3(-0.005, 0, -0.01) };
+  const sizeU = sharedUniforms?.uCarSize ?? { value: new Vector3(0.01, 0.006, 0.02) };
+  const m2cU = { value: meshToCarMatrix ? meshToCarMatrix.clone() : new Matrix4() };
+  mat.userData.uStripeMode = modeU;
+  mat.userData.uCarMin = minU;
+  mat.userData.uCarSize = sizeU;
+  mat.userData.uMeshToCar = m2cU;
+
   mat.onBeforeCompile = (shader: ShaderParams): void => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      `#ifdef USE_MAP
-        diffuseColor.a *= texture2D( map, vMapUv ).a;
-      #endif`,
-    );
+    shader.uniforms.uStripeMode = modeU;
+    shader.uniforms.uCarMin = minU;
+    shader.uniforms.uCarSize = sizeU;
+    shader.uniforms.uMeshToCar = m2cU;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform mat4 uMeshToCar;
+varying vec3 vFxStripeCarPos;
+varying vec3 vFxStripeCarNorm;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vFxStripeCarPos = (uMeshToCar * vec4(position, 1.0)).xyz;
+vFxStripeCarNorm = normalize((uMeshToCar * vec4(normal, 0.0)).xyz + vec3(0.0, 1e-6, 0.0));`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uStripeMode;
+uniform vec3 uCarMin;
+uniform vec3 uCarSize;
+varying vec3 vFxStripeCarPos;
+varying vec3 vFxStripeCarNorm;`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+{
+  vec3 sSafe = max(uCarSize, vec3(1e-5));
+  vec3 sN = clamp((vFxStripeCarPos - uCarMin) / sSafe, 0.0, 1.0);
+  if (uStripeMode < 0.5) {
+    // Top-down hood / roof / trunk projection (twin_center, gt_offset)
+    vec2 topUv = vec2(sN.x, sN.z);
+    float topMask = smoothstep(0.18, 0.52, vFxStripeCarNorm.y);
+    float sAlpha = texture2D(map, topUv).a * topMask;
+    diffuseColor.a *= sAlpha;
+  } else {
+    // Left & right lower rocker panel projection (side_rocker)
+    float sideMask = smoothstep(0.38, 0.68, abs(vFxStripeCarNorm.x));
+    float yBand = smoothstep(0.08, 0.12, sN.y) * (1.0 - smoothstep(0.34, 0.39, sN.y));
+    float zSpan = smoothstep(0.14, 0.20, sN.z) * (1.0 - smoothstep(0.80, 0.86, sN.z));
+    // Map lower rocker height [0.10..0.38] into the stripe canvas rocker band [0.72..0.94]
+    vec2 sideUv = vec2(mix(0.72, 0.94, clamp((sN.y - 0.10) / 0.28, 0.0, 1.0)), sN.z);
+    float sAlpha = texture2D(map, sideUv).a * sideMask * yBand * zSpan;
+    diffuseColor.a *= sAlpha;
+  }
+}
+#endif`,
+      );
   };
-  mat.customProgramCacheKey = (): string => 'fx-stripe-alpha-v1';
+  mat.customProgramCacheKey = (): string => 'fx-stripe-planar-v2';
   return mat;
 }
 
@@ -986,9 +1052,13 @@ const RX = {
   ignore:
     /tire|tyre|rubber|padanga|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|muffler|engine|underbody|undercar|underside|bottom|grille|grill|vent|wiper|spoiler|wing|splitter|diffuser|carbon|plastic|shadow|contact|pool|halo|glow|neon|ground|floor|plane|quad|decal|turntable|pedestal/,
   plate: /licen[sc]e|number[-_ ]?plate|registration|plate/,
-  drl: /drl|daytime/,
-  light: /head[-_ ]?(light|lamp)|tail|lamp|light|indicator|signal|reflector|lens|reverse_light|emissive/,
-  glass: /glass|window|windshield|windscreen|wind[-_ ]?shield|canopy|visor|screen/,
+  // Rear/tail/brake/reverse/mirror glass must NEVER be tinted by Window Tint or DRL
+  glassExclude: /mirror|redglass|glass[-_ ]?red|detail[-_ ]?glass[-_ ]?red|tail[-_ ]?light[-_ ]?glass|taillight[-_ ]?glass|brake[-_ ]?lamp|reverse[-_ ]?light|black[-_ ]?glass|int[-_ ]?glass/,
+  // Front headlight/DRL lenses & strips (excludes tail/rear/brake/reverse/interior)
+  drl: /drl|daytime|running[-_ ]?light|head[-_ ]?(light|lamp)[-_ ]?(glass|lens|cover|strip)?|projector[-_ ]?glass|left[-_ ]?front[-_ ]?light|right[-_ ]?front[-_ ]?light|lightd[-_ ]?material|lighta[-_ ]?material|glass2|ligth[-_ ]?glass/,
+  drlExclude: /tail|rear|brake|reverse|redglass|glass[-_ ]?red|detail[-_ ]?glass[-_ ]?red|interior|inside[-_ ]?black|inside[-_ ]?glass/,
+  light: /tail|lamp|light|indicator|signal|reflector|lens|reverse_light|emissive/,
+  glass: /window|windshield|windscreen|wind[-_ ]?shield|canopy|visor|car[-_ ]?glass|glass[-_ ]?translucent|glass[-_ ]?gray|glass/,
   rim: /rim|wheel|alloy|spoke|hubcap|hub/,
   roof: /roof|sunroof|moonroof/,
   hood: /hood|bonnet/,
@@ -1029,7 +1099,14 @@ function isHardExcludedObject(mesh: Mesh, material: Material, root: Object3D): b
       return true;
     }
   }
-  if (material.transparent && material.depthWrite === false && !RX.glass.test(matName) && !RX.glass.test(meshName)) {
+  if (
+    material.transparent &&
+    material.depthWrite === false &&
+    !RX.glass.test(matName) &&
+    !RX.glass.test(meshName) &&
+    !RX.drl.test(matName) &&
+    !RX.drl.test(meshName)
+  ) {
     return true;
   }
   return false;
@@ -1042,7 +1119,8 @@ function classifyName(raw: string): Classified | null {
   if (RX.caliper.test(n)) return 'caliper';
   if (RX.ignore.test(n)) return 'ignore';
   if (RX.plate.test(n)) return 'plate';
-  if (RX.drl.test(n)) return 'drl';
+  if (RX.drl.test(n) && !RX.drlExclude.test(n)) return 'drl';
+  if (RX.glassExclude.test(n)) return 'ignore';
   if (RX.light.test(n)) return 'ignore';
   if (RX.glass.test(n)) return 'glass';
   if (RX.rim.test(n)) return 'rim';
@@ -1082,6 +1160,11 @@ function classifySlot(mesh: Mesh, material: Material, root: Object3D): Classifie
 
   const phys = material as MeshPhysicalMaterial;
   const isBasic = Boolean((material as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial);
+  const matName = String(material.name || '').toLowerCase();
+  const meshName = String(mesh.name || '').toLowerCase();
+  if (RX.glassExclude.test(matName) || RX.glassExclude.test(meshName) || RX.light.test(matName) || RX.light.test(meshName)) {
+    return null;
+  }
   if (!isBasic && ((material.transparent && material.depthWrite !== false && material.opacity < 0.95) || (phys.transmission ?? 0) > 0)) {
     return 'glass';
   }
@@ -1099,7 +1182,7 @@ interface SlotTarget {
 }
 
 const REPORT_ZONES: readonly CarZone[] = ['body', 'roof', 'hood', 'rim', 'caliper', 'glass', 'plate', 'drl'];
-const ALL_FINISHES: readonly PaintFinish[] = ['gloss', 'metallic', 'matte', 'candy', 'carbon', 'chameleon'];
+const ALL_FINISHES: readonly PaintFinish[] = ['gloss', 'metallic', 'matte', 'candy', 'carbon'];
 const FX_FLAG = '__carFx';
 
 function isMesh(obj: Object3D): obj is Mesh {
@@ -1114,21 +1197,115 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
   return out;
 }
 
+function scanSlots(root: Object3D): SlotTarget[] {
+  root.updateWorldMatrix(true, true);
+  const targets: SlotTarget[] = [];
+  const unclassified: { mesh: Mesh; slot: number; radius: number }[] = [];
+  const scale = new Vector3();
+  let maxRadius = 0;
+
+  root.traverse((obj) => {
+    if (!isMesh(obj) || obj.userData[FX_FLAG]) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    mats.forEach((mat, slot) => {
+      if (!mat) return;
+      const zone = classifySlot(obj, mat, root);
+      if (zone === 'ignore') return;
+      if (zone) {
+        targets.push({ mesh: obj, slot, zone });
+      } else {
+        // Only opaque Standard/Physical non-excluded meshes are eligible for fallback body classification.
+        const isBasic = Boolean((mat as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial);
+        if (isBasic || mat.transparent || mat.depthWrite === false || isHardExcludedObject(obj, mat, root)) {
+          return;
+        }
+        if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+        obj.getWorldScale(scale);
+        const r = (obj.geometry.boundingSphere?.radius ?? 0) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+        maxRadius = Math.max(maxRadius, r);
+        unclassified.push({ mesh: obj, slot, radius: r });
+      }
+    });
+  });
+
+  // Fallback: if no paintable body was recognised, treat the large unnamed opaque meshes as body.
+  const hasBody = targets.some((t) => t.zone === 'body' || t.zone === 'roof' || t.zone === 'hood');
+  if (!hasBody) {
+    for (const u of unclassified) {
+      if (u.radius >= maxRadius * 0.6) targets.push({ mesh: u.mesh, slot: u.slot, zone: 'body' });
+    }
+  }
+  return targets;
+}
+
+function buildCapabilities(targets: SlotTarget[]): CarPersonalizationCapabilities {
+  const has = (z: CarZone): boolean => targets.some((t) => t.zone === z);
+  return {
+    body: has('body'),
+    roof: has('roof'),
+    hood: has('hood'),
+    rim: has('rim'),
+    caliper: has('caliper'),
+    glass: has('glass'),
+    plate: has('plate'),
+    drl: has('drl'),
+  };
+}
+
+/**
+ * Pure read-only inspection reporting which personalization zones exist as separable
+ * meshes/materials inside a loaded car model (zero material mutation, zero shader compile).
+ */
+export function inspectCarPersonalizationCapabilities(root: Object3D | null | undefined): CarPersonalizationCapabilities {
+  if (!root) {
+    return {
+      body: false,
+      roof: false,
+      hood: false,
+      rim: false,
+      caliper: false,
+      glass: false,
+      plate: false,
+      drl: false,
+    };
+  }
+  return buildCapabilities(scanSlots(root));
+}
+
 class CarPersonalization implements CarPersonalizationHandle {
   config: Required<CarPersonalizationConfig>;
   report: PersonalizationReport = { applied: {}, missing: [] };
+  capabilities: CarPersonalizationCapabilities = {
+    body: false,
+    roof: false,
+    hood: false,
+    rim: false,
+    caliper: false,
+    glass: false,
+    plate: false,
+    drl: false,
+  };
 
   private readonly root: Object3D;
   private readonly targets: SlotTarget[] = [];
   private readonly originals = new Map<Mesh, Material | Material[]>();
   private readonly overlays = new Map<Mesh, Mesh>();
+  private readonly overlayMats: MeshStandardMaterial[] = [];
+  private readonly meshToCarMats = new Map<Mesh, Matrix4>();
   private readonly materials = new Map<string, Material>();
+  private readonly stripeUniforms: StripeProjectionUniforms = {
+    uStripeMode: { value: 0 },
+    uCarMin: { value: new Vector3(-0.005, 0, -0.01) },
+    uCarSize: { value: new Vector3(0.01, 0.006, 0.02) },
+  };
+  private carbonScaleValue = 1.0;
   private plateText: string;
   private disposed = false;
 
   constructor(root: Object3D, config: CarPersonalizationConfig, driver?: DriverProfileLike) {
     this.root = root;
-    this.config = { ...DEFAULT_PERSONALIZATION, ...stripUndefined(config) };
+    const raw = { ...DEFAULT_PERSONALIZATION, ...stripUndefined(config) };
+    this.config = { ...raw, finish: normalizePaintFinish(raw.finish) };
     this.plateText = sanitizePlateText(driver?.plateText);
     this.scan();
     this.apply();
@@ -1137,45 +1314,42 @@ class CarPersonalization implements CarPersonalizationHandle {
   /* ── scanning ── */
 
   private scan(): void {
-    this.root.updateWorldMatrix(true, true);
-    const unclassified: { mesh: Mesh; slot: number; radius: number }[] = [];
-    const scale = new Vector3();
-    let maxRadius = 0;
+    const found = scanSlots(this.root);
+    this.targets.push(...found);
+    this.capabilities = buildCapabilities(this.targets);
 
-    this.root.traverse((obj) => {
-      if (!isMesh(obj) || obj.userData[FX_FLAG]) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((mat, slot) => {
-        if (!mat) return;
-        const zone = classifySlot(obj, mat, this.root);
-        if (zone === 'ignore') return;
-        if (zone) {
-          this.targets.push({ mesh: obj, slot, zone });
-        } else {
-          // Only opaque Standard/Physical non-excluded meshes are eligible for fallback body classification.
-          const isBasic = Boolean((mat as { isMeshBasicMaterial?: boolean }).isMeshBasicMaterial);
-          if (isBasic || mat.transparent || mat.depthWrite === false || isHardExcludedObject(obj, mat, this.root)) {
-            return;
-          }
-          if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
-          obj.getWorldScale(scale);
-          const r = (obj.geometry.boundingSphere?.radius ?? 0) * Math.max(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
-          maxRadius = Math.max(maxRadius, r);
-          unclassified.push({ mesh: obj, slot, radius: r });
-        }
-      });
-    });
-
-    // Fallback: if no paintable body was recognised, treat the large unnamed opaque meshes as body.
-    const hasBody = this.targets.some((t) => t.zone === 'body' || t.zone === 'roof' || t.zone === 'hood');
-    if (!hasBody) {
-      for (const u of unclassified) {
-        if (u.radius >= maxRadius * 0.6) this.targets.push({ mesh: u.mesh, slot: u.slot, zone: 'body' });
-      }
-    }
+    const invRoot = new Matrix4().copy(this.root.matrixWorld).invert();
+    const carBodyBox = new Box3();
+    const tmpBox = new Box3();
+    let maxRawBodySpan = 0;
 
     for (const t of this.targets) {
       if (!this.originals.has(t.mesh)) this.originals.set(t.mesh, t.mesh.material);
+      if (t.zone === 'body' || t.zone === 'hood' || t.zone === 'roof') {
+        const m2c = new Matrix4().multiplyMatrices(invRoot, t.mesh.matrixWorld);
+        this.meshToCarMats.set(t.mesh, m2c);
+        if (!t.mesh.geometry.boundingBox) t.mesh.geometry.computeBoundingBox();
+        if (t.mesh.geometry.boundingBox) {
+          tmpBox.copy(t.mesh.geometry.boundingBox).applyMatrix4(m2c);
+          carBodyBox.union(tmpBox);
+          const rawSz = t.mesh.geometry.boundingBox.getSize(new Vector3());
+          maxRawBodySpan = Math.max(maxRawBodySpan, rawSz.x, rawSz.y, rawSz.z);
+        }
+      }
+    }
+
+    if (!carBodyBox.isEmpty()) {
+      const sz = carBodyBox.getSize(new Vector3());
+      this.stripeUniforms.uCarMin.value.copy(carBodyBox.min);
+      this.stripeUniforms.uCarSize.value.set(
+        Math.max(1e-4, sz.x),
+        Math.max(1e-4, sz.y),
+        Math.max(1e-4, sz.z),
+      );
+    }
+    // Calibrate carbon twill weave to ~18 repeats along the car body's longest raw dimension
+    if (maxRawBodySpan > 1e-4) {
+      this.carbonScaleValue = 18.0 / maxRawBodySpan;
     }
   }
 
@@ -1191,9 +1365,13 @@ class CarPersonalization implements CarPersonalizationHandle {
   }
 
   private paint(finish: PaintFinish): MeshPhysicalMaterial {
-    const { primaryHex, shiftHex } = this.config;
-    const mat = this.owned(`paint:${finish}`, () => createPaintMaterial(finish, primaryHex, shiftHex));
-    setPaintColors(mat, finish, primaryHex, shiftHex);
+    const safeFinish = normalizePaintFinish(finish);
+    const { primaryHex } = this.config;
+    const mat = this.owned(`paint:${safeFinish}`, () => createPaintMaterial(safeFinish, primaryHex));
+    if (safeFinish === 'carbon' && mat.userData?.uCarbonScale) {
+      (mat.userData.uCarbonScale as { value: number }).value = this.carbonScaleValue;
+    }
+    setPaintColors(mat, safeFinish, primaryHex);
     return mat;
   }
 
@@ -1203,7 +1381,7 @@ class CarPersonalization implements CarPersonalizationHandle {
     return this.paint(this.config.finish);
   }
 
-  private materialFor(zone: CarZone): Material {
+  private materialFor(zone: CarZone, origMat?: Material): Material {
     const c = this.config;
     switch (zone) {
       case 'body':
@@ -1220,8 +1398,13 @@ class CarPersonalization implements CarPersonalizationHandle {
         return this.owned(`caliper:${c.caliperColor}`, () => createCaliperMaterial(c.caliperColor));
       case 'glass':
         return this.owned(`glass:${c.windowTint}`, () => createWindowMaterial(c.windowTint));
-      case 'drl':
-        return this.owned(`drl:${c.drlTint}`, () => createDrlMaterial(c.drlTint));
+      case 'drl': {
+        const isLens = Boolean(
+          origMat && (origMat.transparent || origMat.opacity < 0.99 || /glass|lens|cover/i.test(origMat.name || '')),
+        );
+        const key = isLens ? `drl_lens:${c.drlTint}` : `drl:${c.drlTint}`;
+        return this.owned(key, () => createDrlMaterial(c.drlTint, isLens));
+      }
       case 'plate': {
         const mat = this.owned('plate', () => createPlateMaterial(c.plateStyle, this.plateText));
         applyPlateTexture(mat, c.plateStyle, this.plateText);
@@ -1247,7 +1430,7 @@ class CarPersonalization implements CarPersonalizationHandle {
         arr = Array.isArray(orig) ? orig.slice() : [orig];
         pending.set(t.mesh, arr);
       }
-      arr[t.slot] = this.materialFor(t.zone);
+      arr[t.slot] = this.materialFor(t.zone, origSlotMat);
       counts[t.zone] = (counts[t.zone] ?? 0) + 1;
     }
     for (const [mesh, arr] of pending) {
@@ -1272,9 +1455,13 @@ class CarPersonalization implements CarPersonalizationHandle {
       for (const o of this.overlays.values()) o.visible = false;
       return;
     }
-    const overlayMat = this.owned('stripe', () => createStripeOverlayMaterial(tex, c.stripeColor));
-    overlayMat.map = tex;
-    overlayMat.color.copy(toColor(c.stripeColor));
+    // Live uniform switch: zero shader recompiles when toggling TWIN / GT / ROCKER or color!
+    this.stripeUniforms.uStripeMode.value = c.stripe === 'side_rocker' ? 1 : 0;
+    const stripeCol = toColor(c.stripeColor);
+    for (const om of this.overlayMats) {
+      om.map = tex;
+      om.color.copy(stripeCol);
+    }
 
     const seen = new Set<Mesh>();
     for (const t of this.targets) {
@@ -1284,9 +1471,13 @@ class CarPersonalization implements CarPersonalizationHandle {
       seen.add(t.mesh);
       let overlay = this.overlays.get(t.mesh);
       if (!overlay) {
-        overlay = new Mesh(t.mesh.geometry, overlayMat);
+        const m2c = this.meshToCarMats.get(t.mesh) ?? new Matrix4();
+        const om = createStripeOverlayMaterial(tex, stripeCol, this.stripeUniforms, m2c);
+        this.overlayMats.push(om);
+        overlay = new Mesh(t.mesh.geometry, om);
         overlay.name = `${t.mesh.name || 'mesh'}__stripe`;
         overlay.userData[FX_FLAG] = true;
+        overlay.userData.carZone = 'ignore';
         overlay.renderOrder = t.mesh.renderOrder + 1;
         overlay.frustumCulled = t.mesh.frustumCulled;
         overlay.castShadow = false;
@@ -1302,7 +1493,8 @@ class CarPersonalization implements CarPersonalizationHandle {
   /* ── public API ── */
 
   update(patch: Partial<CarPersonalizationConfig>, driver?: DriverProfileLike): PersonalizationReport {
-    this.config = { ...this.config, ...stripUndefined(patch) };
+    const merged = { ...this.config, ...stripUndefined(patch) };
+    this.config = { ...merged, finish: normalizePaintFinish(merged.finish) };
     if (driver) this.plateText = sanitizePlateText(driver.plateText);
     this.apply();
     return this.report;
@@ -1320,7 +1512,11 @@ class CarPersonalization implements CarPersonalizationHandle {
     materials.push(this.materialFor('glass'), this.materialFor('plate'));
     const stripeTex = getStripeTexture('twin_center', this.config.stripeColor, this.config.stripeAxis);
     if (stripeTex) {
-      materials.push(this.owned('stripe', () => createStripeOverlayMaterial(stripeTex, this.config.stripeColor)));
+      materials.push(
+        this.owned('stripe_probe', () =>
+          createStripeOverlayMaterial(stripeTex, this.config.stripeColor, this.stripeUniforms),
+        ),
+      );
     }
     for (const m of materials) {
       const probe = new Mesh(geo, m);
@@ -1345,6 +1541,9 @@ class CarPersonalization implements CarPersonalizationHandle {
     this.restore();
     for (const o of this.overlays.values()) o.removeFromParent();
     this.overlays.clear();
+    for (const om of this.overlayMats) om.dispose();
+    this.overlayMats.length = 0;
+    this.meshToCarMats.clear();
     for (const m of this.materials.values()) m.dispose();
     this.materials.clear();
     this.targets.length = 0;
@@ -1357,7 +1556,7 @@ class CarPersonalization implements CarPersonalizationHandle {
  *
  * ```ts
  * const fx = createCarPersonalization(carGltf.scene, {
- *   finish: 'chameleon', primaryHex: '#1fa86b', shiftHex: '#7a2bd8',
+ *   finish: 'metallic', primaryHex: '#1fa86b',
  *   stripe: 'twin_center', stripeColor: '#ffffff',
  *   roofZone: 'carbon', caliperColor: 'yellow', windowTint: 'smoke',
  *   plateStyle: 'euro_plate', rimFinish: 'bronze',
