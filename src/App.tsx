@@ -290,15 +290,36 @@ function loadDriverProfileState(): DriverProfileState {
           : []),
       ])
     );
+    let purchasedUnderbodyIds: Set<string> = new Set();
+    try {
+      const rawCustom = window.localStorage.getItem(STORAGE_UNLOCKED_CUSTOM_KEY);
+      if (rawCustom) {
+        const parsedCustom = JSON.parse(rawCustom);
+        if (Array.isArray(parsedCustom)) {
+          for (const k of parsedCustom) {
+            if (typeof k === 'string' && k.startsWith('underbody:')) {
+              purchasedUnderbodyIds.add(k.slice('underbody:'.length));
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
     const unlockedUnderbodyIds: UnderbodyNeonId[] = Array.from(
       new Set<UnderbodyNeonId>([
         'none',
-        'electric_cyan',
         ...(Array.isArray(parsed.unlockedUnderbodyIds)
-          ? parsed.unlockedUnderbodyIds.filter((id): id is UnderbodyNeonId =>
-              validUnderbodyIds.has(id)
+          ? parsed.unlockedUnderbodyIds.filter(
+              (id): id is UnderbodyNeonId =>
+                validUnderbodyIds.has(id) &&
+                // Legacy default previously forced electric_cyan free; require explicit purchase unless earned/saved otherwise
+                (id !== 'electric_cyan' || purchasedUnderbodyIds.has('electric_cyan'))
             )
           : []),
+        ...Array.from(purchasedUnderbodyIds).filter((id): id is UnderbodyNeonId =>
+          validUnderbodyIds.has(id as UnderbodyNeonId)
+        ),
       ])
     );
 
@@ -316,9 +337,7 @@ function loadDriverProfileState(): DriverProfileState {
         ? normalizedEquippedPlate
         : 'classic_white';
     const equippedUnderbodyId: UnderbodyNeonId =
-      parsed.equippedUnderbodyId &&
-      parsed.equippedUnderbodyId !== 'electric_cyan' &&
-      unlockedUnderbodyIds.includes(parsed.equippedUnderbodyId)
+      parsed.equippedUnderbodyId && unlockedUnderbodyIds.includes(parsed.equippedUnderbodyId)
         ? parsed.equippedUnderbodyId
         : 'none';
 
@@ -859,11 +878,14 @@ export default function App() {
   driverProfileRef.current = driverProfile;
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
 
-  // Persistent unlocked Customize options (all non-starter finishes, liveries, rims finishes, calipers, tints, DRLs, plates, nitro flames)
+  // Persistent unlocked Customize options (all non-starter finishes, liveries, rims finishes, calipers, tints, DRLs, plates, nitro flames, underbody glows)
   const [unlockedCustomizeKeys, setUnlockedCustomizeKeys] = useState<string[]>(() => {
     const merged = new Set<string>(DEFAULT_FREE_CUSTOMIZE_KEYS);
     for (const plateId of driverProfile.unlockedPlateStyleIds || []) {
       merged.add(getCustomizeOptionKey('plate', normalizePlateStyle(String(plateId))));
+    }
+    for (const glowId of driverProfile.unlockedUnderbodyIds || []) {
+      merged.add(getCustomizeOptionKey('underbody', String(glowId)));
     }
     try {
       const raw = window.localStorage.getItem(STORAGE_UNLOCKED_CUSTOM_KEY);
@@ -3046,6 +3068,13 @@ export default function App() {
           return { ok: true, purchased: false };
         }
       }
+      if (category === 'underbody') {
+        const glowId = itemId as UnderbodyNeonId;
+        if (driverProfileRef.current.unlockedUnderbodyIds.includes(glowId)) {
+          setUnlockedCustomizeKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+          return { ok: true, purchased: false };
+        }
+      }
       if (coins < price) {
         engine?.playUiClick('click');
         return {
@@ -3065,9 +3094,36 @@ export default function App() {
           equippedPlateStyleId: plateId,
         }));
       }
+      if (category === 'underbody') {
+        const glowId = itemId as UnderbodyNeonId;
+        setDriverProfile((prev) => ({
+          ...prev,
+          unlockedUnderbodyIds: prev.unlockedUnderbodyIds.includes(glowId)
+            ? prev.unlockedUnderbodyIds
+            : [...prev.unlockedUnderbodyIds, glowId],
+          equippedUnderbodyId: glowId,
+        }));
+      }
       return { ok: true, purchased: true };
     },
     [coins, unlockedCustomizeKeys, getEngine]
+  );
+
+  const handleEquipUnderbody = useCallback(
+    (glowId: UnderbodyNeonId) => {
+      const key = getCustomizeOptionKey('underbody', glowId);
+      const isOwned =
+        glowId === 'none' ||
+        unlockedCustomizeKeys.includes(key) ||
+        driverProfileRef.current.unlockedUnderbodyIds.includes(glowId);
+      if (!isOwned) return;
+      setDriverProfile((prev) => ({
+        ...prev,
+        equippedUnderbodyId: glowId,
+      }));
+      getEngine()?.setUnderbodyGlow?.(glowId);
+    },
+    [unlockedCustomizeKeys, getEngine]
   );
 
   const handleUpgradePart = useCallback(
@@ -3284,6 +3340,9 @@ export default function App() {
           unlockedSpoilers={unlockedSpoilers}
           unlockedCustomizeKeys={unlockedCustomizeKeys}
           unlockedPlateStyleIds={driverProfile.unlockedPlateStyleIds}
+          equippedUnderbodyId={driverProfile.equippedUnderbodyId}
+          unlockedUnderbodyIds={driverProfile.unlockedUnderbodyIds}
+          onEquipUnderbody={handleEquipUnderbody}
           carUpgradesMap={carUpgradesMap}
           driverPlateText={driverProfile.plateText || 'SAM'}
           carPersonalizationMap={carPersonalizationMap}
@@ -3299,6 +3358,7 @@ export default function App() {
               const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
               engine.setGarageDrawerOpen?.(false);
               engine.clearCarPersonalizationCache?.();
+              engine.setUnderbodyGlow?.(driverProfile.equippedUnderbodyId || 'none');
               engine.setBodyKit(equippedKit.id, equippedPerformance.physics, {
                 rimId: equippedRimId,
                 spoilerId: equippedSpoilerId,
@@ -3310,7 +3370,9 @@ export default function App() {
             setGameState('MENU');
           }}
           onStartRace={() => {
-            getEngine()?.clearCarPersonalizationCache?.();
+            const engine = getEngine();
+            engine?.clearCarPersonalizationCache?.();
+            engine?.setUnderbodyGlow?.(driverProfile.equippedUnderbodyId || 'none');
             handleStartRace();
           }}
           isNightMode={showroomNightMode}

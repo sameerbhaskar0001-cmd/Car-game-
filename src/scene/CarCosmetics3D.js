@@ -120,81 +120,180 @@ export function createRearLicensePlateMesh(plateW = 0.00255, plateH = 0.00080) {
   return plateGroup;
 }
 
-/**
- * Creates optional ground-projected twin side-skirt underglow rails.
- */
-export function createUnderbodyNeonController() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
+let sharedUnderglowCanvas = null;
+let sharedUnderglowTexture = null;
 
+function getSharedUnderglowTexture() {
+  if (sharedUnderglowTexture) return sharedUnderglowTexture;
+  sharedUnderglowCanvas = document.createElement('canvas');
+  sharedUnderglowCanvas.width = 256;
+  sharedUnderglowCanvas.height = 512;
+  const ctx = sharedUnderglowCanvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const across = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    across.addColorStop(0.0, 'rgba(255,255,255,0)');
-    across.addColorStop(0.35, 'rgba(255,255,255,0.42)');
-    across.addColorStop(0.5, 'rgba(255,255,255,0.92)');
-    across.addColorStop(0.65, 'rgba(255,255,255,0.42)');
-    across.addColorStop(1.0, 'rgba(255,255,255,0)');
-    const along = ctx.createLinearGradient(0, 0, canvas.width, 0);
-    along.addColorStop(0.0, 'rgba(255,255,255,0)');
-    along.addColorStop(0.12, 'rgba(255,255,255,1)');
-    along.addColorStop(0.88, 'rgba(255,255,255,1)');
-    along.addColorStop(1.0, 'rgba(255,255,255,0)');
-    ctx.fillStyle = across;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const w = sharedUnderglowCanvas.width;
+    const h = sharedUnderglowCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Draw a smooth rounded-rectangle neon pool directly underneath the chassis perimeter
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const outerRx = w * 0.46;
+    const outerRy = h * 0.47;
+
+    // 1. Wide soft outer halo (elliptical falloff)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1.0, outerRy / outerRx);
+    const outerGrad = ctx.createRadialGradient(0, 0, outerRx * 0.16, 0, 0, outerRx);
+    outerGrad.addColorStop(0.0, 'rgba(255,255,255,0.42)');
+    outerGrad.addColorStop(0.45, 'rgba(255,255,255,0.68)');
+    outerGrad.addColorStop(0.68, 'rgba(255,255,255,0.46)');
+    outerGrad.addColorStop(0.86, 'rgba(255,255,255,0.14)');
+    outerGrad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = outerGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, outerRx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Crisp rounded-rect sill ring so the glow wraps naturally around the sides/front/rear bumpers
+    const rectX = w * 0.17;
+    const rectY = h * 0.14;
+    const rectW = w * 0.66;
+    const rectH = h * 0.72;
+    const r = Math.min(rectW, rectH) * 0.24;
+    const traceRoundedRect = (pad) => {
+      const x = rectX - pad;
+      const y = rectY - pad;
+      const rw = rectW + pad * 2;
+      const rh = rectH + pad * 2;
+      const rr = Math.min(r + pad * 0.5, rw * 0.45, rh * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.lineTo(x + rw - rr, y);
+      ctx.quadraticCurveTo(x + rw, y, x + rw, y + rr);
+      ctx.lineTo(x + rw, y + rh - rr);
+      ctx.quadraticCurveTo(x + rw, y + rh, x + rw - rr, y + rh);
+      ctx.lineTo(x + rr, y + rh);
+      ctx.quadraticCurveTo(x, y + rh, x, y + rh - rr);
+      ctx.lineTo(x, y + rr);
+      ctx.quadraticCurveTo(x, y, x + rr, y);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.filter = 'blur(16px)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+    ctx.lineWidth = 24;
+    traceRoundedRect(0);
+    ctx.stroke();
+    ctx.filter = 'blur(6px)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 10;
+    traceRoundedRect(2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Soften outermost edges cleanly to zero so quad border can NEVER show
+    const edgeMask = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.14, cx, cy, Math.max(w, h) * 0.5);
+    edgeMask.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+    edgeMask.addColorStop(0.76, 'rgba(255,255,255,0.92)');
+    edgeMask.addColorStop(0.95, 'rgba(255,255,255,0.16)');
+    edgeMask.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.save();
     ctx.globalCompositeOperation = 'destination-in';
-    ctx.fillStyle = along;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = edgeMask;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
   }
 
-  const neonTex = new THREE.CanvasTexture(canvas);
+  sharedUnderglowTexture = new THREE.CanvasTexture(sharedUnderglowCanvas);
+  sharedUnderglowTexture.colorSpace = THREE.SRGBColorSpace;
+  sharedUnderglowTexture.minFilter = THREE.LinearMipmapLinearFilter;
+  sharedUnderglowTexture.magFilter = THREE.LinearFilter;
+  return sharedUnderglowTexture;
+}
+
+/**
+ * Single lightweight cached radial/rounded-rect additive underbody glow ground quad.
+ * Zero dynamic PointLights, zero shader recompiles on color changes, strictly excluded
+ * from body paint overrides and separate from tyre contact shadow quads.
+ */
+export function createUnderbodyNeonController() {
+  const neonTex = getSharedUnderglowTexture();
   const neonMat = new THREE.MeshBasicMaterial({
-    name: 'UnderbodyNeonGlowMat',
+    name: 'UnderbodyNeonGroundGlowMat',
     map: neonTex,
     color: new THREE.Color('#22D3EE'),
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.0,
     blending: THREE.AdditiveBlending,
+    depthTest: true,
     depthWrite: false,
     fog: false,
     toneMapped: false,
     polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
   });
+  neonMat.userData.carZone = 'ignore';
+  neonMat.userData.isUnderbodyGlow = true;
 
-  const railGeometry = new THREE.PlaneGeometry(0.00072, 0.0152);
+  // Unit quad rotated flat on XZ plane; scaled directly to each car's cached Box3 footprint
+  const quadGeo = new THREE.PlaneGeometry(1.0, 1.0);
+  quadGeo.rotateX(-Math.PI / 2);
+
+  const neonQuad = new THREE.Mesh(quadGeo, neonMat);
+  neonQuad.name = 'UnderbodyNeonGroundGlow';
+  neonQuad.userData.carZone = 'ignore';
+  neonQuad.userData.isUnderbodyGlow = true;
+  neonQuad.renderOrder = 2; // Above base contact shadow AO (0-1), below wheels/body/headlight pools
+  neonQuad.castShadow = false;
+  neonQuad.receiveShadow = false;
+  neonQuad.position.set(0, 0.00016, 0);
+  neonQuad.scale.set(0.0148, 1.0, 0.0280);
+  neonQuad.visible = false;
+
   const neonMesh = new THREE.Group();
-  neonMesh.name = 'UnderbodyNeonSideRails';
-  for (const side of [-1, 1]) {
-    const rail = new THREE.Mesh(railGeometry, neonMat);
-    rail.name = side < 0 ? 'UnderbodyNeonLeftRail' : 'UnderbodyNeonRightRail';
-    rail.rotation.x = -Math.PI / 2;
-    rail.position.set(side * 0.0039, 0, -0.0001);
-    rail.renderOrder = 2;
-    rail.castShadow = false;
-    rail.receiveShadow = false;
-    neonMesh.add(rail);
-  }
-  neonMesh.position.set(0, 0.00018, -0.0001);
+  neonMesh.name = 'UnderbodyNeonGroundRig';
+  neonMesh.userData.carZone = 'ignore';
+  neonMesh.userData.isUnderbodyGlow = true;
+  neonMesh.add(neonQuad);
   neonMesh.visible = false;
 
   let currentUnderbodyId = 'none';
   let isEnabled = false;
+  let currentNightMix = 0.0; // 0 = Day, 0.35 = Sunset, 1 = Night
+  let baseFootprintW = 0.0148;
+  let baseFootprintL = 0.0280;
+
+  function setCarFootprint(width = 0.0094, length = 0.0212) {
+    const w = Number(width);
+    const l = Number(length);
+    if (!Number.isFinite(w) || !Number.isFinite(l) || w <= 0 || l <= 0) return;
+    baseFootprintW = Math.max(0.010, w * 1.56);
+    baseFootprintL = Math.max(0.018, l * 1.32);
+    neonQuad.scale.set(baseFootprintW, 1.0, baseFootprintL);
+  }
+
+  function setNightMix(mix = 0.0) {
+    const m = Number(mix);
+    currentNightMix = Number.isFinite(m) ? Math.max(0.0, Math.min(1.0, m)) : 0.0;
+  }
 
   function setUnderbodyNeonId(underbodyId = 'none') {
     currentUnderbodyId = underbodyId || 'none';
     const hex = UNDERBODY_COLOR_MAP[currentUnderbodyId] || null;
     if (!hex) {
       isEnabled = false;
+      neonQuad.visible = false;
       neonMesh.visible = false;
+      neonMat.opacity = 0.0;
       return;
     }
     isEnabled = true;
+    // Update color uniform directly — ZERO material.needsUpdate / shader recompile!
     neonMat.color.set(hex);
-    neonMat.needsUpdate = true;
   }
 
   function updateUnderbodyPulse({
@@ -207,36 +306,46 @@ export function createUnderbodyNeonController() {
     hopHeight = 0,
     kScale = 0.56,
     driftYaw = 0,
+    nightMix,
   } = {}) {
+    if (nightMix !== undefined) {
+      setNightMix(nightMix);
+    }
     if (!isEnabled || cockpitRoadOnly || !hasAnyCarModel) {
+      neonQuad.visible = false;
       neonMesh.visible = false;
       return;
     }
+    neonQuad.visible = true;
     neonMesh.visible = true;
     neonMesh.position.y = isShowroom
-      ? 0.00018
-      : 0.00019 - Math.max(0.0, hopHeight) / Math.max(0.2, kScale);
-    neonMesh.rotation.z = isShowroom ? 0 : -driftYaw;
+      ? 0.00016
+      : 0.00017 - Math.max(0.0, hopHeight) / Math.max(0.2, kScale);
+    neonMesh.rotation.y = isShowroom ? 0 : -driftYaw;
 
     const airAttenuation = isShowroom ? 1.0 : Math.max(0.0, 1.0 - hopHeight * 135.0);
+    // Smooth lighting calibration: subtle-but-visible preview in Day (0.40), moderate in Sunset (0.58), vivid in Night (0.88)
+    const modeBaseOpacity = isShowroom
+      ? 0.40 + 0.48 * currentNightMix
+      : 0.52 + 0.36 * currentNightMix;
+
     if (isBoosting || isShockwave) {
-      // Energetic rapid neon pulse during Nitro / Shockwave
       const pulse = 0.5 + 0.5 * Math.sin(tSec * (isShockwave ? 26.0 : 18.0));
-      neonMat.opacity = (0.76 + 0.22 * pulse) * airAttenuation;
-      const s = 1.02 + 0.07 * pulse;
-      neonMesh.scale.set(s, s, 1.0);
+      neonMat.opacity = Math.min(1.0, (modeBaseOpacity + 0.16 * pulse) * airAttenuation);
+      const s = 1.02 + 0.06 * pulse;
+      neonQuad.scale.set(baseFootprintW * s, 1.0, baseFootprintL * s);
     } else {
-      // Smooth ambient breathing glow in Showroom and normal driving
-      const breathe = 0.5 + 0.5 * Math.sin(tSec * 3.4);
-      const baseOp = isShowroom ? 0.54 + 0.12 * breathe : 0.66 + 0.12 * breathe;
-      neonMat.opacity = baseOp * airAttenuation;
-      const s = 0.99 + 0.03 * breathe;
-      neonMesh.scale.set(s, s, 1.0);
+      const breathe = 0.5 + 0.5 * Math.sin(tSec * 2.8);
+      neonMat.opacity = Math.min(1.0, (modeBaseOpacity + 0.09 * breathe) * airAttenuation);
+      const s = 0.99 + 0.025 * breathe;
+      neonQuad.scale.set(baseFootprintW * s, 1.0, baseFootprintL * s);
     }
   }
 
   return {
     neonMesh,
+    setCarFootprint,
+    setNightMix,
     setUnderbodyNeonId,
     updateUnderbodyPulse,
     isEnabled: () => isEnabled,

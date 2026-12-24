@@ -2091,6 +2091,7 @@ export interface TheRaceEngineBridge {
     plateStyleId: PlateStyleId;
     underbodyId: UnderbodyNeonId;
   }) => void;
+  setUnderbodyGlow?: (underbodyId: UnderbodyNeonId) => void;
   setGarageDrawerOpen?: (isOpen: boolean) => void;
   setGarageFocusPart?: (
     part:
@@ -2106,6 +2107,7 @@ export interface TheRaceEngineBridge {
       | 'engine'
       | 'turbo'
       | 'nitro'
+      | 'glow'
   ) => void;
   setCarPersonalization?: (
     cfg: import('../rendering/carPersonalizationFX').CarPersonalizationConfig | null,
@@ -2513,7 +2515,8 @@ export type CustomizeOptionCategory =
   | 'windowTint'
   | 'drlTint'
   | 'plate'
-  | 'nitro';
+  | 'nitro'
+  | 'underbody';
 
 /** Single source of truth for non-starter Customize coin prices (0 = true free starter default). */
 export const CUSTOMIZE_OPTION_PRICES: Record<CustomizeOptionCategory, Record<string, number>> = {
@@ -2575,6 +2578,14 @@ export const CUSTOMIZE_OPTION_PRICES: Record<CustomizeOptionCategory, Record<str
     gold: 4200,
     emerald: 5000,
   },
+  underbody: {
+    none: 0,
+    electric_cyan: 2000,
+    crimson_pulse: 2500,
+    purple_plasma: 3000,
+    emerald_venom: 3500,
+    solar_gold: 4500,
+  },
 };
 
 export function getCustomizeOptionKey(category: CustomizeOptionCategory, itemId: string): string {
@@ -2595,6 +2606,7 @@ export const DEFAULT_FREE_CUSTOMIZE_KEYS: readonly string[] = [
   'drlTint:white',
   'plate:classic_white',
   'nitro:blue',
+  'underbody:none',
 ];
 
 export type UnderbodyNeonId =
@@ -2609,16 +2621,17 @@ export interface UnderbodyNeonSpec {
   id: UnderbodyNeonId;
   name: string;
   hex: string;
+  cost: number;
   unlockHint?: string;
 }
 
 export const UNDERBODY_NEONS: UnderbodyNeonSpec[] = [
-  { id: 'none', name: 'None', hex: '#475569' },
-  { id: 'electric_cyan', name: 'Electric Cyan', hex: '#22D3EE' },
-  { id: 'crimson_pulse', name: 'Crimson Pulse', hex: '#F43F5E', unlockHint: 'Champion Ladder · Gold' },
-  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', unlockHint: 'Apex Consistency · Gold' },
-  { id: 'emerald_venom', name: 'Emerald Venom', hex: '#10B981', unlockHint: 'Road Warrior · Gold' },
-  { id: 'solar_gold', name: 'Solar Gold', hex: '#FACC15', unlockHint: 'Master Mechanic · Gold' },
+  { id: 'none', name: 'None', hex: '#475569', cost: 0 },
+  { id: 'electric_cyan', name: 'Electric Cyan', hex: '#22D3EE', cost: 2000 },
+  { id: 'crimson_pulse', name: 'Crimson Pulse', hex: '#F43F5E', cost: 2500, unlockHint: 'Champion Ladder · Gold' },
+  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', cost: 3000, unlockHint: 'Apex Consistency · Gold' },
+  { id: 'emerald_venom', name: 'Emerald Venom', hex: '#10B981', cost: 3500, unlockHint: 'Road Warrior · Gold' },
+  { id: 'solar_gold', name: 'Solar Gold', hex: '#FACC15', cost: 4500, unlockHint: 'Master Mechanic · Gold' },
 ];
 
 export type AchievementCategoryId = 'speed_nitro' | 'drift_mastery' | 'race_wins' | 'garage';
@@ -2879,7 +2892,7 @@ export const DEFAULT_DRIVER_PROFILE: DriverProfileState = {
   equippedUnderbodyId: 'none',
   unlockedTitleIds: ['street_rookie'],
   unlockedPlateStyleIds: ['classic_white'],
-  unlockedUnderbodyIds: ['none', 'electric_cyan'],
+  unlockedUnderbodyIds: ['none'],
   rivalBossBadges: { ...DEFAULT_RIVAL_BOSS_BADGES },
   equippedBossBadgeId: null,
   claimedAchievementIds: [],

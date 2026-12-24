@@ -6358,6 +6358,11 @@ async function initApp() {
         microKart.setDriverProfileCosmetics(cosmetics);
       }
     },
+    setUnderbodyGlow(underbodyId) {
+      if (microKart.setUnderbodyGlow) {
+        microKart.setUnderbodyGlow(underbodyId);
+      }
+    },
     setGarageDrawerOpen(isOpen) {
       garageDrawerOpen = Boolean(isOpen);
       if (!garageDrawerOpen) {
@@ -6379,6 +6384,7 @@ async function initApp() {
         'engine',
         'turbo',
         'nitro',
+        'glow',
       ];
       const nextPart = validParts.includes(part) ? part : 'default';
       if (nextPart !== 'nitro') {
@@ -6940,6 +6946,12 @@ async function initApp() {
             const rawDiff = RIMS_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
             const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
             turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 6.2));
+          } else if (garageFocusPart === 'glow') {
+            // Low front-3/4 hero angle showcasing full chassis stance and floor underglow pool
+            const GLOW_SHOWCASE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW + THREE.MathUtils.degToRad(38);
+            const rawDiff = GLOW_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
+            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 5.2));
           } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
             const UPGRADES_SHOWCASE_TURNTABLE_ANGLE = -1.38;
             const rawDiff = UPGRADES_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
@@ -7154,6 +7166,10 @@ async function initApp() {
             // Low rear-3/4 diffuser angle for twin exhaust flame previews
             _showroomCamTarget.set(-0.0026, 0.088 + 0.0026 + heightLift * 0.14, 0.220 + 0.0222);
             _showroomLookTarget.set(0.0, 0.088 + 0.0016 + heightLift * 0.10, 0.220 + 0.0020);
+          } else if (garageFocusPart === 'glow') {
+            // Low front-3/4 framing both the chassis stance and ground underglow pool (outside bounding sphere)
+            _showroomCamTarget.set(-0.0020, 0.088 + 0.0031 + heightLift * 0.14, 0.220 + 0.0290);
+            _showroomLookTarget.set(0.0, 0.088 + 0.0018 + heightLift * 0.12, 0.220);
           } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
             // Symmetrical dead-center low front hero angle above single slim bottom upgrade card row
             _showroomCamTarget.set(0.0, 0.088 + 0.0040 + heightLift * 0.22, 0.220 + 0.0268);
@@ -7200,6 +7216,10 @@ async function initApp() {
           // Low rear-3/4 diffuser angle for twin exhaust flame previews
           _showroomCamTarget.set(-0.0024, 0.088 + 0.0025 + heightLift * 0.14, 0.220 + 0.0212);
           _showroomLookTarget.set(0.0, 0.088 + 0.0016 + heightLift * 0.10, 0.220 + 0.0020);
+        } else if (garageFocusPart === 'glow') {
+          // Low front-3/4 framing both the chassis stance and ground underglow pool (outside bounding sphere)
+          _showroomCamTarget.set(-0.0020, 0.088 + 0.0030 + heightLift * 0.14, 0.220 + 0.0282);
+          _showroomLookTarget.set(0.0, 0.088 + 0.0017 + heightLift * 0.12, 0.220);
         } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
           // Symmetrical dead-center low front hero angle framing car cleanly above slim card row
           _showroomCamTarget.set(0.0, 0.088 + 0.0038 + heightLift * 0.22, 0.220 + 0.0262);
