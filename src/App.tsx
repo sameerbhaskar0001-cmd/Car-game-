@@ -86,7 +86,13 @@ import { SettingsModal } from './components/SettingsModal';
 import { DriverProfileModal } from './components/DriverProfileModal';
 import { RivalInboxModal } from './components/RivalInboxModal';
 import { MenuSkin } from './components/MenuScreensUI';
-import type { CarPersonalizationConfig } from './rendering/carPersonalizationFX';
+import {
+  normalizePaintFinish,
+  normalizeRimFinish,
+  normalizeStripeStyle,
+  normalizeWindowTint,
+  type CarPersonalizationConfig,
+} from './rendering/carPersonalizationFX';
 import { normalizePlateStyle } from './rendering/plateRenderer';
 
 const STORAGE_COINS_KEY = 'the_race_3d_coins_v1';
@@ -877,6 +883,7 @@ export default function App() {
   const driverProfileRef = useRef<DriverProfileState>(driverProfile);
   driverProfileRef.current = driverProfile;
   const [profileOpen, setProfileOpen] = useState<boolean>(false);
+  const [garageInitialCustomizeTab, setGarageInitialCustomizeTab] = useState<'plate' | null>(null);
 
   // Persistent unlocked Customize options (all non-starter finishes, liveries, rims finishes, calipers, tints, DRLs, plates, nitro flames, underbody glows)
   const [unlockedCustomizeKeys, setUnlockedCustomizeKeys] = useState<string[]>(() => {
@@ -914,16 +921,35 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
+          const hasExplicitGunmetal = (() => {
+            try {
+              const uk = window.localStorage.getItem(STORAGE_UNLOCKED_CUSTOM_KEY);
+              if (!uk) return false;
+              const arr = JSON.parse(uk);
+              return Array.isArray(arr) && arr.includes('rimFinish:gunmetal');
+            } catch {
+              return false;
+            }
+          })();
           const cleaned: Partial<Record<BodyKitId, CarPersonalizationConfig>> = {};
           for (const [k, v] of Object.entries(parsed)) {
             if (!v || typeof v !== 'object') continue;
             const rec = v as Record<string, unknown>;
-            const rawFinish = String(rec.finish || '').toLowerCase();
+            const rawPrimary = typeof rec.primaryHex === 'string' ? rec.primaryHex : null;
+            // Scrub legacy DEFAULT_PERSONALIZATION '#d81f26' leak (not a real catalog swatch; Rosso Corsa is #d90429)
+            const safePrimary =
+              rawPrimary && rawPrimary.toLowerCase() === '#d81f26' ? null : rawPrimary;
+            const normRim = normalizeRimFinish(rec.rimFinish);
+            const safeRim =
+              normRim === 'gunmetal' && !hasExplicitGunmetal ? 'stock' : normRim;
             const normalizedPlate = normalizePlateStyle(String(rec.plateStyle || 'classic_white'));
             cleaned[k as BodyKitId] = {
               ...(rec as unknown as CarPersonalizationConfig),
-              finish: (rawFinish === 'chameleon' ? 'metallic' : rawFinish || 'gloss') as CarPersonalizationConfig['finish'],
-              windowTint: (rec.windowTint || 'clear') as CarPersonalizationConfig['windowTint'],
+              primaryHex: safePrimary,
+              finish: normalizePaintFinish(rec.finish),
+              stripe: normalizeStripeStyle(rec.stripe),
+              windowTint: normalizeWindowTint(rec.windowTint),
+              rimFinish: safeRim,
               plateStyle: normalizedPlate,
             };
           }
@@ -941,6 +967,11 @@ export default function App() {
       const normalizedPlate = normalizePlateStyle(String(cfg.plateStyle || 'classic_white'));
       const cleanCfg: CarPersonalizationConfig = {
         ...cfg,
+        primaryHex: cfg.primaryHex ?? null,
+        finish: normalizePaintFinish(cfg.finish),
+        stripe: normalizeStripeStyle(cfg.stripe),
+        windowTint: normalizeWindowTint(cfg.windowTint),
+        rimFinish: normalizeRimFinish(cfg.rimFinish),
         plateStyle: normalizedPlate,
       };
       setCarPersonalizationMap((prev) => ({
@@ -3346,6 +3377,7 @@ export default function App() {
           carUpgradesMap={carUpgradesMap}
           driverPlateText={driverProfile.plateText || 'SAM'}
           carPersonalizationMap={carPersonalizationMap}
+          initialCustomizeTab={garageInitialCustomizeTab}
           onSaveCarPersonalization={handleSaveCarPersonalization}
           onSelectKit={handleSelectKit}
           onPreviewKit={handlePreviewKit}
@@ -3353,6 +3385,7 @@ export default function App() {
           onBuyCustomizeOption={handleBuyCustomizeOption}
           onUpgradePart={handleUpgradePart}
           onBackToMenu={() => {
+            setGarageInitialCustomizeTab(null);
             const engine = getEngine();
             if (engine) {
               const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
@@ -3370,6 +3403,7 @@ export default function App() {
             setGameState('MENU');
           }}
           onStartRace={() => {
+            setGarageInitialCustomizeTab(null);
             const engine = getEngine();
             engine?.clearCarPersonalizationCache?.();
             engine?.setUnderbodyGlow?.(driverProfile.equippedUnderbodyId || 'none');
@@ -3546,6 +3580,11 @@ export default function App() {
           maxedCarsCount={maxedCarsCount}
           onUpdateProfile={setDriverProfile}
           onClaimMasterTier={handleClaimMasterTier}
+          onOpenGaragePlate={() => {
+            setProfileOpen(false);
+            setGarageInitialCustomizeTab('plate');
+            setGameState('GARAGE');
+          }}
           onClose={() => setProfileOpen(false)}
           onPlayClick={(variant) => getEngine()?.playUiClick(variant || 'click')}
         />

@@ -1874,19 +1874,28 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         !isStandardTyreMaterial(mName, cfg)
       ) {
         // Authentic satin/matte black grilles, hood vents, window frames, splitters & aero trim (zero red bleeding!)
+        const isGrilleMat = /grill|grille|vent/i.test(mName);
+        if (srcMat.map) {
+          srcMat.map.anisotropy = getMaxPbrAnisotropy();
+        }
+        const trimMetal = isGrilleMat ? 0.14 : 0.26;
+        const trimRough = isGrilleMat ? 0.78 : 0.48;
+        const trimEnv = isGrilleMat ? 0.22 : 0.65;
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
-          color: srcMat.map ? new THREE.Color(0xdbe2ec) : new THREE.Color(0x11151d),
+          color: srcMat.map
+            ? new THREE.Color(isGrilleMat ? 0x1a1f28 : 0x9aa4b2)
+            : new THREE.Color(isGrilleMat ? 0x0b0e13 : 0x11151d),
           map: srcMat.map || null,
           normalMap: srcMat.normalMap || null,
-          metalness: 0.26,
-          roughness: 0.48,
-          envMapIntensity: 0.65,
+          metalness: trimMetal,
+          roughness: trimRough,
+          envMapIntensity: trimEnv,
           side: srcMat.side ?? THREE.FrontSide,
         });
-        upgraded.userData.baseMetalness = 0.26;
-        upgraded.userData.baseRoughness = 0.48;
-        upgraded.userData.baseEnvMapIntensity = 0.65;
+        upgraded.userData.baseMetalness = trimMetal;
+        upgraded.userData.baseRoughness = trimRough;
+        upgraded.userData.baseEnvMapIntensity = trimEnv;
         trimVentMaterials.push(upgraded);
       } else if (matchesAny(mName, cfg.texturedBodyMatchers)) {
         const isLightTex = mName.toLowerCase().includes('light');
@@ -2214,6 +2223,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const tailRightQuad = emptyQuad();
   const headLeftQuad = emptyQuad();
   const headRightQuad = emptyQuad();
+  const exhaustLeftQuad = emptyQuad();
+  const exhaustRightQuad = emptyQuad();
   const rearBrakeMatSet = new Set(rearBrakeMaterials);
   const headLightMatSet = new Set(headlightMaterials);
 
@@ -2329,15 +2340,27 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         rearDeckSamples++;
       }
 
-      // Measure rear bumper lower edge for twin titanium exhaust tips
+      // Measure rear bumper lower edge & real exhaust tip clusters for fused nitro flame anchoring
       if (
         !isWheelMesh &&
-        _scanVtx.z < -carLen * 0.42 &&
-        Math.abs(_scanVtx.x) < carWidth * 0.34 &&
-        _scanVtx.y > carHeight * 0.08 &&
+        _scanVtx.z < -carLen * 0.34 &&
+        Math.abs(_scanVtx.x) < carWidth * 0.42 &&
+        _scanVtx.y > carHeight * 0.06 &&
         _scanVtx.y < carHeight * 0.36
       ) {
-        if (_scanVtx.z < rearDiffuserMinZ) rearDiffuserMinZ = _scanVtx.z;
+        if (_scanVtx.z < -carLen * 0.42 && Math.abs(_scanVtx.x) < carWidth * 0.34 && _scanVtx.y > carHeight * 0.08) {
+          if (_scanVtx.z < rearDiffuserMinZ) rearDiffuserMinZ = _scanVtx.z;
+        }
+        if (/exhaust|muffler|tailpipe|pipe|nozzle|tip/i.test(combined)) {
+          const eq = _scanVtx.x < 0 ? exhaustLeftQuad : exhaustRightQuad;
+          if (_scanVtx.x < eq.minX) eq.minX = _scanVtx.x;
+          if (_scanVtx.x > eq.maxX) eq.maxX = _scanVtx.x;
+          if (_scanVtx.y < eq.minY) eq.minY = _scanVtx.y;
+          if (_scanVtx.y > eq.maxY) eq.maxY = _scanVtx.y;
+          if (_scanVtx.z < eq.minZ) eq.minZ = _scanVtx.z;
+          if (_scanVtx.z > eq.maxZ) eq.maxZ = _scanVtx.z;
+          eq.count++;
+        }
       }
 
       // Measure rear bumper center fascia for flush 3D rear license plate mounting
@@ -2524,11 +2547,12 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   rimBackingMat.userData.carZone = 'ignore';
   const rimNeonBladeMat = new THREE.MeshPhysicalMaterial({
     name: 'CustomRim_NeonBladeBody',
-    color: new THREE.Color(0x161c28),
+    color: new THREE.Color(0x222a38),
     metalness: 0.85,
-    roughness: 0.18,
+    roughness: 0.20,
     clearcoat: 0.9,
     clearcoatRoughness: 0.08,
+    envMapIntensity: 1.35,
   });
   const rimNeonGlowMat = new THREE.MeshStandardMaterial({
     name: 'CustomRim_NeonCyanRing',
@@ -2543,34 +2567,35 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const rimGoldMeshMat = new THREE.MeshPhysicalMaterial({
     name: 'CustomRim_24KGold',
     color: new THREE.Color(0xfbbf24),
-    metalness: 0.95,
-    roughness: 0.14,
-    clearcoat: 0.95,
+    metalness: 0.88,
+    roughness: 0.20,
+    clearcoat: 0.92,
     clearcoatRoughness: 0.06,
-    envMapIntensity: 1.45,
+    envMapIntensity: 1.95,
   });
   const rimGoldBarrelMat = new THREE.MeshPhysicalMaterial({
     name: 'CustomRim_GoldChromeLip',
     color: new THREE.Color(0xfef08a),
-    metalness: 0.96,
-    roughness: 0.10,
+    metalness: 0.92,
+    roughness: 0.14,
     clearcoat: 1.0,
-    envMapIntensity: 1.5,
+    envMapIntensity: 2.1,
   });
   const rimTitaniumMat = new THREE.MeshPhysicalMaterial({
     name: 'CustomRim_TitaniumTurbine',
     color: new THREE.Color(0xe2e8f0),
-    metalness: 0.92,
-    roughness: 0.18,
+    metalness: 0.90,
+    roughness: 0.20,
     clearcoat: 0.8,
     clearcoatRoughness: 0.10,
-    envMapIntensity: 1.4,
+    envMapIntensity: 1.9,
   });
   const rimTitaniumCenterMat = new THREE.MeshStandardMaterial({
     name: 'CustomRim_TitaniumHub',
-    color: new THREE.Color(0x1e293b),
-    metalness: 0.86,
+    color: new THREE.Color(0x334155),
+    metalness: 0.85,
     roughness: 0.24,
+    envMapIntensity: 1.3,
   });
   const { bumpMap: wideTyreBump, roughnessMap: wideTyreRough } = getSharedRubberGrainTextures();
   const wideTireSidewallMat = new THREE.MeshPhysicalMaterial({
@@ -3049,18 +3074,42 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   spoilerAnchor.add(spoiler2Group);
 
   // ---------------------------------------------------------------------------
-  // TANGIBLE 3D UPGRADE PARTS: KEEP EXTERNAL PROCEDURAL EXHAUST BARRELS HIDDEN
-  // (Each supercar GLB already has its own sculpted rear diffuser & native tailpipes; external cylinders appear detached in mid-air)
+  // EXHAUST SOCKETS & SLEEK FLUSH TITANIUM NOZZLE RINGS (Fused to real diffuser)
   // ---------------------------------------------------------------------------
+  const exhaustBaseZFallback =
+    rearDiffuserMinZ < Infinity
+      ? Math.max(-carLen * 0.495, rearDiffuserMinZ + carLen * 0.012)
+      : -carLen * 0.472;
+  const exhaustBaseYFallback = Math.max(0.00058, carHeight * 0.135);
+  const exhaustOffsetXFallback = carWidth * 0.215;
+
+  const hasMeasuredExhaust = exhaustLeftQuad.count >= 4 && exhaustRightQuad.count >= 4;
+  const exhaustSockets = hasMeasuredExhaust
+    ? [
+        {
+          x: (exhaustLeftQuad.minX + exhaustLeftQuad.maxX) * 0.5,
+          y: THREE.MathUtils.clamp((exhaustLeftQuad.minY + exhaustLeftQuad.maxY) * 0.5, carHeight * 0.08, carHeight * 0.34),
+          z: Math.min(-carLen * 0.38, exhaustLeftQuad.minZ + carLen * 0.010),
+        },
+        {
+          x: (exhaustRightQuad.minX + exhaustRightQuad.maxX) * 0.5,
+          y: THREE.MathUtils.clamp((exhaustRightQuad.minY + exhaustRightQuad.maxY) * 0.5, carHeight * 0.08, carHeight * 0.34),
+          z: Math.min(-carLen * 0.38, exhaustRightQuad.minZ + carLen * 0.010),
+        },
+      ]
+    : [
+        { x: -exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+        { x: exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+      ];
+  const exhaustOffsetX = Math.max(Math.abs(exhaustSockets[0].x), Math.abs(exhaustSockets[1].x));
+  const exhaustBaseY = (exhaustSockets[0].y + exhaustSockets[1].y) * 0.5;
+  const exhaustBaseZ = (exhaustSockets[0].z + exhaustSockets[1].z) * 0.5;
+
   const exhaustMountGroup = new THREE.Group();
   exhaustMountGroup.name = 'UpgradeExhaustSystem';
-  exhaustMountGroup.visible = false;
-  const exhaustBaseZ =
-    rearDiffuserMinZ < Infinity
-      ? Math.max(-carLen * 0.505, rearDiffuserMinZ - carLen * 0.008)
-      : -carLen * 0.485;
-  const exhaustBaseY = Math.max(0.00058, carHeight * 0.125);
-  exhaustMountGroup.position.set(0, exhaustBaseY, exhaustBaseZ);
+  exhaustMountGroup.userData.carZone = 'ignore';
+  exhaustMountGroup.visible = true;
+  assemblyRoot.add(exhaustMountGroup);
 
   // Mount live 3D rear number plate onto the center rear bumper fascia well above the lower diffuser tailpipes
   const plateW = Math.max(0.0024, carWidth * 0.255);
@@ -3076,39 +3125,78 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   const exhaustBarrelMat = new THREE.MeshPhysicalMaterial({
     name: 'Upgrade_ExhaustBarrel',
-    color: new THREE.Color(0x475569),
-    metalness: 0.76,
-    roughness: 0.36,
+    color: new THREE.Color(0x1e242e),
+    metalness: 0.82,
+    roughness: 0.34,
+    envMapIntensity: 1.15,
   });
+  exhaustBarrelMat.userData.carZone = 'ignore';
   const exhaustLipMat = new THREE.MeshPhysicalMaterial({
     name: 'Upgrade_ExhaustBurntTip',
-    color: new THREE.Color(0x64748b),
-    metalness: 0.84,
-    roughness: 0.24,
+    color: new THREE.Color(0x475569),
+    metalness: 0.90,
+    roughness: 0.22,
+    envMapIntensity: 1.35,
   });
+  exhaustLipMat.userData.carZone = 'ignore';
+  const exhaustCavityMat = new THREE.MeshBasicMaterial({
+    name: 'Upgrade_ExhaustCavity',
+    color: new THREE.Color(0x050608),
+  });
+  exhaustCavityMat.userData.carZone = 'ignore';
   const nitroPlasmaGlowMat = new THREE.MeshBasicMaterial({
     name: 'Upgrade_NitroInnerPlasma',
     color: new THREE.Color(0x00f2fe),
     transparent: true,
     opacity: 0.0,
   });
+  nitroPlasmaGlowMat.userData.carZone = 'ignore';
   const nitroPlasmaCoreMat = new THREE.MeshBasicMaterial({
     name: 'Upgrade_NitroInnerCore',
     color: new THREE.Color(0xe0faff),
     transparent: true,
     opacity: 0.0,
   });
+  nitroPlasmaCoreMat.userData.carZone = 'ignore';
   ownedMaterials.push(
     exhaustBarrelMat,
     exhaustLipMat,
+    exhaustCavityMat,
     nitroPlasmaGlowMat,
     nitroPlasmaCoreMat
   );
 
   const exhaustTipGroups = [];
   const nitroGlowMeshes = [];
+  const nozzleOuterR = Math.max(0.00024, carWidth * 0.032);
+  const nozzleTubeR = nozzleOuterR * 0.22;
+  const nozzleRingGeo = new THREE.TorusGeometry(nozzleOuterR, nozzleTubeR, 8, 20);
+  const nozzleCavityGeo = new THREE.CircleGeometry(nozzleOuterR * 0.88, 16);
+  ownedGeometries.push(nozzleRingGeo, nozzleCavityGeo);
+  for (let i = 0; i < exhaustSockets.length; i++) {
+    const s = exhaustSockets[i];
+    const tipGroup = new THREE.Group();
+    tipGroup.name = `ExhaustNozzleBezel_${i}`;
+    tipGroup.userData.carZone = 'ignore';
+    tipGroup.position.set(s.x, s.y, s.z);
+    const ringMesh = new THREE.Mesh(nozzleRingGeo, exhaustLipMat);
+    ringMesh.name = `ExhaustNozzleRing_${i}`;
+    ringMesh.userData.carZone = 'ignore';
+    ringMesh.castShadow = false;
+    ringMesh.receiveShadow = false;
+    tipGroup.add(ringMesh);
+    const cavityMesh = new THREE.Mesh(nozzleCavityGeo, exhaustCavityMat);
+    cavityMesh.name = `ExhaustNozzleCavity_${i}`;
+    cavityMesh.userData.carZone = 'ignore';
+    cavityMesh.rotation.y = Math.PI;
+    cavityMesh.position.z = nozzleTubeR * 0.45;
+    cavityMesh.castShadow = false;
+    cavityMesh.receiveShadow = false;
+    tipGroup.add(cavityMesh);
+    exhaustMountGroup.add(tipGroup);
+    exhaustTipGroups.push(tipGroup);
+  }
   const basePipeLen = Math.max(0.0006, carLen * 0.024);
-  const exhaustOffsetX = carWidth * 0.215;
 
   // Locate front/rear wheels & wrap each in an auto-centered steer + spin rig
   // (works even when Sketchfab models leave wheel node origin at [0,0,0]!)
@@ -3354,14 +3442,49 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     }
   }
 
-  let activeRimFinish = 'gunmetal';
-  function setRimFinish(finishId = 'gunmetal', bodyHex = null) {
-    activeRimFinish = finishId || 'gunmetal';
+  let activeRimFinish = 'stock';
+  function setRimFinish(finishId = 'stock', bodyHex = null) {
+    activeRimFinish = finishId || 'stock';
+    if (activeRimFinish === 'stock') {
+      // Restore each custom rim's authentic signature finish (24K Gold stays gold, Titanium stays silver!)
+      if (rimNeonBladeMat) {
+        rimNeonBladeMat.color.setHex(0x222a38);
+        rimNeonBladeMat.metalness = 0.85;
+        rimNeonBladeMat.roughness = 0.20;
+        rimNeonBladeMat.envMapIntensity = 1.35;
+      }
+      if (rimGoldMeshMat) {
+        rimGoldMeshMat.color.setHex(0xfbbf24);
+        rimGoldMeshMat.metalness = 0.88;
+        rimGoldMeshMat.roughness = 0.20;
+        rimGoldMeshMat.envMapIntensity = 1.95;
+      }
+      if (rimGoldBarrelMat) {
+        rimGoldBarrelMat.color.setHex(0xfef08a);
+        rimGoldBarrelMat.metalness = 0.92;
+        rimGoldBarrelMat.roughness = 0.14;
+        rimGoldBarrelMat.envMapIntensity = 2.1;
+      }
+      if (rimTitaniumMat) {
+        rimTitaniumMat.color.setHex(0xe2e8f0);
+        rimTitaniumMat.metalness = 0.90;
+        rimTitaniumMat.roughness = 0.20;
+        rimTitaniumMat.envMapIntensity = 1.9;
+      }
+      if (rimTitaniumCenterMat) {
+        rimTitaniumCenterMat.color.setHex(0x334155);
+        rimTitaniumCenterMat.metalness = 0.85;
+        rimTitaniumCenterMat.roughness = 0.24;
+        rimTitaniumCenterMat.envMapIntensity = 1.3;
+      }
+      return;
+    }
+
     const presets = {
-      chrome: { color: 0xf3f6fb, hub: 0xc8d2de, metalness: 1.0, roughness: 0.05, envMapIntensity: 2.35 },
-      bronze: { color: 0xb4783a, hub: 0x6b441e, metalness: 0.94, roughness: 0.26, envMapIntensity: 1.55 },
-      gunmetal: { color: 0x3b424d, hub: 0x1e242c, metalness: 0.92, roughness: 0.30, envMapIntensity: 1.05 },
-      satin_black: { color: 0x14161b, hub: 0x0c0e12, metalness: 0.72, roughness: 0.48, envMapIntensity: 0.68 },
+      chrome: { color: 0xf8fafc, hub: 0xd1dae6, metalness: 1.0, roughness: 0.07, envMapIntensity: 2.55 },
+      bronze: { color: 0xc98a42, hub: 0x7c5024, metalness: 0.90, roughness: 0.22, envMapIntensity: 1.95 },
+      gunmetal: { color: 0x5a6575, hub: 0x2c3440, metalness: 0.90, roughness: 0.26, envMapIntensity: 1.65 },
+      satin_black: { color: 0x1f242c, hub: 0x14181e, metalness: 0.72, roughness: 0.42, envMapIntensity: 0.95 },
     };
     const isMatched = activeRimFinish === 'body_matched' && Boolean(bodyHex);
     const p = presets[activeRimFinish] || presets.gunmetal;
@@ -3369,7 +3492,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     const targetHub = isMatched ? targetPrimary.clone().multiplyScalar(0.55) : new THREE.Color(p.hub);
     const metalness = isMatched ? 0.55 : p.metalness;
     const roughness = isMatched ? 0.16 : p.roughness;
-    const envMapIntensity = isMatched ? 1.38 : p.envMapIntensity;
+    const envMapIntensity = isMatched ? 1.48 : p.envMapIntensity;
 
     // Update all swapped custom rim face/barrel/spoke materials IN PLACE (zero shader recompile!)
     // Intentionally leave rimBackingMat dark and rimNeonGlowMat glowing cyan.
@@ -3642,8 +3765,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     exhaustNozzlePos: {
       x: exhaustOffsetX,
       y: exhaustBaseY,
-      z: exhaustBaseZ - basePipeLen * 0.28,
+      z: exhaustBaseZ,
     },
+    exhaustSockets,
     wheelNodes: wheelRecords.map((r) => r.spinPivot),
     frontWheels: frontSteerPivots,
     rearWheels: wheelRecords.filter((r) => !r.isFront).map((r) => r.spinPivot),

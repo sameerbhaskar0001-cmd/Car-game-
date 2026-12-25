@@ -31,6 +31,9 @@ import {
   DEFAULT_PERSONALIZATION,
   NITRO_FLAME_PRESETS,
   normalizePaintFinish,
+  normalizeRimFinish,
+  normalizeStripeStyle,
+  normalizeWindowTint,
   type CaliperColor,
   type CarPersonalizationCapabilities,
   type CarPersonalizationConfig,
@@ -66,6 +69,7 @@ interface GarageScreenProps {
   carUpgradesMap: Partial<Record<BodyKitId, CarUpgradeLevels>>;
   driverPlateText?: string;
   carPersonalizationMap?: Partial<Record<BodyKitId, CarPersonalizationConfig>>;
+  initialCustomizeTab?: 'plate' | null;
   onSaveCarPersonalization?: (kitId: BodyKitId, cfg: CarPersonalizationConfig) => void;
   onSelectKit: (
     kit: BodyKitSpec,
@@ -118,11 +122,10 @@ const ZONE_OPTIONS: { id: SecondaryZoneFinish; label: string }[] = [
 const STRIPE_OPTIONS: { id: StripeStyle; label: string }[] = [
   { id: 'none', label: 'None' },
   { id: 'twin_center', label: 'Twin' },
-  { id: 'gt_offset', label: 'GT' },
-  { id: 'side_rocker', label: 'Rocker' },
 ];
 const STRIPE_COLORS = ['#ffffff', '#0f172a', '#ef4444', '#f59e0b', '#38bdf8', '#22c55e'];
 const RIM_FINISH_OPTIONS: { id: RimFinish; label: string }[] = [
+  { id: 'stock', label: 'Stock' },
   { id: 'gunmetal', label: 'Gunmetal' },
   { id: 'chrome', label: 'Chrome' },
   { id: 'bronze', label: 'Bronze' },
@@ -137,7 +140,7 @@ const CALIPER_OPTIONS: { id: CaliperColor; label: string }[] = [
   { id: 'silver', label: 'Silver' },
 ];
 const WINDOW_TINT_OPTIONS: { id: WindowTint; label: string }[] = [
-  { id: 'clear', label: 'Clear' },
+  { id: 'stock', label: 'Stock' },
   { id: 'smoke', label: 'Smoke' },
   { id: 'limo', label: 'Limo' },
   { id: 'mirror', label: 'Mirror' },
@@ -165,13 +168,20 @@ function buildPersCfg(
   base: CarPersonalizationConfig | undefined,
   paintHex: string | null
 ): CarPersonalizationConfig {
+  const rawHex = typeof base?.primaryHex === 'string' ? base.primaryHex : null;
+  const cleanPrimary =
+    rawHex && rawHex.toLowerCase() === '#d81f26' && !paintHex
+      ? null
+      : (rawHex ?? paintHex ?? null);
   return {
     ...DEFAULT_PERSONALIZATION,
     ...(base || {}),
     finish: normalizePaintFinish(base?.finish ?? DEFAULT_PERSONALIZATION.finish),
-    windowTint: base?.windowTint ?? DEFAULT_PERSONALIZATION.windowTint,
+    stripe: normalizeStripeStyle(base?.stripe ?? DEFAULT_PERSONALIZATION.stripe),
+    windowTint: normalizeWindowTint(base?.windowTint ?? DEFAULT_PERSONALIZATION.windowTint),
+    rimFinish: normalizeRimFinish(base?.rimFinish ?? DEFAULT_PERSONALIZATION.rimFinish),
     plateStyle: normalizePlateStyle(String(base?.plateStyle ?? DEFAULT_PERSONALIZATION.plateStyle)),
-    primaryHex: base?.primaryHex || paintHex || DEFAULT_PERSONALIZATION.primaryHex,
+    primaryHex: cleanPrimary,
   };
 }
 
@@ -181,7 +191,7 @@ function personalizationDiffers(
 ): boolean {
   return (
     a.finish !== b.finish ||
-    String(a.primaryHex) !== String(b.primaryHex) ||
+    String(a.primaryHex ?? '') !== String(b.primaryHex ?? '') ||
     a.stripe !== b.stripe ||
     String(a.stripeColor) !== String(b.stripeColor) ||
     a.roofZone !== b.roofZone ||
@@ -256,6 +266,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   carUpgradesMap,
   driverPlateText = 'SAM',
   carPersonalizationMap = {},
+  initialCustomizeTab = null,
   onSaveCarPersonalization,
   onSelectKit,
   onPreviewKit,
@@ -286,9 +297,13 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   const [selectedKitId, setSelectedKitId] = useState<BodyKitId>(() =>
     normalizeCarId(equippedKitId)
   );
-  // Start collapsed so the 3D showroom car is 100% unobstructed on entry
-  const [activeTab, setActiveTab] = useState<WorkshopTab | null>(null);
-  const [customizeSubTab, setCustomizeSubTab] = useState<CustomizePartTab>('paint');
+  // Start collapsed on normal entry so the 3D showroom car is 100% unobstructed (or open PLATE when jumped from Profile)
+  const [activeTab, setActiveTab] = useState<WorkshopTab | null>(() =>
+    initialCustomizeTab ? 'customize' : null
+  );
+  const [customizeSubTab, setCustomizeSubTab] = useState<CustomizePartTab>(() =>
+    initialCustomizeTab || 'paint'
+  );
   const [paintSubGroup, setPaintSubGroup] = useState<'color' | 'finish'>('color');
   const [liverySubGroup, setLiverySubGroup] = useState<'stripes' | 'accent' | 'roof' | 'hood'>('stripes');
   const [rimsSubGroup, setRimsSubGroup] = useState<'style' | 'finish' | 'calipers'>('style');
@@ -402,6 +417,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           : 'default';
     if (focusPart !== 'nitro') {
       window.__theRaceEngine?.stopGarageNitroPreview?.();
+    } else {
+      window.__theRaceEngine?.triggerGarageNitroBurst?.(previewPers.nitroFlameColor || 'blue', 3.2);
     }
     window.__theRaceEngine?.setGarageFocusPart?.(focusPart);
     return () => {
@@ -421,15 +438,19 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     drl: true,
   });
 
-  // Never leave an empty sub-group active when switching to a car without separable roof/hood/calipers
+  // Never leave an empty sub-group active when switching cars or disabling stripes
   useEffect(() => {
-    if ((liverySubGroup === 'roof' && !carCaps.roof) || (liverySubGroup === 'hood' && !carCaps.hood)) {
+    if (
+      (liverySubGroup === 'roof' && !carCaps.roof) ||
+      (liverySubGroup === 'hood' && !carCaps.hood) ||
+      (liverySubGroup === 'accent' && previewPers.stripe === 'none')
+    ) {
       setLiverySubGroup('stripes');
     }
     if (rimsSubGroup === 'calipers' && !carCaps.caliper) {
       setRimsSubGroup('style');
     }
-  }, [carCaps.roof, carCaps.hood, carCaps.caliper, liverySubGroup, rimsSubGroup]);
+  }, [carCaps.roof, carCaps.hood, carCaps.caliper, liverySubGroup, rimsSubGroup, previewPers.stripe]);
 
   // Sync saved personalization cleanly whenever active car changes
   useEffect(() => {
@@ -798,9 +819,12 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       const finalPers: CarPersonalizationConfig = {
         ...nextPers,
         finish: normalizePaintFinish(nextPers.finish),
+        stripe: normalizeStripeStyle(nextPers.stripe),
+        windowTint: normalizeWindowTint(nextPers.windowTint),
+        rimFinish: normalizeRimFinish(nextPers.rimFinish),
         primaryHex: hasUnownedPaint
-          ? (nextPaintHex || DEFAULT_PERSONALIZATION.primaryHex)
-          : nextPers.primaryHex,
+          ? (nextPaintHex ?? null)
+          : nextPers.primaryHex ?? null,
       };
       setPreviewPers(finalPers);
       window.__theRaceEngine?.setCarPersonalization?.(
@@ -826,13 +850,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         ...prev,
         ...patch,
         finish: normalizePaintFinish(patch.finish ?? prev.finish),
-        primaryHex: patch.primaryHex ?? safeOwnedPaintHex ?? prev.primaryHex,
+        stripe: normalizeStripeStyle(patch.stripe ?? prev.stripe),
+        windowTint: normalizeWindowTint(patch.windowTint ?? prev.windowTint),
+        rimFinish: normalizeRimFinish(patch.rimFinish ?? prev.rimFinish),
+        primaryHex: patch.primaryHex !== undefined ? patch.primaryHex : (safeOwnedPaintHex ?? null),
       };
       window.__theRaceEngine?.setCarPersonalization?.(next, driverPlateText);
       return next;
     });
     if (opts?.triggerNitroPreview) {
-      window.__theRaceEngine?.triggerGarageNitroBurst?.(opts.triggerNitroPreview, 1.0);
+      window.__theRaceEngine?.triggerGarageNitroBurst?.(opts.triggerNitroPreview, 3.2);
     }
   };
 
@@ -867,8 +894,11 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     const cleanPers: CarPersonalizationConfig = {
       ...previewPers,
       finish: normalizePaintFinish(previewPers.finish),
+      stripe: normalizeStripeStyle(previewPers.stripe),
+      windowTint: normalizeWindowTint(previewPers.windowTint),
+      rimFinish: normalizeRimFinish(previewPers.rimFinish),
       plateStyle: normalizePlateStyle(String(previewPers.plateStyle)),
-      primaryHex: previewPaintHex || equippedPaintHex || previewPers.primaryHex,
+      primaryHex: previewPaintHex ?? equippedPaintHex ?? null,
     };
     onSaveCarPersonalization?.(activeKit.id, cleanPers);
     window.__theRaceEngine?.setCarPersonalization?.(cleanPers, driverPlateText);
@@ -1033,24 +1063,30 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       window.__theRaceEngine?.playUiClick('click');
     }
 
-    // Keep personalization primaryHex strictly aligned to OWNED paints so unowned swatches never leak into APPLY.
+    // Keep personalization primaryHex strictly aligned to OWNED paints (null = authentic factory GLB color).
     if (isOwned && isUnlocked) {
-      if (carPersonalizationMap[activeKit.id] || previewPers.finish !== DEFAULT_PERSONALIZATION.finish) {
+      if (carPersonalizationMap[activeKit.id] || personalizationDiffers(previewPers, DEFAULT_PERSONALIZATION)) {
         const nextCfg: CarPersonalizationConfig = {
           ...previewPers,
           finish: normalizePaintFinish(previewPers.finish),
-          primaryHex: nextHex || DEFAULT_PERSONALIZATION.primaryHex,
+          stripe: normalizeStripeStyle(previewPers.stripe),
+          windowTint: normalizeWindowTint(previewPers.windowTint),
+          rimFinish: normalizeRimFinish(previewPers.rimFinish),
+          primaryHex: nextHex ?? null,
         };
         setPreviewPers(nextCfg);
         window.__theRaceEngine?.setCarPersonalization?.(nextCfg, driverPlateText);
       }
-    } else if (carPersonalizationMap[activeKit.id] || previewPers.finish !== DEFAULT_PERSONALIZATION.finish) {
+    } else if (carPersonalizationMap[activeKit.id] || personalizationDiffers(previewPers, DEFAULT_PERSONALIZATION)) {
       // Live 3D preview only — never store unowned hex in previewPers state!
       window.__theRaceEngine?.setCarPersonalization?.(
         {
           ...previewPers,
           finish: normalizePaintFinish(previewPers.finish),
-          primaryHex: nextHex || DEFAULT_PERSONALIZATION.primaryHex,
+          stripe: normalizeStripeStyle(previewPers.stripe),
+          windowTint: normalizeWindowTint(previewPers.windowTint),
+          rimFinish: normalizeRimFinish(previewPers.rimFinish),
+          primaryHex: nextHex ?? null,
         },
         driverPlateText
       );
@@ -2171,7 +2207,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               </div>
             )}
 
-            {customizeSubTab === 'livery' && (
+            {customizeSubTab === 'livery' &&
+              (previewPers.stripe !== 'none' || carCaps.roof || carCaps.hood) && (
               <div
                 role="tablist"
                 aria-label="Livery Options"
@@ -2180,7 +2217,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 {(
                   [
                     { id: 'stripes' as const, label: 'Stripes' },
-                    { id: 'accent' as const, label: 'Accent' },
+                    ...(previewPers.stripe !== 'none' ? [{ id: 'accent' as const, label: 'Accent' }] : []),
                     ...(carCaps.roof ? [{ id: 'roof' as const, label: 'Roof' }] : []),
                     ...(carCaps.hood ? [{ id: 'hood' as const, label: 'Hood' }] : []),
                   ]
@@ -2280,7 +2317,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             )}
 
             {(customizeSubTab === 'paint' ||
-              customizeSubTab === 'livery' ||
+              (customizeSubTab === 'livery' && (previewPers.stripe !== 'none' || carCaps.roof || carCaps.hood)) ||
               customizeSubTab === 'rims' ||
               customizeSubTab === 'glass') && (
               <span className="h-6 w-px bg-white/15 shrink-0" aria-hidden="true" />
@@ -2556,7 +2593,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
               {/* RIMS: STYLE | FINISH | CALIPERS */}
               {customizeSubTab === 'rims' && rimsSubGroup === 'style' && (
-                <div className="flex items-center gap-2 w-max pr-5">
+                <div className="flex items-center gap-1.5 w-max pr-6">
                   {RIM_OPTIONS.map((rim) => {
                     const isSelected = previewRimId === rim.id;
                     const isOwned = unlockedRims.includes(rim.id);
@@ -2573,7 +2610,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                           }
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`h-9 px-3 rounded-xl border flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
+                        className={`h-9 px-2.5 rounded-xl border flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
                           isSelected
                             ? isOwned
                               ? 'bg-white/18 border-white'
@@ -2582,7 +2619,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                         }`}
                       >
                         <span
-                          className="w-4 h-4 rounded-full border-2 shrink-0 bg-black flex items-center justify-center"
+                          className="w-3.5 h-3.5 rounded-full border-2 shrink-0 bg-black flex items-center justify-center"
                           style={{ borderColor: rim.accentHex }}
                         >
                           {isOwned && (
@@ -2591,17 +2628,17 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                             </span>
                           )}
                         </span>
-                        <span className="text-[10px] font-bold text-white whitespace-nowrap shrink-0">
+                        <span className="text-[9.5px] font-bold text-white whitespace-nowrap shrink-0">
                           {rim.name}
                         </span>
                         {isOwned ? (
                           isSelected && (
-                            <span className="text-[8px] font-bold tracking-[0.06em] text-emerald-300 uppercase whitespace-nowrap shrink-0">
+                            <span className="text-[7.5px] font-bold tracking-[0.05em] text-emerald-300 uppercase whitespace-nowrap shrink-0">
                               Owned
                             </span>
                           )
                         ) : (
-                          <span className="text-[9px] font-mono font-bold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
+                          <span className="text-[8.5px] font-mono font-bold text-amber-300 tabular-nums whitespace-nowrap shrink-0">
                             {rim.cost.toLocaleString()}
                           </span>
                         )}

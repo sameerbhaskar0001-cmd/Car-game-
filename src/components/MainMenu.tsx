@@ -186,7 +186,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             aria-label="Open Driver Profile"
             title="Driver Profile"
             style={{ touchAction: 'manipulation' }}
-            className="h-8 pl-1 pr-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-white/45 inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer min-w-0 shadow-lg"
+            className="h-8 pl-1 pr-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-white/45 inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer min-w-0 shadow-lg"
           >
             <span
               className="w-5 h-5 rounded-full flex items-center justify-center border border-white/30 shrink-0"
@@ -195,7 +195,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <DriverAvatarIcon avatarId={driverProfile.avatarId} size={11} />
             </span>
             <span className="hidden sm:inline font-['Orbitron'] font-bold text-[10px] uppercase tracking-[0.06em] text-white truncate max-w-[96px] leading-none">
-              {driverProfile.driverName || 'RACER'}
+              {driverProfile.driverName || 'SAM'}
             </span>
             <span className="font-['Orbitron'] font-black text-[9.5px] text-[#f97316] tabular-nums leading-none shrink-0">
               LV.{driverLevel}
@@ -216,7 +216,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </button>
 
           <div
-            className="h-8 px-2.5 sm:px-3 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 flex items-center gap-1.5 shadow-lg shrink-0"
+            className="h-8 px-2.5 sm:px-3 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 flex items-center gap-1.5 shadow-lg shrink-0"
             title="Coins Balance"
           >
             <span
@@ -245,7 +245,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             style={{ touchAction: 'manipulation' }}
             aria-label={`Lobby sky preset: ${lobbyPreset}. Tap to switch Day, Sunset, Night.`}
             title={`Lighting: ${lobbyPreset.toUpperCase()} (tap to cycle)`}
-            className="h-8 px-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-[#f97316]/75 text-[#ff9a43] flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
+            className="h-8 px-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-[#f97316]/75 text-[#ff9a43] flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
           >
             {lobbyPreset === 'day' ? (
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -281,7 +281,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             style={{ touchAction: 'manipulation' }}
             aria-label="Open Rival Message Box"
             title="Message Box"
-            className="relative w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
+            className="relative w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
@@ -303,7 +303,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             style={{ touchAction: 'manipulation' }}
             aria-label="Settings"
             title="Settings"
-            className="w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-md border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
+            className="w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
@@ -345,7 +345,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               onOpenGarage();
             }}
             style={{ touchAction: 'manipulation' }}
-            className="h-10 sm:h-11 px-4 sm:px-6 rounded-xl -skew-x-[10deg] bg-[#141416]/72 backdrop-blur-md border border-white/28 hover:border-white/65 text-white shadow-xl transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center"
+            className="h-10 sm:h-11 px-4 sm:px-6 rounded-xl -skew-x-[10deg] bg-[#141416]/72 backdrop-blur-sm border border-white/28 hover:border-white/65 text-white shadow-xl transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center"
           >
             <span className="skew-x-[10deg] flex items-center gap-1.5 font-['Orbitron'] italic font-black text-[11px] sm:text-sm tracking-[0.04em] uppercase whitespace-nowrap">
               <svg className="w-3.5 h-3.5 text-white/90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

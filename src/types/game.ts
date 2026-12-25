@@ -429,10 +429,10 @@ export interface PaintSpec {
 }
 
 export const RIM_OPTIONS: RimSpec[] = [
-  { id: 'rim0', name: 'Stock 6-Spoke', accentHex: '#cbd5e1', cost: 0 },
-  { id: 'rim1', name: 'Neon 5-Blade', accentHex: '#00f0ff', cost: 4500 },
-  { id: 'rim2', name: '24K Gold Mesh', accentHex: '#fbbf24', cost: 7500 },
-  { id: 'rim3', name: 'Titanium Turbine', accentHex: '#f8fafc', cost: 9500 },
+  { id: 'rim0', name: 'Stock', accentHex: '#cbd5e1', cost: 0 },
+  { id: 'rim1', name: 'Neon Blade', accentHex: '#00f0ff', cost: 4500 },
+  { id: 'rim2', name: '24K Gold', accentHex: '#fbbf24', cost: 7500 },
+  { id: 'rim3', name: 'Titanium', accentHex: '#f8fafc', cost: 9500 },
 ];
 
 export const SPOILER_OPTIONS: SpoilerSpec[] = [
@@ -2530,8 +2530,6 @@ export const CUSTOMIZE_OPTION_PRICES: Record<CustomizeOptionCategory, Record<str
   stripe: {
     none: 0,
     twin_center: 1500,
-    gt_offset: 2200,
-    side_rocker: 2000,
   },
   zone: {
     body: 0,
@@ -2539,7 +2537,8 @@ export const CUSTOMIZE_OPTION_PRICES: Record<CustomizeOptionCategory, Record<str
     carbon: 2800,
   },
   rimFinish: {
-    gunmetal: 0,
+    stock: 0,
+    gunmetal: 1200,
     satin_black: 1500,
     bronze: 1800,
     chrome: 2000,
@@ -2553,7 +2552,7 @@ export const CUSTOMIZE_OPTION_PRICES: Record<CustomizeOptionCategory, Record<str
     cyan: 1500,
   },
   windowTint: {
-    clear: 0,
+    stock: 0,
     smoke: 1200,
     limo: 1800,
     mirror: 2400,
@@ -2600,9 +2599,9 @@ export const DEFAULT_FREE_CUSTOMIZE_KEYS: readonly string[] = [
   'finish:gloss',
   'stripe:none',
   'zone:body',
-  'rimFinish:gunmetal',
+  'rimFinish:stock',
   'caliper:red',
-  'windowTint:clear',
+  'windowTint:stock',
   'drlTint:white',
   'plate:classic_white',
   'nitro:blue',
@@ -2865,7 +2864,7 @@ export interface DriverProfileStats {
 }
 
 export interface DriverProfileState {
-  driverName: string; // max 10 chars, default 'RACER'
+  driverName: string; // max 10 chars, default 'SAM'
   plateText: string; // max 8 uppercase chars
   plateTextCustom: boolean;
   avatarId: AvatarId;

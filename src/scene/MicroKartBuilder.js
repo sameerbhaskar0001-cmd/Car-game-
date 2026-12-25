@@ -2425,6 +2425,9 @@ export function buildMicroKart() {
   }
 
   function getActiveExhaustSockets() {
+    if (Array.isArray(attachedCosmoCar?.exhaustSockets) && attachedCosmoCar.exhaustSockets.length > 0) {
+      return attachedCosmoCar.exhaustSockets.map((pt) => ({ x: pt.x, y: pt.y, z: pt.z }));
+    }
     const nozzle = attachedCosmoCar?.exhaustNozzlePos;
     if (nozzle && Number.isFinite(nozzle.x) && Number.isFinite(nozzle.y) && Number.isFinite(nozzle.z)) {
       return [
@@ -2435,7 +2438,7 @@ export function buildMicroKart() {
     return null;
   }
 
-  function setRimFinish(finishId = 'gunmetal', bodyHex = null) {
+  function setRimFinish(finishId = 'stock', bodyHex = null) {
     if (attachedCosmoCar && typeof attachedCosmoCar.setRimFinish === 'function') {
       attachedCosmoCar.setRimFinish(finishId, bodyHex);
     }
