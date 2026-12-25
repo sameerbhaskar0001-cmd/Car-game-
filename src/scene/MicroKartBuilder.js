@@ -1420,6 +1420,10 @@ export function buildMicroKart() {
     // Keep road-locked pitch-black radial contact shadow active on kartRoot for ALL cars during racing
     // so the shadow stays 100% flush with the road plane even when chassisGroup rolls or squats!
     kartShadowQuad.visible = !cockpitRoadOnly && !isIdleShowroom && hasAnyCarModel;
+    const bounds = getActiveCarBounds();
+    if (bounds && underbodyNeon.setCarFootprint) {
+      underbodyNeon.setCarFootprint(bounds.width, bounds.length);
+    }
     underbodyNeon.updateUnderbodyPulse({
       tSec: performance.now() * 0.001,
       isBoosting: false,
@@ -1430,6 +1434,7 @@ export function buildMicroKart() {
       hopHeight: 0,
       kScale: kartRoot.scale.y || 0.56,
       driftYaw: smoothDriftYaw,
+      nightMix: isIdleShowroom ? currentShowroomNightMix : 1.0,
     });
     const isS64Selected =
       currentBodyKit === 's64' ||
@@ -1582,6 +1587,20 @@ export function buildMicroKart() {
     const nextAllowPools = Boolean(allowHeadlightFloorPools);
     currentShowroomNightMix = nextMix;
     currentAllowFloorPools = nextAllowPools;
+    if (underbodyNeon.isEnabled && underbodyNeon.isEnabled()) {
+      underbodyNeon.updateUnderbodyPulse({
+        tSec: performance.now() * 0.001,
+        isBoosting: false,
+        isShockwave: false,
+        isShowroom: isIdleShowroom,
+        cockpitRoadOnly,
+        hasAnyCarModel: Boolean(attachedCosmoCar || attachedS64Car || attachedGlbScene),
+        hopHeight: 0,
+        kScale: kartRoot.scale.y || 0.56,
+        driftYaw: smoothDriftYaw,
+        nightMix: nextMix,
+      });
+    }
     if (
       attachedCosmoCar &&
       attachedCosmoCar === lastNightMixCar &&
@@ -2354,12 +2373,11 @@ export function buildMicroKart() {
     else sparkQualityScale = 1.0;
   }
 
-  function setDriverProfileCosmetics({
-    plateText = 'SAM',
-    plateStyleId = 'classic_white',
-    underbodyId = 'none',
-  } = {}) {
-    drawLicensePlateCanvas(plateText, plateStyleId);
+  function setUnderbodyGlow(underbodyId = 'none') {
+    const bounds = getActiveCarBounds();
+    if (bounds && underbodyNeon.setCarFootprint) {
+      underbodyNeon.setCarFootprint(bounds.width, bounds.length);
+    }
     underbodyNeon.setUnderbodyNeonId(underbodyId);
     underbodyNeon.updateUnderbodyPulse({
       tSec: performance.now() * 0.001,
@@ -2371,7 +2389,17 @@ export function buildMicroKart() {
       hopHeight: 0,
       kScale: kartRoot.scale.y || 0.56,
       driftYaw: smoothDriftYaw,
+      nightMix: isIdleShowroom ? currentShowroomNightMix : 1.0,
     });
+  }
+
+  function setDriverProfileCosmetics({
+    plateText = 'SAM',
+    plateStyleId = 'classic_white',
+    underbodyId = 'none',
+  } = {}) {
+    drawLicensePlateCanvas(plateText, plateStyleId);
+    setUnderbodyGlow(underbodyId);
   }
 
   function getActiveCarBounds() {
@@ -2407,6 +2435,18 @@ export function buildMicroKart() {
     return null;
   }
 
+  function setRimFinish(finishId = 'gunmetal', bodyHex = null) {
+    if (attachedCosmoCar && typeof attachedCosmoCar.setRimFinish === 'function') {
+      attachedCosmoCar.setRimFinish(finishId, bodyHex);
+    }
+  }
+
+  function setDrlTint(tint = 'white') {
+    if (attachedCosmoCar && typeof attachedCosmoCar.setDrlTint === 'function') {
+      attachedCosmoCar.setDrlTint(tint);
+    }
+  }
+
   return {
     kartRoot,
     chassisGroup,
@@ -2423,6 +2463,7 @@ export function buildMicroKart() {
     setBodyKit,
     setCustomParts,
     setDriverProfileCosmetics,
+    setUnderbodyGlow,
     setHologramRespawnIntensity,
     setS64LazyLoader,
     updateWheels,
@@ -2442,5 +2483,7 @@ export function buildMicroKart() {
     getActiveCarBounds,
     getActiveCarAssemblyRoot,
     getActiveExhaustSockets,
+    setRimFinish,
+    setDrlTint,
   };
 }

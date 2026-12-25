@@ -40,6 +40,15 @@ import {
   Vector3,
 } from 'three';
 import type { Camera, Material, Object3D } from 'three';
+import {
+  drawUnifiedPlateCanvas,
+  getUnifiedPlateMeta,
+  normalizePlateStyle,
+  sanitizeUnifiedPlateText,
+  UNIFIED_PLATE_HEIGHT,
+  UNIFIED_PLATE_WIDTH,
+  type UnifiedPlateStyleId,
+} from './plateRenderer';
 
 /* ────────────────────────────────────────────────────────────────────────── */
 /* Public types                                                               */
@@ -54,7 +63,7 @@ export type StripeAxis = 'u' | 'v';
 export type SecondaryZoneFinish = 'body' | 'gloss_black' | 'carbon';
 export type CaliperColor = 'red' | 'yellow' | 'cyan' | 'orange' | 'silver';
 export type WindowTint = 'clear' | 'smoke' | 'limo' | 'mirror';
-export type PlateStyle = 'jdm_white' | 'euro_plate' | 'stealth_black';
+export type PlateStyle = UnifiedPlateStyleId;
 export type RimFinish = 'chrome' | 'bronze' | 'gunmetal' | 'satin_black' | 'body_matched';
 export type DrlTint = 'white' | 'gt3_yellow' | 'ice_blue';
 export type NitroFlameColor = 'blue' | 'purple' | 'gold' | 'emerald';
@@ -137,8 +146,8 @@ export const DEFAULT_PERSONALIZATION: Readonly<Required<CarPersonalizationConfig
   roofZone: 'body',
   hoodZone: 'body',
   caliperColor: 'red',
-  windowTint: 'smoke',
-  plateStyle: 'jdm_white',
+  windowTint: 'clear',
+  plateStyle: 'classic_white',
   rimFinish: 'gunmetal',
   drlTint: 'white',
   nitroFlameColor: 'blue',
@@ -425,36 +434,50 @@ function drawStripes(ctx: CanvasRenderingContext2D, style: StripeStyle, color: s
 
   switch (style) {
     case 'twin_center': {
-      // Two wide stripes with a narrow gap, plus fine pinstripes either side.
-      bar(208, 40);
-      bar(264, 40);
-      bar(188, 6, 0.85);
-      bar(318, 6, 0.85);
+      // Crisp satin-balanced dual racing stripes with fine outer pin-stripes
+      bar(212, 36, 0.94);
+      bar(264, 36, 0.94);
+      bar(196, 6, 0.82);
+      bar(310, 6, 0.82);
       break;
     }
     case 'gt_offset': {
-      // Wide offset stripe + thin companion (GT-style, shifted off centre).
-      bar(150, 72);
-      bar(234, 16);
-      bar(262, 6, 0.85);
+      // Sharp motorsport GT offset stripe + crisp twin pin-stripes (zero muddy wide glare slab)
+      bar(156, 60, 0.94);
+      bar(228, 12, 0.92);
+      bar(252, 5, 0.82);
+      bar(142, 5, 0.78);
       break;
     }
     case 'side_rocker': {
-      // Tapered rocker-panel band with a thin accent line.
-      ctx.globalAlpha = 1;
+      // Sleek tapered motorsport rocker graphic positioned cleanly between the wheel arches
+      // Main lower wedge accent band
+      ctx.globalAlpha = 0.94;
       ctx.beginPath();
-      ctx.moveTo(400, 36);
-      ctx.lineTo(462, 0);
-      ctx.lineTo(462, S);
-      ctx.lineTo(400, S - 36);
+      ctx.moveTo(422, 86);
+      ctx.lineTo(448, 62);
+      ctx.lineTo(448, S - 62);
+      ctx.lineTo(422, S - 86);
       ctx.closePath();
       ctx.fill();
-      ctx.globalAlpha = 0.85;
+
+      // Crisp upper diagonal speed pinstripe
+      ctx.globalAlpha = 0.88;
       ctx.beginPath();
-      ctx.moveTo(380, 66);
-      ctx.lineTo(392, 56);
-      ctx.lineTo(392, S - 56);
-      ctx.lineTo(380, S - 66);
+      ctx.moveTo(404, 102);
+      ctx.lineTo(412, 92);
+      ctx.lineTo(412, S - 92);
+      ctx.lineTo(404, S - 102);
+      ctx.closePath();
+      ctx.fill();
+
+      // Fine lower edge accent pin-stripe
+      ctx.globalAlpha = 0.75;
+      ctx.beginPath();
+      ctx.moveTo(454, 70);
+      ctx.lineTo(460, 66);
+      ctx.lineTo(460, S - 66);
+      ctx.lineTo(454, S - 70);
       ctx.closePath();
       ctx.fill();
       break;
@@ -490,118 +513,20 @@ export function getStripeTexture(
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
-/* License plate texture (256x64)                                             */
+/* License plate texture (shared 512x160 renderer)                            */
 /* ────────────────────────────────────────────────────────────────────────── */
 
-const PLATE_W = 256;
-const PLATE_H = 64;
-const PLATE_FONT = `"Arial Narrow","Roboto Condensed","Roboto",Arial,sans-serif`;
-
 export function sanitizePlateText(text: string | undefined | null): string {
-  const clean = (text ?? '').toUpperCase().replace(/[^A-Z0-9 \-]/g, '').trim().slice(0, 8);
-  return clean.length > 0 ? clean : 'SAM';
+  return sanitizeUnifiedPlateText(text);
 }
 
-function drawFittedText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  cx: number,
-  cy: number,
-  maxWidth: number,
-  maxFont: number,
-  color: string,
-): void {
-  const withSpacing = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
-  if ('letterSpacing' in withSpacing) withSpacing.letterSpacing = text.length <= 5 ? '3px' : '1px';
-  let size = maxFont;
-  do {
-    ctx.font = `bold ${size}px ${PLATE_FONT}`;
-    if (ctx.measureText(text).width <= maxWidth) break;
-    size -= 2;
-  } while (size > 16);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = color;
-  ctx.fillText(text, cx, cy + 2);
-  if ('letterSpacing' in withSpacing) withSpacing.letterSpacing = '0px';
-}
-
-function drawPlate(ctx: CanvasRenderingContext2D, style: PlateStyle, text: string): void {
-  const W = PLATE_W;
-  const H = PLATE_H;
-  ctx.clearRect(0, 0, W, H);
-
-  const screw = (x: number, y: number, fill: string, rim: string): void => {
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = rim;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(x, y, 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  };
-
-  if (style === 'jdm_white') {
-    ctx.fillStyle = '#f3f3ec';
-    roundedRectPath(ctx, 0, 0, W, H, 9);
-    ctx.fill();
-    ctx.strokeStyle = '#1b1b1b';
-    ctx.lineWidth = 3;
-    roundedRectPath(ctx, 3.5, 3.5, W - 7, H - 7, 7);
-    ctx.stroke();
-    screw(16, H / 2, '#b9b9b2', '#6f6f68');
-    screw(W - 16, H / 2, '#b9b9b2', '#6f6f68');
-    drawFittedText(ctx, text, W / 2 + 1.5, H / 2 + 1.5, W - 84, 46, 'rgba(255,255,255,0.9)');
-    drawFittedText(ctx, text, W / 2, H / 2, W - 84, 46, '#0f5a34');
-  } else if (style === 'euro_plate') {
-    ctx.fillStyle = '#f8f8f6';
-    roundedRectPath(ctx, 0, 0, W, H, 8);
-    ctx.fill();
-    ctx.save();
-    roundedRectPath(ctx, 0, 0, W, H, 8);
-    ctx.clip();
-    ctx.fillStyle = '#0a3a9e';
-    ctx.fillRect(0, 0, 40, H);
-    ctx.restore();
-    // ring of 12 stars (drawn as dots for crispness at small sizes)
-    ctx.fillStyle = '#ffd400';
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.arc(20 + Math.cos(a) * 11, 22 + Math.sin(a) * 11, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.font = `bold 13px ${PLATE_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('EU', 20, 50);
-    ctx.strokeStyle = '#111111';
-    ctx.lineWidth = 2.5;
-    roundedRectPath(ctx, 2, 2, W - 4, H - 4, 7);
-    ctx.stroke();
-    drawFittedText(ctx, text, 40 + (W - 40) / 2, H / 2, W - 40 - 24, 46, '#0d0d0d');
-  } else {
-    ctx.fillStyle = '#0b0b0d';
-    roundedRectPath(ctx, 0, 0, W, H, 9);
-    ctx.fill();
-    ctx.strokeStyle = '#2b2e34';
-    ctx.lineWidth = 3;
-    roundedRectPath(ctx, 3.5, 3.5, W - 7, H - 7, 7);
-    ctx.stroke();
-    screw(16, H / 2, '#1d1f23', '#33363c');
-    screw(W - 16, H / 2, '#1d1f23', '#33363c');
-    drawFittedText(ctx, text, W / 2, H / 2 - 1, W - 84, 46, 'rgba(255,255,255,0.08)');
-    drawFittedText(ctx, text, W / 2, H / 2, W - 84, 46, '#7e838d');
-  }
-}
-
-/** Cached crisp 256x64 license-plate texture. */
+/** Cached crisp 512x160 license-plate texture (identical to Driver Profile preview). */
 export function getPlateTexture(style: PlateStyle, plateText?: string): CanvasTexture {
-  const text = sanitizePlateText(plateText);
-  return lruGet(`plate:${style}:${text}`, () => {
-    const { canvas, ctx } = createCanvas(PLATE_W, PLATE_H);
-    drawPlate(ctx, style, text);
+  const normStyle = normalizePlateStyle(style);
+  const text = sanitizeUnifiedPlateText(plateText);
+  return lruGet(`plate:${normStyle}:${text}`, () => {
+    const { canvas, ctx } = createCanvas(UNIFIED_PLATE_WIDTH, UNIFIED_PLATE_HEIGHT);
+    drawUnifiedPlateCanvas(ctx, normStyle, text, UNIFIED_PLATE_WIDTH, UNIFIED_PLATE_HEIGHT);
     return makeTexture(canvas, true, false);
   });
 }
@@ -805,13 +730,14 @@ export interface RimPreset {
   color: string;
   metalness: number;
   roughness: number;
+  envMapIntensity: number;
 }
 
 export const RIM_FINISH_PRESETS: Readonly<Record<Exclude<RimFinish, 'body_matched'>, RimPreset>> = {
-  chrome: { color: '#eef1f6', metalness: 1, roughness: 0.06 },
-  bronze: { color: '#a8743a', metalness: 1, roughness: 0.28 },
-  gunmetal: { color: '#3e444d', metalness: 0.95, roughness: 0.3 },
-  satin_black: { color: '#111214', metalness: 0.8, roughness: 0.46 },
+  chrome: { color: '#f3f6fb', metalness: 1.0, roughness: 0.05, envMapIntensity: 2.35 },
+  bronze: { color: '#b4783a', metalness: 0.94, roughness: 0.26, envMapIntensity: 1.55 },
+  gunmetal: { color: '#3b424d', metalness: 0.92, roughness: 0.30, envMapIntensity: 1.05 },
+  satin_black: { color: '#14161b', metalness: 0.72, roughness: 0.48, envMapIntensity: 0.68 },
 };
 
 /**
@@ -826,7 +752,12 @@ export function createRimMaterial(
     return bodyPaint ?? createPaintMaterial('gloss', '#888888');
   }
   const p = RIM_FINISH_PRESETS[finish];
-  const mat = new MeshStandardMaterial({ color: p.color, metalness: p.metalness, roughness: p.roughness });
+  const mat = new MeshStandardMaterial({
+    color: p.color,
+    metalness: p.metalness,
+    roughness: p.roughness,
+    envMapIntensity: p.envMapIntensity,
+  });
   mat.name = `fx_rim_${finish}`;
   return mat;
 }
@@ -838,9 +769,9 @@ export interface DrlPreset {
 }
 
 export const DRL_TINT_PRESETS: Readonly<Record<DrlTint, DrlPreset>> = {
-  white: { color: '#f4f8ff', emissive: '#eaf4ff', intensity: 2.0 },
-  gt3_yellow: { color: '#ffd426', emissive: '#ffbe0b', intensity: 2.35 },
-  ice_blue: { color: '#8bd8ff', emissive: '#38bdf8', intensity: 2.35 },
+  white: { color: '#eef5ff', emissive: '#e6f2ff', intensity: 1.55 },
+  gt3_yellow: { color: '#ffd54a', emissive: '#ffbf0d', intensity: 1.75 },
+  ice_blue: { color: '#94dbff', emissive: '#38bdf8', intensity: 1.65 },
 };
 
 export function createDrlMaterial(tint: DrlTint, translucentLens = false): MeshStandardMaterial {
@@ -848,11 +779,12 @@ export function createDrlMaterial(tint: DrlTint, translucentLens = false): MeshS
   const mat = new MeshStandardMaterial({
     color: p.color,
     emissive: p.emissive,
-    emissiveIntensity: translucentLens ? p.intensity * 0.72 : p.intensity,
+    // Keep translucent headlight lens covers optical & refined (never flat neon stickers)
+    emissiveIntensity: translucentLens ? p.intensity * 0.56 : p.intensity,
     roughness: translucentLens ? 0.08 : 0.22,
-    metalness: 0.05,
+    metalness: 0.06,
     transparent: translucentLens,
-    opacity: translucentLens ? (tint === 'white' ? 0.46 : 0.68) : 1.0,
+    opacity: translucentLens ? (tint === 'white' ? 0.34 : 0.46) : 1.0,
     depthWrite: !translucentLens,
     side: translucentLens ? DoubleSide : FrontSide,
     toneMapped: false,
@@ -873,21 +805,22 @@ export function createGlossBlackMaterial(): MeshPhysicalMaterial {
   return mat;
 }
 
-/** Applies plate texture + roughness + emissiveMap sync so STEALTH BLACK never glows white. */
+/** Applies unified plate texture + calibrated roughness/metalness/emissiveIntensity (zero shader recompile when maps are already bound). */
 export function applyPlateTexture(
   material: MeshStandardMaterial,
   style: PlateStyle,
   plateText?: string,
 ): void {
-  const tex = getPlateTexture(style, plateText);
-  const mapChanged = material.map !== tex || material.emissiveMap !== tex;
+  const meta = getUnifiedPlateMeta(style);
+  const tex = getPlateTexture(meta.id, plateText);
+  const hadBothMaps = Boolean(material.map) && Boolean(material.emissiveMap);
   material.map = tex;
   material.emissiveMap = tex;
   material.emissive.setHex(0xffffff);
-  material.emissiveIntensity = style === 'stealth_black' ? 0.16 : 0.38;
-  material.roughness = style === 'stealth_black' ? 0.78 : 0.38;
-  material.metalness = style === 'stealth_black' ? 0.12 : 0.08;
-  if (mapChanged) {
+  material.emissiveIntensity = meta.emissiveIntensity;
+  material.roughness = meta.roughness;
+  material.metalness = meta.metalness;
+  if (!hadBothMaps) {
     material.needsUpdate = true;
   }
 }
@@ -922,8 +855,9 @@ export function createStripeOverlayMaterial(
     color: toColor(color),
     transparent: true,
     depthWrite: false,
-    metalness: 0.14,
-    roughness: 0.28,
+    metalness: 0.06,
+    roughness: 0.48,
+    envMapIntensity: 0.45,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
@@ -1010,10 +944,10 @@ export interface NitroFlamePreset {
 }
 
 export const NITRO_FLAME_PRESETS: Readonly<Record<NitroFlameColor, NitroFlamePreset>> = {
-  blue: { core: '#e4f6ff', mid: '#38a0ff', outer: '#0a2cff', swatch: '#2f7bff' },
-  purple: { core: '#f6e4ff', mid: '#b05cff', outer: '#5a12d6', swatch: '#9a3dff' },
-  gold: { core: '#fff6d2', mid: '#ffc233', outer: '#ff6a00', swatch: '#ffb800' },
-  emerald: { core: '#e0fff0', mid: '#2fe58f', outer: '#047a4a', swatch: '#10d38a' },
+  blue: { core: '#f0fbff', mid: '#1ec8ff', outer: '#0055ff', swatch: '#22a8ff' },
+  purple: { core: '#f8eaff', mid: '#c04dff', outer: '#6a12ff', swatch: '#a840ff' },
+  gold: { core: '#fff9dc', mid: '#ffc424', outer: '#ff5e00', swatch: '#ffb800' },
+  emerald: { core: '#e6fff4', mid: '#1ef592', outer: '#00995a', swatch: '#10d38a' },
 };
 
 export interface NitroFlamePalette {
@@ -1047,7 +981,7 @@ type Classified = CarZone | 'ignore';
 const RX = {
   // Strict non-body denylist checked BEFORE any zone classification or fallback paint assignment.
   hardExclude:
-    /shadow|contact[-_ ]?ao|contact[-_ ]?shadow|floor[-_ ]?pool|pool|halo|glow|neon|underbody|undercar|underside|ground|floor|plane|quad|turntable|pedestal|decal|spoiler|wing|customspoiler|carbonlip|gtprodual|endplate|strut|billet|aeroaccent|splitter|diffuser|exhaust|muffler|pipe|nozzle|tire|tyre|rubber|padanga|widetire|disc|rotor|interior|seat|steer|dash|engine|bottom|chassis[-_ ]?ao/,
+    /shadow|contact[-_ ]?ao|contact[-_ ]?shadow|floor[-_ ]?pool|pool|halo|glow|neon|underbody|undercar|underside|ground|floor|plane|quad|turntable|pedestal|decal|spoiler|wing|customspoiler|carbonlip|gtprodual|endplate|strut|billet|aeroaccent|splitter|diffuser|exhaust|muffler|pipe|nozzle|tire|tyre|rubber|padanga|widetire|disc|rotor|interior|seat|steer|dash|engine|bottom|chassis[-_ ]?ao|customrim[-_ ]?backing|customrim[-_ ]?neoncyanring/,
   caliper: /calip|brake[-_ ]?cal/,
   ignore:
     /tire|tyre|rubber|padanga|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|muffler|engine|underbody|undercar|underside|bottom|grille|grill|vent|wiper|spoiler|wing|splitter|diffuser|carbon|plastic|shadow|contact|pool|halo|glow|neon|ground|floor|plane|quad|decal|turntable|pedestal/,
@@ -1252,9 +1186,12 @@ function buildCapabilities(targets: SlotTarget[]): CarPersonalizationCapabilitie
   };
 }
 
+const capabilitiesCache = new WeakMap<Object3D, CarPersonalizationCapabilities>();
+
 /**
  * Pure read-only inspection reporting which personalization zones exist as separable
  * meshes/materials inside a loaded car model (zero material mutation, zero shader compile).
+ * Cached per Object3D root to eliminate repeated full-hierarchy traversals on tab switches.
  */
 export function inspectCarPersonalizationCapabilities(root: Object3D | null | undefined): CarPersonalizationCapabilities {
   if (!root) {
@@ -1269,7 +1206,11 @@ export function inspectCarPersonalizationCapabilities(root: Object3D | null | un
       drl: false,
     };
   }
-  return buildCapabilities(scanSlots(root));
+  const cached = capabilitiesCache.get(root);
+  if (cached) return { ...cached };
+  const caps = buildCapabilities(scanSlots(root));
+  capabilitiesCache.set(root, caps);
+  return { ...caps };
 }
 
 class CarPersonalization implements CarPersonalizationHandle {
@@ -1434,7 +1375,22 @@ class CarPersonalization implements CarPersonalizationHandle {
       counts[t.zone] = (counts[t.zone] ?? 0) + 1;
     }
     for (const [mesh, arr] of pending) {
-      mesh.material = Array.isArray(this.originals.get(mesh)) ? arr : arr[0];
+      const orig = this.originals.get(mesh);
+      if (Array.isArray(orig)) {
+        const curArr = Array.isArray(mesh.material) ? mesh.material : null;
+        let diff = !curArr || curArr.length !== arr.length;
+        if (!diff && curArr) {
+          for (let i = 0; i < arr.length; i++) {
+            if (curArr[i] !== arr[i]) {
+              diff = true;
+              break;
+            }
+          }
+        }
+        if (diff) mesh.material = arr;
+      } else if (mesh.material !== arr[0]) {
+        mesh.material = arr[0];
+      }
     }
 
     this.applyStripes();
