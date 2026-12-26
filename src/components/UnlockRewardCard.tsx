@@ -390,9 +390,8 @@ export const UnlockRewardCard: React.FC<UnlockRewardCardProps> = ({ reward, onDi
       className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center px-5 cursor-pointer"
       style={{
         background:
-          'radial-gradient(circle at 50% 48%, rgba(12,18,32,0.52) 0%, rgba(2,4,10,0.82) 100%)',
-        backdropFilter: 'blur(6px)',
-        animation: 'cmBackdropIn 0.2s ease-out both',
+          'radial-gradient(circle at 50% 48%, rgba(12,18,32,0.72) 0%, rgba(2,4,10,0.88) 100%)',
+        animation: 'cmBackdropIn 0.16s ease-out both',
       }}
     >
       <style>{`

@@ -154,14 +154,14 @@ function getSharedUnderglowTexture() {
       ctx.restore();
     };
 
-    // Subtle soft ambient outer wash tucked close to the sill perimeter
-    drawSoftEllipse(0, 0, w * 0.44, h * 0.45, 0.36, 0.24, 1.0);
-    // Crisp side-skirt LED neon bars (left & right sills)
-    drawSoftEllipse(-w * 0.24, 0, w * 0.16, h * 0.34, 0.72, 0.34, 1.0);
-    drawSoftEllipse(w * 0.24, 0, w * 0.16, h * 0.34, 0.72, 0.34, 1.0);
-    // Subtle front & rear bumper valance spill
-    drawSoftEllipse(0, -h * 0.28, w * 0.26, h * 0.12, 0.44, 0.20, 1.0);
-    drawSoftEllipse(0, h * 0.28, w * 0.26, h * 0.12, 0.44, 0.20, 1.0);
+    // Ambient outer wash tucked close to the sill perimeter
+    drawSoftEllipse(0, 0, w * 0.45, h * 0.46, 0.48, 0.30, 1.0);
+    // Vivid side-skirt LED neon bars (left & right sills)
+    drawSoftEllipse(-w * 0.25, 0, w * 0.17, h * 0.35, 0.94, 0.54, 1.0);
+    drawSoftEllipse(w * 0.25, 0, w * 0.17, h * 0.35, 0.94, 0.54, 1.0);
+    // Crisp front & rear bumper valance spill
+    drawSoftEllipse(0, -h * 0.29, w * 0.28, h * 0.13, 0.62, 0.30, 1.0);
+    drawSoftEllipse(0, h * 0.29, w * 0.28, h * 0.13, 0.62, 0.30, 1.0);
 
     // Strict radial fade-to-zero mask guarantees zero visible rectangular quad border on any floor
     const edgeMask = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.12, cx, cy, Math.max(w, h) * 0.49);
@@ -293,10 +293,10 @@ export function createUnderbodyNeonController() {
     neonMesh.rotation.y = isShowroom ? 0 : -driftYaw;
 
     const airAttenuation = isShowroom ? 1.0 : Math.max(0.0, 1.0 - hopHeight * 135.0);
-    // Crisp lighting calibration: tasteful edge halo in Day (0.24), balanced Sunset (0.50), vivid Night (0.86)
+    // Crisp lighting calibration: clearly visible edge halo in Day (0.38), rich Sunset (0.62), vivid Night (0.94)
     const modeBaseOpacity = isShowroom
-      ? 0.24 + 0.62 * currentNightMix
-      : 0.34 + 0.52 * currentNightMix;
+      ? 0.38 + 0.56 * currentNightMix
+      : 0.44 + 0.50 * currentNightMix;
 
     if (isBoosting || isShockwave) {
       const pulse = 0.5 + 0.5 * Math.sin(tSec * (isShockwave ? 26.0 : 18.0));

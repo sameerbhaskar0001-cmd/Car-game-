@@ -1101,7 +1101,7 @@ async function initApp() {
         carLen,
         sockets,
         rearDirection: rearDir,
-        disableShockwave: true,
+        disableShockwave: false,
         quality: isSoftwareGl ? 'low' : 'medium',
         initialTier: 'blue_standard',
         viewportHeightPx: renderer.domElement.height || 720,
@@ -1113,11 +1113,12 @@ async function initApp() {
             coreHdr: 2.40,
             midHdr: 1.50,
             edgeHdr: 0.96,
-            flameLength: 0.38,
-            flameRadius: 0.028,
-            wobble: 0.032,
+            flameLength: 0.40,
+            flameRadius: 0.029,
+            wobble: 0.036,
             diamonds: 0.94,
-            glow: 0.48,
+            glow: 0.56,
+            sparkRate: 48,
           },
           purple_overdrive: {
             core: puPal.core.getHex(),
@@ -1126,11 +1127,12 @@ async function initApp() {
             coreHdr: 2.40,
             midHdr: 1.50,
             edgeHdr: 0.96,
-            flameLength: 0.39,
-            flameRadius: 0.028,
-            wobble: 0.032,
+            flameLength: 0.42,
+            flameRadius: 0.030,
+            wobble: 0.038,
             diamonds: 0.94,
-            glow: 0.48,
+            glow: 0.58,
+            sparkRate: 62,
           },
           orange_combustion: {
             core: gdPal.core.getHex(),
@@ -1139,11 +1141,12 @@ async function initApp() {
             coreHdr: 2.40,
             midHdr: 1.50,
             edgeHdr: 0.96,
-            flameLength: 0.40,
-            flameRadius: 0.029,
-            wobble: 0.032,
-            diamonds: 0.90,
-            glow: 0.50,
+            flameLength: 0.43,
+            flameRadius: 0.031,
+            wobble: 0.040,
+            diamonds: 0.92,
+            glow: 0.60,
+            sparkRate: 74,
           },
           white_hot_max: {
             core: emPal.core.getHex(),
@@ -1152,11 +1155,12 @@ async function initApp() {
             coreHdr: 2.40,
             midHdr: 1.50,
             edgeHdr: 0.96,
-            flameLength: 0.39,
-            flameRadius: 0.028,
-            wobble: 0.032,
-            diamonds: 0.95,
-            glow: 0.48,
+            flameLength: 0.44,
+            flameRadius: 0.031,
+            wobble: 0.040,
+            diamonds: 0.96,
+            glow: 0.62,
+            sparkRate: 84,
           },
         },
       });
@@ -1187,6 +1191,8 @@ async function initApp() {
     } else {
       vfx.setActive(true);
     }
+    vfx.triggerShiftFlame?.('up', 1.15);
+    vfx.triggerShockwave?.(0.75);
     garageNitroBurstTimer = Math.max(garageNitroBurstTimer, durationSec);
   }
 
@@ -1781,7 +1787,6 @@ async function initApp() {
 
   function setGarageNightMode(on) {
     garageNightMode = Boolean(on);
-    garageShadowDirty = true;
     return garageNightMode;
   }
 
@@ -1859,16 +1864,30 @@ async function initApp() {
     window.dispatchEvent(new CustomEvent('the-race-shaders-ready'));
   }
 
+  function compileBayformRoomShaders() {
+    if (!bayformGarageRoom.isModelLoaded() || !bayformGarageRoom.rootGroup) return;
+    const prevVis = bayformGarageRoom.rootGroup.visible;
+    try {
+      bayformGarageRoom.rootGroup.visible = true;
+      renderer.compile(bayformGarageRoom.rootGroup, camera);
+    } catch {
+      // Safe fallback on constrained WebGL contexts
+    } finally {
+      bayformGarageRoom.rootGroup.visible = prevVis;
+    }
+  }
+
   function runGarageShaderPrewarm() {
     if (garageShadersWarmed || isScreenshotMode) return;
     garageShadersWarmed = true;
     try {
+      showroomStudio.ensureHdriLoaded?.('garage');
       prewarmPersonalizationShaders(renderer, scene, camera);
     } catch {
       // Safe fallback on constrained WebGL contexts
     }
-    // Pre-instantiate Garage Nitro VFX shader briefly? Skip heavy object churn; compile personalization + scene
     if (bayformGarageRoom.isModelLoaded()) {
+      compileBayformRoomShaders();
       markFullPrewarmReady();
     } else if (!fullPrewarmFallbackTimer) {
       // Safeguard so slow/offline devices never stall Splash indefinitely
@@ -1886,13 +1905,15 @@ async function initApp() {
         bayformGarageRoom.setVisible(true);
       }
       if (garageShadersWarmed) {
+        compileBayformRoomShaders();
         markFullPrewarmReady();
       }
     },
   });
   if (!isScreenshotMode) {
-    // Start downloading the Garage studio immediately during Splash so Garage entry has zero hitch
+    // Start downloading the Garage studio + HDRI immediately during Splash so Garage entry has zero hitch
     bayformGarageRoom.preload();
+    showroomStudio.ensureHdriLoaded?.('garage');
   }
   let garageUpgradeFx = new GarageUpgradeFX({ renderOrder: 900 });
   const _fxCamOffsetDir = new THREE.Vector3();

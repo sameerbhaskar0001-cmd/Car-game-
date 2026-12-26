@@ -453,10 +453,10 @@ function getFlakeNormalTexture(): CanvasTexture {
 
 const STRIPE_SIZE = 512;
 
-function drawStripes(ctx: CanvasRenderingContext2D, style: StripeStyle, color: string): void {
+function drawStripes(ctx: CanvasRenderingContext2D, style: StripeStyle): void {
   const S = STRIPE_SIZE;
   ctx.clearRect(0, 0, S, S);
-  ctx.fillStyle = color;
+  ctx.fillStyle = '#ffffff';
   const bar = (x: number, w: number, alpha = 1): void => {
     ctx.globalAlpha = alpha;
     ctx.fillRect(x, 0, w, S);
@@ -464,28 +464,28 @@ function drawStripes(ctx: CanvasRenderingContext2D, style: StripeStyle, color: s
 
   if (style === 'twin_center') {
     // Sleek satin-balanced dual racing stripes with razor-thin outer pin-stripes
-    bar(220, 28, 0.92);
-    bar(264, 28, 0.92);
-    bar(208, 4, 0.72);
-    bar(300, 4, 0.72);
+    bar(220, 28, 0.96);
+    bar(264, 28, 0.96);
+    bar(208, 4, 0.80);
+    bar(300, 4, 0.80);
   }
   ctx.globalAlpha = 1;
 }
 
 /**
- * Cached 512x512 transparent stripe texture. Returns `null` for 'none'.
+ * Cached 512x512 white alpha-mask stripe texture. Color is applied directly via
+ * the shader uniform `uStripeColor`, so switching Accent swatches never rebuilds a canvas.
  * Stripes run along the image's vertical (V) axis by default; pass axis 'u' to rotate 90°.
  */
 export function getStripeTexture(
   style: StripeStyle,
-  stripeColor: ColorInput,
+  _stripeColor: ColorInput,
   axis: StripeAxis = 'v',
 ): CanvasTexture | null {
   if (style === 'none') return null;
-  const hex = hexKey(stripeColor);
-  return lruGet(`stripe:${style}:${hex}:${axis}`, () => {
+  return lruGet(`stripe:${style}:mask:${axis}`, () => {
     const { canvas, ctx } = createCanvas(STRIPE_SIZE, STRIPE_SIZE);
-    drawStripes(ctx, style, `#${hex}`);
+    drawStripes(ctx, style);
     const tex = makeTexture(canvas, true, false);
     if (axis === 'u') {
       tex.center.set(0.5, 0.5);
@@ -834,14 +834,15 @@ export function createStripeOverlayMaterial(
   sharedUniforms?: StripeProjectionUniforms,
   meshToCarMatrix?: Matrix4,
 ): MeshStandardMaterial {
+  const initialCol = toColor(color);
   const mat = new MeshStandardMaterial({
     map: texture,
-    color: toColor(color),
+    color: initialCol,
     transparent: true,
     depthWrite: false,
-    metalness: 0.04,
-    roughness: 0.56,
-    envMapIntensity: 0.35,
+    metalness: 0.02,
+    roughness: 0.42,
+    envMapIntensity: 0.18,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
@@ -850,16 +851,19 @@ export function createStripeOverlayMaterial(
   const modeU = sharedUniforms?.uStripeMode ?? { value: 0 };
   const minU = sharedUniforms?.uCarMin ?? { value: new Vector3(-0.005, 0, -0.01) };
   const sizeU = sharedUniforms?.uCarSize ?? { value: new Vector3(0.01, 0.006, 0.02) };
+  const stripeColU = { value: initialCol.clone() };
   const m2cU = { value: meshToCarMatrix ? meshToCarMatrix.clone() : new Matrix4() };
   mat.userData.uStripeMode = modeU;
   mat.userData.uCarMin = minU;
   mat.userData.uCarSize = sizeU;
+  mat.userData.uStripeColor = stripeColU;
   mat.userData.uMeshToCar = m2cU;
 
   mat.onBeforeCompile = (shader: ShaderParams): void => {
     shader.uniforms.uStripeMode = modeU;
     shader.uniforms.uCarMin = minU;
     shader.uniforms.uCarSize = sizeU;
+    shader.uniforms.uStripeColor = stripeColU;
     shader.uniforms.uMeshToCar = m2cU;
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -882,6 +886,7 @@ vFxStripeCarNorm = normalize((uMeshToCar * vec4(normal, 0.0)).xyz + vec3(0.0, 1e
 uniform float uStripeMode;
 uniform vec3 uCarMin;
 uniform vec3 uCarSize;
+uniform vec3 uStripeColor;
 varying vec3 vFxStripeCarPos;
 varying vec3 vFxStripeCarNorm;`,
       )
@@ -897,12 +902,13 @@ varying vec3 vFxStripeCarNorm;`,
   float heightMask = smoothstep(0.32, 0.44, sN.y);
   float noseRearMask = smoothstep(0.04, 0.10, sN.z) * (1.0 - smoothstep(0.88, 0.95, sN.z));
   float sAlpha = texture2D(map, topUv).a * topMask * heightMask * noseRearMask;
+  diffuseColor.rgb = uStripeColor;
   diffuseColor.a *= sAlpha;
 }
 #endif`,
       );
   };
-  mat.customProgramCacheKey = (): string => 'fx-stripe-planar-v3';
+  mat.customProgramCacheKey = (): string => 'fx-stripe-planar-v4';
   return mat;
 }
 
@@ -1420,6 +1426,8 @@ class CarPersonalization implements CarPersonalizationHandle {
     for (const om of this.overlayMats) {
       om.map = tex;
       om.color.copy(stripeCol);
+      const uCol = om.userData?.uStripeColor as { value: Color } | undefined;
+      if (uCol?.value) uCol.value.copy(stripeCol);
     }
 
     const seen = new Set<Mesh>();

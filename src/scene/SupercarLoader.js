@@ -1873,19 +1873,19 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         matchesAny(mName, cfg.matteTrimMatchers) &&
         !isStandardTyreMaterial(mName, cfg)
       ) {
-        // Authentic satin/matte black grilles, hood vents, window frames, splitters & aero trim (zero red bleeding!)
+        // Authentic matte black grilles, hood vents, window frames, splitters & aero trim (zero red or grey glare!)
         const isGrilleMat = /grill|grille|vent/i.test(mName);
         if (srcMat.map) {
           srcMat.map.anisotropy = getMaxPbrAnisotropy();
         }
-        const trimMetal = isGrilleMat ? 0.14 : 0.26;
-        const trimRough = isGrilleMat ? 0.78 : 0.48;
-        const trimEnv = isGrilleMat ? 0.22 : 0.65;
+        const trimMetal = isGrilleMat ? 0.05 : 0.26;
+        const trimRough = isGrilleMat ? 0.92 : 0.48;
+        const trimEnv = isGrilleMat ? 0.08 : 0.65;
         upgraded = new THREE.MeshStandardMaterial({
           name: mName,
           color: srcMat.map
-            ? new THREE.Color(isGrilleMat ? 0x1a1f28 : 0x9aa4b2)
-            : new THREE.Color(isGrilleMat ? 0x0b0e13 : 0x11151d),
+            ? new THREE.Color(isGrilleMat ? 0x0b0e13 : 0x9aa4b2)
+            : new THREE.Color(isGrilleMat ? 0x090b10 : 0x11151d),
           map: srcMat.map || null,
           normalMap: srcMat.normalMap || null,
           metalness: trimMetal,
@@ -1896,7 +1896,9 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         upgraded.userData.baseMetalness = trimMetal;
         upgraded.userData.baseRoughness = trimRough;
         upgraded.userData.baseEnvMapIntensity = trimEnv;
-        trimVentMaterials.push(upgraded);
+        if (!isGrilleMat) {
+          trimVentMaterials.push(upgraded);
+        }
       } else if (matchesAny(mName, cfg.texturedBodyMatchers)) {
         const isLightTex = mName.toLowerCase().includes('light');
         const safeMetalness = srcMat.map
@@ -2900,26 +2902,26 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   wingAccentMat.userData.carZone = 'ignore';
   ownedMaterials.push(carbonWingMat, billetStrutMat, wingAccentMat);
 
-  // --- SPOILER 1: CARBON LIP WING (Low-Profile Trunk-Mounted Ducktail Lip, zero uprights) ---
+  // --- SPOILER 1: CARBON LIP WING (Sleek Curved Trunk-Mounted Ducktail Lip, zero uprights) ---
   const spoiler1Group = new THREE.Group();
   spoiler1Group.name = 'Spoiler1_CarbonLipWing';
   spoiler1Group.userData.carZone = 'ignore';
-  const lipWidth = Math.min(carWidth * 0.72, trunkWidth * 0.94);
-  const lipHeight = carHeight * 0.056;
+  const lipWidth = Math.min(carWidth * 0.68, trunkWidth * 0.88);
+  const lipHeight = carHeight * 0.044;
   const lipShape = new THREE.Shape();
   lipShape.moveTo(0, 0);
-  lipShape.lineTo(carLen * 0.040, 0);
-  lipShape.quadraticCurveTo(carLen * 0.018, lipHeight * 0.74, -carLen * 0.026, lipHeight);
-  lipShape.lineTo(-carLen * 0.032, lipHeight * 0.80);
-  lipShape.quadraticCurveTo(-carLen * 0.006, lipHeight * 0.30, 0, 0);
+  lipShape.lineTo(carLen * 0.036, 0);
+  lipShape.quadraticCurveTo(carLen * 0.015, lipHeight * 0.72, -carLen * 0.028, lipHeight);
+  lipShape.lineTo(-carLen * 0.034, lipHeight * 0.76);
+  lipShape.quadraticCurveTo(-carLen * 0.008, lipHeight * 0.28, 0, 0);
 
   const lipGeo = new THREE.ExtrudeGeometry(lipShape, {
     depth: lipWidth,
     bevelEnabled: true,
-    bevelThickness: carWidth * 0.006,
-    bevelSize: carHeight * 0.004,
+    bevelThickness: carWidth * 0.005,
+    bevelSize: carHeight * 0.003,
     bevelSegments: 2,
-    curveSegments: 10,
+    curveSegments: 12,
   });
   // Extrude runs along +Z; rotate so extrusion spans X width, profile X runs along Z, profile Y stays up
   lipGeo.translate(0, 0, -lipWidth * 0.5);
@@ -2933,25 +2935,25 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   ownedGeometries.push(lipGeo);
 
   // Subtle corner gurney winglets on left & right ends of Carbon Lip Wing
-  const lipCapGeo = new THREE.BoxGeometry(carWidth * 0.010, lipHeight * 0.65, carLen * 0.062);
+  const lipCapGeo = new THREE.BoxGeometry(carWidth * 0.008, lipHeight * 0.54, carLen * 0.056);
   ownedGeometries.push(lipCapGeo);
   for (const sgn of [-1, 1]) {
     const cap = new THREE.Mesh(lipCapGeo, carbonWingMat);
     cap.name = `Spoiler1_CarbonLipCap_${sgn < 0 ? 'L' : 'R'}`;
     cap.userData.carZone = 'ignore';
-    cap.position.set(sgn * (lipWidth * 0.5 + carWidth * 0.003), lipHeight * 0.48, -carLen * 0.004);
-    cap.rotation.x = 0.20;
+    cap.position.set(sgn * (lipWidth * 0.5 + carWidth * 0.002), lipHeight * 0.44, -carLen * 0.005);
+    cap.rotation.x = 0.22;
     spoiler1Group.add(cap);
   }
   spoiler1Group.visible = false;
   spoilerAnchor.add(spoiler1Group);
 
-  // --- SPOILER 2: GT PRO DUAL WING (Sporty Compact GT3 Proportions relative to roofline & fenders) ---
+  // --- SPOILER 2: GT PRO DUAL WING (Low, Sharp Swan-Neck GT3 Proportions) ---
   const spoiler2Group = new THREE.Group();
   spoiler2Group.name = 'Spoiler2_GTProDualWing';
   spoiler2Group.userData.carZone = 'ignore';
-  const gtSpan = Math.min(carWidth * 0.80, trunkWidth * 1.04);
-  const gtHeight = maxWingAboveDeck;
+  const gtSpan = Math.min(carWidth * 0.76, trunkWidth * 0.98);
+  const gtHeight = maxWingAboveDeck * 0.78;
 
   // Swan-neck upright pylon profile (ExtrudeGeometry)
   const strutShape = new THREE.Shape();
@@ -3668,23 +3670,41 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const _nightDayColor = new THREE.Color();
   const _nightHeadTargetColor = new THREE.Color(0xeef5ff);
   const _nightTailTargetColor = new THREE.Color(0xff1a1a);
-  const _drlPoolHexMap = {
-    white: 0xeef5ff,
-    gt3_yellow: 0xffcf33,
-    ice_blue: 0x7ad8ff,
+  const _drlTintSpecs = {
+    white: {
+      color: 0xffffff,
+      emissive: 0xeef5ff,
+      pool: 0xeef5ff,
+      dayInt: 1.05,
+      nightInt: 2.20,
+    },
+    gt3_yellow: {
+      color: 0xffd026,
+      emissive: 0xffa800,
+      pool: 0xffc61a,
+      dayInt: 1.55,
+      nightInt: 2.35,
+    },
+    ice_blue: {
+      color: 0x38c8ff,
+      emissive: 0x00aaff,
+      pool: 0x45ccff,
+      dayInt: 1.65,
+      nightInt: 2.40,
+    },
   };
+  let _activeDrlTintKey = 'white';
   let _lastNightMixT = 0.0;
   let _lastAllowHeadlightFloorPools = false;
 
   function setDrlTint(tint = 'white') {
-    const keyTint = _drlPoolHexMap[tint] ? tint : 'white';
-    const hex = _drlPoolHexMap[keyTint];
-    _nightHeadTargetColor.setHex(hex);
-    headFloorPoolMat.color.setHex(hex);
-    headHaloMat.color.setHex(hex);
-    if (_lastNightMixT > 0.001) {
-      setShowroomNightMix(_lastNightMixT, _lastAllowHeadlightFloorPools);
-    }
+    const keyTint = _drlTintSpecs[tint] ? tint : 'white';
+    _activeDrlTintKey = keyTint;
+    const spec = _drlTintSpecs[keyTint];
+    _nightHeadTargetColor.setHex(spec.emissive);
+    headFloorPoolMat.color.setHex(spec.pool);
+    headHaloMat.color.setHex(spec.pool);
+    setShowroomNightMix(_lastNightMixT, _lastAllowHeadlightFloorPools);
   }
 
   function setShowroomNightMix(mix = 0.0, allowHeadlightFloorPools = false) {
@@ -3693,22 +3713,35 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     _lastAllowHeadlightFloorPools = Boolean(allowHeadlightFloorPools);
     // Enable clean forward floor beam pools for all cars (including GLBs like scion_gt without dedicated emissive lenses)
     const hasActiveHeadPools = _lastAllowHeadlightFloorPools && key !== 'lemans_proto';
-    // Crisp emissive strictly on actual calibrated headlight lens meshes (zero floating white haze sprite blobs!)
+    const drlSpec = _drlTintSpecs[_activeDrlTintKey] || _drlTintSpecs.white;
+    const isCustomDrl = _activeDrlTintKey !== 'white' && key !== 'lemans_proto';
+    // Crisp saturated tint on actual calibrated headlight lens meshes in BOTH Day & Night (ACES-safe intensity!)
     for (let i = 0; i < headlightMaterials.length; i++) {
       const hm = headlightMaterials[i];
       if (!hm || !hm.emissive) continue;
-      const dayHex = hm.userData?.dayEmissiveHex ?? 0xe0f2fe;
-      const dayInt = hm.userData?.dayEmissiveIntensity ?? 1.25;
-      const nightInt = hasActiveHeadPools
-        ? Math.min(hm.userData?.nightEmissiveIntensity ?? 3.2, 3.2)
-        : Math.min(hm.userData?.nightEmissiveIntensity ?? 2.1, 2.1);
-      _nightDayColor.setHex(dayHex);
-      hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, key === 'lemans_proto' ? 0.0 : t);
+      if (isCustomDrl) {
+        if (hm.color) hm.color.setHex(drlSpec.color);
+        hm.emissive.setHex(drlSpec.emissive);
+        hm.emissiveIntensity = THREE.MathUtils.lerp(
+          drlSpec.dayInt,
+          hasActiveHeadPools ? drlSpec.nightInt : Math.min(drlSpec.nightInt, 2.05),
+          t,
+        );
+      } else {
+        const dayHex = hm.userData?.dayEmissiveHex ?? 0xe0f2fe;
+        const dayInt = hm.userData?.dayEmissiveIntensity ?? drlSpec.dayInt;
+        const nightInt = hasActiveHeadPools
+          ? Math.min(hm.userData?.nightEmissiveIntensity ?? drlSpec.nightInt, 2.35)
+          : Math.min(hm.userData?.nightEmissiveIntensity ?? 2.0, 2.0);
+        if (hm.color) hm.color.setHex(0xffffff);
+        _nightDayColor.setHex(dayHex);
+        hm.emissive.copy(_nightDayColor).lerp(_nightHeadTargetColor, key === 'lemans_proto' ? 0.0 : t);
+        hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, nightInt, t);
+      }
       if (hm.map && hm.emissiveMap !== hm.map) {
         hm.emissiveMap = hm.map;
         hm.needsUpdate = true;
       }
-      hm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, nightInt, t);
     }
     // Hide detached floating white headlight haze blobs in Garage & Lobby showroom mode
     headHaloMat.opacity = 0.0;
