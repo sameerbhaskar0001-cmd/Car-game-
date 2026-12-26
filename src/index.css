@@ -144,7 +144,7 @@ body,
 #app,
 #root,
 #canvas-container,
-canvas {
+#canvas-container canvas {
   width: 100vw !important;
   height: 100vh !important;
   max-width: 100vw !important;
