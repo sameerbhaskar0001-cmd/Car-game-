@@ -57,14 +57,14 @@ import {
 export type ColorInput = string | number | Color;
 
 export type PaintFinish = 'gloss' | 'metallic' | 'matte' | 'candy' | 'carbon';
-export type StripeStyle = 'none' | 'twin_center' | 'gt_offset' | 'side_rocker';
+export type StripeStyle = 'none' | 'twin_center';
 /** Which UV axis the stripes run along. Default 'v'. Use 'u' if your body UVs are rotated. */
 export type StripeAxis = 'u' | 'v';
 export type SecondaryZoneFinish = 'body' | 'gloss_black' | 'carbon';
 export type CaliperColor = 'red' | 'yellow' | 'cyan' | 'orange' | 'silver';
-export type WindowTint = 'clear' | 'smoke' | 'limo' | 'mirror';
+export type WindowTint = 'stock' | 'smoke' | 'limo' | 'mirror';
 export type PlateStyle = UnifiedPlateStyleId;
-export type RimFinish = 'chrome' | 'bronze' | 'gunmetal' | 'satin_black' | 'body_matched';
+export type RimFinish = 'stock' | 'chrome' | 'bronze' | 'gunmetal' | 'satin_black' | 'body_matched';
 export type DrlTint = 'white' | 'gt3_yellow' | 'ice_blue';
 export type NitroFlameColor = 'blue' | 'purple' | 'gold' | 'emerald';
 
@@ -83,8 +83,38 @@ export function normalizePaintFinish(raw: unknown): PaintFinish {
   return 'gloss';
 }
 
+/** Normalizes any legacy/saved stripe ID (migrates removed 'gt_offset' / 'side_rocker' cleanly to 'none'). */
+export function normalizeStripeStyle(raw: unknown): StripeStyle {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'twin_center') return 'twin_center';
+  return 'none';
+}
+
+/** Normalizes any legacy/saved window tint (migrates washed-out 'clear' cleanly to factory 'stock'). */
+export function normalizeWindowTint(raw: unknown): WindowTint {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'smoke' || v === 'limo' || v === 'mirror') return v;
+  return 'stock';
+}
+
+/** Normalizes any legacy/saved rim finish cleanly (defaults to 'stock' so custom rims keep signature colors). */
+export function normalizeRimFinish(raw: unknown): RimFinish {
+  const v = String(raw || '').trim().toLowerCase();
+  if (
+    v === 'chrome' ||
+    v === 'bronze' ||
+    v === 'gunmetal' ||
+    v === 'satin_black' ||
+    v === 'body_matched'
+  ) {
+    return v;
+  }
+  return 'stock';
+}
+
 export interface CarPersonalizationConfig {
-  primaryHex: ColorInput;
+  /** `null` or `undefined` preserves each car's authentic factory GLB paint color. */
+  primaryHex?: ColorInput | null;
   finish: PaintFinish;
   stripe?: StripeStyle;
   stripeColor?: ColorInput;
@@ -138,7 +168,7 @@ export interface CarPersonalizationHandle {
 }
 
 export const DEFAULT_PERSONALIZATION: Readonly<Required<CarPersonalizationConfig>> = {
-  primaryHex: '#d81f26',
+  primaryHex: null,
   finish: 'gloss',
   stripe: 'none',
   stripeColor: '#ffffff',
@@ -146,9 +176,9 @@ export const DEFAULT_PERSONALIZATION: Readonly<Required<CarPersonalizationConfig
   roofZone: 'body',
   hoodZone: 'body',
   caliperColor: 'red',
-  windowTint: 'clear',
+  windowTint: 'stock',
   plateStyle: 'classic_white',
-  rimFinish: 'gunmetal',
+  rimFinish: 'stock',
   drlTint: 'white',
   nitroFlameColor: 'blue',
 };
@@ -432,59 +462,12 @@ function drawStripes(ctx: CanvasRenderingContext2D, style: StripeStyle, color: s
     ctx.fillRect(x, 0, w, S);
   };
 
-  switch (style) {
-    case 'twin_center': {
-      // Crisp satin-balanced dual racing stripes with fine outer pin-stripes
-      bar(212, 36, 0.94);
-      bar(264, 36, 0.94);
-      bar(196, 6, 0.82);
-      bar(310, 6, 0.82);
-      break;
-    }
-    case 'gt_offset': {
-      // Sharp motorsport GT offset stripe + crisp twin pin-stripes (zero muddy wide glare slab)
-      bar(156, 60, 0.94);
-      bar(228, 12, 0.92);
-      bar(252, 5, 0.82);
-      bar(142, 5, 0.78);
-      break;
-    }
-    case 'side_rocker': {
-      // Sleek tapered motorsport rocker graphic positioned cleanly between the wheel arches
-      // Main lower wedge accent band
-      ctx.globalAlpha = 0.94;
-      ctx.beginPath();
-      ctx.moveTo(422, 86);
-      ctx.lineTo(448, 62);
-      ctx.lineTo(448, S - 62);
-      ctx.lineTo(422, S - 86);
-      ctx.closePath();
-      ctx.fill();
-
-      // Crisp upper diagonal speed pinstripe
-      ctx.globalAlpha = 0.88;
-      ctx.beginPath();
-      ctx.moveTo(404, 102);
-      ctx.lineTo(412, 92);
-      ctx.lineTo(412, S - 92);
-      ctx.lineTo(404, S - 102);
-      ctx.closePath();
-      ctx.fill();
-
-      // Fine lower edge accent pin-stripe
-      ctx.globalAlpha = 0.75;
-      ctx.beginPath();
-      ctx.moveTo(454, 70);
-      ctx.lineTo(460, 66);
-      ctx.lineTo(460, S - 66);
-      ctx.lineTo(454, S - 70);
-      ctx.closePath();
-      ctx.fill();
-      break;
-    }
-    case 'none':
-    default:
-      break;
+  if (style === 'twin_center') {
+    // Sleek satin-balanced dual racing stripes with razor-thin outer pin-stripes
+    bar(220, 28, 0.92);
+    bar(264, 28, 0.92);
+    bar(208, 4, 0.72);
+    bar(300, 4, 0.72);
   }
   ctx.globalAlpha = 1;
 }
@@ -703,15 +686,16 @@ interface GlassPreset {
 }
 
 export const WINDOW_TINT_PRESETS: Readonly<Record<WindowTint, GlassPreset>> = {
-  clear: { color: '#cfe6f5', opacity: 0.16, metalness: 0, roughness: 0.03, envMapIntensity: 1 },
-  smoke: { color: '#14171c', opacity: 0.62, metalness: 0.12, roughness: 0.04, envMapIntensity: 1.1 },
-  limo: { color: '#030405', opacity: 0.92, metalness: 0.12, roughness: 0.04, envMapIntensity: 1.05 },
+  stock: { color: '#111419', opacity: 0.72, metalness: 0.55, roughness: 0.04, envMapIntensity: 1.45 },
+  smoke: { color: '#14171c', opacity: 0.68, metalness: 0.20, roughness: 0.04, envMapIntensity: 1.25 },
+  limo: { color: '#030405', opacity: 0.94, metalness: 0.16, roughness: 0.03, envMapIntensity: 1.15 },
   mirror: { color: '#c4ceda', opacity: 0.94, metalness: 1.0, roughness: 0.025, envMapIntensity: 2.65 },
 };
 
 /** Cheap tinted glass (alpha blend; deliberately avoids `transmission` on mobile). */
 export function createWindowMaterial(tint: WindowTint): MeshStandardMaterial {
-  const p = WINDOW_TINT_PRESETS[tint];
+  const safeTint = normalizeWindowTint(tint);
+  const p = WINDOW_TINT_PRESETS[safeTint];
   const mat = new MeshStandardMaterial({
     color: p.color,
     metalness: p.metalness,
@@ -722,7 +706,7 @@ export function createWindowMaterial(tint: WindowTint): MeshStandardMaterial {
     depthWrite: false,
     side: DoubleSide,
   });
-  mat.name = `fx_glass_${tint}`;
+  mat.name = `fx_glass_${safeTint}`;
   return mat;
 }
 
@@ -733,11 +717,11 @@ export interface RimPreset {
   envMapIntensity: number;
 }
 
-export const RIM_FINISH_PRESETS: Readonly<Record<Exclude<RimFinish, 'body_matched'>, RimPreset>> = {
-  chrome: { color: '#f3f6fb', metalness: 1.0, roughness: 0.05, envMapIntensity: 2.35 },
-  bronze: { color: '#b4783a', metalness: 0.94, roughness: 0.26, envMapIntensity: 1.55 },
-  gunmetal: { color: '#3b424d', metalness: 0.92, roughness: 0.30, envMapIntensity: 1.05 },
-  satin_black: { color: '#14161b', metalness: 0.72, roughness: 0.48, envMapIntensity: 0.68 },
+export const RIM_FINISH_PRESETS: Readonly<Record<Exclude<RimFinish, 'stock' | 'body_matched'>, RimPreset>> = {
+  chrome: { color: '#f8fafc', metalness: 1.0, roughness: 0.07, envMapIntensity: 2.55 },
+  bronze: { color: '#c98a42', metalness: 0.90, roughness: 0.22, envMapIntensity: 1.95 },
+  gunmetal: { color: '#5a6575', metalness: 0.90, roughness: 0.26, envMapIntensity: 1.65 },
+  satin_black: { color: '#1f242c', metalness: 0.72, roughness: 0.42, envMapIntensity: 0.95 },
 };
 
 /**
@@ -748,17 +732,18 @@ export function createRimMaterial(
   finish: RimFinish,
   bodyPaint?: MeshPhysicalMaterial,
 ): MeshStandardMaterial | MeshPhysicalMaterial {
-  if (finish === 'body_matched') {
+  const safeFinish = normalizeRimFinish(finish);
+  if (safeFinish === 'body_matched') {
     return bodyPaint ?? createPaintMaterial('gloss', '#888888');
   }
-  const p = RIM_FINISH_PRESETS[finish];
+  const p = RIM_FINISH_PRESETS[safeFinish === 'stock' ? 'gunmetal' : safeFinish];
   const mat = new MeshStandardMaterial({
     color: p.color,
     metalness: p.metalness,
     roughness: p.roughness,
     envMapIntensity: p.envMapIntensity,
   });
-  mat.name = `fx_rim_${finish}`;
+  mat.name = `fx_rim_${safeFinish}`;
   return mat;
 }
 
@@ -833,16 +818,15 @@ export function createPlateMaterial(style: PlateStyle, plateText?: string): Mesh
 }
 
 export interface StripeProjectionUniforms {
-  uStripeMode: { value: number }; // 0 = top (twin_center / gt_offset), 1 = side (side_rocker)
+  uStripeMode: { value: number }; // kept for compatibility (0 = top twin_center)
   uCarMin: { value: Vector3 };
   uCarSize: { value: Vector3 };
 }
 
 /**
- * Stripe overlay: projects the cached 512x512 stripe CanvasTexture along the car's
- * normalized local bounds (top plane for TWIN/GT, lower side rocker panels for ROCKER).
- * Works cleanly even when GLB body meshes have zero UVs (e.g. `scion_gt.glb` Object_31).
- * Uses one shared `customProgramCacheKey` so style/color switches NEVER recompile shaders.
+ * Stripe overlay: projects the cached 512x512 twin_center stripe CanvasTexture strictly
+ * onto upward-facing hood, roof, and trunk panels (masking out front grille, lower bumper
+ * lip, rear fascia edge, and vertical sides). Works even when GLB body meshes lack UVs.
  */
 export function createStripeOverlayMaterial(
   texture: CanvasTexture,
@@ -855,9 +839,9 @@ export function createStripeOverlayMaterial(
     color: toColor(color),
     transparent: true,
     depthWrite: false,
-    metalness: 0.06,
-    roughness: 0.48,
-    envMapIntensity: 0.45,
+    metalness: 0.04,
+    roughness: 0.56,
+    envMapIntensity: 0.35,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
@@ -907,27 +891,18 @@ varying vec3 vFxStripeCarNorm;`,
 {
   vec3 sSafe = max(uCarSize, vec3(1e-5));
   vec3 sN = clamp((vFxStripeCarPos - uCarMin) / sSafe, 0.0, 1.0);
-  if (uStripeMode < 0.5) {
-    // Top-down hood / roof / trunk projection (twin_center, gt_offset)
-    vec2 topUv = vec2(sN.x, sN.z);
-    float topMask = smoothstep(0.18, 0.52, vFxStripeCarNorm.y);
-    float sAlpha = texture2D(map, topUv).a * topMask;
-    diffuseColor.a *= sAlpha;
-  } else {
-    // Left & right lower rocker panel projection (side_rocker)
-    float sideMask = smoothstep(0.38, 0.68, abs(vFxStripeCarNorm.x));
-    float yBand = smoothstep(0.08, 0.12, sN.y) * (1.0 - smoothstep(0.34, 0.39, sN.y));
-    float zSpan = smoothstep(0.14, 0.20, sN.z) * (1.0 - smoothstep(0.80, 0.86, sN.z));
-    // Map lower rocker height [0.10..0.38] into the stripe canvas rocker band [0.72..0.94]
-    vec2 sideUv = vec2(mix(0.72, 0.94, clamp((sN.y - 0.10) / 0.28, 0.0, 1.0)), sN.z);
-    float sAlpha = texture2D(map, sideUv).a * sideMask * yBand * zSpan;
-    diffuseColor.a *= sAlpha;
-  }
+  vec2 topUv = vec2(sN.x, sN.z);
+  // Strictly upward-facing hood / roof / trunk panels only (never front grille, splitter, or lower bumper lip)
+  float topMask = smoothstep(0.56, 0.80, vFxStripeCarNorm.y);
+  float heightMask = smoothstep(0.32, 0.44, sN.y);
+  float noseRearMask = smoothstep(0.04, 0.10, sN.z) * (1.0 - smoothstep(0.88, 0.95, sN.z));
+  float sAlpha = texture2D(map, topUv).a * topMask * heightMask * noseRearMask;
+  diffuseColor.a *= sAlpha;
 }
 #endif`,
       );
   };
-  mat.customProgramCacheKey = (): string => 'fx-stripe-planar-v2';
+  mat.customProgramCacheKey = (): string => 'fx-stripe-planar-v3';
   return mat;
 }
 
@@ -1240,13 +1215,22 @@ class CarPersonalization implements CarPersonalizationHandle {
     uCarSize: { value: new Vector3(0.01, 0.006, 0.02) },
   };
   private carbonScaleValue = 1.0;
+  private factoryBodyColor = new Color(0x888888);
   private plateText: string;
   private disposed = false;
 
   constructor(root: Object3D, config: CarPersonalizationConfig, driver?: DriverProfileLike) {
     this.root = root;
     const raw = { ...DEFAULT_PERSONALIZATION, ...stripUndefined(config) };
-    this.config = { ...raw, finish: normalizePaintFinish(raw.finish) };
+    this.config = {
+      ...raw,
+      primaryHex: raw.primaryHex ?? null,
+      finish: normalizePaintFinish(raw.finish),
+      stripe: normalizeStripeStyle(raw.stripe),
+      windowTint: normalizeWindowTint(raw.windowTint),
+      rimFinish: normalizeRimFinish(raw.rimFinish),
+      plateStyle: normalizePlateStyle(String(raw.plateStyle || 'classic_white')),
+    };
     this.plateText = sanitizePlateText(driver?.plateText);
     this.scan();
     this.apply();
@@ -1263,9 +1247,21 @@ class CarPersonalization implements CarPersonalizationHandle {
     const carBodyBox = new Box3();
     const tmpBox = new Box3();
     let maxRawBodySpan = 0;
+    let capturedFactoryColor = false;
 
     for (const t of this.targets) {
       if (!this.originals.has(t.mesh)) this.originals.set(t.mesh, t.mesh.material);
+      const orig = this.originals.get(t.mesh);
+      const origSlotMat = Array.isArray(orig) ? orig[t.slot] : orig;
+      if (
+        !capturedFactoryColor &&
+        t.zone === 'body' &&
+        origSlotMat &&
+        (origSlotMat as MeshStandardMaterial).color
+      ) {
+        this.factoryBodyColor.copy((origSlotMat as MeshStandardMaterial).color);
+        capturedFactoryColor = true;
+      }
       if (t.zone === 'body' || t.zone === 'hood' || t.zone === 'roof') {
         const m2c = new Matrix4().multiplyMatrices(invRoot, t.mesh.matrixWorld);
         this.meshToCarMats.set(t.mesh, m2c);
@@ -1307,18 +1303,19 @@ class CarPersonalization implements CarPersonalizationHandle {
 
   private paint(finish: PaintFinish): MeshPhysicalMaterial {
     const safeFinish = normalizePaintFinish(finish);
-    const { primaryHex } = this.config;
-    const mat = this.owned(`paint:${safeFinish}`, () => createPaintMaterial(safeFinish, primaryHex));
+    const resolvedHex = this.config.primaryHex ?? this.factoryBodyColor;
+    const mat = this.owned(`paint:${safeFinish}`, () => createPaintMaterial(safeFinish, resolvedHex));
     if (safeFinish === 'carbon' && mat.userData?.uCarbonScale) {
       (mat.userData.uCarbonScale as { value: number }).value = this.carbonScaleValue;
     }
-    setPaintColors(mat, safeFinish, primaryHex);
+    setPaintColors(mat, safeFinish, resolvedHex);
     return mat;
   }
 
-  private secondary(kind: SecondaryZoneFinish): Material {
+  private secondary(kind: SecondaryZoneFinish, origMat?: Material): Material {
     if (kind === 'gloss_black') return this.owned('gloss_black', createGlossBlackMaterial);
     if (kind === 'carbon') return this.paint('carbon');
+    if (this.config.primaryHex == null && this.config.finish === 'gloss' && origMat) return origMat;
     return this.paint(this.config.finish);
   }
 
@@ -1326,20 +1323,27 @@ class CarPersonalization implements CarPersonalizationHandle {
     const c = this.config;
     switch (zone) {
       case 'body':
+        // Preserve authentic GLB factory paint material when user has not overridden color or finish!
+        if (c.primaryHex == null && c.finish === 'gloss' && origMat) return origMat;
         return this.paint(c.finish);
       case 'roof':
-        return this.secondary(c.roofZone);
+        return this.secondary(c.roofZone, origMat);
       case 'hood':
-        return this.secondary(c.hoodZone);
+        return this.secondary(c.hoodZone, origMat);
       case 'rim':
+        // Keep stock/custom GLB wheel signature materials intact unless user explicitly picks a rim finish
+        if (c.rimFinish === 'stock' && origMat) return origMat;
         return c.rimFinish === 'body_matched'
           ? this.paint(c.finish)
           : this.owned(`rim:${c.rimFinish}`, () => createRimMaterial(c.rimFinish));
       case 'caliper':
         return this.owned(`caliper:${c.caliperColor}`, () => createCaliperMaterial(c.caliperColor));
       case 'glass':
+        // Preserve sleek dark metallic factory GLB windows on 'stock' (never overwrite with milky clear blue!)
+        if (c.windowTint === 'stock' && origMat) return origMat;
         return this.owned(`glass:${c.windowTint}`, () => createWindowMaterial(c.windowTint));
       case 'drl': {
+        if (c.drlTint === 'white' && origMat) return origMat;
         const isLens = Boolean(
           origMat && (origMat.transparent || origMat.opacity < 0.99 || /glass|lens|cover/i.test(origMat.name || '')),
         );
@@ -1411,8 +1415,7 @@ class CarPersonalization implements CarPersonalizationHandle {
       for (const o of this.overlays.values()) o.visible = false;
       return;
     }
-    // Live uniform switch: zero shader recompiles when toggling TWIN / GT / ROCKER or color!
-    this.stripeUniforms.uStripeMode.value = c.stripe === 'side_rocker' ? 1 : 0;
+    this.stripeUniforms.uStripeMode.value = 0;
     const stripeCol = toColor(c.stripeColor);
     for (const om of this.overlayMats) {
       om.map = tex;
@@ -1450,7 +1453,15 @@ class CarPersonalization implements CarPersonalizationHandle {
 
   update(patch: Partial<CarPersonalizationConfig>, driver?: DriverProfileLike): PersonalizationReport {
     const merged = { ...this.config, ...stripUndefined(patch) };
-    this.config = { ...merged, finish: normalizePaintFinish(merged.finish) };
+    this.config = {
+      ...merged,
+      primaryHex: merged.primaryHex ?? null,
+      finish: normalizePaintFinish(merged.finish),
+      stripe: normalizeStripeStyle(merged.stripe),
+      windowTint: normalizeWindowTint(merged.windowTint),
+      rimFinish: normalizeRimFinish(merged.rimFinish),
+      plateStyle: normalizePlateStyle(String(merged.plateStyle || 'classic_white')),
+    };
     if (driver) this.plateText = sanitizePlateText(driver.plateText);
     this.apply();
     return this.report;
@@ -1504,6 +1515,45 @@ class CarPersonalization implements CarPersonalizationHandle {
     this.materials.clear();
     this.targets.length = 0;
     this.disposed = true;
+  }
+}
+
+/**
+ * Compiles all shared paint finish, carbon weave, stripe overlay, tint, and plate shaders
+ * once during the splash loading screen so first-time Garage clicks have zero hitching.
+ */
+export function prewarmPersonalizationShaders(
+  renderer: { compile(scene: Object3D, camera: Camera): unknown },
+  scene: Object3D,
+  camera: Camera,
+): void {
+  const geo = new PlaneGeometry(0.001, 0.001);
+  const ownedMats: Material[] = [];
+  const probes: Mesh[] = [];
+  try {
+    for (const finish of ALL_FINISHES) {
+      ownedMats.push(createPaintMaterial(finish, '#800101'));
+    }
+    ownedMats.push(createWindowMaterial('smoke'));
+    ownedMats.push(createPlateMaterial('classic_white', 'SAM'));
+    const stripeTex = getStripeTexture('twin_center', '#ffffff', 'v');
+    if (stripeTex) {
+      ownedMats.push(createStripeOverlayMaterial(stripeTex, '#ffffff'));
+    }
+    for (const m of ownedMats) {
+      const probe = new Mesh(geo, m);
+      probe.frustumCulled = false;
+      probe.scale.setScalar(0.0001);
+      scene.add(probe);
+      probes.push(probe);
+    }
+    renderer.compile(scene, camera);
+  } catch {
+    // Safe fallback on restricted WebGL contexts
+  } finally {
+    for (const p of probes) scene.remove(p);
+    for (const m of ownedMats) m.dispose();
+    geo.dispose();
   }
 }
 

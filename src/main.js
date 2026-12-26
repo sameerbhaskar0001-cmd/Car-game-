@@ -101,6 +101,10 @@ import {
   getNitroFlameColors,
   inspectCarPersonalizationCapabilities,
   normalizePaintFinish,
+  normalizeRimFinish,
+  normalizeStripeStyle,
+  normalizeWindowTint,
+  prewarmPersonalizationShaders,
 } from './rendering/carPersonalizationFX';
 import {
   NitroBoostVFX,
@@ -1106,53 +1110,53 @@ async function initApp() {
             core: blPal.core.getHex(),
             mid: blPal.mid.getHex(),
             edge: blPal.outer.getHex(),
-            coreHdr: 2.15,
-            midHdr: 1.32,
-            edgeHdr: 0.85,
-            flameLength: 0.31,
-            flameRadius: 0.019,
-            wobble: 0.025,
-            diamonds: 0.92,
-            glow: 0.38,
+            coreHdr: 2.40,
+            midHdr: 1.50,
+            edgeHdr: 0.96,
+            flameLength: 0.38,
+            flameRadius: 0.028,
+            wobble: 0.032,
+            diamonds: 0.94,
+            glow: 0.48,
           },
           purple_overdrive: {
             core: puPal.core.getHex(),
             mid: puPal.mid.getHex(),
             edge: puPal.outer.getHex(),
-            coreHdr: 2.15,
-            midHdr: 1.32,
-            edgeHdr: 0.85,
-            flameLength: 0.32,
-            flameRadius: 0.019,
-            wobble: 0.025,
-            diamonds: 0.92,
-            glow: 0.38,
+            coreHdr: 2.40,
+            midHdr: 1.50,
+            edgeHdr: 0.96,
+            flameLength: 0.39,
+            flameRadius: 0.028,
+            wobble: 0.032,
+            diamonds: 0.94,
+            glow: 0.48,
           },
           orange_combustion: {
             core: gdPal.core.getHex(),
             mid: gdPal.mid.getHex(),
             edge: gdPal.outer.getHex(),
-            coreHdr: 2.15,
-            midHdr: 1.32,
-            edgeHdr: 0.85,
-            flameLength: 0.33,
-            flameRadius: 0.020,
-            wobble: 0.025,
-            diamonds: 0.88,
-            glow: 0.40,
+            coreHdr: 2.40,
+            midHdr: 1.50,
+            edgeHdr: 0.96,
+            flameLength: 0.40,
+            flameRadius: 0.029,
+            wobble: 0.032,
+            diamonds: 0.90,
+            glow: 0.50,
           },
           white_hot_max: {
             core: emPal.core.getHex(),
             mid: emPal.mid.getHex(),
             edge: emPal.outer.getHex(),
-            coreHdr: 2.15,
-            midHdr: 1.32,
-            edgeHdr: 0.85,
-            flameLength: 0.32,
-            flameRadius: 0.019,
-            wobble: 0.025,
-            diamonds: 0.94,
-            glow: 0.38,
+            coreHdr: 2.40,
+            midHdr: 1.50,
+            edgeHdr: 0.96,
+            flameLength: 0.39,
+            flameRadius: 0.028,
+            wobble: 0.032,
+            diamonds: 0.95,
+            glow: 0.48,
           },
         },
       });
@@ -1171,7 +1175,7 @@ async function initApp() {
     return 'blue_standard';
   }
 
-  function triggerGarageNitroBurst(flameColor, durationSec = 1.9) {
+  function triggerGarageNitroBurst(flameColor, durationSec = 3.2) {
     const colorKey = flameColor || activeNitroFlameColor || 'blue';
     activeNitroFlameColor = colorKey;
     const vfx = ensureGarageNitroVfx();
@@ -1198,15 +1202,18 @@ async function initApp() {
 
   function isDefaultPersonalization(cfg) {
     if (!cfg) return true;
+    const normStripe = normalizeStripeStyle(cfg.stripe);
+    const normTint = normalizeWindowTint(cfg.windowTint);
+    const normRim = normalizeRimFinish(cfg.rimFinish);
     return (
       (!cfg.finish || cfg.finish === 'gloss') &&
-      (!cfg.stripe || cfg.stripe === 'none') &&
+      normStripe === 'none' &&
       (!cfg.roofZone || cfg.roofZone === 'body') &&
       (!cfg.hoodZone || cfg.hoodZone === 'body') &&
       (!cfg.caliperColor || cfg.caliperColor === 'red') &&
-      (!cfg.windowTint || cfg.windowTint === 'clear') &&
+      normTint === 'stock' &&
       (!cfg.plateStyle || cfg.plateStyle === 'classic_white') &&
-      (!cfg.rimFinish || cfg.rimFinish === 'gunmetal') &&
+      normRim === 'stock' &&
       (!cfg.drlTint || cfg.drlTint === 'white') &&
       (!cfg.nitroFlameColor || cfg.nitroFlameColor === 'blue') &&
       !cfg.primaryHex
@@ -1222,9 +1229,9 @@ async function initApp() {
       activeNitroFlameColor = cfg.nitroFlameColor;
     }
     const carRoot = microKart.getActiveCarAssemblyRoot?.() || null;
-    const effectiveRimFinish = cfg?.rimFinish || 'gunmetal';
+    const effectiveRimFinish = normalizeRimFinish(cfg?.rimFinish);
     const effectiveDrlTint = cfg?.drlTint || 'white';
-    const effectiveBodyHex = cfg?.primaryHex || currentPlayerPaintHex || '#d81f26';
+    const effectiveBodyHex = cfg?.primaryHex ?? currentPlayerPaintHex ?? null;
     // Always update swapped custom rim materials & DRL headlight pool tint in place (zero shader recompile)
     microKart.setRimFinish?.(effectiveRimFinish, effectiveBodyHex);
     microKart.setDrlTint?.(effectiveDrlTint);
@@ -1241,13 +1248,13 @@ async function initApp() {
     const mergedCfg = {
       primaryHex: effectiveBodyHex,
       finish: normalizePaintFinish(cfg.finish),
-      stripe: cfg.stripe || 'none',
+      stripe: normalizeStripeStyle(cfg.stripe),
       stripeColor: cfg.stripeColor || '#ffffff',
       stripeAxis: cfg.stripeAxis || 'v',
       roofZone: cfg.roofZone || 'body',
       hoodZone: cfg.hoodZone || 'body',
       caliperColor: cfg.caliperColor || 'red',
-      windowTint: cfg.windowTint || 'clear',
+      windowTint: normalizeWindowTint(cfg.windowTint),
       plateStyle: cfg.plateStyle || 'classic_white',
       rimFinish: effectiveRimFinish,
       drlTint: effectiveDrlTint,
@@ -1837,6 +1844,38 @@ async function initApp() {
       }
     },
   });
+  let garageShadersWarmed = false;
+  let fullPrewarmDispatched = false;
+  let fullPrewarmFallbackTimer = 0;
+
+  function markFullPrewarmReady() {
+    if (fullPrewarmDispatched) return;
+    fullPrewarmDispatched = true;
+    if (fullPrewarmFallbackTimer) {
+      window.clearTimeout(fullPrewarmFallbackTimer);
+      fullPrewarmFallbackTimer = 0;
+    }
+    window.__theRaceFullPrewarmReady = true;
+    window.dispatchEvent(new CustomEvent('the-race-shaders-ready'));
+  }
+
+  function runGarageShaderPrewarm() {
+    if (garageShadersWarmed || isScreenshotMode) return;
+    garageShadersWarmed = true;
+    try {
+      prewarmPersonalizationShaders(renderer, scene, camera);
+    } catch {
+      // Safe fallback on constrained WebGL contexts
+    }
+    // Pre-instantiate Garage Nitro VFX shader briefly? Skip heavy object churn; compile personalization + scene
+    if (bayformGarageRoom.isModelLoaded()) {
+      markFullPrewarmReady();
+    } else if (!fullPrewarmFallbackTimer) {
+      // Safeguard so slow/offline devices never stall Splash indefinitely
+      fullPrewarmFallbackTimer = window.setTimeout(markFullPrewarmReady, 7500);
+    }
+  }
+
   const bayformGarageRoom = createBayformGarageRoomRig(showroomGroup, {
     isSoftwareGl,
     maxAnisotropy: isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy(),
@@ -1846,8 +1885,15 @@ async function initApp() {
       if (currentAppScreen === 'GARAGE') {
         bayformGarageRoom.setVisible(true);
       }
+      if (garageShadersWarmed) {
+        markFullPrewarmReady();
+      }
     },
   });
+  if (!isScreenshotMode) {
+    // Start downloading the Garage studio immediately during Splash so Garage entry has zero hitch
+    bayformGarageRoom.preload();
+  }
   let garageUpgradeFx = new GarageUpgradeFX({ renderOrder: 900 });
   const _fxCamOffsetDir = new THREE.Vector3();
 
@@ -9186,7 +9232,7 @@ async function initApp() {
         }
       }
     }
-    // Signal SplashScreen ONLY after lobby_overlook.glb is loaded, scaled, positioned & rendered for at least 1 frame!
+    // Signal SplashScreen after lobby_overlook.glb renders 1 frame, then warm Garage/personalization shaders during Splash!
     if (
       !lobbyDeckRenderedFrame &&
       isHomeOutdoorMode &&
@@ -9196,6 +9242,11 @@ async function initApp() {
       lobbyDeckRenderedFrame = true;
       window.__theRaceLobbyDeckReady = true;
       window.dispatchEvent(new CustomEvent('the-race-lobby-ready'));
+      if (!isScreenshotMode) {
+        window.setTimeout(runGarageShaderPrewarm, 60);
+      } else {
+        markFullPrewarmReady();
+      }
     }
     } catch (frameErr) {
       const nowErrMs = performance.now();

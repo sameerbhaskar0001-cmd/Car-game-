@@ -38,11 +38,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         window.__theRaceEngine?.isLobbyDeckReady?.()
     )
   );
+  const [shadersReady, setShadersReady] = useState<boolean>(() =>
+    Boolean((window as unknown as { __theRaceFullPrewarmReady?: boolean }).__theRaceFullPrewarmReady)
+  );
   const [fadingOut, setFadingOut] = useState(false);
   const completedRef = useRef(false);
   const audioFiredRef = useRef(false);
   const progressRef = useRef(0);
   const engineReadyRef = useRef<boolean>(engineReady);
+  const shadersReadyRef = useRef<boolean>(shadersReady);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -88,8 +92,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           .__theRaceLobbyDeckReady ||
           window.__theRaceEngine?.isLobbyDeckReady?.()
       );
-    // Never dismiss loading screen before lobby_overlook.glb has loaded & rendered 1 frame (unless network hard-fails)
-    if (!isLobbyReady && !force) return;
+    const isPrewarmReady =
+      shadersReadyRef.current ||
+      Boolean((window as unknown as { __theRaceFullPrewarmReady?: boolean }).__theRaceFullPrewarmReady);
+    // Keep splash up until Lobby deck AND Garage/shader prewarm finish (unless hard network timeout)
+    if ((!isLobbyReady || !isPrewarmReady) && !force) return;
     completedRef.current = true;
     triggerBassImpact();
     progressRef.current = 100;
@@ -109,13 +116,18 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       engineReadyRef.current = true;
       setEngineReady(true);
     };
+    const onShadersReady = () => {
+      shadersReadyRef.current = true;
+      setShadersReady(true);
+    };
     window.addEventListener('the-race-lobby-ready', onLobbyReady);
+    window.addEventListener('the-race-shaders-ready', onShadersReady);
 
     const start = performance.now();
-    const fillDuration = 1200;
-    const autoEnterDelayAfter100 = 220;
+    const fillDuration = 2600;
+    const autoEnterDelayAfter100 = 260;
     // Generous safeguard only if GLB fetch completely fails on offline/broken network
-    const hardNetworkTimeout = 12000;
+    const hardNetworkTimeout = 14000;
 
     const interval = setInterval(() => {
       const elapsed = performance.now() - start;
@@ -126,13 +138,20 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
             .__theRaceLobbyDeckReady ||
             window.__theRaceEngine?.isLobbyDeckReady?.()
         );
+      const isPrewarmReady =
+        shadersReadyRef.current ||
+        Boolean((window as unknown as { __theRaceFullPrewarmReady?: boolean }).__theRaceFullPrewarmReady);
 
       if (isLobbyReady && !engineReadyRef.current) {
         engineReadyRef.current = true;
         setEngineReady(true);
       }
+      if (isPrewarmReady && !shadersReadyRef.current) {
+        shadersReadyRef.current = true;
+        setShadersReady(true);
+      }
 
-      if (isLobbyReady && elapsed >= fillDuration) {
+      if (isLobbyReady && isPrewarmReady && elapsed >= fillDuration) {
         progressRef.current = 100;
         setProgress(100);
         if (elapsed >= fillDuration + autoEnterDelayAfter100) {
@@ -144,7 +163,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         finishSplash(true);
       } else {
         const rawPct = Math.min(100, Math.round((elapsed / fillDuration) * 100));
-        const nextPct = isLobbyReady ? rawPct : Math.min(92, rawPct);
+        const cap = isLobbyReady ? (isPrewarmReady ? 100 : 94) : 72;
+        const nextPct = Math.min(cap, rawPct);
         progressRef.current = nextPct;
         setProgress(nextPct);
       }
@@ -154,6 +174,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       clearTimeout(soundTimer);
       clearInterval(interval);
       window.removeEventListener('the-race-lobby-ready', onLobbyReady);
+      window.removeEventListener('the-race-shaders-ready', onShadersReady);
     };
   }, []);
 
@@ -281,7 +302,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       >
         <div className="w-full flex items-end justify-between mb-1.5 px-1">
           <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.2em] uppercase text-zinc-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
-            {engineReady ? 'READY TO ROLL' : 'INITIALIZING ENGINE'}
+            {!engineReady
+              ? 'LOADING WORLD...'
+              : !shadersReady
+                ? 'PREPARING GARAGE & SHADERS...'
+                : 'READY TO ROLL'}
           </span>
           <span className="font-['Orbitron'] italic font-black text-base sm:text-lg tracking-wider tabular-nums text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
             {progress}%

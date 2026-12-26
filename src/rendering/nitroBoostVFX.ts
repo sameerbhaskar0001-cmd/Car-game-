@@ -586,6 +586,30 @@ function buildFlameGeometry(radial: number, rings: number): THREE.BufferGeometry
   return g;
 }
 
+let _sharedNozzleCoronaTex: THREE.CanvasTexture | null = null;
+function getSharedNozzleCoronaTexture(): THREE.CanvasTexture {
+  if (_sharedNozzleCoronaTex) return _sharedNozzleCoronaTex;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const c = size * 0.5;
+    const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+    grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+    grad.addColorStop(0.28, 'rgba(255,255,255,0.88)');
+    grad.addColorStop(0.58, 'rgba(255,255,255,0.34)');
+    grad.addColorStop(0.84, 'rgba(255,255,255,0.06)');
+    grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  _sharedNozzleCoronaTex = new THREE.CanvasTexture(canvas);
+  _sharedNozzleCoronaTex.colorSpace = THREE.SRGBColorSpace;
+  return _sharedNozzleCoronaTex;
+}
+
 /* ------------------------------------------------------------------------------------------------ */
 /* NitroBoostVFX                                                                                    */
 /* ------------------------------------------------------------------------------------------------ */
@@ -637,6 +661,8 @@ export class NitroBoostVFX {
   private readonly glowMat: THREE.ShaderMaterial;
   private readonly glowMesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly uGlowIntensity: THREE.IUniform<number>;
+  private readonly nozzleCoronaMat: THREE.SpriteMaterial;
+  private readonly nozzleCoronas: THREE.Sprite[] = [];
 
   private readonly flames: FlameUnit[] = [];
   private readonly backfires: BackfireUnit[] = [];
@@ -853,6 +879,28 @@ export class NitroBoostVFX {
       });
     }
 
+    // ---- nozzle ignition coronas (soft radial heat flare fusing flames into tailpipe mouths)
+    this.nozzleCoronaMat = new THREE.SpriteMaterial({
+      map: getSharedNozzleCoronaTexture(),
+      color: new THREE.Color(0xffffff),
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+      toneMapped: false,
+      fog: false,
+    });
+    for (let i = 0; i < this.socketCount; i++) {
+      const corona = new THREE.Sprite(this.nozzleCoronaMat);
+      corona.name = 'nitro_nozzle_corona_' + i;
+      corona.position.copy(this.socketPos[i]);
+      corona.renderOrder = 12;
+      corona.visible = false;
+      this.root.add(corona);
+      this.nozzleCoronas.push(corona);
+    }
+
     // ---- shockwave placement: just behind the exhaust plane, facing the rear axis
     this.ringPos.copy(centroid).addScaledVector(rear, carLen * 0.05);
     this.ringQuat.setFromUnitVectors(zAxis, rear);
@@ -1048,6 +1096,10 @@ export class NitroBoostVFX {
       this.backfires[i].mesh.visible = false;
       this.backfires[i].uIntensity.value = 0;
     }
+    for (let i = 0; i < this.nozzleCoronas.length; i++) {
+      this.nozzleCoronas[i].visible = false;
+    }
+    this.nozzleCoronaMat.opacity = 0;
     for (let i = 0; i < this.rings.length; i++) {
       this.rings[i].active = false;
       this.rings[i].mesh.visible = false;
@@ -1203,6 +1255,7 @@ export class NitroBoostVFX {
     for (let i = 0; i < this.backfires.length; i++) this.backfires[i].mesh.material.dispose();
     for (let i = 0; i < this.rings.length; i++) this.rings[i].mesh.material.dispose();
     this.glowMat.dispose();
+    this.nozzleCoronaMat.dispose();
     this.sparkMat.dispose();
 
     this.flameGeo.dispose();
@@ -1212,6 +1265,7 @@ export class NitroBoostVFX {
 
     this.root.clear();
     this.flames.length = 0;
+    this.nozzleCoronas.length = 0;
     this.backfires.length = 0;
     this.rings.length = 0;
   }
@@ -1249,6 +1303,24 @@ export class NitroBoostVFX {
       const R = radBase * this.socketRad[sockIdx] * (isCore ? 0.50 : 1.0);
       f.mesh.scale.set(R, R, L);
       f.uIntensity.value = intensity * (0.92 + 0.08 * flick);
+    }
+    if (this.nozzleCoronas.length > 0) {
+      if (!vis) {
+        for (let i = 0; i < this.nozzleCoronas.length; i++) this.nozzleCoronas[i].visible = false;
+        this.nozzleCoronaMat.opacity = 0;
+      } else {
+        this.tmpC.copy(this.uMid.value).lerp(this.uCore.value, 0.55);
+        const maxCh = Math.max(1.0, this.tmpC.r, this.tmpC.g, this.tmpC.b);
+        this.nozzleCoronaMat.color.setRGB(this.tmpC.r / maxCh, this.tmpC.g / maxCh, this.tmpC.b / maxCh);
+        this.nozzleCoronaMat.opacity = Math.min(0.95, 0.62 * intensity + 0.25 * this.kick);
+        const flickC = 1 + 0.08 * Math.sin(t * 53);
+        for (let i = 0; i < this.nozzleCoronas.length; i++) {
+          const c = this.nozzleCoronas[i];
+          const diam = radBase * this.socketRad[Math.min(this.socketCount - 1, i)] * 3.8 * flickC;
+          c.visible = true;
+          c.scale.set(diam, diam, 1);
+        }
+      }
     }
   }
 
