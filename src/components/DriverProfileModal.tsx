@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Award, Check, Coins, ExternalLink, Lock, Shield, Trophy, User, X } from 'lucide-react';
+import { Award, Check, ChevronDown, Coins, ExternalLink, Lock, Shield, Trophy, User, X } from 'lucide-react';
 import {
   ACHIEVEMENT_CATEGORIES,
   AVATAR_EMBLEMS,
@@ -92,6 +92,8 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
   onPlayClick,
 }) => {
   const [activeTab, setActiveTab] = useState<ProfileTab>('profile');
+  const [careerSubTab, setCareerSubTab] = useState<'goals' | 'titles'>('goals');
+  const [titleMenuOpen, setTitleMenuOpen] = useState<boolean>(false);
   const [activeCategory, setActiveCategory] = useState<AchievementFilter>('all');
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -145,6 +147,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
 
   const handleSwitchTab = (tab: ProfileTab) => {
     onPlayClick?.('click');
+    setTitleMenuOpen(false);
     setActiveTab(tab);
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
@@ -211,6 +214,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
     const match = findMasterCardForCosmetic(type, id);
     onPlayClick?.('click');
     setActiveCategory('all');
+    setCareerSubTab('goals');
     setActiveTab('career');
     if (match) {
       setHighlightedCardId(match.cardId);
@@ -368,11 +372,11 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
           className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-5 py-3"
           style={{ touchAction: 'pan-y' }}
         >
-          {/* TAB 1: PROFILE — Compact 2-Column Landscape Layout (Zero Giant Plate!) */}
+          {/* TAB 1: PROFILE — Clean Single-Screen Balanced 2-Column Layout (Zero Scroll) */}
           {activeTab === 'profile' && (
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-start">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-stretch">
               {/* Left Column: Identity + Slim Plate Card */}
-              <div className="sm:col-span-5 flex flex-col gap-2.5 bg-[#12161f] border border-white/10 rounded-xl p-3">
+              <div className="sm:col-span-5 flex flex-col justify-between gap-2.5 bg-[#12161f] border border-white/10 rounded-xl p-3">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="flex flex-col gap-1 min-w-0">
                     <label
@@ -458,8 +462,8 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                 </div>
               </div>
 
-              {/* Right Column: Avatar Emblems + Driver Titles */}
-              <div className="sm:col-span-7 flex flex-col gap-3">
+              {/* Right Column: 6 Avatar Emblems + Compact Equipped Title Dropdown */}
+              <div className="sm:col-span-7 flex flex-col justify-between gap-3 bg-[#12161f] border border-white/10 rounded-xl p-3">
                 <section className="flex flex-col gap-1.5">
                   <h2 className="text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-zinc-400">
                     Avatar Emblem
@@ -477,7 +481,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                           className={`rounded-lg py-1.5 px-1 flex flex-col items-center gap-1 border transition cursor-pointer active:scale-95 ${
                             selected
                               ? 'bg-[#f97316]/20 border-[#f97316] text-white'
-                              : 'bg-[#12161f] border-white/10 hover:border-white/25 text-zinc-400'
+                              : 'bg-[#0b0d12] border-white/10 hover:border-white/25 text-zinc-400'
                           }`}
                         >
                           <div
@@ -495,54 +499,84 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                   </div>
                 </section>
 
-                <section className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
+                <section className="relative flex flex-col gap-1.5 pt-2 border-t border-white/[0.08]">
+                  <div className="flex items-center justify-between gap-2">
                     <h2 className="text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-zinc-400">
                       Driver Title
                     </h2>
-                    <span className="text-[9px] font-mono tabular-nums text-zinc-400">
-                      {profile.unlockedTitleIds.length}/{DRIVER_TITLES.length}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPlayClick?.('click');
+                        setTitleMenuOpen(false);
+                        setCareerSubTab('titles');
+                        setActiveTab('career');
+                      }}
+                      style={{ touchAction: 'manipulation' }}
+                      className="text-[9px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-[#fb923c] hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      All Titles ({profile.unlockedTitleIds.length}/{DRIVER_TITLES.length}) →
+                    </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {DRIVER_TITLES.map((title) => {
-                      const unlocked = profile.unlockedTitleIds.includes(title.id);
-                      const equipped = profile.equippedTitleId === title.id;
-                      return (
-                        <button
-                          key={title.id}
-                          type="button"
-                          onClick={() => handleEquipTitle(title.id)}
-                          style={{ touchAction: 'manipulation' }}
-                          title={unlocked ? title.label : title.unlockHint}
-                          className={`px-2 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1 transition cursor-pointer ${
-                            equipped
-                              ? 'bg-[#f97316]/18 border-[#f97316]'
-                              : unlocked
-                                ? 'bg-[#12161f] border-white/10 hover:border-white/25'
-                                : 'bg-[#0d1017] border-white/[0.06] text-zinc-500 hover:border-white/15'
-                          }`}
-                        >
-                          <span
-                            className={`text-[8.5px] font-['Orbitron'] font-bold uppercase tracking-[0.03em] truncate ${
+
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={titleMenuOpen}
+                    onClick={() => {
+                      onPlayClick?.('click');
+                      setTitleMenuOpen((open) => !open);
+                    }}
+                    style={{ touchAction: 'manipulation' }}
+                    className="w-full h-10 px-3 rounded-lg bg-[#07090d] border border-white/15 hover:border-[#f97316]/70 flex items-center justify-between gap-2 transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Award className="w-3.5 h-3.5 text-[#f97316] shrink-0" />
+                      <span className="text-[11px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-white truncate">
+                        {equippedTitleSpec.label}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform duration-150 ${
+                        titleMenuOpen ? 'rotate-180 text-[#fb923c]' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {titleMenuOpen && (
+                    <div
+                      role="listbox"
+                      aria-label="Unlocked Driver Titles"
+                      className="w-full max-h-32 overflow-y-auto rounded-lg bg-[#07090d] border border-[#f97316]/45 divide-y divide-white/[0.06] shadow-2xl"
+                    >
+                      {DRIVER_TITLES.filter((t) => profile.unlockedTitleIds.includes(t.id)).map((title) => {
+                        const equipped = profile.equippedTitleId === title.id;
+                        return (
+                          <button
+                            key={title.id}
+                            type="button"
+                            role="option"
+                            aria-selected={equipped}
+                            onClick={() => {
+                              handleEquipTitle(title.id);
+                              setTitleMenuOpen(false);
+                            }}
+                            style={{ touchAction: 'manipulation' }}
+                            className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
                               equipped
-                                ? 'text-[#fdba74]'
-                                : unlocked
-                                  ? 'text-zinc-100'
-                                  : 'text-zinc-500'
+                                ? 'bg-[#f97316]/18 text-[#fdba74]'
+                                : 'text-zinc-200 hover:bg-white/[0.06]'
                             }`}
                           >
-                            {title.label}
-                          </span>
-                          {!unlocked ? (
-                            <Lock className="w-2.5 h-2.5 text-zinc-600 shrink-0" />
-                          ) : equipped ? (
-                            <Check className="w-3 h-3 text-[#fb923c] shrink-0" />
-                          ) : null}
-                        </button>
-                      );
-                    })}
-                  </div>
+                            <span className="text-[10.5px] font-['Orbitron'] font-bold uppercase tracking-[0.05em]">
+                              {title.label}
+                            </span>
+                            {equipped && <Check className="w-3.5 h-3.5 text-[#fb923c] shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
               </div>
             </div>
@@ -550,19 +584,19 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
 
           {/* TAB 2: BOSS BADGES */}
           {activeTab === 'badges' && (
-            <div className="flex flex-col gap-3.5 max-w-3xl mx-auto">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div>
-                  <h2 className="text-xs sm:text-sm font-['Orbitron'] italic font-black uppercase tracking-[0.06em] text-white">
-                    Rival Boss Emblems
-                  </h2>
-                  <p className="text-[11px] text-zinc-400 mt-0.5">
+            <div className="flex flex-col gap-3 max-w-3xl mx-auto pt-1">
+              <div className="flex flex-col gap-0.5">
+                <h2 className="text-xs sm:text-sm font-['Orbitron'] italic font-black uppercase tracking-[0.06em] text-white">
+                  Rival Boss Emblems
+                </h2>
+                <div className="flex items-center justify-between gap-3 flex-nowrap">
+                  <p className="text-[11px] text-zinc-400 truncate">
                     Defeat rivals in 1v1 Inbox duels to claim their emblem. Losing a rematch revokes it.
                   </p>
+                  <span className="text-[11px] font-['Orbitron'] font-bold tabular-nums text-[#fb923c] whitespace-nowrap shrink-0">
+                    {unlockedBossBadgesCount} / 5 Claimed
+                  </span>
                 </div>
-                <span className="text-[11px] font-['Orbitron'] font-bold tabular-nums text-[#fb923c]">
-                  {unlockedBossBadgesCount} / 5 Claimed
-                </span>
               </div>
 
               <div className="flex flex-col divide-y divide-white/[0.08] bg-[#12161f] rounded-xl border border-white/10 overflow-hidden">
@@ -694,49 +728,87 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                 </div>
               </div>
 
-              {/* Filter Row */}
+              {/* GOALS | TITLES Toggle Pill + Sub-Header */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-[#12161f] border border-white/10">
                   <button
                     type="button"
                     onClick={() => {
                       onPlayClick?.('click');
-                      setActiveCategory('all');
+                      setCareerSubTab('goals');
                     }}
-                    className={`px-3 py-1 rounded-lg text-[10.5px] font-['Orbitron'] font-bold uppercase transition cursor-pointer ${
-                      activeCategory === 'all'
+                    style={{ touchAction: 'manipulation' }}
+                    className={`px-3 py-1 rounded-md text-[10px] font-['Orbitron'] font-bold uppercase tracking-wider transition cursor-pointer ${
+                      careerSubTab === 'goals'
                         ? 'bg-[#f97316] text-[#0b0d12]'
-                        : 'bg-[#12161f] border border-white/10 text-zinc-400 hover:text-white'
+                        : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    All
+                    Goals
                   </button>
-                  {ACHIEVEMENT_CATEGORIES.map((cat) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPlayClick?.('click');
+                      setCareerSubTab('titles');
+                    }}
+                    style={{ touchAction: 'manipulation' }}
+                    className={`px-3 py-1 rounded-md text-[10px] font-['Orbitron'] font-bold uppercase tracking-wider transition cursor-pointer ${
+                      careerSubTab === 'titles'
+                        ? 'bg-[#f97316] text-[#0b0d12]'
+                        : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    Titles ({profile.unlockedTitleIds.length}/{DRIVER_TITLES.length})
+                  </button>
+                </div>
+
+                {careerSubTab === 'goals' && (
+                  <span className="text-[10.5px] font-mono tabular-nums text-zinc-400">
+                    {achievementMeta.summary.totalClaimedTiers} / 40 Tiers
+                  </span>
+                )}
+              </div>
+
+              {careerSubTab === 'goals' ? (
+                <>
+                  {/* Category Filter Row */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <button
-                      key={cat.id}
                       type="button"
                       onClick={() => {
                         onPlayClick?.('click');
-                        setActiveCategory(cat.id);
+                        setActiveCategory('all');
                       }}
-                      className={`px-3 py-1 rounded-lg text-[10.5px] font-['Orbitron'] font-bold uppercase transition cursor-pointer ${
-                        activeCategory === cat.id
-                          ? 'bg-[#f97316] text-[#0b0d12]'
+                      className={`px-3 py-1 rounded-lg text-[10px] font-['Orbitron'] font-bold uppercase transition cursor-pointer ${
+                        activeCategory === 'all'
+                          ? 'bg-white text-black'
                           : 'bg-[#12161f] border border-white/10 text-zinc-400 hover:text-white'
                       }`}
                     >
-                      {cat.label}
+                      All
                     </button>
-                  ))}
-                </div>
+                    {ACHIEVEMENT_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          onPlayClick?.('click');
+                          setActiveCategory(cat.id);
+                        }}
+                        className={`px-3 py-1 rounded-lg text-[10px] font-['Orbitron'] font-bold uppercase transition cursor-pointer ${
+                          activeCategory === cat.id
+                            ? 'bg-white text-black'
+                            : 'bg-[#12161f] border border-white/10 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
 
-                <span className="text-[10.5px] font-mono tabular-nums text-zinc-400">
-                  {achievementMeta.summary.totalClaimedTiers} / 40 Tiers
-                </span>
-              </div>
-
-              {/* Dark Carbon Achievement Cards */}
-              <div className="flex flex-col gap-2">
+                  {/* Dark Carbon Achievement Cards */}
+                  <div className="flex flex-col gap-2">
                 {visibleCards.map(({ card, prog, claimedCount }) => {
                   const activeTier = prog.currentTierSpec;
                   const isHighlighted = highlightedCardId === card.id;
@@ -831,7 +903,54 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                     </article>
                   );
                 })}
-              </div>
+                  </div>
+                </>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                  {DRIVER_TITLES.map((title) => {
+                    const unlocked = profile.unlockedTitleIds.includes(title.id);
+                    const equipped = profile.equippedTitleId === title.id;
+                    return (
+                      <button
+                        key={title.id}
+                        type="button"
+                        onClick={() => handleEquipTitle(title.id)}
+                        style={{ touchAction: 'manipulation' }}
+                        title={unlocked ? title.label : title.unlockHint}
+                        className={`p-2.5 rounded-xl border text-left flex flex-col gap-1 transition cursor-pointer ${
+                          equipped
+                            ? 'bg-[#f97316]/18 border-[#f97316]'
+                            : unlocked
+                              ? 'bg-[#12161f] border-white/12 hover:border-white/30'
+                              : 'bg-[#0d1017] border-white/[0.06] text-zinc-500 hover:border-white/15'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10.5px] font-['Orbitron'] font-bold uppercase tracking-[0.04em] leading-snug ${
+                              equipped
+                                ? 'text-[#fdba74]'
+                                : unlocked
+                                  ? 'text-white'
+                                  : 'text-zinc-400'
+                            }`}
+                          >
+                            {title.label}
+                          </span>
+                          {!unlocked ? (
+                            <Lock className="w-3 h-3 text-zinc-600 shrink-0" />
+                          ) : equipped ? (
+                            <Check className="w-3.5 h-3.5 text-[#fb923c] shrink-0" />
+                          ) : null}
+                        </div>
+                        <span className="text-[9.5px] text-zinc-500 leading-tight">
+                          {equipped ? 'Equipped' : unlocked ? 'Tap to equip' : title.unlockHint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

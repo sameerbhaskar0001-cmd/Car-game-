@@ -233,15 +233,15 @@ export function createUnderbodyNeonController() {
   let currentUnderbodyId = 'none';
   let isEnabled = false;
   let currentNightMix = 0.0; // 0 = Day, 0.35 = Sunset, 1 = Night
-  let baseFootprintW = 0.0118;
-  let baseFootprintL = 0.0238;
+  let baseFootprintW = 0.0098;
+  let baseFootprintL = 0.0199;
 
   function setCarFootprint(width = 0.0094, length = 0.0212) {
     const w = Number(width);
     const l = Number(length);
     if (!Number.isFinite(w) || !Number.isFinite(l) || w <= 0 || l <= 0) return;
-    baseFootprintW = Math.max(0.010, w * 1.24);
-    baseFootprintL = Math.max(0.018, l * 1.12);
+    baseFootprintW = Math.max(0.0085, w * 1.04);
+    baseFootprintL = Math.max(0.0155, l * 0.94);
     neonQuad.scale.set(baseFootprintW, 1.0, baseFootprintL);
   }
 

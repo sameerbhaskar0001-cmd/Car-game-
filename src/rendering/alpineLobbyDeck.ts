@@ -49,8 +49,8 @@ export const LOBBY_EXPOSURES = {
 } as const;
 
 const SUN_INTENSITIES = [3.45, 3.25, 1.65];
-const SKY_INTENSITIES = [1.58, 1.05, 0.78];
-const ENV_INTENSITIES = [1.12, 0.96, 0.86];
+const SKY_INTENSITIES = [1.58, 1.05, 0.84];
+const ENV_INTENSITIES = [1.12, 0.96, 0.98];
 const EXPOSURES = [LOBBY_EXPOSURES.day, LOBBY_EXPOSURES.sunset, LOBBY_EXPOSURES.night];
 const LAMP_POWER = [0.0, 1.05, 1.65];
 
@@ -218,8 +218,8 @@ export function createAlpineLobbyDeckRig(
   frontFillLight.target = sunTarget;
   rootGroup.add(frontFillLight);
 
-  // Dedicated soft overhead/front-quarter Night car contour fill + rim light
-  const nightCarRimLight = new THREE.DirectionalLight(0x88b8ff, 0.0);
+  // Dedicated soft overhead/front-quarter Night car contour fill + cool-silver rim light
+  const nightCarRimLight = new THREE.DirectionalLight(0xc4dcff, 0.0);
   nightCarRimLight.position.set(0.028, 0.016, 0.024);
   nightCarRimLight.target = sunTarget;
   rootGroup.add(nightCarRimLight);
@@ -543,9 +543,9 @@ export function createAlpineLobbyDeckRig(
       currentExposure = THREE.MathUtils.lerp(currentExposure, EXPOSURES[idx], alpha);
       currentEnvIntensity = THREE.MathUtils.lerp(currentEnvIntensity, ENV_INTENSITIES[idx], alpha);
 
-      // Soft front-quarter fill, warm Sunset golden rim & cool Night moonlight rim
-      const targetFrontFill = idx === 2 ? 1.05 : idx === 1 ? 0.64 : 0.72;
-      const targetNightRim = idx === 2 ? 1.25 : 0.0;
+      // Soft front-quarter fill, warm Sunset golden rim & crisp cool-silver Night rim pop
+      const targetFrontFill = idx === 2 ? 1.22 : idx === 1 ? 0.64 : 0.72;
+      const targetNightRim = idx === 2 ? 1.75 : 0.0;
       const targetSunsetRim = idx === 1 ? 1.35 : 0.0;
       frontFillLight.intensity = THREE.MathUtils.lerp(frontFillLight.intensity, targetFrontFill, alpha);
       nightCarRimLight.intensity = THREE.MathUtils.lerp(nightCarRimLight.intensity, targetNightRim, alpha);

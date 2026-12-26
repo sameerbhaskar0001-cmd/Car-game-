@@ -3749,7 +3749,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       headHaloSprites[i].visible = false;
     }
     // Soft additive forward ground beam pools (enabled in both Lobby Night & Garage Night, subtle in Sunset, off in Day)
-    const headPoolOp = hasActiveHeadPools ? THREE.MathUtils.lerp(0.0, 0.34, t) : 0.0;
+    const headPoolOp = hasActiveHeadPools ? THREE.MathUtils.lerp(0.0, 0.44, t) : 0.0;
     headFloorPoolMat.opacity = headPoolOp;
     for (let i = 0; i < headFloorPoolMeshes.length; i++) {
       headFloorPoolMeshes[i].visible = headPoolOp > 0.01;
