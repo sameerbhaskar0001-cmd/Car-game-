@@ -397,11 +397,9 @@ const CreditsScrollTheater: React.FC = () => {
     <div className="flex flex-col flex-1 min-h-0 h-full gap-2">
       {/* Slim Auto-Scroll + Manual Scroll Control Bar */}
       <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#12161f] border border-white/10 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.14em] uppercase text-white truncate">
-            Full Credits &amp; Attributions
-          </span>
-        </div>
+        <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.14em] uppercase text-white truncate">
+          Credits
+        </span>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
@@ -449,18 +447,14 @@ const CreditsScrollTheater: React.FC = () => {
           touchAction: 'pan-y',
         }}
       >
-        {/* Top Hero Credit Lockup */}
-        <div className="text-center pb-3 border-b border-white/10">
+        {/* Clean Minimal Hero Credit Lockup */}
+        <div className="text-center pb-2.5 border-b border-white/10">
           <p className="font-['Orbitron'] font-bold text-[10px] tracking-[0.24em] uppercase text-[#fb923c]">
             CHASE MASTER
           </p>
-          <h3 className="mt-1 font-['Orbitron'] italic font-black text-lg sm:text-xl tracking-[0.14em] uppercase text-white">
+          <h3 className="mt-1 font-['Orbitron'] italic font-black text-base sm:text-lg tracking-[0.14em] uppercase text-white">
             A GAME BY SAMEER BHASKAR
           </h3>
-          <p className="mt-1 text-[11px] text-zinc-400 max-w-md mx-auto leading-relaxed">
-            Built with passion for high-speed arcade racing, open-source motorsport technology,
-            and creative 3D &amp; audio contributors worldwide.
-          </p>
         </div>
 
         {/* All Verified Asset & Contributor Sections */}

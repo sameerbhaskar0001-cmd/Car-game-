@@ -241,7 +241,7 @@ export function drawUnifiedPlateCanvas(
 
   const W = UNIFIED_PLATE_WIDTH;
   const H = UNIFIED_PLATE_HEIGHT;
-  const bandW = style === 'jdm_white' ? 0 : 72;
+  const bandW = style === 'jdm_white' || style === 'classic_white' ? 0 : 72;
   const centerX = bandW + (W - bandW) * 0.5;
   const textMaxW = W - bandW - 58;
 
@@ -253,29 +253,23 @@ export function drawUnifiedPlateCanvas(
   if (style === 'classic_white') {
     const grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0.0, '#ffffff');
-    grad.addColorStop(0.65, '#f1f5f9');
-    grad.addColorStop(1.0, '#cbd5e1');
+    grad.addColorStop(0.68, '#f8fafc');
+    grad.addColorStop(1.0, '#e2e8f0');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
-    // Crisp slate accent left band
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0, 0, bandW, H);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = `900 21px ${UNIFIED_PLATE_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('GT', bandW * 0.5, H * 0.36);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = `800 18px ${UNIFIED_PLATE_FONT}`;
-    ctx.fillText('CM', bandW * 0.5, H * 0.65);
+    // Subtle crisp inner pinstripe border (clean classic white plate — no EURO side band)
+    drawRoundedRectPath(ctx, 10, 10, W - 20, H - 20, 9);
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
 
-    drawBolt(ctx, bandW + 24, 24, '#94a3b8', '#475569');
-    drawBolt(ctx, W - 24, 24, '#94a3b8', '#475569');
-    drawFittedPlateText(ctx, text, centerX, H * 0.48, textMaxW, 68, '#0f172a', 'rgba(255,255,255,0.85)', 0, 2);
+    drawBolt(ctx, 30, 26, '#cbd5e1', '#64748b');
+    drawBolt(ctx, W - 30, 26, '#cbd5e1', '#64748b');
+    drawFittedPlateText(ctx, text, centerX, H * 0.47, textMaxW, 70, '#0f172a', 'rgba(255,255,255,0.9)', 0, 2);
 
     ctx.fillStyle = '#475569';
-    ctx.font = `800 14px ${UNIFIED_PLATE_FONT}`;
+    ctx.font = `800 13px ${UNIFIED_PLATE_FONT}`;
     ctx.textAlign = 'center';
     ctx.fillText('CHASE MASTER', centerX, H - 20);
   } else if (style === 'euro_plate') {

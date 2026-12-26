@@ -1655,7 +1655,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 onBackToMenu();
               }}
               style={{ touchAction: 'manipulation' }}
-              className="pointer-events-auto h-8 px-3 rounded-full bg-black/55 border border-white/15 hover:border-white/55 text-[11px] font-medium text-white/90 hover:text-white flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+              className="pointer-events-auto h-8 px-3 rounded-full bg-[#090b10]/82 border border-white/22 hover:border-white/55 text-[11px] font-medium text-white/95 hover:text-white shadow-md flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
             >
               <span aria-hidden="true">←</span>
               <span>Lobby</span>
