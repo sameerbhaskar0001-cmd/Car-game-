@@ -411,6 +411,16 @@ export function cleanPortedCarMaterial<T extends THREE.MeshStandardMaterial | TH
   }
 
   // 8. TRIM / GRILLES / GENERIC
+  const isGrilleOrVent = /grill|grille|vent/i.test(srcMat.name || '');
+  if (isGrilleOrVent) {
+    srcMat.roughness = 0.92;
+    srcMat.metalness = 0.06;
+    srcMat.envMapIntensity = 0.08;
+    if (capHdr) {
+      applyTrafficHdrBloomGuard(srcMat);
+    }
+    return srcMat;
+  }
   srcMat.roughness = Math.max(0.34, srcMat.roughness ?? 0.44);
   srcMat.metalness = Math.min(0.42, srcMat.metalness ?? 0.22);
   srcMat.envMapIntensity = isTraffic ? 0.56 : 0.68;

@@ -72,7 +72,8 @@ const UnifiedPlatePreviewCanvas: React.FC<{
       ref={ref}
       width={UNIFIED_PLATE_WIDTH}
       height={UNIFIED_PLATE_HEIGHT}
-      className="w-full max-w-[248px] h-auto aspect-[512/160] rounded-lg shadow-[0_8px_24px_rgba(0,0,0,0.6)] border border-white/10"
+      style={{ width: '164px', height: '51px', display: 'block' }}
+      className="rounded-md shadow-[0_6px_18px_rgba(0,0,0,0.65)] border border-white/15 shrink-0"
       aria-label={`License plate preview ${text}`}
     />
   );
@@ -240,7 +241,13 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center p-2.5 sm:p-4 bg-black/78 select-none font-['Plus_Jakarta_Sans']"
+      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center p-2 sm:p-3 bg-black/82 select-none font-['Plus_Jakarta_Sans']"
+      style={{
+        paddingTop: 'max(8px, env(safe-area-inset-top))',
+        paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(10px, env(safe-area-inset-left))',
+        paddingRight: 'max(10px, env(safe-area-inset-right))',
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onPlayClick?.('click');
@@ -248,41 +255,41 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
         }
       }}
     >
-      <div className="relative w-[94vw] max-w-[820px] h-[88vh] max-h-[600px] rounded-2xl bg-[#0b0d12] text-zinc-100 border border-white/12 shadow-[0_28px_80px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
+      <div className="relative w-full max-w-[780px] max-h-[92dvh] rounded-2xl bg-[#0b0d12] text-zinc-100 border border-white/14 shadow-[0_24px_70px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden">
         {/* Thin Motorsport Orange Top Accent Strip */}
         <div
           aria-hidden="true"
           className="h-[2px] w-full shrink-0 bg-gradient-to-r from-[#f97316] via-[#fb923c] to-transparent"
         />
 
-        {/* Dark Obsidian Motorsport Header */}
-        <header className="px-4 sm:px-6 py-3 bg-[#10141d] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        {/* Slim Dark Obsidian Header */}
+        <header className="px-3.5 sm:px-5 py-2 bg-[#10141d] border-b border-white/10 flex items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/20 shadow-inner"
+              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-white/20"
               style={{ backgroundColor: activeAvatar.bgHex }}
             >
-              <DriverAvatarIcon avatarId={profile.avatarId} size={21} />
+              <DriverAvatarIcon avatarId={profile.avatarId} size={17} />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
+            <div className="min-w-0 leading-tight">
+              <div className="flex items-center gap-1.5">
                 {equippedBossBadgeId && (
-                  <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={17} />
+                  <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={14} />
                 )}
-                <h1 className="font-['Orbitron'] italic font-black text-sm sm:text-base tracking-[0.04em] uppercase text-white truncate">
+                <h1 className="font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-[0.04em] uppercase text-white truncate">
                   {profile.driverName || 'SAM'}
                 </h1>
               </div>
-              <div className="text-[10px] font-['Orbitron'] font-bold text-[#fb923c] uppercase tracking-[0.12em] mt-0.5 truncate">
+              <div className="text-[9px] font-['Orbitron'] font-bold text-[#fb923c] uppercase tracking-[0.12em] truncate">
                 {equippedTitleSpec.label}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="h-7 px-2.5 rounded-full bg-white/[0.05] border border-white/12 flex items-center gap-1.5 text-white">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="h-7 px-2.5 rounded-full bg-white/[0.06] border border-white/12 flex items-center gap-1.5 text-white">
               <Coins className="w-3.5 h-3.5 text-amber-400" />
-              <span className="font-['Orbitron'] text-[11px] sm:text-xs font-bold tabular-nums">
+              <span className="font-['Orbitron'] text-[10.5px] font-bold tabular-nums">
                 {coins.toLocaleString()}
               </span>
             </div>
@@ -295,26 +302,26 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
               }}
               aria-label="Close Profile"
               style={{ touchAction: 'manipulation' }}
-              className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-zinc-300 hover:text-white flex items-center justify-center transition active:scale-95 cursor-pointer"
+              className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/12 text-zinc-300 hover:text-white flex items-center justify-center transition active:scale-95 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </header>
 
-        {/* Clean 3-Tab Segmented Navigation */}
-        <nav className="px-4 sm:px-6 bg-[#0e121a] border-b border-white/10 flex items-center gap-5 sm:gap-7 shrink-0 overflow-x-auto">
+        {/* Compact 3-Tab Navigation: Profile | Boss Badges | Achievements */}
+        <nav className="px-3.5 sm:px-5 bg-[#0e121a] border-b border-white/10 flex items-center gap-5 shrink-0">
           <button
             type="button"
             onClick={() => handleSwitchTab('profile')}
             style={{ touchAction: 'manipulation' }}
-            className={`py-2.5 inline-flex items-center gap-1.5 text-[11px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`py-2 inline-flex items-center gap-1.5 text-[10px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'profile'
                 ? 'border-[#f97316] text-white'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            <User className="w-3.5 h-3.5" />
+            <User className="w-3 h-3" />
             <span>Profile</span>
           </button>
 
@@ -322,15 +329,15 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
             type="button"
             onClick={() => handleSwitchTab('badges')}
             style={{ touchAction: 'manipulation' }}
-            className={`py-2.5 inline-flex items-center gap-1.5 text-[11px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`py-2 inline-flex items-center gap-1.5 text-[10px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'badges'
                 ? 'border-[#f97316] text-white'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            <Shield className="w-3.5 h-3.5" />
-            <span>Boss Badges</span>
-            <span className="text-[10px] font-mono tabular-nums text-zinc-400">
+            <Shield className="w-3 h-3" />
+            <span>Badges</span>
+            <span className="text-[9.5px] font-mono tabular-nums text-zinc-400">
               {unlockedBossBadgesCount}/5
             </span>
           </button>
@@ -339,16 +346,16 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
             type="button"
             onClick={() => handleSwitchTab('career')}
             style={{ touchAction: 'manipulation' }}
-            className={`py-2.5 inline-flex items-center gap-1.5 text-[11px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`py-2 inline-flex items-center gap-1.5 text-[10px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'career'
                 ? 'border-[#f97316] text-white'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            <Trophy className="w-3.5 h-3.5" />
-            <span>Career</span>
+            <Trophy className="w-3 h-3" />
+            <span>Achievements</span>
             {achievementMeta.summary.claimableCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-[#f97316] text-[#0b0d12] text-[9px] font-black tabular-nums leading-none">
+              <span className="px-1.5 py-0.5 rounded bg-[#f97316] text-[#0b0d12] text-[8.5px] font-black tabular-nums leading-none">
                 {achievementMeta.summary.claimableCount}
               </span>
             )}
@@ -358,27 +365,22 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
         {/* Scrollable Tab Body */}
         <div
           ref={scrollContainerRef}
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-5 py-3"
           style={{ touchAction: 'pan-y' }}
         >
-          {/* TAB 1: PROFILE */}
+          {/* TAB 1: PROFILE — Compact 2-Column Landscape Layout (Zero Giant Plate!) */}
           {activeTab === 'profile' && (
-            <div className="flex flex-col gap-5 max-w-3xl mx-auto">
-              {/* Identity Inputs & Rear Plate Preview (Plate Styles unified in Garage -> PLATE) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
-                <div className="flex flex-col justify-center gap-3">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <label
-                        htmlFor="driver-name-input"
-                        className="text-[10px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] text-zinc-400"
-                      >
-                        Driver Name
-                      </label>
-                      <span className="text-[10px] font-mono tabular-nums text-zinc-500">
-                        {profile.driverName.length}/10
-                      </span>
-                    </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-start">
+              {/* Left Column: Identity + Slim Plate Card */}
+              <div className="sm:col-span-5 flex flex-col gap-2.5 bg-[#12161f] border border-white/10 rounded-xl p-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <label
+                      htmlFor="driver-name-input"
+                      className="text-[9px] font-['Orbitron'] font-bold uppercase tracking-[0.08em] text-zinc-400"
+                    >
+                      Name
+                    </label>
                     <input
                       id="driver-name-input"
                       type="text"
@@ -387,32 +389,27 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                       onChange={handleDriverNameChange}
                       onBlur={handleDriverNameBlur}
                       placeholder="SAM"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#07090d] border border-white/15 focus:border-[#f97316] focus:outline-none text-sm font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-white placeholder-zinc-600 select-text"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#07090d] border border-white/15 focus:border-[#f97316] focus:outline-none text-xs font-['Orbitron'] font-bold uppercase tracking-[0.08em] text-white placeholder-zinc-600 select-text"
                     />
                   </div>
 
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-1 min-w-0">
+                    <div className="flex items-center justify-between gap-1">
                       <label
                         htmlFor="plate-text-input"
-                        className="text-[10px] font-['Orbitron'] font-bold uppercase tracking-[0.1em] text-zinc-400"
+                        className="text-[9px] font-['Orbitron'] font-bold uppercase tracking-[0.08em] text-zinc-400"
                       >
-                        License Plate Text
+                        Plate
                       </label>
-                      <div className="flex items-center gap-2">
-                        {profile.plateTextCustom && (
-                          <button
-                            type="button"
-                            onClick={handleSyncPlateWithName}
-                            className="text-[10px] font-bold text-[#fb923c] hover:text-[#fdba74] hover:underline cursor-pointer"
-                          >
-                            Sync name
-                          </button>
-                        )}
-                        <span className="text-[10px] font-mono tabular-nums text-zinc-500">
-                          {profile.plateText.length}/8
-                        </span>
-                      </div>
+                      {profile.plateTextCustom && (
+                        <button
+                          type="button"
+                          onClick={handleSyncPlateWithName}
+                          className="text-[8.5px] font-bold text-[#fb923c] hover:underline cursor-pointer"
+                        >
+                          Sync
+                        </button>
+                      )}
                     </div>
                     <input
                       id="plate-text-input"
@@ -422,28 +419,28 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                       onChange={handlePlateTextChange}
                       onBlur={handlePlateTextBlur}
                       placeholder="SAM"
-                      className="w-full px-3.5 py-2 rounded-xl bg-[#07090d] border border-white/15 focus:border-[#f97316] focus:outline-none text-sm font-['Orbitron'] font-bold uppercase tracking-[0.16em] text-white placeholder-zinc-600 select-text"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-[#07090d] border border-white/15 focus:border-[#f97316] focus:outline-none text-xs font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-white placeholder-zinc-600 select-text"
                     />
                   </div>
                 </div>
 
-                {/* Live Plate Preview (identical shared canvas renderer as 3D rear car plate) */}
-                <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl bg-[#12161f] border border-white/10 p-3.5">
+                {/* Slim Live Plate Preview */}
+                <div className="flex flex-col items-center gap-2 pt-2 border-t border-white/[0.08]">
                   <UnifiedPlatePreviewCanvas
                     styleId={profile.equippedPlateStyleId}
                     text={displayPlateText}
                   />
-                  <div className="w-full flex items-center justify-between gap-2 px-1">
+                  <div className="w-full flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
-                        className="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0"
+                        className="w-2 h-2 rounded-full border border-white/40 shrink-0"
                         style={{ backgroundColor: equippedPlateMeta.accentHex }}
                       />
-                      <span className="text-[10px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-zinc-300 truncate">
+                      <span className="text-[9px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-zinc-300 truncate">
                         {equippedPlateMeta.name}
                       </span>
                     </div>
-                    {onOpenGaragePlate ? (
+                    {onOpenGaragePlate && (
                       <button
                         type="button"
                         onClick={() => {
@@ -451,86 +448,83 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                           onOpenGaragePlate();
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f97316]/16 hover:bg-[#f97316]/28 border border-[#f97316]/45 text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-[#fdba74] whitespace-nowrap cursor-pointer active:scale-95 transition"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#f97316]/18 hover:bg-[#f97316]/30 border border-[#f97316]/45 text-[8.5px] font-['Orbitron'] font-bold uppercase tracking-[0.05em] text-[#fdba74] whitespace-nowrap cursor-pointer active:scale-95 transition shrink-0"
                       >
-                        <span>Style in Garage</span>
+                        <span>Style</span>
                         <ExternalLink className="w-2.5 h-2.5" />
                       </button>
-                    ) : (
-                      <span className="text-[9.5px] font-semibold uppercase tracking-[0.06em] text-zinc-500 whitespace-nowrap">
-                        Styled in Garage
-                      </span>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* Avatar Emblem */}
-              <section className="pt-4 border-t border-white/10 flex flex-col gap-2.5">
-                <h2 className="text-[10.5px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-zinc-400">
-                  Avatar Emblem
-                </h2>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {AVATAR_EMBLEMS.map((emblem) => {
-                    const selected = profile.avatarId === emblem.id;
-                    return (
-                      <button
-                        key={emblem.id}
-                        type="button"
-                        onClick={() => handleSelectAvatar(emblem.id)}
-                        style={{ touchAction: 'manipulation' }}
-                        className={`rounded-xl p-2 flex flex-col items-center gap-1.5 border transition cursor-pointer active:scale-95 ${
-                          selected
-                            ? 'bg-[#f97316]/18 border-[#f97316] text-white shadow-[0_0_16px_rgba(249,115,22,0.18)]'
-                            : 'bg-[#12161f] border-white/10 hover:border-white/25 text-zinc-300'
-                        }`}
-                      >
-                        <div
-                          className="w-8 h-8 rounded-lg flex items-center justify-center border border-white/15"
-                          style={{ backgroundColor: emblem.bgHex }}
-                        >
-                          <DriverAvatarIcon avatarId={emblem.id} size={18} />
-                        </div>
-                        <span className="text-[10.5px] font-bold whitespace-nowrap">
-                          {emblem.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Driver Title */}
-              <section className="pt-4 border-t border-white/10 flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[10.5px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-zinc-400">
-                    Driver Title
+              {/* Right Column: Avatar Emblems + Driver Titles */}
+              <div className="sm:col-span-7 flex flex-col gap-3">
+                <section className="flex flex-col gap-1.5">
+                  <h2 className="text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-zinc-400">
+                    Avatar Emblem
                   </h2>
-                  <span className="text-[10px] font-mono tabular-nums text-zinc-400">
-                    {profile.unlockedTitleIds.length}/{DRIVER_TITLES.length} Unlocked
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {DRIVER_TITLES.map((title) => {
-                    const unlocked = profile.unlockedTitleIds.includes(title.id);
-                    const equipped = profile.equippedTitleId === title.id;
-                    return (
-                      <button
-                        key={title.id}
-                        type="button"
-                        onClick={() => handleEquipTitle(title.id)}
-                        style={{ touchAction: 'manipulation' }}
-                        className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
-                          equipped
-                            ? 'bg-[#f97316]/16 border-[#f97316]'
-                            : unlocked
-                              ? 'bg-[#12161f] border-white/10 hover:border-white/25'
-                              : 'bg-[#0d1017] border-white/[0.06] text-zinc-500 hover:border-white/15'
-                        }`}
-                      >
-                        <div className="min-w-0">
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {AVATAR_EMBLEMS.map((emblem) => {
+                      const selected = profile.avatarId === emblem.id;
+                      return (
+                        <button
+                          key={emblem.id}
+                          type="button"
+                          onClick={() => handleSelectAvatar(emblem.id)}
+                          style={{ touchAction: 'manipulation' }}
+                          title={emblem.name}
+                          className={`rounded-lg py-1.5 px-1 flex flex-col items-center gap-1 border transition cursor-pointer active:scale-95 ${
+                            selected
+                              ? 'bg-[#f97316]/20 border-[#f97316] text-white'
+                              : 'bg-[#12161f] border-white/10 hover:border-white/25 text-zinc-400'
+                          }`}
+                        >
                           <div
-                            className={`text-[10.5px] font-['Orbitron'] font-bold uppercase tracking-[0.04em] truncate ${
+                            className="w-6 h-6 rounded-md flex items-center justify-center border border-white/15"
+                            style={{ backgroundColor: emblem.bgHex }}
+                          >
+                            <DriverAvatarIcon avatarId={emblem.id} size={13} />
+                          </div>
+                          <span className="text-[8px] font-bold whitespace-nowrap truncate max-w-full">
+                            {emblem.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                <section className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-zinc-400">
+                      Driver Title
+                    </h2>
+                    <span className="text-[9px] font-mono tabular-nums text-zinc-400">
+                      {profile.unlockedTitleIds.length}/{DRIVER_TITLES.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {DRIVER_TITLES.map((title) => {
+                      const unlocked = profile.unlockedTitleIds.includes(title.id);
+                      const equipped = profile.equippedTitleId === title.id;
+                      return (
+                        <button
+                          key={title.id}
+                          type="button"
+                          onClick={() => handleEquipTitle(title.id)}
+                          style={{ touchAction: 'manipulation' }}
+                          title={unlocked ? title.label : title.unlockHint}
+                          className={`px-2 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1 transition cursor-pointer ${
+                            equipped
+                              ? 'bg-[#f97316]/18 border-[#f97316]'
+                              : unlocked
+                                ? 'bg-[#12161f] border-white/10 hover:border-white/25'
+                                : 'bg-[#0d1017] border-white/[0.06] text-zinc-500 hover:border-white/15'
+                          }`}
+                        >
+                          <span
+                            className={`text-[8.5px] font-['Orbitron'] font-bold uppercase tracking-[0.03em] truncate ${
                               equipped
                                 ? 'text-[#fdba74]'
                                 : unlocked
@@ -539,23 +533,18 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({
                             }`}
                           >
                             {title.label}
-                          </div>
-                          {!unlocked && (
-                            <div className="text-[9.5px] text-zinc-500 truncate mt-0.5">
-                              {title.unlockHint}
-                            </div>
-                          )}
-                        </div>
-                        {!unlocked ? (
-                          <Lock className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
-                        ) : equipped ? (
-                          <Check className="w-4 h-4 text-[#fb923c] shrink-0" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+                          </span>
+                          {!unlocked ? (
+                            <Lock className="w-2.5 h-2.5 text-zinc-600 shrink-0" />
+                          ) : equipped ? (
+                            <Check className="w-3 h-3 text-[#fb923c] shrink-0" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
             </div>
           )}
 

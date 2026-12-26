@@ -1602,16 +1602,47 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               </div>
             )}
 
-            <div
-              className="pointer-events-auto h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1 border border-white/18 shrink-0 whitespace-nowrap bg-black/60"
-              title="Coins Balance"
-            >
-              {renderCoinIcon()}
-              <span className="text-[11px] sm:text-xs font-semibold text-white tracking-wide whitespace-nowrap">
-                <strong className="font-['Orbitron'] font-bold text-white tabular-nums">
-                  {coins.toLocaleString()}
-                </strong>
-              </span>
+            <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleNightMode();
+                }}
+                aria-label={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+                aria-pressed={isNightMode}
+                title={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
+                style={{ touchAction: 'manipulation' }}
+                className={`h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer transition-colors active:scale-95 shrink-0 ${
+                  isNightMode
+                    ? 'bg-sky-500/25 border-sky-300/70 text-sky-200'
+                    : 'bg-black/60 border-white/18 text-amber-200 hover:border-white/50'
+                }`}
+              >
+                {isNightMode ? (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" />
+                  </svg>
+                ) : (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+                  </svg>
+                )}
+              </button>
+
+              <div
+                className="h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1 border border-white/18 shrink-0 whitespace-nowrap bg-black/60"
+                title="Coins Balance"
+              >
+                {renderCoinIcon()}
+                <span className="text-[11px] sm:text-xs font-semibold text-white tracking-wide whitespace-nowrap">
+                  <strong className="font-['Orbitron'] font-bold text-white tabular-nums">
+                    {coins.toLocaleString()}
+                  </strong>
+                </span>
+              </div>
             </div>
           </>
         ) : (
@@ -2006,7 +2037,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {isUnlocked && activeTab === 'upgrades' && (
           <section
             aria-label="Performance Upgrades"
-            className="pointer-events-auto w-full h-[58px] sm:h-[62px] rounded-2xl bg-[#09090b]/72 border border-white/15 pl-2 pr-1.5 shadow-2xl flex items-center gap-2"
+            className="pointer-events-auto w-fit max-w-full mx-auto h-[58px] sm:h-[62px] rounded-2xl bg-[#09090b]/78 border border-white/15 pl-2 pr-1.5 shadow-2xl flex items-center gap-2"
           >
             <div
               className="flex-1 min-w-0 overflow-x-auto h-full flex items-center"
@@ -2169,7 +2200,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         {isUnlocked && activeTab === 'customize' && (
           <section
             aria-label="Visual Customization"
-            className="pointer-events-auto w-full h-[54px] sm:h-[58px] rounded-2xl bg-[#09090b]/84 border border-white/15 pl-2 pr-2 shadow-2xl flex items-center gap-2"
+            className="pointer-events-auto w-fit max-w-full mx-auto h-[52px] sm:h-[56px] rounded-2xl bg-[#09090b]/86 border border-white/15 px-2 shadow-2xl flex items-center gap-1.5"
           >
             {/* Compact Pinned Left Sub-Toggle Pills for multi-group tabs (single-focus rows, zero crowding) */}
             {customizeSubTab === 'paint' && (
@@ -2253,7 +2284,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               >
                 {(
                   [
-                    { id: 'style' as const, label: 'Style' },
+                    { id: 'style' as const, label: 'Rims' },
                     { id: 'finish' as const, label: 'Finish' },
                     ...(carCaps.caliper ? [{ id: 'calipers' as const, label: 'Calipers' }] : []),
                   ]
@@ -2413,7 +2444,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2453,7 +2484,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2494,15 +2525,12 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
               {customizeSubTab === 'livery' && liverySubGroup === 'accent' && (
-                <div className="flex items-center gap-2.5 w-max pr-5">
-                  <span className="text-[9px] font-bold uppercase text-white/60 tracking-[0.08em] whitespace-nowrap shrink-0">
-                    Stripe Color
-                  </span>
+                <div className="flex items-center gap-2 w-max pr-2">
                   {STRIPE_COLORS.map((hex) => {
                     const active = String(previewPers.stripeColor).toLowerCase() === hex.toLowerCase();
                     return (
@@ -2519,7 +2547,6 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       />
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
                 </div>
               )}
 
@@ -2553,7 +2580,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2587,7 +2614,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2645,7 +2672,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2685,7 +2712,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2732,7 +2759,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2773,7 +2800,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2813,7 +2840,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2870,7 +2897,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2923,7 +2950,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -2974,7 +3001,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
 
@@ -3023,7 +3050,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       </button>
                     );
                   })}
-                  <div className="shrink-0 w-4" aria-hidden="true" />
+                  <div className="shrink-0 w-1" aria-hidden="true" />
                 </div>
               )}
             </div>

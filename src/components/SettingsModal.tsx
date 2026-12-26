@@ -281,24 +281,16 @@ interface ToggleRowProps {
 const ToggleRow: React.FC<ToggleRowProps> = ({
   label,
   description,
-  badge,
   checked,
   onChange,
 }) => (
-  <div className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-zinc-950/90 border border-white/12">
-    <div className="min-w-0">
-      <div className="flex items-center gap-2">
-        <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
-          {label}
-        </span>
-        {badge && (
-          <span className="text-[10px] font-mono font-semibold text-cyan-300/90">
-            · {badge}
-          </span>
-        )}
-      </div>
-      <p className="text-[11px] text-zinc-400 leading-snug mt-0.5">{description}</p>
-    </div>
+  <div
+    title={description}
+    className="flex items-center justify-between gap-2.5 py-2 px-3 rounded-xl bg-[#12161f] border border-white/10"
+  >
+    <span className="text-[11px] font-bold text-zinc-100 tracking-wide truncate">
+      {label}
+    </span>
 
     <button
       type="button"
@@ -310,15 +302,15 @@ const ToggleRow: React.FC<ToggleRowProps> = ({
         onChange(!checked);
       }}
       style={{ touchAction: 'manipulation' }}
-      className={`relative w-11 h-6 rounded-full border transition-colors shrink-0 cursor-pointer ${
+      className={`relative w-10 h-5 rounded-full border transition-colors shrink-0 cursor-pointer ${
         checked
-          ? 'bg-cyan-400 border-cyan-300 shadow-[0_0_10px_rgba(56,189,248,0.4)]'
-          : 'bg-zinc-900 border-white/25 hover:border-white/45'
+          ? 'bg-[#f97316] border-[#fb923c]'
+          : 'bg-[#07090d] border-white/20 hover:border-white/40'
       }`}
     >
       <span
-        className={`block w-4 h-4 rounded-full transition-transform duration-150 ${
-          checked ? 'translate-x-[22px] bg-black' : 'translate-x-[3px] bg-zinc-400'
+        className={`block w-3.5 h-3.5 rounded-full transition-transform duration-150 ${
+          checked ? 'translate-x-[21px] bg-[#0b0d12]' : 'translate-x-[3px] bg-zinc-400'
         }`}
       />
     </button>
@@ -404,13 +396,10 @@ const CreditsScrollTheater: React.FC = () => {
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full gap-2">
       {/* Slim Auto-Scroll + Manual Scroll Control Bar */}
-      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-zinc-950/95 border border-white/14 shrink-0">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#12161f] border border-white/10 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.14em] uppercase text-white truncate">
             Full Credits &amp; Attributions
-          </span>
-          <span className="hidden sm:inline text-[10px] text-zinc-400">
-            · Drag or scroll anytime
           </span>
         </div>
 
@@ -425,8 +414,8 @@ const CreditsScrollTheater: React.FC = () => {
             style={{ touchAction: 'manipulation' }}
             className={`h-7 px-2.5 rounded-lg border font-['Orbitron'] font-bold text-[9.5px] uppercase tracking-wider flex items-center gap-1 transition cursor-pointer ${
               autoScrollEnabled
-                ? 'bg-white text-black border-cyan-400'
-                : 'bg-zinc-900 text-zinc-200 border-white/20 hover:border-white/50'
+                ? 'bg-[#f97316] text-[#0b0d12] border-[#fb923c]'
+                : 'bg-[#0b0d12] text-zinc-200 border-white/16 hover:border-white/40'
             }`}
           >
             {autoScrollEnabled ? <Pause size={11} /> : <Play size={11} />}
@@ -439,7 +428,7 @@ const CreditsScrollTheater: React.FC = () => {
             aria-label="Scroll Credits to Top"
             title="Back to Top"
             style={{ touchAction: 'manipulation' }}
-            className="h-7 w-7 rounded-lg bg-zinc-900 hover:bg-white hover:text-black border border-white/20 text-zinc-200 flex items-center justify-center transition cursor-pointer"
+            className="h-7 w-7 rounded-lg bg-[#0b0d12] hover:bg-white hover:text-black border border-white/16 text-zinc-200 flex items-center justify-center transition cursor-pointer"
           >
             <ArrowUp size={12} />
           </button>
@@ -454,15 +443,15 @@ const CreditsScrollTheater: React.FC = () => {
         onTouchMove={pauseBrieflyForManualScroll}
         onPointerDown={pauseBrieflyForManualScroll}
         aria-label="Chase Master Full Credits List"
-        className="flex-1 min-h-0 overflow-y-auto rounded-xl bg-black/75 border border-white/14 px-3.5 py-3 space-y-4 select-text"
+        className="flex-1 min-h-0 overflow-y-auto rounded-xl bg-[#07090d] border border-white/10 px-3.5 py-3 space-y-4 select-text"
         style={{
           WebkitOverflowScrolling: 'touch',
           touchAction: 'pan-y',
         }}
       >
         {/* Top Hero Credit Lockup */}
-        <div className="text-center pb-3 border-b border-white/12">
-          <p className="font-['Orbitron'] font-bold text-[10px] tracking-[0.24em] uppercase text-cyan-300">
+        <div className="text-center pb-3 border-b border-white/10">
+          <p className="font-['Orbitron'] font-bold text-[10px] tracking-[0.24em] uppercase text-[#fb923c]">
             CHASE MASTER
           </p>
           <h3 className="mt-1 font-['Orbitron'] italic font-black text-lg sm:text-xl tracking-[0.14em] uppercase text-white">
@@ -509,8 +498,8 @@ const CreditsScrollTheater: React.FC = () => {
         ))}
 
         {/* Closing Thank-You Footer */}
-        <div className="pt-3 pb-4 border-t border-white/12 text-center">
-          <p className="font-['Orbitron'] font-bold text-[10px] tracking-[0.2em] uppercase text-amber-300">
+        <div className="pt-3 pb-4 border-t border-white/10 text-center">
+          <p className="font-['Orbitron'] font-bold text-[10px] tracking-[0.2em] uppercase text-[#fb923c]">
             Thank You For Racing
           </p>
           <p className="mt-1 text-[10.5px] text-zinc-500">
@@ -557,19 +546,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const tabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'driving', label: 'Driving', icon: <Sliders size={13} /> },
-    { id: 'visuals', label: 'Visuals', icon: <Monitor size={13} /> },
-    { id: 'audio', label: 'Audio', icon: <Volume2 size={13} /> },
-    { id: 'credits', label: 'Credits', icon: <Award size={13} /> },
+    { id: 'driving', label: 'Driving', icon: <Sliders size={12} /> },
+    { id: 'visuals', label: 'Visuals', icon: <Monitor size={12} /> },
+    { id: 'audio', label: 'Audio', icon: <Volume2 size={12} /> },
+    { id: 'credits', label: 'Credits', icon: <Award size={12} /> },
   ];
 
   return (
     <div
-      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center p-2.5 sm:p-5 select-none font-['Plus_Jakarta_Sans']"
+      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center p-2 sm:p-4 select-none font-['Plus_Jakarta_Sans']"
       style={{
-        background: 'rgba(5, 5, 7, 0.88)',
-        paddingTop: 'max(10px, env(safe-area-inset-top))',
-        paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+        background: 'rgba(5, 7, 10, 0.88)',
+        paddingTop: 'max(8px, env(safe-area-inset-top))',
+        paddingBottom: 'max(8px, env(safe-area-inset-bottom))',
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
@@ -582,20 +571,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Chase Master Settings"
-        className="w-full max-w-[660px] max-h-[92dvh] rounded-2xl bg-[#09090c] border border-white/18 shadow-[0_28px_80px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden"
+        className="w-full max-w-[680px] max-h-[92dvh] rounded-2xl bg-[#0b0d12] border border-white/14 shadow-[0_28px_80px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden"
       >
         {/* TOP HEADER */}
-        <header className="px-4 py-2.5 sm:py-3 border-b border-white/12 flex items-center justify-between gap-3 shrink-0 bg-black/60">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-1 h-5 rounded-full bg-gradient-to-b from-cyan-400 via-white to-amber-400 shrink-0" />
-            <div className="min-w-0">
-              <h2 className="font-['Orbitron'] italic font-black text-sm sm:text-base tracking-[0.14em] uppercase text-white leading-none">
-                {openedFrom === 'race' ? 'RACE PAUSED · SETTINGS' : 'SETTINGS'}
-              </h2>
-              <p className="text-[10px] text-zinc-400 tracking-wide mt-0.5 truncate">
-                Pro Motorsport Configuration
-              </p>
-            </div>
+        <header className="px-4 py-2 border-b border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[#07090d]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1 h-4 rounded-full bg-[#f97316] shrink-0" />
+            <h2 className="font-['Orbitron'] italic font-black text-sm tracking-[0.14em] uppercase text-white leading-none truncate">
+              {openedFrom === 'race' ? 'PAUSED · SETTINGS' : 'SETTINGS'}
+            </h2>
           </div>
 
           <button
@@ -606,16 +590,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }}
             aria-label="Close Settings"
             style={{ touchAction: 'manipulation' }}
-            className="w-8 h-8 rounded-full bg-zinc-900 hover:bg-white hover:text-black border border-white/20 text-white flex items-center justify-center transition active:scale-95 cursor-pointer shrink-0"
+            className="w-7 h-7 rounded-full bg-[#12161f] hover:bg-white hover:text-black border border-white/16 text-white flex items-center justify-center transition active:scale-95 cursor-pointer shrink-0"
           >
-            <X size={16} strokeWidth={2.4} />
+            <X size={14} strokeWidth={2.4} />
           </button>
         </header>
 
         {/* SEGMENTED 4-TAB BAR */}
         <nav
           aria-label="Settings Categories"
-          className="px-4 pt-2 pb-2 border-b border-white/10 grid grid-cols-4 gap-1.5 shrink-0 bg-[#0b0b0f]"
+          className="px-3 py-1.5 border-b border-white/10 grid grid-cols-4 gap-1.5 shrink-0 bg-[#07090d]"
         >
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -628,10 +612,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   setActiveTab(tab.id);
                 }}
                 style={{ touchAction: 'manipulation' }}
-                className={`h-8 sm:h-9 rounded-lg px-2 flex items-center justify-center gap-1.5 font-['Orbitron'] font-bold text-[10px] sm:text-[11px] uppercase tracking-wider border transition cursor-pointer whitespace-nowrap ${
+                className={`h-8 rounded-lg px-2 flex items-center justify-center gap-1.5 font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider border transition cursor-pointer whitespace-nowrap ${
                   isActive
-                    ? 'bg-white text-black border-cyan-400 shadow-[0_0_14px_rgba(56,189,248,0.25)]'
-                    : 'bg-zinc-950/90 text-zinc-400 border-white/12 hover:text-white hover:border-white/35'
+                    ? 'bg-[#f97316] text-[#0b0d12] border-[#fb923c]'
+                    : 'bg-[#12161f] text-zinc-400 border-white/10 hover:text-white hover:border-white/25'
                 }`}
               >
                 {tab.icon}
@@ -643,7 +627,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* SCROLLABLE TAB CONTENT */}
         <div
-          className={`flex-1 min-h-0 px-4 py-3 flex flex-col gap-2.5 ${
+          className={`flex-1 min-h-0 px-3.5 py-2.5 flex flex-col gap-2 ${
             activeTab === 'credits' ? 'overflow-hidden' : 'overflow-y-auto'
           }`}
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -651,58 +635,85 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* TAB 1: DRIVING */}
           {activeTab === 'driving' && (
             <>
-              {/* Steering Input Mode */}
-              <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {/* Steering Input Mode */}
+                <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-2">
+                  <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
                     Steering Control
                   </span>
-                  <span className="text-[10px] font-mono uppercase text-cyan-300">
-                    {settings.controlMode === 'tilt' ? 'Gyroscope Tilt' : 'On-Screen Buttons'}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'touch', label: 'Buttons' },
+                        { id: 'tilt', label: 'Tilt' },
+                      ] as { id: ControlMode; label: string }[]
+                    ).map((opt) => {
+                      const selected = settings.controlMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleSelectControlMode(opt.id)}
+                          style={{ touchAction: 'manipulation' }}
+                          className={`h-8 rounded-lg border font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider transition cursor-pointer ${
+                            selected
+                              ? 'bg-[#f97316] text-[#0b0d12] border-[#fb923c]'
+                              : 'bg-[#07090d] text-zinc-300 border-white/12 hover:border-white/30 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {tiltStatus && (
+                    <p className="text-[10px] text-[#fb923c]">{tiltStatus}</p>
+                  )}
+                </div>
+
+                {/* Transmission Mode */}
+                <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-2">
+                  <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
+                    Transmission
                   </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'auto', label: 'Auto' },
+                        { id: 'manual', label: 'Manual' },
+                      ] as { id: TransmissionMode; label: string }[]
+                    ).map((opt) => {
+                      const selected = settings.transmissionMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            window.__theRaceEngine?.playUiClick?.('click');
+                            onUpdateSettings({ transmissionMode: opt.id });
+                          }}
+                          style={{ touchAction: 'manipulation' }}
+                          className={`h-8 rounded-lg border font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider transition cursor-pointer ${
+                            selected
+                              ? 'bg-[#f97316] text-[#0b0d12] border-[#fb923c]'
+                              : 'bg-[#07090d] text-zinc-300 border-white/12 hover:border-white/30 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: 'touch', label: 'Touch Buttons' },
-                      { id: 'tilt', label: 'Tilt Steering' },
-                    ] as { id: ControlMode; label: string }[]
-                  ).map((opt) => {
-                    const selected = settings.controlMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => handleSelectControlMode(opt.id)}
-                        style={{ touchAction: 'manipulation' }}
-                        className={`py-2 px-3 rounded-lg border font-['Orbitron'] font-bold text-[11px] uppercase tracking-wider transition cursor-pointer ${
-                          selected
-                            ? 'bg-white text-black border-cyan-400'
-                            : 'bg-zinc-900 text-zinc-300 border-white/14 hover:border-white/40 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {tiltStatus && (
-                  <p className="text-[11px] text-amber-300 mt-0.5">{tiltStatus}</p>
-                )}
               </div>
 
               {/* Steering Sensitivity */}
-              <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
+              <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
-                      Steering Sensitivity
-                    </span>
-                    <p className="text-[11px] text-zinc-400">
-                      Fine-tune lane-change sharpness and turn-in speed.
-                    </p>
-                  </div>
-                  <span className="font-mono font-bold text-xs text-cyan-300 tabular-nums">
+                  <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
+                    Steering Sensitivity
+                  </span>
+                  <span className="font-mono font-bold text-xs text-[#fb923c] tabular-nums">
                     {settings.steeringSensitivity}%
                   </span>
                 </div>
@@ -716,68 +727,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) =>
                     onUpdateSettings({ steeringSensitivity: Number(e.target.value) })
                   }
-                  className="w-full accent-cyan-400 cursor-pointer"
+                  className="w-full accent-[#f97316] cursor-pointer"
                 />
               </div>
 
-              {/* Transmission Mode */}
-              <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
-                      Transmission
-                    </span>
-                    <span className="text-[10px] font-mono text-amber-300">
-                      · Gearbox Ready
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-mono uppercase text-zinc-400">
-                    {settings.transmissionMode === 'manual' ? 'Manual Shift' : 'Automatic'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: 'auto', label: 'Automatic' },
-                      { id: 'manual', label: 'Manual' },
-                    ] as { id: TransmissionMode; label: string }[]
-                  ).map((opt) => {
-                    const selected = settings.transmissionMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          window.__theRaceEngine?.playUiClick?.('click');
-                          onUpdateSettings({ transmissionMode: opt.id });
-                        }}
-                        style={{ touchAction: 'manipulation' }}
-                        className={`py-2 px-3 rounded-lg border font-['Orbitron'] font-bold text-[11px] uppercase tracking-wider transition cursor-pointer ${
-                          selected
-                            ? 'bg-white text-black border-cyan-400'
-                            : 'bg-zinc-900 text-zinc-300 border-white/14 hover:border-white/40 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <ToggleRow
+                  label="Auto-Accelerate"
+                  description="Hold full throttle automatically so you can focus purely on steering and braking."
+                  checked={settings.autoAccelerate}
+                  onChange={(next) => onUpdateSettings({ autoAccelerate: next })}
+                />
+
+                <ToggleRow
+                  label="Haptic Vibration"
+                  description="Tactile pulse feedback on gear shifts, side-grazes, and impacts."
+                  checked={settings.hapticVibration}
+                  onChange={(next) => onUpdateSettings({ hapticVibration: next })}
+                />
               </div>
-
-              <ToggleRow
-                label="Auto-Accelerate"
-                description="Hold full throttle automatically so you can focus purely on steering and braking."
-                checked={settings.autoAccelerate}
-                onChange={(next) => onUpdateSettings({ autoAccelerate: next })}
-              />
-
-              <ToggleRow
-                label="Haptic Vibration"
-                description="Tactile pulse feedback on gear shifts, side-grazes, and impacts."
-                checked={settings.hapticVibration}
-                onChange={(next) => onUpdateSettings({ hapticVibration: next })}
-              />
             </>
           )}
 
@@ -785,21 +753,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {activeTab === 'visuals' && (
             <>
               {/* Graphics Quality */}
-              <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
-                    Graphics Quality
-                  </span>
-                  <span className="text-[10px] font-mono uppercase text-cyan-300">
-                    {settings.graphicsQuality}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
+              <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-2">
+                <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
+                  Graphics Quality
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: 'low', label: 'Low · Battery' },
+                      { id: 'low', label: 'Low' },
                       { id: 'medium', label: 'Medium' },
-                      { id: 'high', label: 'High · Crisp' },
+                      { id: 'high', label: 'High' },
                     ] as { id: GraphicsQualityTier; label: string }[]
                   ).map((tier) => {
                     const selected = settings.graphicsQuality === tier.id;
@@ -812,10 +775,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onUpdateSettings({ graphicsQuality: tier.id });
                         }}
                         style={{ touchAction: 'manipulation' }}
-                        className={`py-2 px-2 rounded-lg border font-['Orbitron'] font-bold text-[10px] sm:text-[11px] uppercase tracking-wider transition cursor-pointer ${
+                        className={`h-8 rounded-lg border font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider transition cursor-pointer ${
                           selected
-                            ? 'bg-white text-black border-cyan-400'
-                            : 'bg-zinc-900 text-zinc-300 border-white/14 hover:border-white/40 hover:text-white'
+                            ? 'bg-[#f97316] text-[#0b0d12] border-[#fb923c]'
+                            : 'bg-[#07090d] text-zinc-300 border-white/12 hover:border-white/30 hover:text-white'
                         }`}
                       >
                         {tier.label}
@@ -826,12 +789,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Frame Rate Cap + Camera View in 2-col row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
-                  <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-2">
+                  <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
                     Frame Rate Limit
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {([60, 120] as FrameRateLimit[]).map((fps) => {
                       const selected = settings.frameRateLimit === fps;
                       return (
@@ -843,10 +806,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onUpdateSettings({ frameRateLimit: fps });
                           }}
                           style={{ touchAction: 'manipulation' }}
-                          className={`py-2 rounded-lg border font-['Orbitron'] font-bold text-[11px] uppercase tracking-wider transition cursor-pointer ${
+                          className={`h-8 rounded-lg border font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider transition cursor-pointer ${
                             selected
-                              ? 'bg-white text-black border-cyan-400'
-                              : 'bg-zinc-900 text-zinc-300 border-white/14 hover:border-white/40 hover:text-white'
+                              ? 'bg-[#f97316] text-[#0b0d12] border-[#fb923c]'
+                              : 'bg-[#07090d] text-zinc-300 border-white/12 hover:border-white/30 hover:text-white'
                           }`}
                         >
                           {fps} FPS
@@ -856,8 +819,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
-                  <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
+                <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-2">
+                  <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
                     Camera View
                   </span>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -878,10 +841,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onUpdateSettings({ cameraMode: cam.id });
                           }}
                           style={{ touchAction: 'manipulation' }}
-                          className={`py-2 rounded-lg border font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider transition cursor-pointer ${
+                          className={`h-8 rounded-lg border font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider transition cursor-pointer ${
                             selected
-                              ? 'bg-white text-black border-cyan-400'
-                              : 'bg-zinc-900 text-zinc-300 border-white/14 hover:border-white/40 hover:text-white'
+                              ? 'bg-[#f97316] text-[#0b0d12] border-[#fb923c]'
+                              : 'bg-[#07090d] text-zinc-300 border-white/12 hover:border-white/30 hover:text-white'
                           }`}
                         >
                           {cam.label}
@@ -892,102 +855,106 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              <ToggleRow
-                label="Dynamic Clouds & Weather FX"
-                description="Volumetric sky clouds, rain droplets, and dynamic wet-road reflections."
-                badge="Atmosphere Ready"
-                checked={settings.dynamicCloudsWeather}
-                onChange={(next) => onUpdateSettings({ dynamicCloudsWeather: next })}
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <ToggleRow
+                  label="Clouds & Weather FX"
+                  description="Volumetric sky clouds, rain droplets, and dynamic wet-road reflections."
+                  checked={settings.dynamicCloudsWeather}
+                  onChange={(next) => onUpdateSettings({ dynamicCloudsWeather: next })}
+                />
 
-              <ToggleRow
-                label="Camera Motion & Impact Shake"
-                description="Dynamic high-speed camera inertia, side-graze jolts, and crash recoil."
-                checked={settings.speedLinesAndShake}
-                onChange={(next) => onUpdateSettings({ speedLinesAndShake: next })}
-              />
+                <ToggleRow
+                  label="Motion & Impact Shake"
+                  description="Dynamic high-speed camera inertia, side-graze jolts, and crash recoil."
+                  checked={settings.speedLinesAndShake}
+                  onChange={(next) => onUpdateSettings({ speedLinesAndShake: next })}
+                />
 
-              <ToggleRow
-                label="Overhead Car Tags"
-                description="Show translucent roof-locked player title and rival distance badges."
-                checked={settings.showOverheadTags}
-                onChange={(next) => onUpdateSettings({ showOverheadTags: next })}
-              />
+                <ToggleRow
+                  label="Overhead Car Tags"
+                  description="Show translucent roof-locked player title and rival distance badges."
+                  checked={settings.showOverheadTags}
+                  onChange={(next) => onUpdateSettings({ showOverheadTags: next })}
+                />
 
-              <ToggleRow
-                label="Track Mini-Map"
-                description="Display compact circuit radar during Rival Showdown races."
-                checked={settings.showMinimap}
-                onChange={(next) => onUpdateSettings({ showMinimap: next })}
-              />
+                <ToggleRow
+                  label="Track Mini-Map"
+                  description="Display compact circuit radar during Rival Showdown races."
+                  checked={settings.showMinimap}
+                  onChange={(next) => onUpdateSettings({ showMinimap: next })}
+                />
+              </div>
             </>
           )}
 
           {/* TAB 3: AUDIO */}
           {activeTab === 'audio' && (
             <>
-              <ToggleRow
-                label="Mute All Audio"
-                description="Silence engine audio, tire screech, collisions, and interface clicks."
-                checked={settings.muteAll}
-                onChange={(next) => onUpdateSettings({ muteAll: next })}
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <ToggleRow
+                  label="Mute All Audio"
+                  description="Silence engine audio, tire screech, collisions, and interface clicks."
+                  checked={settings.muteAll}
+                  onChange={(next) => onUpdateSettings({ muteAll: next })}
+                />
 
-              <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
-                    Engine &amp; Race SFX
-                  </span>
-                  <span className="font-mono font-bold text-xs text-cyan-300 tabular-nums">
-                    {settings.muteAll ? 'MUTED' : `${settings.engineRaceSfxVolume}%`}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  disabled={settings.muteAll}
-                  value={settings.engineRaceSfxVolume}
-                  aria-label="Engine and Race SFX Volume"
-                  onChange={(e) =>
-                    onUpdateSettings({ engineRaceSfxVolume: Number(e.target.value) })
-                  }
-                  className="w-full accent-cyan-400 cursor-pointer disabled:opacity-40"
+                <ToggleRow
+                  label="Radio Spotter"
+                  description="Pit-wall race cues, countdown calls, and finish announcements."
+                  checked={settings.radioSpotter}
+                  onChange={(next) => onUpdateSettings({ radioSpotter: next })}
                 />
               </div>
 
-              <div className="p-3 rounded-xl bg-zinc-950/90 border border-white/12 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs sm:text-[13px] font-bold text-white tracking-wide">
-                    UI &amp; Garage SFX
-                  </span>
-                  <span className="font-mono font-bold text-xs text-amber-300 tabular-nums">
-                    {settings.muteAll ? 'MUTED' : `${settings.uiGarageSfxVolume}%`}
-                  </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
+                      Engine &amp; Race SFX
+                    </span>
+                    <span className="font-mono font-bold text-xs text-[#fb923c] tabular-nums">
+                      {settings.muteAll ? 'MUTED' : `${settings.engineRaceSfxVolume}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    disabled={settings.muteAll}
+                    value={settings.engineRaceSfxVolume}
+                    aria-label="Engine and Race SFX Volume"
+                    onChange={(e) =>
+                      onUpdateSettings({ engineRaceSfxVolume: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#f97316] cursor-pointer disabled:opacity-40"
+                  />
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  disabled={settings.muteAll}
-                  value={settings.uiGarageSfxVolume}
-                  aria-label="UI and Garage SFX Volume"
-                  onChange={(e) =>
-                    onUpdateSettings({ uiGarageSfxVolume: Number(e.target.value) })
-                  }
-                  className="w-full accent-amber-400 cursor-pointer disabled:opacity-40"
-                />
-              </div>
 
-              <ToggleRow
-                label="Radio Spotter & Voice Callouts"
-                description="Pit-wall race cues, countdown calls, and finish announcements."
-                badge="Audio Ready"
-                checked={settings.radioSpotter}
-                onChange={(next) => onUpdateSettings({ radioSpotter: next })}
-              />
+                <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-zinc-100 tracking-wide">
+                      UI &amp; Garage SFX
+                    </span>
+                    <span className="font-mono font-bold text-xs text-[#fb923c] tabular-nums">
+                      {settings.muteAll ? 'MUTED' : `${settings.uiGarageSfxVolume}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    disabled={settings.muteAll}
+                    value={settings.uiGarageSfxVolume}
+                    aria-label="UI and Garage SFX Volume"
+                    onChange={(e) =>
+                      onUpdateSettings({ uiGarageSfxVolume: Number(e.target.value) })
+                    }
+                    className="w-full accent-[#f97316] cursor-pointer disabled:opacity-40"
+                  />
+                </div>
+              </div>
             </>
           )}
 
@@ -996,7 +963,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* BOTTOM FOOTER ACTIONS */}
-        <footer className="px-4 py-2.5 sm:py-3 border-t border-white/12 bg-black/75 flex items-center justify-between gap-2 shrink-0">
+        <footer className="px-3.5 py-2 border-t border-white/10 bg-[#07090d] flex items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -1004,9 +971,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onResetDefaults();
             }}
             style={{ touchAction: 'manipulation' }}
-            className="h-9 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/16 text-zinc-300 hover:text-white text-[11px] font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
+            className="h-8 px-3 rounded-lg bg-[#12161f] hover:bg-white/10 border border-white/14 text-zinc-300 hover:text-white text-[11px] font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer"
           >
-            <RotateCcw size={13} />
+            <RotateCcw size={12} />
             <span>Reset</span>
           </button>
 
@@ -1019,7 +986,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onBackToMenu();
                 }}
                 style={{ touchAction: 'manipulation' }}
-                className="h-9 px-3.5 rounded-xl bg-zinc-900 hover:bg-rose-950/70 border border-rose-400/35 hover:border-rose-400/75 font-['Orbitron'] font-bold text-[11px] uppercase tracking-wider text-rose-200 transition active:scale-95 cursor-pointer"
+                className="h-8 px-3.5 rounded-lg bg-[#12161f] hover:bg-rose-950/70 border border-rose-400/35 hover:border-rose-400/75 font-['Orbitron'] font-bold text-[10px] uppercase tracking-wider text-rose-200 transition active:scale-95 cursor-pointer"
               >
                 Exit Lobby
               </button>
@@ -1032,7 +999,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onClose();
               }}
               style={{ touchAction: 'manipulation' }}
-              className="h-9 px-5 rounded-xl bg-white hover:bg-cyan-50 border-2 border-cyan-400/80 text-black font-['Orbitron'] italic font-black text-[11px] uppercase tracking-wider transition active:scale-95 cursor-pointer shadow-[0_6px_18px_rgba(56,189,248,0.24)]"
+              className="h-8 px-5 rounded-lg bg-[#f97316] hover:bg-[#fb923c] border border-[#fdba74]/60 text-[#0b0d12] font-['Orbitron'] italic font-black text-[10.5px] uppercase tracking-wider transition active:scale-95 cursor-pointer"
             >
               {openedFrom === 'race' ? 'Resume' : 'Done'}
             </button>

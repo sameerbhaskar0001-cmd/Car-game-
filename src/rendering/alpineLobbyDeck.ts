@@ -456,8 +456,17 @@ export function createAlpineLobbyDeckRig(
     );
   }
 
-  // Load only the active preset + deck GLB on boot (inactive presets load on demand in setPreset)
+  // Load active preset immediately, then stagger-preload the other two so Day/Sunset/Night toggles have zero hitch
   loadBackdropPreset(activePreset);
+  const _otherPresets = (['day', 'sunset', 'night'] as LobbyLightingPreset[]).filter((p) => p !== activePreset);
+  if (typeof window !== 'undefined') {
+    window.setTimeout(() => {
+      if (!disposed) loadBackdropPreset(_otherPresets[0]);
+    }, 150);
+    window.setTimeout(() => {
+      if (!disposed) loadBackdropPreset(_otherPresets[1]);
+    }, 420);
+  }
   ensureModelLoaded();
 
   const _toCam = new THREE.Vector3();

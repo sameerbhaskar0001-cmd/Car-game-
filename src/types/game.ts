@@ -430,15 +430,15 @@ export interface PaintSpec {
 
 export const RIM_OPTIONS: RimSpec[] = [
   { id: 'rim0', name: 'Stock', accentHex: '#cbd5e1', cost: 0 },
-  { id: 'rim1', name: 'Neon Blade', accentHex: '#00f0ff', cost: 4500 },
-  { id: 'rim2', name: '24K Gold', accentHex: '#fbbf24', cost: 7500 },
-  { id: 'rim3', name: 'Titanium', accentHex: '#f8fafc', cost: 9500 },
+  { id: 'rim1', name: 'Neon Blade', accentHex: '#00f0ff', cost: 12000 },
+  { id: 'rim2', name: '24K Gold', accentHex: '#fbbf24', cost: 22000 },
+  { id: 'rim3', name: 'Titanium', accentHex: '#f8fafc', cost: 30000 },
 ];
 
 export const SPOILER_OPTIONS: SpoilerSpec[] = [
-  { id: 'spoiler0', name: 'Stock Deck', tag: 'STOCK', cost: 0 },
-  { id: 'spoiler1', name: 'Carbon Lip Wing', tag: 'CARBON LIP', cost: 5000 },
-  { id: 'spoiler2', name: 'GT Pro Dual Wing', tag: 'GT PRO', cost: 9000 },
+  { id: 'spoiler0', name: 'Stock', tag: 'STOCK', cost: 0 },
+  { id: 'spoiler1', name: 'Ducktail Lip', tag: 'CARBON LIP', cost: 15000 },
+  { id: 'spoiler2', name: 'GT3 Dual', tag: 'GT PRO', cost: 28000 },
 ];
 
 export const PAINT_OPTIONS: PaintSpec[] = [
@@ -454,7 +454,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.16,
     metalness: 0.16,
     iridescence: 0.0,
-    cost: 3500,
+    cost: 9000,
   },
   {
     id: 'paint_champ_white',
@@ -467,7 +467,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.15,
     metalness: 0.10,
     iridescence: 0.0,
-    cost: 3000,
+    cost: 8000,
   },
   {
     id: 'paint_solar_gold',
@@ -480,7 +480,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.16,
     metalness: 0.24,
     iridescence: 0.0,
-    cost: 5500,
+    cost: 12500,
   },
   {
     id: 'paint_crimson_candy',
@@ -493,7 +493,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.14,
     metalness: 0.34,
     iridescence: 0.0,
-    cost: 6000,
+    cost: 14000,
   },
   // Metallic (clearcoat: 1.0, clearcoatRoughness: 0.06, high metalness)
   {
@@ -507,7 +507,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.18,
     metalness: 0.86,
     iridescence: 0.0,
-    cost: 5000,
+    cost: 14500,
   },
   {
     id: 'paint_liquid_silver',
@@ -520,7 +520,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.16,
     metalness: 0.90,
     iridescence: 0.0,
-    cost: 4500,
+    cost: 13000,
   },
   {
     id: 'paint_nardo_grey',
@@ -533,7 +533,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.20,
     metalness: 0.62,
     iridescence: 0.0,
-    cost: 4000,
+    cost: 12000,
   },
   {
     id: 'paint_frozen_cyan',
@@ -546,7 +546,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.18,
     metalness: 0.82,
     iridescence: 0.0,
-    cost: 6500,
+    cost: 18000,
   },
   // Satin Matte (clearcoat: 0, roughness: 0.7)
   {
@@ -560,7 +560,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.70,
     metalness: 0.18,
     iridescence: 0.0,
-    cost: 7000,
+    cost: 19500,
   },
   {
     id: 'paint_british_emerald',
@@ -573,7 +573,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.70,
     metalness: 0.22,
     iridescence: 0.0,
-    cost: 6500,
+    cost: 18000,
   },
   {
     id: 'paint_stealth_carbon',
@@ -586,7 +586,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.70,
     metalness: 0.30,
     iridescence: 0.0,
-    cost: 7500,
+    cost: 22000,
   },
   // Pearl (clearcoat: 1.0, clearcoatRoughness: 0.08, iridescence)
   {
@@ -600,7 +600,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.18,
     metalness: 0.64,
     iridescence: 0.76,
-    cost: 9000,
+    cost: 26000,
   },
   {
     id: 'paint_solar_gold_pearl',
@@ -613,7 +613,7 @@ export const PAINT_OPTIONS: PaintSpec[] = [
     roughness: 0.17,
     metalness: 0.70,
     iridescence: 0.68,
-    cost: 10000,
+    cost: 32000,
   },
 ];
 
@@ -2522,68 +2522,68 @@ export type CustomizeOptionCategory =
 export const CUSTOMIZE_OPTION_PRICES: Record<CustomizeOptionCategory, Record<string, number>> = {
   finish: {
     gloss: 0,
-    metallic: 1500,
-    matte: 1800,
-    candy: 2500,
-    carbon: 3500,
+    metallic: 6000,
+    matte: 8500,
+    candy: 12000,
+    carbon: 18000,
   },
   stripe: {
     none: 0,
-    twin_center: 1500,
+    twin_center: 7500,
   },
   zone: {
     body: 0,
-    gloss_black: 1600,
-    carbon: 2800,
+    gloss_black: 8000,
+    carbon: 14000,
   },
   rimFinish: {
     stock: 0,
-    gunmetal: 1200,
-    satin_black: 1500,
-    bronze: 1800,
-    chrome: 2000,
-    body_matched: 2400,
+    gunmetal: 5500,
+    satin_black: 7000,
+    bronze: 9000,
+    chrome: 11000,
+    body_matched: 14000,
   },
   caliper: {
     red: 0,
-    silver: 1000,
-    yellow: 1200,
-    orange: 1200,
-    cyan: 1500,
+    silver: 4500,
+    yellow: 5500,
+    orange: 5500,
+    cyan: 7000,
   },
   windowTint: {
     stock: 0,
-    smoke: 1200,
-    limo: 1800,
-    mirror: 2400,
+    smoke: 5000,
+    limo: 8500,
+    mirror: 12000,
   },
   drlTint: {
     white: 0,
-    gt3_yellow: 1500,
-    ice_blue: 1800,
+    gt3_yellow: 7500,
+    ice_blue: 9000,
   },
   plate: {
     classic_white: 0,
-    euro_plate: 1800,
-    jdm_white: 2000,
-    stealth_black: 3200,
-    carbon_fiber: 4200,
-    neon_cyan: 6500,
-    gold_vip: 9500,
+    euro_plate: 6500,
+    jdm_white: 7500,
+    stealth_black: 14000,
+    carbon_fiber: 18000,
+    neon_cyan: 26000,
+    gold_vip: 40000,
   },
   nitro: {
     blue: 0,
-    purple: 3500,
-    gold: 4200,
-    emerald: 5000,
+    purple: 14000,
+    gold: 18000,
+    emerald: 24000,
   },
   underbody: {
     none: 0,
-    electric_cyan: 2000,
-    crimson_pulse: 2500,
-    purple_plasma: 3000,
-    emerald_venom: 3500,
-    solar_gold: 4500,
+    electric_cyan: 9000,
+    crimson_pulse: 11500,
+    purple_plasma: 14500,
+    emerald_venom: 17500,
+    solar_gold: 22000,
   },
 };
 
@@ -2626,11 +2626,11 @@ export interface UnderbodyNeonSpec {
 
 export const UNDERBODY_NEONS: UnderbodyNeonSpec[] = [
   { id: 'none', name: 'None', hex: '#475569', cost: 0 },
-  { id: 'electric_cyan', name: 'Electric Cyan', hex: '#22D3EE', cost: 2000 },
-  { id: 'crimson_pulse', name: 'Crimson Pulse', hex: '#F43F5E', cost: 2500, unlockHint: 'Champion Ladder · Gold' },
-  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', cost: 3000, unlockHint: 'Apex Consistency · Gold' },
-  { id: 'emerald_venom', name: 'Emerald Venom', hex: '#10B981', cost: 3500, unlockHint: 'Road Warrior · Gold' },
-  { id: 'solar_gold', name: 'Solar Gold', hex: '#FACC15', cost: 4500, unlockHint: 'Master Mechanic · Gold' },
+  { id: 'electric_cyan', name: 'Electric Cyan', hex: '#22D3EE', cost: 9000 },
+  { id: 'crimson_pulse', name: 'Crimson Pulse', hex: '#F43F5E', cost: 11500, unlockHint: 'Champion Ladder · Gold' },
+  { id: 'purple_plasma', name: 'Purple Plasma', hex: '#A855F7', cost: 14500, unlockHint: 'Apex Consistency · Gold' },
+  { id: 'emerald_venom', name: 'Emerald Venom', hex: '#10B981', cost: 17500, unlockHint: 'Road Warrior · Gold' },
+  { id: 'solar_gold', name: 'Solar Gold', hex: '#FACC15', cost: 22000, unlockHint: 'Master Mechanic · Gold' },
 ];
 
 export type AchievementCategoryId = 'speed_nitro' | 'drift_mastery' | 'race_wins' | 'garage';
