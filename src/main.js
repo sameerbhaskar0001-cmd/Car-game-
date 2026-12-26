@@ -1911,9 +1911,8 @@ async function initApp() {
     },
   });
   if (!isScreenshotMode) {
-    // Start downloading the Garage studio + HDRI immediately during Splash so Garage entry has zero hitch
+    // Start downloading the Garage studio immediately during Splash so Garage entry has zero hitch
     bayformGarageRoom.preload();
-    showroomStudio.ensureHdriLoaded?.('garage');
   }
   let garageUpgradeFx = new GarageUpgradeFX({ renderOrder: 900 });
   const _fxCamOffsetDir = new THREE.Vector3();
@@ -1952,6 +1951,9 @@ async function initApp() {
   });
   if (hdriManager && hdriManager.setShowroomEnvTexture && showroomStudio.studioEnvTexture) {
     hdriManager.setShowroomEnvTexture(showroomStudio.studioEnvTexture);
+  }
+  if (!isScreenshotMode) {
+    showroomStudio.ensureHdriLoaded?.('garage');
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeunload', () => {
