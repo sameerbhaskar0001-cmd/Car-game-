@@ -174,26 +174,28 @@ varying float vPhase;
 void main() {
   if (vFade <= 0.004 || uAlpha <= 0.002) discard;
 
-  // Tapered teardrop cross-section: razor-thin glowing core with soft feathered tail
+  // Tapered teardrop cross-section + SHUTO double-ended diamond fade for crisp rain streaks
   float across = 1.0 - abs(vQuadUv.x * 2.0 - 1.0);
-  across = pow(clamp(across, 0.0, 1.0), 1.65);
-  float along = smoothstep(0.0, 0.24, vQuadUv.y) * smoothstep(1.0, 0.42, vQuadUv.y);
+  float shutoTaper = across * (1.0 - abs(2.0 * vQuadUv.y - 1.0));
+  across = pow(clamp(across, 0.0, 1.0), 1.50);
+  float along = smoothstep(0.0, 0.22, vQuadUv.y) * smoothstep(1.0, 0.36, vQuadUv.y);
   // Subtle droplet bead slightly brighter near the leading bottom tip
-  float bead = 0.78 + 0.38 * smoothstep(0.55, 0.12, vQuadUv.y);
+  float bead = 0.80 + 0.42 * smoothstep(0.55, 0.12, vQuadUv.y);
+  float shape = mix(across * along, shutoTaper, 0.38);
 
   // Night-calibrated translucent silver-slate color: avoids harsh white glare against Midnight skies
   vec3 dayCol = mix(uSkyTint, uSunTint, 0.28 + 0.18 * vPhase);
-  vec3 nightAmbientCol = vec3(0.28, 0.34, 0.44);
-  vec3 baseCol = mix(dayCol, nightAmbientCol, uNightFactor * 0.82);
+  vec3 nightAmbientCol = vec3(0.32, 0.40, 0.54);
+  vec3 baseCol = mix(dayCol, nightAmbientCol, uNightFactor * 0.78);
 
   // Soft warm-silver scatter inside headlight beam (bounded < 0.92 so drops never trigger bloom!)
-  vec3 headCol = vec3(0.76, 0.83, 0.92);
-  vec3 col = baseCol * mix(0.68, 0.38, uNightFactor) + headCol * (vHeadlightLit * ${HEADLIGHT_SCATTER_GAIN.toFixed(2)} * 0.44);
+  vec3 headCol = vec3(0.76, 0.85, 0.96);
+  vec3 col = baseCol * mix(0.74, 0.44, uNightFactor) + headCol * (vHeadlightLit * ${HEADLIGHT_SCATTER_GAIN.toFixed(2)} * 0.46);
   col = min(col, vec3(0.90));
 
-  float nightAlphaDamp = mix(1.0, 0.62, uNightFactor);
-  float a = uAlpha * vFade * across * along * bead * (nightAlphaDamp + vHeadlightLit * 0.58);
-  a = clamp(a, 0.0, 0.48);
+  float nightAlphaDamp = mix(1.0, 0.68, uNightFactor);
+  float a = uAlpha * vFade * shape * bead * (nightAlphaDamp + vHeadlightLit * 0.62);
+  a = clamp(a, 0.0, 0.52);
   if (a < 0.004) discard;
 
   gl_FragColor = vec4(col, a);

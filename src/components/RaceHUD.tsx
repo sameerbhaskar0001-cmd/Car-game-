@@ -30,6 +30,64 @@ interface RaceHUDProps {
   onTriggerFinishDemo: () => void;
 }
 
+const SHUTO_TACH_START_DEG = 158;
+const SHUTO_TACH_END_DEG = 392;
+const SHUTO_TACH_SPAN_DEG = SHUTO_TACH_END_DEG - SHUTO_TACH_START_DEG;
+const SHUTO_TACH_COUNT = 54;
+const SHUTO_TACH_TICKS = Array.from({ length: SHUTO_TACH_COUNT }, (_, idx) => {
+  const f = idx / SHUTO_TACH_COUNT;
+  const rad = ((SHUTO_TACH_START_DEG + f * SHUTO_TACH_SPAN_DEG) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    idx,
+    f,
+    x1: Number((50 + cos * 37.5).toFixed(2)),
+    y1: Number((50 + sin * 37.5).toFixed(2)),
+    x2: Number((50 + cos * 44.5).toFixed(2)),
+    y2: Number((50 + sin * 44.5).toFixed(2)),
+    isRedline: f >= 0.87,
+  };
+});
+
+function computeShutoDialState(rawSpeedKmh: number): {
+  speed: number;
+  padded: string;
+  leadingZeros: number;
+  gear: string;
+  charge: number;
+} {
+  const speed = Math.max(0, Math.round(rawSpeedKmh || 0));
+  const speedStr = String(Math.min(999, speed));
+  const padded = speedStr.padStart(3, '0');
+  const leadingZeros = Math.max(0, 3 - speedStr.length);
+  let gear = 'N';
+  let charge = 0.08;
+  if (speed < 2) {
+    gear = 'N';
+    charge = 0.08;
+  } else if (speed < 48) {
+    gear = '1';
+    charge = 0.22 + (speed / 48) * 0.72;
+  } else if (speed < 86) {
+    gear = '2';
+    charge = 0.38 + ((speed - 48) / 38) * 0.56;
+  } else if (speed < 126) {
+    gear = '3';
+    charge = 0.44 + ((speed - 86) / 40) * 0.5;
+  } else if (speed < 164) {
+    gear = '4';
+    charge = 0.48 + ((speed - 126) / 38) * 0.46;
+  } else if (speed < 200) {
+    gear = '5';
+    charge = 0.52 + ((speed - 164) / 36) * 0.42;
+  } else {
+    gear = '6';
+    charge = Math.min(1, 0.58 + ((speed - 200) / 55) * 0.42);
+  }
+  return { speed, padded, leadingZeros, gear, charge };
+}
+
 const RaceHUDInner: React.FC<RaceHUDProps> = ({
   telemetry: initialTelemetry,
   raceMode,
@@ -741,76 +799,83 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
 
         {/* Top-Right: Clean Circular Speedometer Dial + Sleek Vertical Fuel Gauge (Highway Rush Only) */}
         <div className="flex flex-col items-end gap-2 shrink-0">
-          {/* Circular Analog RPM/Needle Speedometer Dial with Crisp Digital KM/H Inside */}
+          {/* SHUTO-Inspired 54-Segment LED Tachometer Arc + Skewed Digital Speed & Live Gear */}
           {(() => {
-            const speedNormDial = Math.min(1, Math.max(0, (telemetry.speedKmh || 0) / 210));
-            const needleDeg = -125 + speedNormDial * 250;
+            const dial = computeShutoDialState(telemetry.speedKmh || 0);
+            const activeColor = dial.charge > 0.92 ? '#ff664d' : '#ffa23a';
+            const pointerRad =
+              ((SHUTO_TACH_START_DEG + dial.charge * SHUTO_TACH_SPAN_DEG) * Math.PI) / 180;
+            const pCos = Math.cos(pointerRad);
+            const pSin = Math.sin(pointerRad);
             return (
-              <div className="relative w-14 h-14 sm:w-18 sm:h-18 rounded-full bg-slate-950/85 border-2 border-white/25 shadow-[0_6px_18px_rgba(0,0,0,0.75)] flex items-center justify-center shrink-0">
+              <div className="relative w-[70px] h-[70px] sm:w-[86px] sm:h-[86px] rounded-full bg-[#050913]/82 border border-white/30 shadow-[0_8px_22px_rgba(0,0,0,0.72)] flex items-center justify-center shrink-0">
                 <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full">
-                  {/* Outer gauge track arc */}
+                  {/* Outer subtle bezel ring */}
                   <circle
                     cx="50"
                     cy="50"
-                    r="42"
+                    r="46"
                     fill="none"
-                    stroke="rgba(148, 163, 184, 0.24)"
-                    strokeWidth="5"
-                    strokeDasharray="185 264"
-                    transform="rotate(145 50 50)"
-                    strokeLinecap="round"
+                    stroke="rgba(226, 240, 255, 0.22)"
+                    strokeWidth="0.9"
                   />
-                  {/* Active RPM/speed arc */}
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="42"
-                    fill="none"
-                    stroke={speedNormDial > 0.78 ? '#f43f5e' : '#38bdf8'}
-                    strokeWidth="5.5"
-                    strokeDasharray={`${Math.round(speedNormDial * 185)} 264`}
-                    transform="rotate(145 50 50)"
-                    strokeLinecap="round"
-                  />
-                  {/* Redline zone ticks */}
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="36"
-                    fill="none"
-                    stroke="rgba(255, 255, 255, 0.35)"
-                    strokeWidth="2.5"
-                    strokeDasharray="2 12.2"
-                    transform="rotate(145 50 50)"
-                  />
-                  {/* Animated Analog Needle */}
-                  <g transform={`rotate(${needleDeg} 50 50)`}>
+                  {/* 54-segment LED tachometer arc */}
+                  {SHUTO_TACH_TICKS.map((t) => (
                     <line
-                      x1="50"
-                      y1="50"
-                      x2="50"
-                      y2="13"
-                      stroke="#fb7185"
-                      strokeWidth="2.8"
-                      strokeLinecap="round"
+                      key={t.idx}
+                      x1={t.x1}
+                      y1={t.y1}
+                      x2={t.x2}
+                      y2={t.y2}
+                      stroke={
+                        t.f < dial.charge
+                          ? activeColor
+                          : t.isRedline
+                            ? 'rgba(250, 87, 75, 0.42)'
+                            : 'rgba(235, 242, 255, 0.24)'
+                      }
+                      strokeWidth="1.9"
+                      strokeLinecap="butt"
                     />
-                    <circle cx="50" cy="50" r="4" fill="#e2e8f0" />
-                  </g>
+                  ))}
+                  {/* Sweeping RPM marker */}
+                  <line
+                    x1={(50 + pCos * 34).toFixed(2)}
+                    y1={(50 + pSin * 34).toFixed(2)}
+                    x2={(50 + pCos * 47.5).toFixed(2)}
+                    y2={(50 + pSin * 47.5).toFixed(2)}
+                    stroke="#ffffff"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
                 </svg>
 
-                {/* Crisp Digital KM/H Readout Inside Dial */}
-                <div className="relative z-10 flex flex-col items-center justify-center mt-2 leading-none">
-                  <span
-                    className="font-['Orbitron'] italic font-black text-xs sm:text-base text-white tabular-nums leading-none"
-                    style={{
-                      textShadow: '0 2px 6px rgba(0, 0, 0, 0.98)',
-                    }}
+                {/* Skewed 3-Digit Digital Speed + KM/H + Gear Box */}
+                <div className="relative z-10 flex flex-col items-center justify-center pt-1.5 leading-none">
+                  <div
+                    className="font-['Orbitron'] font-black text-[15px] sm:text-[19px] tabular-nums tracking-tight leading-none -skew-x-[10deg]"
+                    style={{ textShadow: '0 2px 6px rgba(0, 0, 0, 0.95)' }}
                   >
-                    {telemetry.speedKmh}
-                  </span>
-                  <span className="font-['Orbitron'] font-extrabold text-[6px] sm:text-[7px] text-cyan-300 tracking-wider mt-0.5">
-                    KM/H
-                  </span>
+                    {dial.leadingZeros > 0 && (
+                      <span className="text-white/25">
+                        {dial.padded.slice(0, dial.leadingZeros)}
+                      </span>
+                    )}
+                    <span className="text-white">
+                      {dial.padded.slice(dial.leadingZeros)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 mt-1">
+                    <span className="font-['Orbitron'] font-bold text-[5.5px] sm:text-[6.5px] text-slate-300/85 tracking-wider">
+                      KM/H
+                    </span>
+                    <span
+                      className="inline-flex items-center justify-center min-w-[13px] sm:min-w-[16px] px-1 py-[1px] rounded-[3px] -skew-x-[10deg] font-['Orbitron'] font-black text-[7.5px] sm:text-[9px] leading-none text-[#050913] tabular-nums"
+                      style={{ backgroundColor: activeColor }}
+                    >
+                      {dial.gear}
+                    </span>
+                  </div>
                 </div>
               </div>
             );
@@ -1297,7 +1362,7 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           </div>
         ) : (
           <div
-            className="pointer-events-auto flex items-center gap-2.5 sm:gap-3"
+            className="pointer-events-auto flex items-center gap-2 sm:gap-2.5"
             role="group"
             aria-label="Steering Controls"
           >
@@ -1328,22 +1393,19 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               onMouseUp={() => setDirectionState('left', false)}
               onMouseLeave={() => setDirectionState('left', false)}
               aria-label="Steer Left"
-              className={`w-14 h-14 sm:w-[72px] sm:h-[72px] rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
+              className={`w-[58px] h-[58px] sm:w-[68px] sm:h-[68px] rounded-[16px] flex items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
                 activeControls.left
-                  ? 'bg-white border-white text-black scale-95 shadow-[0_0_22px_rgba(255,255,255,0.65)]'
-                  : 'bg-[#08080a]/88 border-white/30 text-white shadow-lg'
+                  ? 'bg-[#ffa23a]/50 border-[#ffa23a] text-white scale-95 shadow-[0_0_20px_rgba(255,162,58,0.55)]'
+                  : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
               }`}
             >
               <svg
-                className="w-7 h-7 sm:w-9 sm:h-9"
+                className="w-6 h-6 sm:w-7 sm:h-7"
                 viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                fill="currentColor"
+                aria-hidden="true"
               >
-                <path d="M15.5 18.5L8.5 12l7-6.5" />
+                <path d="M16.5 4.8L6.8 12l9.7 7.2V4.8z" />
               </svg>
             </button>
 
@@ -1374,22 +1436,19 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               onMouseUp={() => setDirectionState('right', false)}
               onMouseLeave={() => setDirectionState('right', false)}
               aria-label="Steer Right"
-              className={`w-14 h-14 sm:w-[72px] sm:h-[72px] rounded-2xl flex items-center justify-center border-2 transition-transform select-none touch-none cursor-pointer ${
+              className={`w-[58px] h-[58px] sm:w-[68px] sm:h-[68px] rounded-[16px] flex items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
                 activeControls.right
-                  ? 'bg-white border-white text-black scale-95 shadow-[0_0_22px_rgba(255,255,255,0.65)]'
-                  : 'bg-[#08080a]/88 border-white/30 text-white shadow-lg'
+                  ? 'bg-[#ffa23a]/50 border-[#ffa23a] text-white scale-95 shadow-[0_0_20px_rgba(255,162,58,0.55)]'
+                  : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
               }`}
             >
               <svg
-                className="w-7 h-7 sm:w-9 sm:h-9"
+                className="w-6 h-6 sm:w-7 sm:h-7"
                 viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                fill="currentColor"
+                aria-hidden="true"
               >
-                <path d="M8.5 18.5L15.5 12l-7-6.5" />
+                <path d="M7.5 4.8L17.2 12l-9.7 7.2V4.8z" />
               </svg>
             </button>
           </div>
@@ -1400,99 +1459,98 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           {activeModeId === 'drift' && telemetry.isDrifting && (
             <div className="w-28 sm:w-36 h-1.5 rounded-full bg-black/85 border border-white/25 overflow-hidden shadow-md">
               <div
-                className="h-full bg-white transition-all duration-75"
+                className="h-full bg-[#ffa23a] transition-all duration-75"
                 style={{ width: `${driftFillPct}%` }}
               />
             </div>
           )}
         </div>
 
-        {/* BOTTOM-RIGHT: METALLIC MONOCHROME BRAKE & GAS PEDALS (Cleanly unobstructed over car taillights) */}
+        {/* BOTTOM-RIGHT: SHUTO 3-BUTTON CLUSTER — DRIFT | BRK | GAS (ZERO backdrop-blur) */}
         <div
-          className="pointer-events-auto flex items-end gap-2.5 sm:gap-3.5"
+          className="pointer-events-auto flex items-end gap-2 sm:gap-2.5"
           role="group"
-          aria-label="Driving Pedals"
+          aria-label="Driving Controls"
         >
-          {/* LEFT PEDAL COLUMN: Brake Pedal */}
-          <div className="flex flex-col items-center gap-2.5 sm:gap-3.5">
-            {/* WIDE METALLIC BRAKE PEDAL (LEFT) */}
-            <button
-              type="button"
-              onTouchStart={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                window.__theRaceEngine?.unlockAudio?.();
-                setDirectionState('drift', true);
-                setDirectionState('backward', true);
-              }}
-              onTouchEnd={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                window.__theRaceEngine?.unlockAudio?.();
-                setDirectionState('drift', false);
-                setDirectionState('backward', false);
-              }}
-              onTouchCancel={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setDirectionState('drift', false);
-                setDirectionState('backward', false);
-              }}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                window.__theRaceEngine?.unlockAudio?.();
-                setDirectionState('drift', true);
-                setDirectionState('backward', true);
-              }}
-              onMouseUp={() => {
-                setDirectionState('drift', false);
-                setDirectionState('backward', false);
-              }}
-              onMouseLeave={() => {
-                setDirectionState('drift', false);
-                setDirectionState('backward', false);
-              }}
-              aria-label="Brake Pedal"
-              className={`relative w-[62px] h-[48px] sm:w-[76px] sm:h-[60px] rounded-xl flex flex-col items-center justify-between py-1.5 px-2 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
-                activeControls.drift || activeControls.backward
-                  ? 'bg-gradient-to-b from-red-500 via-red-700 to-zinc-950 border-red-300 text-white scale-95 translate-y-0.5 shadow-[0_0_20px_rgba(239,68,68,0.75)]'
-                  : 'bg-gradient-to-b from-zinc-200 via-zinc-400 to-zinc-700 border-white/90 text-black shadow-[0_6px_16px_rgba(0,0,0,0.72),inset_0_2px_4px_rgba(255,255,255,0.65)]'
-              }`}
-            >
-              <div className="w-full flex flex-col gap-1 my-auto">
-                <div
-                  className={`w-full h-1 rounded-full ${
-                    activeControls.drift || activeControls.backward
-                      ? 'bg-red-950/80'
-                      : 'bg-zinc-900/85'
-                  }`}
-                />
-                <div
-                  className={`w-full h-1 rounded-full ${
-                    activeControls.drift || activeControls.backward
-                      ? 'bg-red-950/80'
-                      : 'bg-zinc-900/85'
-                  }`}
-                />
-                <div
-                  className={`w-full h-1 rounded-full ${
-                    activeControls.drift || activeControls.backward
-                      ? 'bg-red-950/80'
-                      : 'bg-zinc-900/85'
-                  }`}
-                />
-              </div>
-              <span
-                className={`font-['Orbitron'] italic font-black text-[7.5px] sm:text-[8.5px] tracking-wider uppercase leading-none ${
-                  activeControls.drift || activeControls.backward ? 'text-red-100' : 'text-black'
-                }`}
-              >
-                BRAKE
-              </span>
-            </button>
-          </div>
+          {/* INDEPENDENT DRIFT BUTTON */}
+          <button
+            type="button"
+            onTouchStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
+              setDirectionState('drift', true);
+            }}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
+              setDirectionState('drift', false);
+            }}
+            onTouchCancel={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDirectionState('drift', false);
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              window.__theRaceEngine?.unlockAudio?.();
+              setDirectionState('drift', true);
+            }}
+            onMouseUp={() => setDirectionState('drift', false)}
+            onMouseLeave={() => setDirectionState('drift', false)}
+            aria-label="Drift"
+            className={`w-[58px] h-[54px] sm:w-[68px] sm:h-[62px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
+              activeControls.drift
+                ? 'bg-[#ffa23a]/58 border-[#ffa23a] text-white scale-95 shadow-[0_0_22px_rgba(255,162,58,0.62)]'
+                : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
+            }`}
+          >
+            <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-[0.08em] uppercase leading-none">
+              DRIFT
+            </span>
+          </button>
 
-          {/* TALL METALLIC ACCELERATOR / GAS PEDAL (RIGHT) */}
+          {/* INDEPENDENT BRAKE BUTTON */}
+          <button
+            type="button"
+            onTouchStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
+              setDirectionState('backward', true);
+            }}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              window.__theRaceEngine?.unlockAudio?.();
+              setDirectionState('backward', false);
+            }}
+            onTouchCancel={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDirectionState('backward', false);
+            }}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              window.__theRaceEngine?.unlockAudio?.();
+              setDirectionState('backward', true);
+            }}
+            onMouseUp={() => setDirectionState('backward', false)}
+            onMouseLeave={() => setDirectionState('backward', false)}
+            aria-label="Brake"
+            className={`w-[56px] h-[54px] sm:w-[64px] sm:h-[62px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
+              activeControls.backward
+                ? 'bg-[#ff4d42]/58 border-[#ff665c] text-white scale-95 shadow-[0_0_20px_rgba(255,77,66,0.60)]'
+                : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
+            }`}
+          >
+            <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-[0.10em] uppercase leading-none">
+              BRK
+            </span>
+          </button>
+
+          {/* TALL ERGONOMIC GAS BUTTON */}
           <button
             type="button"
             onTouchStart={(e) => {
@@ -1519,24 +1577,14 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
             }}
             onMouseUp={() => setDirectionState('forward', false)}
             onMouseLeave={() => setDirectionState('forward', false)}
-            aria-label="Accelerator Gas Pedal"
-            className={`relative w-[52px] h-[82px] sm:w-[64px] sm:h-[104px] rounded-xl flex flex-col items-center justify-between py-2 px-2 border-2 transition-transform duration-75 select-none touch-none cursor-pointer ${
+            aria-label="Gas Accelerator"
+            className={`w-[60px] h-[74px] sm:w-[70px] sm:h-[88px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
               activeControls.forward
-                ? 'bg-white border-white text-black scale-95 translate-y-0.5 shadow-[0_0_24px_rgba(255,255,255,0.85)]'
-                : 'bg-gradient-to-b from-zinc-100 via-zinc-300 to-zinc-600 border-white/95 text-black shadow-[0_8px_20px_rgba(0,0,0,0.75),inset_0_2px_5px_rgba(255,255,255,0.8)]'
+                ? 'bg-[#ffa23a]/62 border-[#ffc16d] text-white scale-95 shadow-[0_0_24px_rgba(255,162,58,0.68)]'
+                : 'bg-[#050913]/72 border-white/45 text-white shadow-[0_8px_22px_rgba(0,0,0,0.60)]'
             }`}
           >
-            <div className="w-full flex flex-col gap-1.5 my-auto">
-              {[0, 1, 2, 3, 4].map((slotIdx) => (
-                <div
-                  key={slotIdx}
-                  className={`w-full h-1 rounded-full ${
-                    activeControls.forward ? 'bg-black/75' : 'bg-zinc-900/85'
-                  }`}
-                />
-              ))}
-            </div>
-            <span className="font-['Orbitron'] italic font-black text-[7.5px] sm:text-[8.5px] tracking-widest uppercase leading-none text-black">
+            <span className="font-['Orbitron'] font-black text-[11px] sm:text-[12px] tracking-[0.12em] uppercase leading-none">
               GAS
             </span>
           </button>

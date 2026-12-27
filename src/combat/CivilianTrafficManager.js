@@ -283,6 +283,204 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
   // All traffic vehicle brake & turn signals drive flush built-in opticsMaterials (ZERO protruding light boxes)
 
   // -------------------------------------------------------------------------
+  // SHUTO-Ported Instanced Traffic Squircle Shadows + Directional Optical Flares
+  // Single draw call each (0 extra PointLights, 0 boxy shadow corners, zero GC)
+  // -------------------------------------------------------------------------
+  const MAX_TRAFFIC_OPTICS_CARS = 32;
+  const MAX_TRAFFIC_FLARES = MAX_TRAFFIC_OPTICS_CARS * 4;
+  const _optMtx = new THREE.Matrix4();
+  const _optRight = new THREE.Vector3();
+  const _optUp = new THREE.Vector3();
+  const _optFwd = new THREE.Vector3();
+  const _optPos = new THREE.Vector3();
+  const _optColorBlue = new THREE.Color(1.05, 1.32, 2.0);
+  const _optColorCrimson = new THREE.Color(1.18, 0.05, 0.02);
+  const _optColorBrake = new THREE.Color(2.05, 0.08, 0.03);
+  const _optColorScratch = new THREE.Color();
+
+  const trafficShadowGeo = new THREE.PlaneGeometry(1, 1);
+  trafficShadowGeo.rotateX(-Math.PI / 2);
+  const trafficShadowMat = new THREE.ShaderMaterial({
+    name: 'TrafficSquircleShadowMat',
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    uniforms: {
+      uMetersPerWorld: { value: METERS_PER_WORLD_UNIT },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uMetersPerWorld;
+      varying vec2 vXy;
+      varying float vFade;
+      void main() {
+        vXy = uv * 2.0 - 1.0;
+        vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        float distM = length(p.xyz) * uMetersPerWorld;
+        vFade = exp(-(distM * distM) * 0.000048);
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vXy;
+      varying float vFade;
+      void main() {
+        vec2 q = vXy * vXy;
+        float s = 1.0 - smoothstep(0.006, 0.61, dot(q, q));
+        float a = vFade * s * 0.87;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(0.002, 0.002, 0.005, a);
+      }
+    `,
+  });
+  const trafficShadowMesh = new THREE.InstancedMesh(
+    trafficShadowGeo,
+    trafficShadowMat,
+    MAX_TRAFFIC_OPTICS_CARS
+  );
+  trafficShadowMesh.name = 'TrafficSquircleShadows';
+  trafficShadowMesh.count = 0;
+  trafficShadowMesh.frustumCulled = false;
+  trafficShadowMesh.renderOrder = 3;
+  trafficShadowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  rootGroup.add(trafficShadowMesh);
+
+  const trafficFlareGeo = new THREE.PlaneGeometry(1, 1);
+  const trafficFlareMat = new THREE.ShaderMaterial({
+    name: 'TrafficDirectionalFlareMat',
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    uniforms: {
+      uMetersPerWorld: { value: METERS_PER_WORLD_UNIT },
+      uWorldPerMeter: { value: WORLD_UNITS_PER_METER },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uMetersPerWorld;
+      uniform float uWorldPerMeter;
+      varying vec2 vXy;
+      varying vec3 vTint;
+      void main() {
+        vXy = uv * 2.0 - 1.0;
+        vec4 p = modelViewMatrix * instanceMatrix[3];
+        float distM = length(p.xyz) * uMetersPerWorld;
+        vec3 lampDir = normalize(instanceMatrix[2].xyz);
+        vec3 viewDir = normalize(cameraPosition - instanceMatrix[3].xyz);
+        float facing = smoothstep(0.16, 0.96, dot(viewDir, lampDir));
+        float atten = exp(-(distM * distM) * 0.000064);
+        vTint = instanceColor * atten * facing;
+        float sizeM = (instanceColor.b > instanceColor.r ? 1.44 : 0.96) + min(1.4, 0.006 * distM);
+        p.xy += position.xy * (sizeM * uWorldPerMeter);
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vXy;
+      varying vec3 vTint;
+      void main() {
+        float r = length(vXy);
+        float flare = pow(max(0.0, 1.0 - r), 4.0) * 0.45 + 0.09 * exp(-abs(vXy.y) * 61.0 - abs(vXy.x) * 4.0);
+        vec3 rgb = min(vTint * flare, vec3(1.85));
+        if (rgb.r + rgb.g + rgb.b < 0.004) discard;
+        gl_FragColor = vec4(rgb, 1.0);
+      }
+    `,
+  });
+  const trafficFlareMesh = new THREE.InstancedMesh(
+    trafficFlareGeo,
+    trafficFlareMat,
+    MAX_TRAFFIC_FLARES
+  );
+  trafficFlareMesh.name = 'TrafficDirectionalFlares';
+  trafficFlareMesh.count = 0;
+  trafficFlareMesh.frustumCulled = false;
+  trafficFlareMesh.renderOrder = 13;
+  trafficFlareMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  trafficFlareMesh.setColorAt(0, _optColorBlue);
+  if (trafficFlareMesh.instanceColor) {
+    trafficFlareMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  }
+  rootGroup.add(trafficFlareMesh);
+
+  let opticsShadowCount = 0;
+  let opticsFlareCount = 0;
+
+  function resetTrafficOptics() {
+    opticsShadowCount = 0;
+    opticsFlareCount = 0;
+  }
+
+  function pushTrafficOptics(pos, normal, fwd, left, halfWidthM, halfLengthM, heightWorld, isTruck, isBraking, isHardBrake) {
+    const wWorld = halfWidthM * 2.0 * 1.72 * WORLD_UNITS_PER_METER;
+    const lWorld = halfLengthM * 2.0 * 1.48 * WORLD_UNITS_PER_METER;
+    const yLift = 0.03 * WORLD_UNITS_PER_METER;
+
+    if (opticsShadowCount < MAX_TRAFFIC_OPTICS_CARS) {
+      _optRight.copy(left).multiplyScalar(wWorld);
+      _optUp.copy(normal).normalize();
+      _optFwd.copy(fwd).multiplyScalar(lWorld);
+      _optMtx.makeBasis(_optRight, _optUp, _optFwd);
+      _optPos.copy(pos).addScaledVector(_optUp, yLift);
+      _optMtx.setPosition(_optPos);
+      trafficShadowMesh.setMatrixAt(opticsShadowCount++, _optMtx);
+    }
+
+    if (opticsFlareCount + 4 > MAX_TRAFFIC_FLARES) return;
+    const latOffset = halfWidthM * 0.68 * WORLD_UNITS_PER_METER;
+    const longOffset = (halfLengthM + 0.12) * WORLD_UNITS_PER_METER;
+    const headY = heightWorld * (isTruck ? 0.34 : 0.44);
+    const tailY = heightWorld * (isTruck ? 0.32 : 0.50);
+    const headScale = 0.20 + nightFactor * 0.85;
+    const tailScale = 0.26 + nightFactor * 0.74;
+    const brakeBoost = isHardBrake ? 1.24 : 1.0;
+
+    _optUp.copy(normal).normalize();
+
+    // Front headlights (+fwd facing)
+    _optColorScratch.copy(_optColorBlue).multiplyScalar(headScale);
+    for (let side = -1; side <= 1; side += 2) {
+      _optMtx.makeBasis(left, _optUp, fwd);
+      _optPos.copy(pos)
+        .addScaledVector(fwd, longOffset)
+        .addScaledVector(left, side * latOffset)
+        .addScaledVector(_optUp, headY);
+      _optMtx.setPosition(_optPos);
+      trafficFlareMesh.setMatrixAt(opticsFlareCount, _optMtx);
+      trafficFlareMesh.setColorAt(opticsFlareCount++, _optColorScratch);
+    }
+
+    // Rear taillights / brake flares (-fwd facing)
+    if (isBraking) {
+      _optColorScratch.copy(_optColorBrake).multiplyScalar(brakeBoost);
+    } else {
+      _optColorScratch.copy(_optColorCrimson).multiplyScalar(tailScale);
+    }
+    _optRight.copy(left).negate();
+    _optFwd.copy(fwd).negate();
+    for (let side = -1; side <= 1; side += 2) {
+      _optMtx.makeBasis(_optRight, _optUp, _optFwd);
+      _optPos.copy(pos)
+        .addScaledVector(fwd, -longOffset)
+        .addScaledVector(left, side * latOffset)
+        .addScaledVector(_optUp, tailY);
+      _optMtx.setPosition(_optPos);
+      trafficFlareMesh.setMatrixAt(opticsFlareCount, _optMtx);
+      trafficFlareMesh.setColorAt(opticsFlareCount++, _optColorScratch);
+    }
+  }
+
+  function flushTrafficOptics() {
+    trafficShadowMesh.count = opticsShadowCount;
+    trafficFlareMesh.count = opticsFlareCount;
+    trafficShadowMesh.instanceMatrix.needsUpdate = true;
+    trafficFlareMesh.instanceMatrix.needsUpdate = true;
+    if (trafficFlareMesh.instanceColor) {
+      trafficFlareMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Pre-Allocated Pooled Roadside Bottleneck Hazards (Stalled Van + Barricades + Cones)
   // -------------------------------------------------------------------------
   const chevronTex = createChevronBarricadeTexture();
@@ -1077,6 +1275,10 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
           });
           inst.setNightFactor(nightFactor);
           const signals = attachSignalLights(inst);
+          const legacyShadowRig = inst.assemblyRoot.getObjectByName('LibreCorsaContactShadowRig');
+          if (legacyShadowRig) {
+            legacyShadowRig.visible = false;
+          }
           inst.assemblyRoot.visible = false;
           rootGroup.add(inst.assemblyRoot);
 
@@ -1296,10 +1498,16 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     clearGlassShards();
     clearBottleneckHazard();
     deactivateAllSlots();
+    resetTrafficOptics();
+    flushTrafficOptics();
   }
 
   function setVisible(visible) {
     rootGroup.visible = Boolean(visible && isEnabled);
+    if (!rootGroup.visible) {
+      resetTrafficOptics();
+      flushTrafficOptics();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -2595,6 +2803,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
     let activeCount = 0;
     let convoyTrackedArc = null;
     let convoyTrackedGapLane = -1;
+    resetTrafficOptics();
 
     for (let i = 0; i < pool.length; i++) {
       const slot = pool[i];
@@ -2777,6 +2986,23 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
       slot.inst.assemblyRoot.quaternion.copy(_qRot);
       slot.inst.spinWheels(stepWorld);
 
+      if (slot.inst.assemblyRoot.visible) {
+        const isHardBrakeNow = slot.brakeCheckTimer > 0;
+        const isBrakingNow = isHardBrakeNow || slot.brakeTapTimer > 0;
+        pushTrafficOptics(
+          _vPos,
+          fr.normal,
+          _vFwd,
+          _vLeft,
+          slot.halfWidthM,
+          slot.halfLengthM,
+          slot.heightWorld,
+          slot.isHeavyTruck,
+          isBrakingNow,
+          isHardBrakeNow
+        );
+      }
+
       // Track active convoy gate for clean thread-through reward
       if (slot.convoyId > 0 && slot.convoyId === activeConvoyId && !activeConvoyAwarded && slot.dir > 0) {
         convoyTrackedArc = slot.arc;
@@ -2880,6 +3106,7 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
               retentionHook,
             });
           }
+          flushTrafficOptics();
           return;
         }
 
@@ -2943,6 +3170,8 @@ export function createCivilianTrafficManager(initialSplineData, scene) {
         }
       }
     }
+
+    flushTrafficOptics();
 
     // Mechanic 4: Convoy / Parallel Wall Overtake Skill Gate Bonus Trigger
     if (raceActive && activeConvoyId > 0 && !activeConvoyAwarded && convoyTrackedArc !== null) {

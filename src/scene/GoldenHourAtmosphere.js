@@ -64,12 +64,15 @@ export function buildGoldenHourAtmosphere(scene) {
   sunLight.shadow.bias = -0.00042;
   sunLight.shadow.normalBias = 0.0014;
   sunLight.shadow.radius = _currentSunShadowMapSize <= 1024 ? 1.5 : 2.0;
-  sunLight.shadow.autoUpdate = true;
+  sunLight.shadow.autoUpdate = false;
   sunLight.shadow.needsUpdate = true;
   sunLight.visible = defaultSunScale > 0.005;
+  let _shadowFrameCounter = 0;
+  let _shadowUpdateStride = _isLowMemShadowEnv ? 3 : _isMobileShadowEnv ? 2 : 1;
 
   function setShadowQuality(tier = 'high') {
     const spec = SOFT_SHADOW[tier] || SOFT_SHADOW.high;
+    _shadowUpdateStride = tier === 'low' ? 3 : tier === 'medium' ? 2 : 1;
     if (!spec.enabled) {
       sunLight.castShadow = false;
       if (sunLight.shadow.map) {
@@ -83,6 +86,7 @@ export function buildGoldenHourAtmosphere(scene) {
     const nextSize = spec.mapSize;
     if (nextSize === _currentSunShadowMapSize) {
       sunLight.shadow.radius = spec.radius;
+      sunLight.shadow.needsUpdate = true;
       return;
     }
     _currentSunShadowMapSize = nextSize;
@@ -699,7 +703,7 @@ export function buildGoldenHourAtmosphere(scene) {
    * Moves the 2048px DirectionalLight orthographic shadow box smoothly with the player car,
    * snapping to shadow-map texel increments in light space to eliminate shadow-edge shimmer.
    */
-  function updateSunShadowFocus(focusPos, forwardDir = null) {
+  function updateSunShadowFocus(focusPos, forwardDir = null, forceUpdate = false) {
     if (!focusPos || !sunLight.visible) return;
 
     _shadowAnchor.copy(focusPos);
@@ -714,7 +718,7 @@ export function buildGoldenHourAtmosphere(scene) {
       _shadowAnchor.addScaledVector(forwardDir, forwardLead);
     }
 
-    // Build stable orthonormal light basis and snap anchor to exact shadow texel grid
+    // Build stable orthonormal light basis and snap ALL 3 axes to exact shadow texel grid (SHUTO anti-shimmer!)
     _shadowLightRight.crossVectors(_worldUp, _sunDirection);
     if (_shadowLightRight.lengthSq() < 1e-6) {
       _shadowLightRight.set(1, 0, 0);
@@ -730,17 +734,25 @@ export function buildGoldenHourAtmosphere(scene) {
 
     const snappedRx = Math.round(rx / texelWorldSize) * texelWorldSize;
     const snappedRy = Math.round(ry / texelWorldSize) * texelWorldSize;
+    const snappedRz = Math.round(rz / texelWorldSize) * texelWorldSize;
 
     _shadowAnchor
       .copy(_shadowLightRight)
       .multiplyScalar(snappedRx)
       .addScaledVector(_shadowLightUp, snappedRy)
-      .addScaledVector(_sunDirection, rz);
+      .addScaledVector(_sunDirection, snappedRz);
 
     sunLight.target.position.copy(_shadowAnchor);
     sunLight.position.copy(_shadowAnchor).addScaledVector(_sunDirection, 0.85);
     sunLight.target.updateMatrixWorld();
     sunLight.updateMatrixWorld();
+
+    if (sunLight.castShadow && _currentSunShadowMapSize > 0) {
+      _shadowFrameCounter++;
+      if (forceUpdate || _shadowFrameCounter % _shadowUpdateStride === 0) {
+        sunLight.shadow.needsUpdate = true;
+      }
+    }
   }
 
   const _targetHemiSky = new THREE.Color();
