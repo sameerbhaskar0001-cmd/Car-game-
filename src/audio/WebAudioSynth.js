@@ -14,6 +14,7 @@
  */
 
 import { getCarAudioProfile } from './CarAudioProfiles.js';
+import { createShutoAudioEngine } from './ShutoAudioEngine.js';
 
 const MP3_FILES = {
   bgm: '/audio/alex-morgan-car-car-music-545487.mp3',
@@ -118,6 +119,8 @@ export function createDeskRacerHybridAudio(options = {}) {
 
   // Procedural Multi-Harmonic V8/V10 Supercar Exhaust Synthesizer Nodes
   let engineSynth = null;
+  // Verbatim SHUTO 6-cylinder procedural AudioWorklet/ScriptProcessor engine (primary RACE audio)
+  const shutoAudio = createShutoAudioEngine();
 
   // Streamed HTML5 Audio Loops (low mobile RAM footprint for long BGM & 3.4MB Rain track)
   let bgmAudio = null;
@@ -728,6 +731,10 @@ export function createDeskRacerHybridAudio(options = {}) {
     voiceBus.gain.value = 1.15 * engineRaceSfxScalar;
     voiceBus.connect(limiter);
 
+    // Initialize verbatim SHUTO procedural engine/drift/brake audio onto limiter (bypasses muddy LPF)
+    shutoAudio.setCarVoice(currentCarId);
+    shutoAudio.init(ctx, limiter).catch(() => {});
+
     // Engine EQ Bus: warm low-shelf + smooth non-resonant lowpass (rich & clear on mobile speakers)
     engineBus = ctx.createGain();
     engineBus.gain.value = 1.25 * engineRaceSfxScalar;
@@ -954,6 +961,7 @@ export function createDeskRacerHybridAudio(options = {}) {
   function setCarProfile(kitId) {
     currentCarId = kitId || 'coupe';
     carProfile = getCarAudioProfile(currentCarId);
+    shutoAudio.setCarVoice(currentCarId);
   }
 
   function setEnabled(state, opts = {}) {
@@ -1006,6 +1014,7 @@ export function createDeskRacerHybridAudio(options = {}) {
    * when exiting RACE to Lobby, Garage, or GameOver.
    */
   function stopEngine() {
+    shutoAudio.setActive(false);
     smoothNormSpeed = 0.0;
     smoothRpmNorm = 0.0;
     smoothAccelRate = 0.0;
@@ -1251,13 +1260,45 @@ export function createDeskRacerHybridAudio(options = {}) {
         (throttleActive ? 0.06 : 0.0) +
         0.07 * smoothBoostBlend;
       const airVacuumVolMult = 1.0 - 0.18 * airHeightNorm;
-      const finalEngineVol =
-        Math.min(0.52, driveVol) * (gearShiftDipTimer > 0 ? 0.68 : 1.0) * airVacuumVolMult;
+      const useShutoNow = shutoAudio.isReady();
+      const finalEngineVol = useShutoNow
+        ? 0.0001
+        : Math.min(0.52, driveVol) * (gearShiftDipTimer > 0 ? 0.68 : 1.0) * airVacuumVolMult;
       engineSynth.masterGain.gain.setTargetAtTime(finalEngineVol, now, timeConst);
     }
 
     const isAirborneAudio =
       Boolean(state.isAirborne) && (state.hopHeight || 0.0) > 0.0014 && !state.countdownLocked;
+    if (shutoAudio.isReady()) {
+      const shutoSpeedMps = rawSpeed * 240.0;
+      const brakeSlip =
+        !isAirborneAudio && !state.countdownLocked && state.isBraking && rawSpeed > 0.012
+          ? Math.min(0.85, 0.36 + rawSpeed * 3.8)
+          : 0.0;
+      const driftSlip =
+        !isAirborneAudio && !state.countdownLocked && state.isDrifting
+          ? Math.max(0.62, Math.abs(state.driftAngle || 0.0) * 2.1)
+          : 0.0;
+      const shutoSlipOut =
+        isAirborneAudio || state.countdownLocked
+          ? 0.0
+          : Math.min(1.0, Math.max(state.shutoSlip || 0.0, brakeSlip, driftSlip));
+      const shutoLoadOut = state.countdownLocked
+        ? 0.0
+        : state.isBraking
+          ? 0.0
+          : Math.max(0.0, Math.min(1.0, typeof state.smoothThrottle === 'number' ? state.smoothThrottle : throttleActive ? 1.0 : 0.0));
+      shutoAudio.setActive(true, 0.72 * engineRaceSfxScalar * (isAirborneAudio ? 0.80 : 1.0));
+      shutoAudio.push({
+        rpm: typeof state.shutoRpm === 'number' ? state.shutoRpm : 990 + Math.min(1.0, smoothRpmNorm) * 7200,
+        gear: typeof state.shutoGear === 'number' ? state.shutoGear : gearIdx,
+        load: shutoLoadOut,
+        speed: shutoSpeedMps,
+        slip: shutoSlipOut,
+        wet: state.isWetRoad ? 1.0 : 0.0,
+        impact: (state.carImpactTimer || 0.0) > 0.0 ? Math.min(1.0, state.carImpactTimer * 2.5) : 0.0,
+      });
+    }
     const airCutoffDrop = isAirborneAudio
       ? 1.0 - 0.30 * Math.min(1.0, (state.hopHeight || 0.0) / 0.032)
       : 1.0;
@@ -1305,7 +1346,10 @@ export function createDeskRacerHybridAudio(options = {}) {
       Math.min(1.26, 0.90 + 0.24 * Math.min(1.0, clampedNorm) + 0.10 * driftIntensity)
     );
 
-    if (loopNodes.drift1 && loopNodes.drift2) {
+    if (shutoAudio.isReady()) {
+      if (loopNodes.drift1) loopNodes.drift1.gain.gain.setTargetAtTime(0.0001, now, 0.020);
+      if (loopNodes.drift2) loopNodes.drift2.gain.gain.setTargetAtTime(0.0001, now, 0.020);
+    } else if (loopNodes.drift1 && loopNodes.drift2) {
       if (isDriftingNow) {
         // Crossfade smoothly between both real drift MP3s based on drift intensity & lead alternation
         const blend = Math.max(0.0, Math.min(1.0, (driftIntensity - 0.35) / 0.65));
@@ -1345,6 +1389,7 @@ export function createDeskRacerHybridAudio(options = {}) {
 
     if (loopNodes.turnTire) {
       const cornerLoad =
+        !shutoAudio.isReady() &&
         !isDriftingNow &&
         !isAirborneAudio &&
         !state.countdownLocked &&
