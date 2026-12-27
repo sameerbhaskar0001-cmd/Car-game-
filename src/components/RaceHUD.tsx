@@ -373,7 +373,18 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
         paddingRight: 'max(16px, env(safe-area-inset-right))',
       }}
     >
-      {/* Pure Reflex Race Master Mode — Zero Nitro speed-line clutter */}
+      {/* Subtle Nitro Ignition Edge Glow (only active while Nitro fires; zero backdrop-blur) */}
+      {(telemetry.boostActive ?? 0) > 0.02 && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 pointer-events-none z-20"
+          style={{
+            background: telemetry.shockwaveActive
+              ? 'radial-gradient(ellipse 72% 66% at 50% 50%, transparent 56%, rgba(56,189,248,0.16) 82%, rgba(255,162,58,0.28) 100%)'
+              : 'radial-gradient(ellipse 74% 68% at 50% 50%, transparent 58%, rgba(56,189,248,0.14) 84%, rgba(56,189,248,0.24) 100%)',
+          }}
+        />
+      )}
 
       {/* ASPHALT DRAMATIC BLACKOUT FRAMING (0.07s Dark Impact Pulse + Heavy Edge Vignette + Top/Bottom Cinematic Letterbox Bars) */}
       {((telemetry.crashBlackoutIntensity ?? 0) > 0.01 ||
@@ -1466,128 +1477,216 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           )}
         </div>
 
-        {/* BOTTOM-RIGHT: SHUTO 3-BUTTON CLUSTER — DRIFT | BRK | GAS (ZERO backdrop-blur) */}
-        <div
-          className="pointer-events-auto flex items-end gap-2 sm:gap-2.5"
-          role="group"
-          aria-label="Driving Controls"
-        >
-          {/* INDEPENDENT DRIFT BUTTON */}
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('drift', true);
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('drift', false);
-            }}
-            onTouchCancel={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('drift', false);
-            }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('drift', true);
-            }}
-            onMouseUp={() => setDirectionState('drift', false)}
-            onMouseLeave={() => setDirectionState('drift', false)}
-            aria-label="Drift"
-            className={`w-[58px] h-[54px] sm:w-[68px] sm:h-[62px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
-              activeControls.drift
-                ? 'bg-[#ffa23a]/58 border-[#ffa23a] text-white scale-95 shadow-[0_0_22px_rgba(255,162,58,0.62)]'
-                : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
-            }`}
-          >
-            <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-[0.08em] uppercase leading-none">
-              DRIFT
-            </span>
-          </button>
+        {/* BOTTOM-RIGHT: ICON NITRO BUTTON (RADIAL CHARGE RING) + SHUTO 3-BUTTON CLUSTER (DRIFT | BRK | GAS) */}
+        <div className="pointer-events-auto flex flex-col items-end gap-2.5 sm:gap-3">
+          {(() => {
+            const nitroCharge = Math.max(0, Math.min(1, telemetry.boostCharge ?? 0));
+            const nitroActive = (telemetry.boostActive ?? 0) > 0.02;
+            const nitroReady = nitroCharge >= 0.35 && !nitroActive;
+            const nitroFull = nitroCharge >= 0.90;
+            const ringR = 23;
+            const ringCirc = 2 * Math.PI * ringR;
+            const ringOffset = ringCirc * (1 - nitroCharge);
+            const ringColor = nitroActive
+              ? '#ffa23a'
+              : nitroFull
+                ? '#38bdf8'
+                : nitroReady
+                  ? '#67e8f9'
+                  : 'rgba(148,163,184,0.45)';
+            return (
+              <button
+                type="button"
+                onTouchStart={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  window.__theRaceEngine?.unlockAudio?.();
+                  window.__theRaceEngine?.triggerNitro?.();
+                }}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  window.__theRaceEngine?.unlockAudio?.();
+                  window.__theRaceEngine?.triggerNitro?.();
+                }}
+                aria-label="Activate Nitro"
+                className={`relative w-[54px] h-[54px] sm:w-[62px] sm:h-[62px] rounded-full flex items-center justify-center border transition-transform duration-100 select-none touch-none cursor-pointer ${
+                  nitroActive
+                    ? 'bg-[#ffa23a]/35 border-[#ffc16d] scale-95 shadow-[0_0_24px_rgba(255,162,58,0.75)]'
+                    : nitroFull
+                      ? 'bg-[#050913]/78 border-[#38bdf8]/80 shadow-[0_0_18px_rgba(56,189,248,0.52)]'
+                      : nitroReady
+                        ? 'bg-[#050913]/72 border-white/40 shadow-[0_6px_16px_rgba(0,0,0,0.55)]'
+                        : 'bg-[#050913]/56 border-white/20 opacity-70 shadow-[0_4px_12px_rgba(0,0,0,0.45)]'
+                }`}
+              >
+                <svg
+                  viewBox="0 0 54 54"
+                  className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="27"
+                    cy="27"
+                    r={ringR}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.14)"
+                    strokeWidth="3.2"
+                  />
+                  <circle
+                    cx="27"
+                    cy="27"
+                    r={ringR}
+                    fill="none"
+                    stroke={ringColor}
+                    strokeWidth="3.4"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCirc.toFixed(1)}
+                    strokeDashoffset={ringOffset.toFixed(1)}
+                  />
+                </svg>
+                {/* Creative Twin-Flame / Lightning Nitro Symbol (no text clutter!) */}
+                <svg
+                  viewBox="0 0 24 24"
+                  className="relative z-10 w-6 h-6 sm:w-7 sm:h-7"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M12.7 2.2c.4 3.1-1.9 4.8-1.9 7.6 0 1.4.8 2.4 1.9 2.9-.3-1.4.4-2.8 1.7-3.7 1.2 1.8 2.4 3.5 2.4 5.9 0 3.3-2.5 5.9-5.8 5.9s-5.8-2.6-5.8-5.9c0-3.4 2.4-6.4 5.5-9.5.8-.9 1.5-2.0 2.0-3.2z"
+                    fill={nitroActive ? '#fff7ed' : nitroReady ? '#38bdf8' : '#94a3b8'}
+                    fillOpacity={nitroActive ? '0.98' : nitroReady ? '0.92' : '0.62'}
+                  />
+                  <path
+                    d="M12.2 10.6l-1.9 3.6h2.2l-1.0 3.6 3.0-4.4h-2.1l1.1-2.8h-1.3z"
+                    fill={nitroActive ? '#f97316' : nitroFull ? '#e0f2fe' : '#0f172a'}
+                  />
+                </svg>
+              </button>
+            );
+          })()}
 
-          {/* INDEPENDENT BRAKE BUTTON */}
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('backward', true);
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('backward', false);
-            }}
-            onTouchCancel={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('backward', false);
-            }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('backward', true);
-            }}
-            onMouseUp={() => setDirectionState('backward', false)}
-            onMouseLeave={() => setDirectionState('backward', false)}
-            aria-label="Brake"
-            className={`w-[56px] h-[54px] sm:w-[64px] sm:h-[62px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
-              activeControls.backward
-                ? 'bg-[#ff4d42]/58 border-[#ff665c] text-white scale-95 shadow-[0_0_20px_rgba(255,77,66,0.60)]'
-                : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
-            }`}
+          <div
+            className="flex items-end gap-2 sm:gap-2.5"
+            role="group"
+            aria-label="Driving Controls"
           >
-            <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-[0.10em] uppercase leading-none">
-              BRK
-            </span>
-          </button>
+            {/* INDEPENDENT DRIFT BUTTON */}
+            <button
+              type="button"
+              onTouchStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('drift', true);
+              }}
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('drift', false);
+              }}
+              onTouchCancel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('drift', false);
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('drift', true);
+              }}
+              onMouseUp={() => setDirectionState('drift', false)}
+              onMouseLeave={() => setDirectionState('drift', false)}
+              aria-label="Drift"
+              className={`w-[58px] h-[54px] sm:w-[68px] sm:h-[62px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
+                activeControls.drift
+                  ? 'bg-[#ffa23a]/58 border-[#ffa23a] text-white scale-95 shadow-[0_0_22px_rgba(255,162,58,0.62)]'
+                  : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
+              }`}
+            >
+              <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-[0.08em] uppercase leading-none">
+                DRIFT
+              </span>
+            </button>
 
-          {/* TALL ERGONOMIC GAS BUTTON */}
-          <button
-            type="button"
-            onTouchStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('forward', true);
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('forward', false);
-            }}
-            onTouchCancel={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setDirectionState('forward', false);
-            }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              window.__theRaceEngine?.unlockAudio?.();
-              setDirectionState('forward', true);
-            }}
-            onMouseUp={() => setDirectionState('forward', false)}
-            onMouseLeave={() => setDirectionState('forward', false)}
-            aria-label="Gas Accelerator"
-            className={`w-[60px] h-[74px] sm:w-[70px] sm:h-[88px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
-              activeControls.forward
-                ? 'bg-[#ffa23a]/62 border-[#ffc16d] text-white scale-95 shadow-[0_0_24px_rgba(255,162,58,0.68)]'
-                : 'bg-[#050913]/72 border-white/45 text-white shadow-[0_8px_22px_rgba(0,0,0,0.60)]'
-            }`}
-          >
-            <span className="font-['Orbitron'] font-black text-[11px] sm:text-[12px] tracking-[0.12em] uppercase leading-none">
-              GAS
-            </span>
-          </button>
+            {/* INDEPENDENT BRAKE BUTTON */}
+            <button
+              type="button"
+              onTouchStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('backward', true);
+              }}
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('backward', false);
+              }}
+              onTouchCancel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('backward', false);
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('backward', true);
+              }}
+              onMouseUp={() => setDirectionState('backward', false)}
+              onMouseLeave={() => setDirectionState('backward', false)}
+              aria-label="Brake"
+              className={`w-[56px] h-[54px] sm:w-[64px] sm:h-[62px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
+                activeControls.backward
+                  ? 'bg-[#ff4d42]/58 border-[#ff665c] text-white scale-95 shadow-[0_0_20px_rgba(255,77,66,0.60)]'
+                  : 'bg-[#050913]/68 border-white/40 text-white shadow-[0_6px_18px_rgba(0,0,0,0.55)]'
+              }`}
+            >
+              <span className="font-['Orbitron'] font-black text-[10px] sm:text-[11px] tracking-[0.10em] uppercase leading-none">
+                BRK
+              </span>
+            </button>
+
+            {/* TALL ERGONOMIC GAS BUTTON */}
+            <button
+              type="button"
+              onTouchStart={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('forward', true);
+              }}
+              onTouchEnd={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('forward', false);
+              }}
+              onTouchCancel={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDirectionState('forward', false);
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                window.__theRaceEngine?.unlockAudio?.();
+                setDirectionState('forward', true);
+              }}
+              onMouseUp={() => setDirectionState('forward', false)}
+              onMouseLeave={() => setDirectionState('forward', false)}
+              aria-label="Gas Accelerator"
+              className={`w-[60px] h-[74px] sm:w-[70px] sm:h-[88px] rounded-[16px] flex flex-col items-center justify-center border transition-transform duration-75 select-none touch-none cursor-pointer ${
+                activeControls.forward
+                  ? 'bg-[#ffa23a]/62 border-[#ffc16d] text-white scale-95 shadow-[0_0_24px_rgba(255,162,58,0.68)]'
+                  : 'bg-[#050913]/72 border-white/45 text-white shadow-[0_8px_22px_rgba(0,0,0,0.60)]'
+              }`}
+            >
+              <span className="font-['Orbitron'] font-black text-[11px] sm:text-[12px] tracking-[0.12em] uppercase leading-none">
+                GAS
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

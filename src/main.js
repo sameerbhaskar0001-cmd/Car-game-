@@ -1026,9 +1026,11 @@ async function initApp() {
   let garageNitroVfx = null;
   let garageNitroCarRoot = null;
   let garageNitroBurstTimer = 0.0;
+  let matchNitroWasActive = false;
 
   function disposeGarageNitroVfx() {
     garageNitroBurstTimer = 0.0;
+    matchNitroWasActive = false;
     if (garageNitroVfx) {
       try {
         garageNitroVfx.stopImmediate?.();
@@ -1041,6 +1043,7 @@ async function initApp() {
 
   function stopGarageNitroPreview() {
     garageNitroBurstTimer = 0.0;
+    matchNitroWasActive = false;
     disposeGarageNitroVfx();
   }
 
@@ -6177,7 +6180,22 @@ async function initApp() {
       }
       showroomGroup.visible = false;
       pitGarage.rootGroup.visible = false;
+      stopGarageNitroPreview();
+      try {
+        window.dispatchEvent(
+          new CustomEvent('cm-match-load-phase', { detail: { progress: 42, phase: 'BUILDING CIRCUIT' } })
+        );
+      } catch (_err) {
+        // ignore
+      }
       ensureActiveWorldMapBuilt(true);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('cm-match-load-phase', { detail: { progress: 72, phase: 'PREPARING VEHICLE' } })
+        );
+      } catch (_err) {
+        // ignore
+      }
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(false);
       if (microKart.attachCosmoCar && currentPlayerCarId) {
         microKart.attachCosmoCar(currentPlayerCarId, currentPlayerPaintHex);
@@ -6187,6 +6205,13 @@ async function initApp() {
       setCameraMode(raceCam);
       syncKartScaleForCamera(raceCam);
       dismissWelcomeAndStartRace(modeId, options || {});
+      try {
+        window.dispatchEvent(
+          new CustomEvent('cm-match-load-phase', { detail: { progress: 90, phase: 'WARMING SHADERS' } })
+        );
+      } catch (_err) {
+        // ignore
+      }
       // Grant a 60-frame race-entry grace window so initial shader compile never triggers DPR downgrade
       // and live CubeCamera PMREM allocates cleanly after the first 18 smooth race frames.
       raceEntryGraceFrames = 60;
@@ -6194,6 +6219,21 @@ async function initApp() {
       watchdogAccumMs = 0;
       // Reset clock delta right after race setup so frame 1 clamps dt cleanly and GAS/BRAKE respond immediately
       clock.getDelta();
+      // Signal MatchLoadingScreen after 2 rendered warm frames so frame 1 of race play has zero stutter
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            try {
+              window.dispatchEvent(
+                new CustomEvent('cm-match-load-phase', { detail: { progress: 100, phase: 'GRID READY' } })
+              );
+              window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
+            } catch (_err) {
+              // ignore
+            }
+          });
+        });
+      }
     },
     beginRaceCountdown() {
       if (currentAppScreen !== 'RACE') return;
@@ -6506,10 +6546,27 @@ async function initApp() {
       if (physics.triggerNitroBoost) {
         const fired = physics.triggerNitroBoost();
         if (fired) {
+          try {
+            const vfx = ensureGarageNitroVfx();
+            if (vfx) {
+              vfx.setTier(mapFlameColorToTier(activeNitroFlameColor || 'blue'), true);
+              vfx.setIntensity(1.0);
+              if (typeof vfx.setInstantActive === 'function') {
+                vfx.setInstantActive(true);
+              } else {
+                vfx.setActive(true);
+              }
+              vfx.triggerShiftFlame?.('up', 1.35);
+              vfx.triggerShockwave?.(1.15);
+              matchNitroWasActive = true;
+            }
+          } catch (_err) {
+            // ignore VFX fallback
+          }
           if (audioSynth.playNitroBoost) {
             audioSynth.playNitroBoost();
           }
-          triggerHaptic(28);
+          triggerHaptic(32);
         }
         return fired;
       }

@@ -76,6 +76,7 @@ import {
   sanitizePlateTextInput,
 } from './types/game';
 import { SplashScreen } from './components/SplashScreen';
+import { MatchLoadingScreen } from './components/MatchLoadingScreen';
 import { MainMenu } from './components/MainMenu';
 import { EventsScreen, EIGHTEEN_TRACKS, TrackTestEntry } from './components/EventsScreen';
 import { GarageScreen } from './components/GarageScreen';
@@ -467,6 +468,40 @@ function loadDailyStreakState(): DailyStreakState {
 export default function App() {
   const [gameState, setGameState] = useState<GameState>('SPLASH');
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [matchLoadingInfo, setMatchLoadingInfo] = useState<{
+    visible: boolean;
+    trackName: string;
+    modeLabel: string;
+    timeLabel?: string;
+  }>({
+    visible: false,
+    trackName: '',
+    modeLabel: 'RACE',
+  });
+  const matchLoadTimerRef = useRef<number | null>(null);
+  const matchLoadStartRef = useRef<number>(0);
+
+  useEffect(() => {
+    const dismiss = () => {
+      const elapsed = Date.now() - matchLoadStartRef.current;
+      const waitMs = Math.max(0, 650 - elapsed);
+      if (matchLoadTimerRef.current !== null) {
+        window.clearTimeout(matchLoadTimerRef.current);
+      }
+      matchLoadTimerRef.current = window.setTimeout(() => {
+        setMatchLoadingInfo((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        matchLoadTimerRef.current = null;
+      }, waitMs);
+    };
+    window.addEventListener('cm-match-load-ready', dismiss);
+    return () => {
+      window.removeEventListener('cm-match-load-ready', dismiss);
+      if (matchLoadTimerRef.current !== null) {
+        window.clearTimeout(matchLoadTimerRef.current);
+        matchLoadTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Persistent Full-Screen Settings State
   const [appSettings, setAppSettings] = useState<AppSettings>(() => {
@@ -2732,24 +2767,53 @@ export default function App() {
       };
       latestTelemetryRef.current = nextInitTelemetry;
       setRaceInitialTelemetry(nextInitTelemetry);
-      if (engine) {
-        engine.setWeather?.(effectiveWeather);
-        engine.setRaceMode?.(targetModeId, resolvedModeConfig);
-        if (targetModeId === 'highway_rush') {
-          const hwTrackId = targetEntry?.id || selectedTrackId;
-          const trafficBestKey = `traffic_best:${hwTrackId}:${resolvedModeConfig.trafficMode || 'one_way'}`;
-          const savedBestM =
-            careerRef.current.trackRecords[trafficBestKey]?.bestTrafficDistanceM || 0;
-          engine.setTrafficBestDistance?.(savedBestM);
-          engine.setTrafficFuelSpec?.(equippedPerformance.fuel);
-        }
-        engine.startRace(targetModeId, {
-          duelRivalId: null,
-          holdForPreRaceIntel: false,
-          modeConfig: resolvedModeConfig,
-        });
+      setMatchLoadingInfo({
+        visible: true,
+        trackName: (targetEntry?.name || targetMapId || 'CIRCUIT').toUpperCase(),
+        modeLabel:
+          targetModeId === 'highway_rush'
+            ? 'HIGHWAY RUSH'
+            : targetModeId === 'drift'
+              ? 'DRIFT'
+              : targetModeId === 'elimination'
+                ? 'ELIMINATION'
+                : 'RIVAL RACE',
+        timeLabel: String(effectiveTod || 'DAY').toUpperCase(),
+      });
+      matchLoadStartRef.current = Date.now();
+      if (matchLoadTimerRef.current !== null) {
+        window.clearTimeout(matchLoadTimerRef.current);
       }
+      // Hard safety fallback so the loading screen can never get stuck
+      matchLoadTimerRef.current = window.setTimeout(() => {
+        setMatchLoadingInfo((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        matchLoadTimerRef.current = null;
+      }, 4500);
+
       setGameState('RACE');
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          if (engine) {
+            engine.setWeather?.(effectiveWeather);
+            engine.setRaceMode?.(targetModeId, resolvedModeConfig);
+            if (targetModeId === 'highway_rush') {
+              const hwTrackId = targetEntry?.id || selectedTrackId;
+              const trafficBestKey = `traffic_best:${hwTrackId}:${resolvedModeConfig.trafficMode || 'one_way'}`;
+              const savedBestM =
+                careerRef.current.trackRecords[trafficBestKey]?.bestTrafficDistanceM || 0;
+              engine.setTrafficBestDistance?.(savedBestM);
+              engine.setTrafficFuelSpec?.(equippedPerformance.fuel);
+            }
+            engine.startRace(targetModeId, {
+              duelRivalId: null,
+              holdForPreRaceIntel: false,
+              modeConfig: resolvedModeConfig,
+            });
+          } else {
+            window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
+          }
+        });
+      });
     },
     [
       getEngine,
@@ -2882,16 +2946,36 @@ export default function App() {
       latestTelemetryRef.current = nextDuelTelemetry;
       setRaceInitialTelemetry(nextDuelTelemetry);
 
-      if (engine) {
-        engine.setWeather?.(autoWeather);
-        engine.setRaceMode?.('circuit');
-        engine.startRace('circuit', {
-          duelRivalId: rivalId,
-          holdForPreRaceIntel: false,
-        });
+      setMatchLoadingInfo({
+        visible: true,
+        trackName: (targetEntry?.name || profile?.name || 'RIVAL DUEL').toUpperCase(),
+        modeLabel: '1V1 RIVAL DUEL',
+        timeLabel: String(targetEntry?.timeOfDay || 'DAY').toUpperCase(),
+      });
+      matchLoadStartRef.current = Date.now();
+      if (matchLoadTimerRef.current !== null) {
+        window.clearTimeout(matchLoadTimerRef.current);
       }
+      matchLoadTimerRef.current = window.setTimeout(() => {
+        setMatchLoadingInfo((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        matchLoadTimerRef.current = null;
+      }, 4500);
 
       setGameState('RACE');
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          if (engine) {
+            engine.setWeather?.(autoWeather);
+            engine.setRaceMode?.('circuit');
+            engine.startRace('circuit', {
+              duelRivalId: rivalId,
+              holdForPreRaceIntel: false,
+            });
+          } else {
+            window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
+          }
+        });
+      });
     },
     [coins, driverProfile.equippedTitleId, getEngine, handleMarkThreadRead, requestLandscapeMode]
   );
@@ -3606,6 +3690,16 @@ export default function App() {
           onClose={() => setInboxOpen(false)}
         />
       )}
+      {/* DEDICATED PRE-MATCH TELEMETRY LOADING SCREEN (Distinct from SplashScreen) */}
+      <MatchLoadingScreen
+        visible={matchLoadingInfo.visible}
+        trackName={matchLoadingInfo.trackName}
+        modeLabel={matchLoadingInfo.modeLabel}
+        timeLabel={matchLoadingInfo.timeLabel}
+        carName={equippedKit.name}
+        carTier={equippedKit.tier || 'D'}
+        carPr={equippedPerformance.pr}
+      />
     </div>
   );
 }
