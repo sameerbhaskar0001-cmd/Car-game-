@@ -216,7 +216,7 @@ async function initApp() {
   installSpecularAa();
   renderer.toneMapping = THREE.CustomToneMapping;
   renderer.toneMappingExposure = SHOWROOM_HALL_EXPOSURE;
-  renderer.debug.checkShaderErrors = false;
+  renderer.debug.checkShaderErrors = Boolean(import.meta.env?.DEV);
   configurePbrAnisotropy(isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy());
   container.appendChild(renderer.domElement);
 
@@ -1974,6 +1974,32 @@ async function initApp() {
       try {
         bayformGarageRoom.dispose();
       } catch {}
+      try {
+        bloomPass?.dispose?.();
+        bloomPass = null;
+      } catch {}
+      try {
+        bokehPass?.dispose?.();
+        bokehPass = null;
+      } catch {}
+      try {
+        cinematicGradePass?.material?.dispose?.();
+        cinematicGradePass = null;
+      } catch {}
+      try {
+        fxaaPass?.material?.dispose?.();
+        fxaaPass = null;
+      } catch {}
+      try {
+        if (composer) {
+          composer.renderTarget1?.depthTexture?.dispose?.();
+          composer.renderTarget2?.depthTexture?.dispose?.();
+          composer.renderTarget1?.dispose?.();
+          composer.renderTarget2?.dispose?.();
+          composer.dispose?.();
+          composer = null;
+        }
+      } catch {}
     });
   }
   const racingLineCtrl = createRacingLineController();
@@ -2381,91 +2407,6 @@ async function initApp() {
         onCircuitReadyCallback();
       }
     }
-  }
-
-  const REMOTE_GLB_BASE_URL = 'https://www.gstatic.com/aistudio/starter-apps/desk-racer/models';
-  const PROXY_GLB_BASE_URL = '/api/gstatic-models';
-  const ASSETS_GLB_BASE_URL = '/assets/models';
-
-  function tryLoadGlbAsset(fileName, key, onLoaded) {
-    if (loadedGlbStatus[key] || loadingGlbInProgress[key]) return;
-    loadingGlbInProgress[key] = true;
-
-    const candidateUrls = [
-      `${ASSETS_GLB_BASE_URL}/${fileName}`,
-      `${PROXY_GLB_BASE_URL}/${fileName}`,
-      `${REMOTE_GLB_BASE_URL}/${fileName}`,
-    ];
-
-    const handleLoaded = (gltf) => {
-      loadingGlbInProgress[key] = false;
-      if (loadedGlbStatus[key]) return;
-      loadedGlbStatus[key] = true;
-      settledGlbStatus[key] = true;
-      glbDownloadProgress[key] = 1.0;
-      gltf.scene.traverse((child) => {
-        if (child.isMesh) {
-          child.castShadow = key !== 'room' && key !== 'kart';
-          child.receiveShadow = key !== 'kart';
-        }
-      });
-      try {
-        onLoaded(gltf.scene);
-        initObjectTextures(gltf.scene);
-      } catch (err) {
-        console.error(`GLB onLoaded warning for ${key}:`, err);
-      }
-      if (atmosphere.requestShadowMapUpdate) {
-        atmosphere.requestShadowMapUpdate();
-      }
-      updateGlbBadge();
-      notifyWarmupProgress();
-      if (
-        loadedGlbStatus.desk &&
-        loadedGlbStatus.track &&
-        loadedGlbStatus.kart &&
-        loadedGlbStatus.room
-      ) {
-        if (glbPollInterval) {
-          clearInterval(glbPollInterval);
-          glbPollInterval = null;
-        }
-      }
-      if (isCircuitReady) {
-        // If the user started early before this GLB settled, warm up the newly added GLB now
-        warmUpSceneOnGpu();
-      } else {
-        checkCircuitReady();
-      }
-    };
-
-    const handleProgress = (xhr) => {
-      if (xhr && xhr.loaded > 0) {
-        const totalBytes = xhr.total > 0 ? xhr.total : (expectedGlbBytes[key] || 4000000);
-        glbDownloadProgress[key] = Math.min(0.95, xhr.loaded / totalBytes);
-        notifyWarmupProgress();
-      }
-    };
-
-    const loadFromCandidateIndex = (idx) => {
-      if (idx >= candidateUrls.length) {
-        console.warn(`GLB load fallback for ${key}`);
-        loadingGlbInProgress[key] = false;
-        settledGlbStatus[key] = true;
-        glbDownloadProgress[key] = 1.0;
-        notifyWarmupProgress();
-        checkCircuitReady();
-        return;
-      }
-      gltfLoader.load(
-        candidateUrls[idx],
-        handleLoaded,
-        handleProgress,
-        () => loadFromCandidateIndex(idx + 1)
-      );
-    };
-
-    loadFromCandidateIndex(0);
   }
 
   function checkAndLoadGlbModels() {
