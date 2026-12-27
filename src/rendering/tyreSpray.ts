@@ -150,8 +150,9 @@ void main() {
   vec3 mistCol = mix(nightClampMist * 0.72, uSunColor * 0.90, topLit * mix(0.45, 0.18, uNightFactor));
   vec3 col = mix(mistCol, wakeCol, vWakeFlag);
 
-  // Subtle crimson taillight scatter inside the rear rooster-tail plume at night/rain
-  col = mix(col, uTailColor, clamp(vTailGlow * (0.28 + 0.46 * uNightFactor), 0.0, 0.70));
+  // SHUTO-style crimson taillight & brake scatter inside rear rooster-tail plumes (works dusk, rain & night!)
+  float brakeScatter = clamp(vTailGlow * (0.42 + 0.44 * uNightFactor), 0.0, 0.78);
+  col = mix(col, uTailColor, brakeScatter) + vec3(0.24, 0.02, 0.015) * vTailGlow * (1.0 - vWakeFlag);
   // Bound brightness so wet spray never over-blooms in Midnight
   col = min(col, vec3(0.95));
 
@@ -352,7 +353,7 @@ export class TyreSpraySystem {
           const sizeWu = (0.58 + speedNorm * 0.52 + this.rand() * 0.24) * WU;
           const opacity = (v.isPlayer ? 0.28 : 0.22) * sprayFactor * (0.45 + 0.55 * speedNorm);
 
-          this.spawnPuff(px, py, pz, vx, vy, vz, life, sizeWu, opacity, v.tailGlow, 0.0, 2.35);
+          this.spawnPuff(px, py, pz, vx, vy, vz, life, sizeWu, opacity, v.tailGlow, 0.0, 2.68);
         }
 
         // B. Sideward Puddle-Splash Wet Wakes (low, fast outward-fanning water ribbons from front & rear tyres!)

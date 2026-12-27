@@ -372,9 +372,9 @@ export function createVFXManager(scene) {
   }
 
   // =========================================================================
-  // 2. FLUSH ROAD SKID-MARK RING BUFFER (InstancedMesh, 420 segments)
+  // 2. FLUSH ROAD SKID-MARK RING BUFFER (InstancedMesh, 600 segments — SHUTO parity)
   // =========================================================================
-  const MAX_SKIDS = 420;
+  const MAX_SKIDS = 600;
   const skidGeo = new THREE.PlaneGeometry(0.00132, 1.0);
   skidGeo.rotateX(-Math.PI / 2);
 

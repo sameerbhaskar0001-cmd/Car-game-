@@ -2378,12 +2378,12 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     }
   });
 
-  // Subtle soft radial crimson glow halos anchored flush over the rear taillight lenses (ZERO solid box meshes!)
+  // Subtle soft radial crimson glow halos (kept as fallback, replaced visually by SHUTO optical lens scatter below)
   const tailHaloMat = new THREE.SpriteMaterial({
     map: getSharedTaillightHaloTexture(),
     color: new THREE.Color(0xff1828),
     transparent: true,
-    opacity: 0.26,
+    opacity: 0.0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     depthTest: true,
@@ -2396,20 +2396,91 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const defaultTailZ = -carLen * 0.492;
   const baseHaloW = Math.max(0.0024, carWidth * 0.32);
   const baseHaloH = Math.max(0.0014, carHeight * 0.26);
+  const tailLensAnchors = [];
   for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
     const q = sideIdx === 0 ? tailLeftQuad : tailRightQuad;
     const sgn = sideIdx === 0 ? -1 : 1;
     const hx = q.count > 0 ? (q.minX + q.maxX) * 0.5 : sgn * defaultTailX;
     const hy = q.count > 0 ? (q.minY + q.maxY) * 0.5 : defaultTailY;
     const hz = q.count > 0 ? q.minZ - 0.00018 : defaultTailZ;
+    tailLensAnchors.push({ x: hx, y: hy, z: hz });
     const sprite = new THREE.Sprite(tailHaloMat);
     sprite.name = `FlushTaillightHalo_${sideIdx === 0 ? 'L' : 'R'}`;
     sprite.position.set(hx, hy, hz);
     sprite.scale.set(baseHaloW, baseHaloH, 1.0);
+    sprite.visible = false;
     sprite.renderOrder = 5;
     assemblyRoot.add(sprite);
     tailHaloSprites.push(sprite);
   }
+
+  // SHUTO-ported view-angle-gated optical rear taillight lens scatter (zero bloom overhead, rear-only visibility)
+  const scatterSpanX = Math.abs(tailLensAnchors[1].x - tailLensAnchors[0].x);
+  const scatterW = Math.max(carWidth * 1.42, scatterSpanX * 1.78);
+  const scatterH = Math.max(carHeight * 0.46, scatterW * 0.30);
+  const scatterLampXNorm = Math.max(0.18, Math.min(0.42, (scatterSpanX * 0.5) / scatterW));
+  const lensScatterGeo = new THREE.PlaneGeometry(scatterW, scatterH);
+  const lensScatterMat = new THREE.ShaderMaterial({
+    name: 'TaillightLensScatterMat',
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    uniforms: {
+      uPower: { value: 0.24 },
+      uLampX: { value: scatterLampXNorm },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUvC;
+      varying float vGate;
+      void main() {
+        vUvC = uv - vec2(0.5);
+        vec3 worldCenter = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec3 viewDir = normalize(cameraPosition - worldCenter);
+        vec3 rearDir = normalize(modelMatrix[2].xyz);
+        vGate = smoothstep(0.08, 0.68, dot(viewDir, rearDir));
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uPower;
+      uniform float uLampX;
+      varying vec2 vUvC;
+      varying float vGate;
+      void main() {
+        if (vGate <= 0.005 || uPower <= 0.005) discard;
+        float x = abs(vUvC.x);
+        float y = vUvC.y;
+        float primary = exp(-12.5 * length(vec2((x - uLampX) * 1.85, y * 2.9)));
+        float inner = exp(-15.0 * length(vec2((x - (uLampX * 0.72)) * 2.1, y * 3.1)));
+        float streak = exp(-6.2 * abs(x - uLampX) - 72.0 * abs(y));
+        float bar = exp(-10.0 * max(0.0, x - uLampX * 0.96) - 26.0 * abs(y));
+        float falloff = exp(-3.4 * abs(y)) * (1.0 - smoothstep(0.38, 0.50, x));
+        float halo = (0.48 * primary + 0.24 * inner + 0.36 * streak + 0.14 * bar) * falloff;
+        float alpha = clamp(vGate * uPower * halo, 0.0, 0.95);
+        if (alpha < 0.004) discard;
+        vec3 col = mix(vec3(1.0, 0.02, 0.03), vec3(1.0, 0.22, 0.12), smoothstep(0.45, 0.95, halo));
+        gl_FragColor = vec4(col * alpha, alpha);
+      }
+    `,
+  });
+  lensScatterMat.userData.carZone = 'ignore';
+  const lensScatterMesh = new THREE.Mesh(lensScatterGeo, lensScatterMat);
+  lensScatterMesh.name = 'TaillightLensScatter';
+  lensScatterMesh.userData.carZone = 'ignore';
+  lensScatterMesh.rotation.y = Math.PI; // local +Z now faces -Z (strictly rearward!)
+  lensScatterMesh.position.set(
+    (tailLensAnchors[0].x + tailLensAnchors[1].x) * 0.5,
+    (tailLensAnchors[0].y + tailLensAnchors[1].y) * 0.5,
+    Math.min(tailLensAnchors[0].z, tailLensAnchors[1].z) - Math.max(0.00018, carLen * 0.004)
+  );
+  lensScatterMesh.renderOrder = 14;
+  lensScatterMesh.castShadow = false;
+  lensScatterMesh.receiveShadow = false;
+  assemblyRoot.add(lensScatterMesh);
+  ownedGeometries.push(lensScatterGeo);
+  ownedMaterials.push(lensScatterMat);
 
   // Subtle flush radial headlight LED halos (0.0 in Day -> crisp synced glow in Night mode)
   const headHaloMat = new THREE.SpriteMaterial({
@@ -3644,18 +3715,17 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   function setBraking(isBraking, nightFactor = 0.0) {
     const nf = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
-    // Rich HDR crimson running light & vivid brake flare under GT7 tone mapping (flush lens + soft radial halo, zero boxes)
+    // Rich HDR crimson running light & SHUTO directional optical lens scatter flare (rear-only!)
     const cruiseEmissive = 2.2;
-    const targetEmissive = isBraking ? 4.8 : cruiseEmissive;
+    const targetEmissive = isBraking ? 4.9 : cruiseEmissive;
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       rearBrakeMaterials[i].emissiveIntensity = targetEmissive;
     }
-    const targetHaloOp = isBraking ? 0.56 + nf * 0.30 : 0.16 + nf * 0.26;
-    const targetHaloScale = isBraking ? 1.24 + nf * 0.14 : 0.92 + nf * 0.12;
-    tailHaloMat.opacity = targetHaloOp;
+    const scatterPower = (0.38 + nf * 0.48) * (isBraking ? 2.15 : 1.0);
+    lensScatterMat.uniforms.uPower.value = scatterPower;
+    tailHaloMat.opacity = 0.0;
     for (let i = 0; i < tailHaloSprites.length; i++) {
-      tailHaloSprites[i].visible = targetHaloOp > 0.02;
-      tailHaloSprites[i].scale.set(baseHaloW * targetHaloScale, baseHaloH * targetHaloScale, 1.0);
+      tailHaloSprites[i].visible = false;
     }
     brakeHeat = THREE.MathUtils.lerp(brakeHeat, isBraking ? 1.0 : 0.0, isBraking ? 0.25 : 0.08);
     if (rotorMaterials.length > 0) {
@@ -3764,12 +3834,11 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       tm.emissive.copy(_nightDayColor).lerp(_nightTailTargetColor, t);
       tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, allowHeadlightFloorPools ? 3.4 : 2.6, t);
     }
-    const tailHaloOp = THREE.MathUtils.lerp(0.10, allowHeadlightFloorPools ? 0.28 : 0.22, t);
-    const tailHaloScale = THREE.MathUtils.lerp(0.56, 0.68, t);
-    tailHaloMat.opacity = tailHaloOp;
+    const scatterPower = THREE.MathUtils.lerp(0.20, allowHeadlightFloorPools ? 0.88 : 0.62, t);
+    lensScatterMat.uniforms.uPower.value = scatterPower;
+    tailHaloMat.opacity = 0.0;
     for (let i = 0; i < tailHaloSprites.length; i++) {
-      tailHaloSprites[i].visible = tailHaloOp > 0.02;
-      tailHaloSprites[i].scale.set(baseHaloW * tailHaloScale, baseHaloH * tailHaloScale, 1.0);
+      tailHaloSprites[i].visible = false;
     }
     // Subtle crimson floor spill pool beneath rear bumper taillights in Night Mode
     const tailPoolOp = THREE.MathUtils.lerp(0.0, allowHeadlightFloorPools ? 0.18 : 0.10, t);
