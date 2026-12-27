@@ -40,6 +40,7 @@ export const STRAIGHT_HIGHWAY_TRACK_IDS = new Set([
 ]);
 
 export const TRACK_ID_TO_MAP_ID = {
+  'sr-alpine-pass': 'alpine_pass',
   'drift-glb': 'drift',
   'sr-spring-sunset': 'coast',
   'sr-spring-night': 'city',
@@ -62,6 +63,7 @@ export const TRACK_ID_TO_MAP_ID = {
 };
 
 export const DEFAULT_TRACK_ID_BY_MAP = {
+  alpine_pass: 'sr-alpine-pass',
   drift: 'drift-glb',
   coast: 'sr-summer-day',
   city: 'sr-summer-night',
@@ -73,6 +75,7 @@ export const DEFAULT_TRACK_ID_BY_MAP = {
 export function resolveTrackThemeKey(rawId = 'coast') {
   const s = String(rawId || 'coast').trim().toLowerCase();
   if (TRACK_ID_TO_MAP_ID[s]) return TRACK_ID_TO_MAP_ID[s];
+  if (s === 'alpine_pass' || s.includes('alpine_pass') || s.includes('lake_pass')) return 'alpine_pass';
   if (s === 'drift' || s.includes('drift') || s.includes('autodrome')) return 'drift';
   if (s === 'desert' || s.includes('desert') || s.includes('mojave')) return 'desert';
   if (s === 'forest' || s.includes('forest') || s.includes('hakone') || s.includes('touge')) return 'forest';
@@ -88,6 +91,9 @@ export function resolveCircuitTrackId(rawMapId = 'coast', rawTrackId = null) {
   }
   if (cleanTrack === 'glb-drift-circuit') {
     return 'drift-glb';
+  }
+  if (cleanTrack === 'alpine_pass' || cleanTrack === 'sr-alpine-pass') {
+    return 'sr-alpine-pass';
   }
   if (cleanTrack && TRACK_ID_TO_MAP_ID[cleanTrack] && !REMOVED_TRACK_IDS.has(cleanTrack)) {
     return cleanTrack;
@@ -672,6 +678,19 @@ export function getTrackAssetDescriptor(rawId = 'coast', rawTrackId = null) {
   const mapId = resolveTrackThemeKey(trackId || rawId);
   const sweepingJson = getSweepingCircuitJson(mapId, trackId);
 
+  if (mapId === 'alpine_pass' || trackId === 'sr-alpine-pass') {
+    return {
+      mapId: 'alpine_pass',
+      trackId: 'sr-alpine-pass',
+      trackKey: 'alpine_lake_pass',
+      surface: 'asphalt',
+      jsonData: null,
+      isAlpinePass: true,
+      useProcedural3DTrackMesh: false,
+      glbCandidateUrls: [],
+      jsonCandidateUrls: [],
+    };
+  }
   if (mapId === 'drift' || trackId === 'drift-glb') {
     return {
       mapId: 'drift',
@@ -735,6 +754,14 @@ export function getTrackAssetDescriptor(rawId = 'coast', rawTrackId = null) {
 }
 
 const SECTOR_NAMES_BY_MAP = {
+  alpine_pass: [
+    { id: 1, name: 'Grandstand Pass Straight' },
+    { id: 2, name: 'Pine Canopy Ascent' },
+    { id: 3, name: 'North Cliff Tunnel Bore' },
+    { id: 4, name: 'Emerald Shore S-Sweep' },
+    { id: 5, name: 'Cable-Stayed Lake Bridge' },
+    { id: 6, name: 'Alpine Return Gantry' },
+  ],
   coast: [
     { id: 1, name: 'Amalfi Harbor Straight' },
     { id: 2, name: 'Emerald Bay Sweeper' },
@@ -786,6 +813,12 @@ const SECTOR_NAMES_BY_MAP = {
 };
 
 const BOOST_PAD_CONFIGS_BY_MAP = {
+  alpine_pass: [
+    { sFrac: 0.08, latOffset: -0.0046, color: 0x38bdf8 },
+    { sFrac: 0.30, latOffset: 0.0, color: 0xf59e0b },
+    { sFrac: 0.54, latOffset: 0.0046, color: 0x38bdf8 },
+    { sFrac: 0.78, latOffset: 0.0, color: 0x10b981 },
+  ],
   coast: [
     { sFrac: 0.06, latOffset: -0.0052, color: 0x00f0ff },
     { sFrac: 0.25, latOffset: 0.0052, color: 0xf59e0b },
@@ -830,6 +863,7 @@ const BOOST_PAD_CONFIGS_BY_MAP = {
 };
 
 const JUMP_RAMP_CONFIGS_BY_MAP = {
+  alpine_pass: [],
   coast: [
     { sFrac: 0.22, type: 'flat_spin', side: -1 },
     { sFrac: 0.68, type: 'barrel_roll', side: 1 },
@@ -1393,10 +1427,320 @@ function buildStraightHighwaySpline(trackId = 'hw-city') {
   };
 }
 
+/**
+ * Builds the dedicated Milestone 2 Flagship Closed Circuit: Alpine Lake Pass (`alpine_pass` / `sr-alpine-pass`).
+ * - Uses exact `WORLD_UNITS_PER_METER = 0.003388` so all 20 modular GLBs align 1:1 with zero seam/twist.
+ * - Uses exact `14.0m` road width (`halfWidth = 7.0 * 0.003388 = 0.023716 WU`) matching road/bridge/tunnel GLBs.
+ * - 3 exact flat collinear hero corridors:
+ *     1) East Start/Finish Straight: x = +260, z: +160 -> -160 (120m tile corridor z: +60..-60, y = 14m)
+ *     2) North Cliff Tunnel Bore:    z = -320, x: +72 -> -72   (144m = 6x24m tunnel_segment.glb, y = 22m)
+ *     3) South Cable-Stayed Bridge:  z = +320, x: -60 -> +60   (120m = 5x24m bridge_span_deck.glb, y = 14m over y = 0m lake)
+ */
+function buildAlpineLakePassSpline() {
+  const ROAD_WIDTH_M = 14.0;
+  const HALF_WIDTH_M = ROAD_WIDTH_M * 0.5;
+  const widthWu = Number((ROAD_WIDTH_M * WORLD_UNITS_PER_METER).toFixed(5));
+  const halfWidthWu = Number((HALF_WIDTH_M * WORLD_UNITS_PER_METER).toFixed(5));
+  const LAKE_LEVEL_M = 0.0;
+  const STEP_M = 4.0;
+  const worldUp = new THREE.Vector3(0, 1, 0);
+
+  const smooth01 = (t) => {
+    const c = Math.max(0, Math.min(1, t));
+    return c * c * (3 - 2 * c);
+  };
+
+  // Assemble closed CCW loop in METERS starting at Start/Finish (260, 14, 0) heading -Z
+  const rawPts = [];
+  const pushPoint = (x, y, z, bankDeg, isBridge, isTunnel, isStartStraight, sector) => {
+    rawPts.push({ x, y, z, bankDeg, isBridge, isTunnel, isStartStraight, sector });
+  };
+
+  // 1. East Start Straight (front half): z: 0 -> -160 (40 steps, excludes end point)
+  for (let i = 0; i < 40; i++) {
+    const z = -i * STEP_M;
+    pushPoint(260, 14.0, z, 0, false, false, z >= -60 && z <= 60, 1);
+  }
+  // 2. NE Forest Climb Arc: 90° left around (100, -160), R = 160m, L = 251.33m
+  const neSteps = 63;
+  for (let i = 0; i < neSteps; i++) {
+    const t = i / neSteps;
+    const th = t * Math.PI * 0.5;
+    const x = 100 + 160 * Math.cos(th);
+    const z = -160 - 160 * Math.sin(th);
+    const y = 14.0 + 8.0 * smooth01(t);
+    const bank = -4.2 * Math.sin(t * Math.PI);
+    pushPoint(x, y, z, bank, false, false, false, 2);
+  }
+  // 3. North Cliff Straight + 144m Tunnel Bore: z = -320, x: +100 -> -100 (50 steps)
+  for (let i = 0; i < 50; i++) {
+    const x = 100 - i * STEP_M;
+    const inTunnel = x <= 72.0 && x >= -72.0;
+    pushPoint(x, 22.0, -320, 0, false, inTunnel, false, 3);
+  }
+  // 4. NW Cliff Descent Arc: 90° left around (-100, -160), R = 160m, L = 251.33m
+  const nwSteps = 63;
+  for (let i = 0; i < nwSteps; i++) {
+    const t = i / nwSteps;
+    const th = Math.PI * 0.5 + t * Math.PI * 0.5;
+    const x = -100 + 160 * Math.cos(th);
+    const z = -160 - 160 * Math.sin(th);
+    const y = 22.0 - 10.0 * smooth01(t);
+    const bank = -4.2 * Math.sin(t * Math.PI);
+    pushPoint(x, y, z, bank, false, false, false, 4);
+  }
+  // 5. West Lakeside S-Curve Headland: z: -160 -> +160 (80 steps, raised-cosine swing to x = -290, dip to y = 7.5m)
+  for (let i = 0; i < 80; i++) {
+    const t = i / 80;
+    const z = -160 + i * STEP_M;
+    const swing = 0.5 * (1 - Math.cos(2 * Math.PI * t));
+    const x = -260 - 30.0 * swing;
+    // Gentle dip right next to the emerald lake shore, rising cleanly back to bridge deck height 14m
+    const y = 12.0 + 2.0 * smooth01(t) - 5.5 * swing;
+    pushPoint(x, y, z, 0, false, false, false, 4);
+  }
+  // 6. SW Lakeside Arc: 90° left around (-100, +160), R = 160m, L = 251.33m
+  const swSteps = 63;
+  for (let i = 0; i < swSteps; i++) {
+    const t = i / swSteps;
+    const th = Math.PI + t * Math.PI * 0.5;
+    const x = -100 + 160 * Math.cos(th);
+    const z = 160 - 160 * Math.sin(th);
+    const bank = -3.8 * Math.sin(t * Math.PI);
+    pushPoint(x, 14.0, z, bank, false, false, false, 5);
+  }
+  // 7. South Cable-Stayed Lake Bridge Straight: z = +320, x: -100 -> +100 (50 steps)
+  for (let i = 0; i < 50; i++) {
+    const x = -100 + i * STEP_M;
+    const onBridge = x >= -60.0 && x <= 60.0;
+    pushPoint(x, 14.0, 320, 0, onBridge, false, false, 5);
+  }
+  // 8. SE Return Arc: 90° left around (+100, +160), R = 160m, L = 251.33m
+  const seSteps = 63;
+  for (let i = 0; i < seSteps; i++) {
+    const t = i / seSteps;
+    const th = Math.PI * 1.5 + t * Math.PI * 0.5;
+    const x = 100 + 160 * Math.cos(th);
+    const z = 160 - 160 * Math.sin(th);
+    const bank = -3.8 * Math.sin(t * Math.PI);
+    pushPoint(x, 14.0, z, bank, false, false, false, 6);
+  }
+  // 9. East Return Straight back to Start/Finish: z: +160 -> +4 (40 steps)
+  for (let i = 0; i < 40; i++) {
+    const z = 160 - i * STEP_M;
+    pushPoint(260, 14.0, z, 0, false, false, z >= -60 && z <= 60, 6);
+  }
+
+  const N = rawPts.length;
+  const positions = rawPts.map(
+    (p) =>
+      new THREE.Vector3(
+        p.x * WORLD_UNITS_PER_METER,
+        BASE_GROUND_Y + p.y * WORLD_UNITS_PER_METER,
+        p.z * WORLD_UNITS_PER_METER
+      )
+  );
+
+  // Arc lengths in world units and meters
+  const arcLengthsWu = new Float32Array(N);
+  const arcLengthsM = new Float32Array(N);
+  let totalWu = 0;
+  let totalM = 0;
+  for (let i = 0; i < N; i++) {
+    arcLengthsWu[i] = totalWu;
+    arcLengthsM[i] = totalM;
+    const next = (i + 1) % N;
+    const dWu = positions[i].distanceTo(positions[next]);
+    totalWu += dWu;
+    totalM += dWu / WORLD_UNITS_PER_METER;
+  }
+
+  const samples = new Array(N);
+  for (let i = 0; i < N; i++) {
+    const pPrev = positions[(i - 1 + N) % N];
+    const pNext = positions[(i + 1) % N];
+    const tang = new THREE.Vector3().subVectors(pNext, pPrev).normalize();
+    const r0 = new THREE.Vector3().crossVectors(tang, worldUp).normalize();
+    const u0 = new THREE.Vector3().crossVectors(r0, tang).normalize();
+    const bankDeg = rawPts[i].bankDeg;
+    const bankRad = THREE.MathUtils.degToRad(bankDeg);
+    const cosB = Math.cos(bankRad);
+    const sinB = Math.sin(bankRad);
+    const right = new THREE.Vector3()
+      .copy(r0)
+      .multiplyScalar(cosB)
+      .addScaledVector(u0, -sinB)
+      .normalize();
+    const normal = new THREE.Vector3()
+      .copy(u0)
+      .multiplyScalar(cosB)
+      .addScaledVector(r0, sinB)
+      .normalize();
+
+    const pos = positions[i];
+    const raw = rawPts[i];
+    // Speed profile: faster on straights/bridge/tunnel, moderate on arcs
+    const speedMps = raw.isStartStraight || raw.isBridge || raw.isTunnel ? 58.0 : 46.0;
+    samples[i] = {
+      index: i,
+      arc_length_m: Number(arcLengthsWu[i].toFixed(5)),
+      arc_meters: Number(arcLengthsM[i].toFixed(3)),
+      sector: raw.sector,
+      zone: `sector_${raw.sector}`,
+      position: [Number(pos.x.toFixed(6)), Number(pos.y.toFixed(6)), Number(pos.z.toFixed(6))],
+      rawMeters: [Number(raw.x.toFixed(3)), Number(raw.y.toFixed(3)), Number(raw.z.toFixed(3))],
+      tangent: [Number(tang.x.toFixed(6)), Number(tang.y.toFixed(6)), Number(tang.z.toFixed(6))],
+      normal: [Number(normal.x.toFixed(6)), Number(normal.y.toFixed(6)), Number(normal.z.toFixed(6))],
+      right: [Number(right.x.toFixed(6)), Number(right.y.toFixed(6)), Number(right.z.toFixed(6))],
+      bank_deg: Number(bankDeg.toFixed(2)),
+      width_m: widthWu,
+      half_width_m: halfWidthWu,
+      halfWidth: halfWidthWu,
+      left_width_m: halfWidthWu,
+      right_width_m: halfWidthWu,
+      has_rail_left: !raw.isBridge && !raw.isTunnel,
+      has_rail_right: !raw.isBridge && !raw.isTunnel,
+      isOpenSkyEdge: raw.isBridge,
+      noDirtShoulder: raw.isBridge || raw.isTunnel,
+      is_drift_glb: false,
+      is_alpine_pass: true,
+      racing_line_offset_m: 0.0,
+      racing_line_speed_mps: speedMps,
+      racing_line_speed_factor: Number((speedMps / 50.0).toFixed(4)),
+      viaductFactor: raw.isBridge ? 1.0 : 0.0,
+      isBridge: raw.isBridge,
+      isTunnel: raw.isTunnel,
+      isStartStraight: raw.isStartStraight,
+    };
+  }
+
+  const startFinishIdx = 0;
+  const startFinishArc = 0.0;
+
+  // 8 sequential checkpoints around the closed loop
+  const checkpoints = [];
+  for (let c = 0; c < 8; c++) {
+    const cpIdx = Math.floor((c * N) / 8) % N;
+    const s = samples[cpIdx];
+    checkpoints.push({
+      index: c,
+      sampleIndex: cpIdx,
+      s: s.arc_length_m,
+      distFromStart: s.arc_length_m,
+      position: [...s.position],
+      rawPosition: [...s.rawMeters],
+      direction: [...s.tangent],
+      width_m: widthWu,
+      rawWidth: ROAD_WIDTH_M,
+    });
+  }
+  checkpoints.sort((a, b) => a.distFromStart - b.distFromStart);
+
+  // 8 staggered grid slots cleanly behind Start/Finish (z = +8..+48m inside the flat straight!)
+  const gridSlots = [];
+  for (let g = 0; g < 8; g++) {
+    const row = Math.floor(g / 2);
+    const side = g % 2 === 0 ? -1 : 1;
+    const latM = side * 3.1;
+    const behindM = 8.0 + row * 10.0;
+    const behindWu = behindM * WORLD_UNITS_PER_METER;
+    const exactS = ((totalWu - behindWu) % totalWu + totalWu) % totalWu;
+    gridSlots.push({
+      slot: g + 1,
+      s: exactS,
+      signedOffsetFromStart: -behindWu,
+      lateralOffset: Number((latM * WORLD_UNITS_PER_METER).toFixed(5)),
+      headingYaw: 0,
+      position: [
+        Number(((260 + latM) * WORLD_UNITS_PER_METER).toFixed(6)),
+        Number((BASE_GROUND_Y + 14.0 * WORLD_UNITS_PER_METER).toFixed(6)),
+        Number((behindM * WORLD_UNITS_PER_METER).toFixed(6)),
+      ],
+      rawPosition: [260 + latM, 14.0, behindM],
+      direction: [0, 0, -1],
+    });
+  }
+
+  return {
+    mapId: 'alpine_pass',
+    trackId: 'sr-alpine-pass',
+    trackKey: 'alpine_lake_pass',
+    isAlpinePass: true,
+    surface: 'asphalt',
+    glbCandidateUrls: [],
+    jsonCandidateUrls: [],
+    worldScale: WORLD_UNITS_PER_METER,
+    baseGroundY: BASE_GROUND_Y,
+    rawLengthM: Number(totalM.toFixed(2)),
+    rawWidthM: ROAD_WIDTH_M,
+    laps: 3,
+    lapTimeRacingLine: 39.0,
+    total_length_m: Number(totalWu.toFixed(4)),
+    track_width_m: widthWu,
+    curb_width_m: 0.0022,
+    rail_height_m: 0.0031,
+    startFinishIdx,
+    startFinishArc,
+    startLineWorldPos: [...samples[0].position],
+    startLineDir: [0, 0, -1],
+    checkpoints,
+    gridSlots,
+    avgRacingSpeed: 50.0,
+    minRacingSpeed: 42.0,
+    maxRacingSpeed: 58.0,
+    sectors: SECTOR_NAMES_BY_MAP.alpine_pass,
+    boostPadConfigs: BOOST_PAD_CONFIGS_BY_MAP.alpine_pass,
+    jumpRampConfigs: JUMP_RAMP_CONFIGS_BY_MAP.alpine_pass,
+    viaductSpan: { xMin: -60, xMax: 60, z: 320, y: 14.0 },
+    alpineMeta: {
+      roadWidthM: ROAD_WIDTH_M,
+      lakeLevelM: LAKE_LEVEL_M,
+      totalLengthM: totalM,
+      startStraight: {
+        x: 260,
+        zStart: 60,
+        zEnd: -60,
+        y: 14.0,
+        dir: [0, 0, -1],
+        tileCentersZ: [48, 24, 0, -24, -48],
+      },
+      tunnel: {
+        z: -320,
+        y: 22.0,
+        xEntry: 72,
+        xExit: -72,
+        lengthM: 144,
+        segmentCentersX: [60, 36, 12, -12, -36, -60],
+        portalEntryX: 75.25,
+        portalExitX: -75.25,
+        dir: [-1, 0, 0],
+      },
+      bridge: {
+        z: 320,
+        y: 14.0,
+        xStart: -60,
+        xEnd: 60,
+        lengthM: 120,
+        spanCentersX: [-48, -24, 0, 24, 48],
+        pylonX: 0,
+        dir: [1, 0, 0],
+      },
+    },
+    samples,
+  };
+}
+
 const cachedSplines = new Map();
 
 export function getTrackSplineForMap(mapId = 'coast', trackId = null) {
   const resolvedTrackId = resolveCircuitTrackId(mapId, trackId);
+  if (resolvedTrackId === 'sr-alpine-pass' || mapId === 'alpine_pass') {
+    const alpineCacheKey = 'alpine_pass::sr-alpine-pass';
+    if (!cachedSplines.has(alpineCacheKey)) {
+      cachedSplines.set(alpineCacheKey, buildAlpineLakePassSpline());
+    }
+    return cachedSplines.get(alpineCacheKey);
+  }
   if (STRAIGHT_HIGHWAY_TRACK_IDS.has(resolvedTrackId)) {
     const hwCacheKey = `highway::${resolvedTrackId}`;
     if (!cachedSplines.has(hwCacheKey)) {

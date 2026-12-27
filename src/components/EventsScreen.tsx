@@ -57,6 +57,19 @@ export interface SlowRoadsTrackVariant {
 export type TrackTestEntry = SlowRoadsTrackVariant;
 
 export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
+  // 0. MILESTONE 2 FLAGSHIP CIRCUIT (20 Modular GLBs + Sky/Storm Dome + PBR Asphalt + Lake Water + Decals + PostFX/LUT)
+  {
+    id: 'sr-alpine-pass',
+    name: 'ALPINE LAKE PASS',
+    regionLabel: 'FLAGSHIP 3D PASS',
+    season: 'spring',
+    timeOfDay: 'golden_hour',
+    mapId: 'alpine_pass',
+    accentHex: '#38bdf8',
+    secondaryHex: '#f59e0b',
+    badgeLabel: 'FLAGSHIP',
+    terrainSummary: 'Cable-stayed lake bridge, lit rock tunnel, wet PBR asphalt & pine canopy',
+  },
   // 1. UNIQUE SWEEPING CIRCUITS (Time of Day & Weather controlled dynamically by selectors above)
   {
     id: 'sr-spring-sunset',
@@ -257,6 +270,13 @@ const TWO_MODE_CARDS: {
 ];
 
 function getCrispTrackPreview(track: SlowRoadsTrackVariant): string {
+  if (track.id === 'sr-alpine-pass' || track.mapId === 'alpine_pass') {
+    return track.timeOfDay === 'midnight' || track.timeOfDay === 'twilight'
+      ? previewSkyNightImg
+      : track.timeOfDay === 'sunset' || track.timeOfDay === 'golden_hour'
+        ? previewSkySunsetImg
+        : trackSnowImg;
+  }
   if (track.id === 'hw-city' || track.mapId === 'city') {
     return track.timeOfDay === 'midnight' || track.timeOfDay === 'twilight'
       ? trackCityImg

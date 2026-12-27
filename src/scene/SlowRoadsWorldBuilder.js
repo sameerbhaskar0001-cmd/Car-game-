@@ -34,6 +34,7 @@ export const SEASON_MODES = ['spring', 'summer', 'autumn', 'winter'];
 export const TIME_OF_DAY_MODES = ['dawn', 'day', 'sunset', 'night'];
 
 export const DEFAULT_MAP_ENVIRONMENT = {
+  alpine_pass: { season: 'spring', timeOfDay: 'sunset' },
   coast: { season: 'summer', timeOfDay: 'sunset' },
   city: { season: 'summer', timeOfDay: 'night' },
   canyon: { season: 'winter', timeOfDay: 'day' },
@@ -43,6 +44,7 @@ export const DEFAULT_MAP_ENVIRONMENT = {
 };
 
 export const TRACK_ENVIRONMENT_BY_ID = {
+  'sr-alpine-pass': { season: 'spring', timeOfDay: 'sunset' },
   'drift-glb': { season: 'summer', timeOfDay: 'day' },
   'sr-spring-sunset': { season: 'spring', timeOfDay: 'sunset' },
   'sr-spring-night': { season: 'spring', timeOfDay: 'night' },

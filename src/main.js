@@ -63,6 +63,7 @@ import {
   createCinematicGradePass,
   updateCinematicGradePass,
 } from './rendering/nitroPostFx';
+import { PostFXPipeline } from './rendering/postFXPipeline';
 import {
   computeAutoHeadlightLevel,
   computeHeadlightProximityAttenuation,
@@ -959,16 +960,63 @@ async function initApp() {
   const pitGarage = buildPitLaneGarage(scene, new THREE.Vector3(0.0, 0.088, 0.22));
   pitGarage.rootGroup.visible = true; // Shown in LOBBY & GARAGE Dark Red/Cyan Neon Showroom
   let activeWorldMap = null;
+  let alpinePostFx = null;
+  let lastAlpineLutPreset = '';
+  let lastAlpinePostFxPreset = '';
+  function disposeAlpinePostFx() {
+    if (alpinePostFx) {
+      alpinePostFx.dispose();
+      alpinePostFx = null;
+      lastAlpineLutPreset = '';
+      lastAlpinePostFxPreset = '';
+      renderer.toneMapping = isGt7ToneMappingInstalled()
+        ? THREE.CustomToneMapping
+        : THREE.ACESFilmicToneMapping;
+    }
+  }
+  function ensureAlpinePostFx() {
+    if (alpinePostFx) return alpinePostFx;
+    if (!renderer.capabilities.isWebGL2 || isSoftwareGl || gpuLowPowerTier) return null;
+    try {
+      const q =
+        currentGraphicsQuality === 'high'
+          ? 'high'
+          : currentGraphicsQuality === 'low'
+            ? 'low'
+            : 'medium';
+      const fxPreset = activeWorldMap?.getPostFxPreset?.() || 'alpine_mist';
+      const lutPreset = activeWorldMap?.getLutPreset?.() || 'alpine_mist';
+      alpinePostFx = new PostFXPipeline(renderer, scene, camera, {
+        quality: q,
+        preset: fxPreset,
+        lutPreset,
+        lutSize: q === 'high' ? 32 : 16,
+        lutIntensity: 0.82,
+        bloom: { enabled: true, threshold: 0.94, softKnee: 0.35, strength: 0.34, radius: 0.44 },
+        maxSpeedKmh: 360,
+      });
+      lastAlpinePostFxPreset = fxPreset;
+      lastAlpineLutPreset = lutPreset;
+      return alpinePostFx;
+    } catch (err) {
+      console.warn('[AlpinePostFX] Falling back to standard render path:', err);
+      disposeAlpinePostFx();
+      return null;
+    }
+  }
   function ensureActiveWorldMapBuilt(makeVisible = false) {
     if (activeWorldMap) {
       if (makeVisible) {
         activeWorldMap.rootGroup.visible = true;
       }
+      if (activeWorldMap.setCamera) activeWorldMap.setCamera(camera);
       return activeWorldMap;
     }
     activeWorldMap = buildRealWorldMap(currentMapId, splineData, scene, {
       season: currentSeason,
       timeOfDay: currentTimeOfDay,
+      camera,
+      quality: isSoftwareGl || gpuLowPowerTier ? 'low' : currentGraphicsQuality,
     });
     if ((isSoftwareGl || gpuLowPowerTier) && activeWorldMap.setDetailLevel) {
       activeWorldMap.setDetailLevel(isSoftwareGl ? true : 'low');
@@ -5367,6 +5415,9 @@ async function initApp() {
     if (composer) {
       composer.setSize(w, h);
     }
+    if (alpinePostFx) {
+      alpinePostFx.resize(w, h, currentPixelRatio);
+    }
     if (fxaaPass) {
       const newDrawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
       fxaaPass.material.uniforms['resolution'].value.set(
@@ -5509,6 +5560,7 @@ async function initApp() {
     }
 
     // 1. Dispose outgoing outdoor map geometries, materials, InstancedMesh buffers & VFX pools cleanly
+    disposeAlpinePostFx();
     if (activeWorldMap && activeWorldMap.dispose) {
       activeWorldMap.dispose();
     }
@@ -5530,6 +5582,8 @@ async function initApp() {
       activeWorldMap = buildRealWorldMap(currentMapId, splineData, scene, {
         season: currentSeason,
         timeOfDay: currentTimeOfDay,
+        camera,
+        quality: isSoftwareGl || gpuLowPowerTier ? 'low' : currentGraphicsQuality,
       });
       if (activeWorldMap.setDetailLevel) {
         activeWorldMap.setDetailLevel(isSoftwareGl || gpuLowPowerTier ? 'low' : currentGraphicsQuality);
@@ -5805,6 +5859,11 @@ async function initApp() {
       const samples = normalized === 'low' ? 0 : 4;
       composer.renderTarget1.samples = samples;
       composer.renderTarget2.samples = samples;
+    }
+    if (alpinePostFx) {
+      alpinePostFx.setQuality(
+        normalized === 'high' ? 'high' : normalized === 'low' ? 'low' : 'medium'
+      );
     }
     if (bokehPass) bokehPass.enabled = postPassState.bokehEnabled;
     if (atmosphere && atmosphere.setShadowQuality) {
@@ -8225,7 +8284,11 @@ async function initApp() {
         microKart.setHeadlightIntensity(headLevel, false);
       }
       // 3. Apply Phase 1A GT7 Tone Mapping, Physical Sky + Clouds, Wet Asphalt Sheen & GPU Rain Streaks
-      if (atmosphere.applyMapAtmospherePreset) {
+      const alpineManagesSky = Boolean(activeWorldMap && activeWorldMap.managesSkyAndFog);
+      if (alpineManagesSky && activeWorldMap.setCamera) {
+        activeWorldMap.setCamera(camera);
+      }
+      if (!alpineManagesSky && atmosphere.applyMapAtmospherePreset) {
         atmosphere.applyMapAtmospherePreset(
           currentMapId,
           false,
@@ -8242,8 +8305,12 @@ async function initApp() {
         atmosphere.updateSunShadowFocus(st.position, st.tangent);
       }
 
-      physicalSky.setVisible(true);
-      physicalSky.update(dt, elapsedTime, st.position.x, BASE_GROUND_Y, st.position.z);
+      if (alpineManagesSky) {
+        physicalSky.setVisible(false);
+      } else {
+        physicalSky.setVisible(true);
+        physicalSky.update(dt, elapsedTime, st.position.x, BASE_GROUND_Y, st.position.z);
+      }
 
       if (raceEntryGraceFrames > 0) {
         raceEntryGraceFrames--;
@@ -8265,8 +8332,12 @@ async function initApp() {
 
       // Keep weatherSystem dust/motes & rainWeight synced alongside Phase 1A GPU rain streaks
       _weatherAnchorVec.copy(st.position).lerp(camera.position, 0.42);
-      weatherSystem.setVisible(true);
-      weatherSystem.update(dt, elapsedTime, _weatherAnchorVec, currentMapId, renderer);
+      if (alpineManagesSky) {
+        weatherSystem.setVisible(false);
+      } else {
+        weatherSystem.setVisible(true);
+        weatherSystem.update(dt, elapsedTime, _weatherAnchorVec, currentMapId, renderer);
+      }
       const rainWeight = weatherSystem.getRainWeight ? weatherSystem.getRainWeight() : 0.0;
       const wSpec = getWeatherAtmosphereSpec(currentWeather);
       const wetFactor = Math.max(wSpec.roadWetness, rainWeight);
@@ -8563,15 +8634,19 @@ async function initApp() {
           );
         }
 
-        rainFx.setVisible(true);
-        rainFx.setLighting(
-          sunDir,
-          atmosphere.sunLight?.color || null,
-          atmosphere.hemiLight?.intensity || 0.55,
-          headLevel * proxAtten,
-          nightFxFactor
-        );
-        rainFx.update(dt, camera, st.position, st.tangent, window.innerHeight || 720);
+        if (activeWorldMap && activeWorldMap.managesSkyAndFog) {
+          rainFx.setVisible(false);
+        } else {
+          rainFx.setVisible(true);
+          rainFx.setLighting(
+            sunDir,
+            atmosphere.sunLight?.color || null,
+            atmosphere.hemiLight?.intensity || 0.55,
+            headLevel * proxAtten,
+            nightFxFactor
+          );
+          rainFx.update(dt, camera, st.position, st.tangent, window.innerHeight || 720);
+        }
       }
 
       if (activeWorldMap && activeWorldMap.setWetness) {
@@ -9076,14 +9151,61 @@ async function initApp() {
     const frameStartMs = performance.now();
     renderer.info.autoReset = false;
     renderer.info.reset();
+    const useAlpinePostFx =
+      currentAppScreen === 'RACE' &&
+      !isSoftwareGl &&
+      !isGarageMode &&
+      !isHomeOutdoorMode &&
+      !gpuLowPowerTier &&
+      Boolean(activeWorldMap && activeWorldMap.managesPostFx);
+    if (!useAlpinePostFx && alpinePostFx) {
+      disposeAlpinePostFx();
+    }
     const usePostComposer =
+      !useAlpinePostFx &&
       !isSoftwareGl &&
       !isGarageMode &&
       !isHomeOutdoorMode &&
       !gpuLowPowerTier &&
       (postPassState.bokehEnabled ||
         (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.01));
-    if (usePostComposer) {
+    if (useAlpinePostFx) {
+      const fx = ensureAlpinePostFx();
+      if (fx) {
+        try {
+          const desiredFx = activeWorldMap.getPostFxPreset?.() || 'alpine_mist';
+          if (desiredFx !== lastAlpinePostFxPreset) {
+            fx.setPreset(desiredFx);
+            lastAlpinePostFxPreset = desiredFx;
+          }
+          const desiredLut = activeWorldMap.getLutPreset?.() || 'alpine_mist';
+          if (desiredLut !== lastAlpineLutPreset) {
+            fx.setLutPreset(desiredLut, 1.1, 0.82);
+            lastAlpineLutPreset = desiredLut;
+          }
+          fx.speedFactor = Math.min(1, Math.abs(physics.state.speed || 0) / 0.42);
+          fx.nitroActive = (physics.state.boostActive || 0) > 0 ? 1.0 : 0.0;
+          fx.update(dt);
+          fx.render();
+          if (microKart && microKart.sparkPoints && microKart.sparkPoints.visible) {
+            const prevAutoClear = renderer.autoClear;
+            renderer.autoClear = false;
+            renderer.render(sparkScene, camera);
+            renderer.autoClear = prevAutoClear;
+          }
+        } catch (alpineFxErr) {
+          console.warn('[AlpinePostFX] Fallback to direct WebGL render:', alpineFxErr);
+          disposeAlpinePostFx();
+          renderer.setRenderTarget(null);
+          renderer.autoClear = true;
+          renderer.render(scene, camera);
+        }
+      } else {
+        renderer.setRenderTarget(null);
+        renderer.autoClear = true;
+        renderer.render(scene, camera);
+      }
+    } else if (usePostComposer) {
       try {
         const activeComposer = ensurePostComposer();
         if (sparkRenderPass) {
@@ -9177,6 +9299,7 @@ async function initApp() {
           renderer.setPixelRatio(currentPixelRatio);
           if (currentPixelRatio <= 1.0 && !gpuLowPowerTier) {
             gpuLowPowerTier = true;
+            disposeAlpinePostFx();
             if (activeWorldMap && activeWorldMap.setDetailLevel) {
               activeWorldMap.setDetailLevel(true);
             }
