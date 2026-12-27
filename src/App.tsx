@@ -2709,21 +2709,6 @@ export default function App() {
       }
       const effectiveTod =
         resolvedModeConfig.timeOfDayOverride || targetEntry?.timeOfDay || 'noon';
-      if (engine) {
-        const targetTrackId = targetEntry?.id || selectedTrackId;
-        const needsStraightHighway = String(targetTrackId).startsWith('hw-');
-        const engineMismatch =
-          engine.getMap?.() !== targetMapId ||
-          engine.getTrackId?.() !== targetTrackId ||
-          (needsStraightHighway && !engine.isStraightHighway?.());
-        if (engineMismatch) {
-          engine.setMap?.(targetMapId, targetTrackId);
-        }
-        if (targetEntry) {
-          engine.setSeason?.(targetEntry.season);
-        }
-        engine.setTimeOfDay?.(effectiveTod);
-      }
       weatherSeedRef.current += 1;
       const activeSeason = targetEntry?.season || engine?.getSeason?.();
       const autoWeather = pickAutoWeatherForMap(
@@ -2767,6 +2752,7 @@ export default function App() {
       };
       latestTelemetryRef.current = nextInitTelemetry;
       setRaceInitialTelemetry(nextInitTelemetry);
+      // Show MatchLoadingScreen IMMEDIATELY before any heavy synchronous map/shader work runs!
       setMatchLoadingInfo({
         visible: true,
         trackName: (targetEntry?.name || targetMapId || 'CIRCUIT').toUpperCase(),
@@ -2788,12 +2774,25 @@ export default function App() {
       matchLoadTimerRef.current = window.setTimeout(() => {
         setMatchLoadingInfo((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         matchLoadTimerRef.current = null;
-      }, 4500);
+      }, 10000);
 
       setGameState('RACE');
       window.requestAnimationFrame(() => {
         window.requestAnimationFrame(() => {
           if (engine) {
+            const targetTrackId = targetEntry?.id || selectedTrackId;
+            const needsStraightHighway = String(targetTrackId).startsWith('hw-');
+            const engineMismatch =
+              engine.getMap?.() !== targetMapId ||
+              engine.getTrackId?.() !== targetTrackId ||
+              (needsStraightHighway && !engine.isStraightHighway?.());
+            if (engineMismatch) {
+              engine.setMap?.(targetMapId, targetTrackId);
+            }
+            if (targetEntry) {
+              engine.setSeason?.(targetEntry.season);
+            }
+            engine.setTimeOfDay?.(effectiveTod);
             engine.setWeather?.(effectiveWeather);
             engine.setRaceMode?.(targetModeId, resolvedModeConfig);
             if (targetModeId === 'highway_rush') {
@@ -2959,7 +2958,7 @@ export default function App() {
       matchLoadTimerRef.current = window.setTimeout(() => {
         setMatchLoadingInfo((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         matchLoadTimerRef.current = null;
-      }, 4500);
+      }, 10000);
 
       setGameState('RACE');
       window.requestAnimationFrame(() => {

@@ -1281,6 +1281,21 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.nitroDurationMultiplier = nitroDurationMultiplier;
     state.isMaxUpgraded = Boolean(isMaxUpgraded);
 
+    // Single centralized parameter mapping so EVERY car & upgrade feels distinct on SHUTO 120Hz physics
+    const spdM = shutoClamp(topSpeedMultiplier || 1.0, 0.85, 1.45);
+    const accM = shutoClamp(accelMultiplier || 1.0, 0.85, 1.45);
+    const hndM = shutoClamp(handlingMultiplier || 1.0, 0.85, 1.40);
+    const drfM = shutoClamp(driftAngleMultiplier || 1.0, 0.85, 1.35);
+    SHUTO_SPEC.mass = Math.round(shutoClamp(1520 - (spdM - 0.96) * 320, 1280, 1580));
+    SHUTO_SPEC.torque = Math.round(620 * accM * (isMaxUpgraded ? 1.08 : 1.0));
+    SHUTO_SPEC.grip = Number((1.34 * hndM / (0.94 + (drfM - 1.0) * 0.25)).toFixed(3));
+    SHUTO_SPEC.traction = Number(shutoClamp(0.69 * (0.9 + accM * 0.12), 0.62, 0.88).toFixed(3));
+    SHUTO_SPEC.steer = Number(shutoClamp(0.56 + (hndM - 1.0) * 0.08 + (drfM - 1.0) * 0.05, 0.50, 0.68).toFixed(3));
+    SHUTO_SPEC.damping = Number(shutoClamp(0.95 + (hndM - 1.0) * 0.32, 0.88, 1.18).toFixed(3));
+    SHUTO_SPEC.shift = Math.round(shutoClamp(7750 + (spdM - 0.98) * 1400, 7400, 8800));
+    SHUTO_SPEC.red = SHUTO_SPEC.shift + 320;
+    SHUTO_SPEC.cda = Number(shutoClamp(0.70 - (spdM - 0.98) * 0.24, 0.54, 0.74).toFixed(3));
+
     const manualMaxSpeed = Number((0.172 * state.topSpeedMultiplier).toFixed(5));
     const topSpeedKmh = Number((manualMaxSpeed * 864.0).toFixed(1));
     const manualAccel = Number((0.045 * state.accelMultiplier).toFixed(5));
