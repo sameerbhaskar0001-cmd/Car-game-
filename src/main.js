@@ -6171,7 +6171,7 @@ async function initApp() {
             playerCarId: currentPlayerCarId,
             playerPaintHex: currentPlayerPaintHex,
           }),
-          new Promise((resolve) => setTimeout(resolve, 4200)),
+          new Promise((resolve) => setTimeout(resolve, 9000)),
         ])
           .catch(() => {})
           .finally(() => signalMatchReady());

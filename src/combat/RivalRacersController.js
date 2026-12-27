@@ -860,33 +860,32 @@ export function createRivalRacersController(splineData, scene) {
       });
 
     rivalModelsLoadPromise = (async () => {
-      // Yield 1 short slice so MatchLoadingScreen paints cleanly while streaming real rival supercars immediately
+      // Yield 1 short frame so MatchLoadingScreen paints cleanly, then load ALL rivals in parallel!
       await yieldToFrame(16);
-      for (let i = 0; i < missingSpecs.length; i++) {
-        const carSpec = missingSpecs[i];
-        if (rivalCarPool.has(carSpec.id)) continue;
-        try {
-          const carInst = await createCosmoCarInstance(
-            carSpec.id,
-            RIVAL_COLOR_PALETTE[i % RIVAL_COLOR_PALETTE.length],
-            { isRival: true }
-          );
-          carInst.assemblyRoot.updateMatrixWorld(true);
-          const measureBox = new THREE.Box3().setFromObject(carInst.assemblyRoot);
-          const roofY = Number.isFinite(measureBox.max.y)
-            ? THREE.MathUtils.clamp(measureBox.max.y, 0.0046, 0.0096)
-            : 0.0068;
-          rivalCarRoofLocalY.set(carSpec.id, roofY);
-          carInst.assemblyRoot.visible = false;
-          hiddenPoolGroup.add(carInst.assemblyRoot);
-          rivalCarPool.set(carSpec.id, carInst);
-          // Attach immediately as each rival model finishes so rivals upgrade progressively without stutter
-          applyRivalLoadoutAssignments(lastPlayerContext);
-        } catch (err) {
-          console.warn(`Failed to attach pooled Cosmo car ${carSpec.id} for rivals:`, err);
-        }
-        await yieldToFrame(70);
-      }
+      await Promise.allSettled(
+        missingSpecs.map(async (carSpec, i) => {
+          if (rivalCarPool.has(carSpec.id)) return;
+          try {
+            const carInst = await createCosmoCarInstance(
+              carSpec.id,
+              RIVAL_COLOR_PALETTE[i % RIVAL_COLOR_PALETTE.length],
+              { isRival: true }
+            );
+            carInst.assemblyRoot.updateMatrixWorld(true);
+            const measureBox = new THREE.Box3().setFromObject(carInst.assemblyRoot);
+            const roofY = Number.isFinite(measureBox.max.y)
+              ? THREE.MathUtils.clamp(measureBox.max.y, 0.0046, 0.0096)
+              : 0.0068;
+            rivalCarRoofLocalY.set(carSpec.id, roofY);
+            carInst.assemblyRoot.visible = false;
+            hiddenPoolGroup.add(carInst.assemblyRoot);
+            rivalCarPool.set(carSpec.id, carInst);
+            applyRivalLoadoutAssignments(lastPlayerContext);
+          } catch (err) {
+            console.warn(`Failed to attach pooled Cosmo car ${carSpec.id} for rivals:`, err);
+          }
+        })
+      );
     })().finally(() => {
       rivalModelsLoadPromise = null;
     });

@@ -3266,7 +3266,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const exhaustMountGroup = new THREE.Group();
   exhaustMountGroup.name = 'UpgradeExhaustSystem';
   exhaustMountGroup.userData.carZone = 'ignore';
-  exhaustMountGroup.visible = Boolean(hasMeasuredExhaust && key !== 'razor_f82');
+  exhaustMountGroup.visible = true;
   assemblyRoot.add(exhaustMountGroup);
 
   // Mount live 3D rear number plate onto the center rear bumper fascia well above the lower diffuser tailpipes
@@ -3326,17 +3326,34 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   const exhaustTipGroups = [];
   const nitroGlowMeshes = [];
-  const nozzleOuterR = Math.max(0.00024, carWidth * 0.032);
+  const nozzleOuterR = Math.max(0.00026, carWidth * 0.032);
   const nozzleTubeR = nozzleOuterR * 0.22;
+  const nozzleBarrelLen = Math.max(0.0009, carLen * 0.032);
   const nozzleRingGeo = new THREE.TorusGeometry(nozzleOuterR, nozzleTubeR, 8, 20);
+  const nozzleBarrelGeo = new THREE.CylinderGeometry(
+    nozzleOuterR * 1.06,
+    nozzleOuterR * 1.06,
+    nozzleBarrelLen,
+    18,
+    1,
+    true
+  );
+  nozzleBarrelGeo.rotateX(Math.PI / 2);
   const nozzleCavityGeo = new THREE.CircleGeometry(nozzleOuterR * 0.88, 16);
-  ownedGeometries.push(nozzleRingGeo, nozzleCavityGeo);
+  ownedGeometries.push(nozzleRingGeo, nozzleBarrelGeo, nozzleCavityGeo);
   for (let i = 0; i < exhaustSockets.length; i++) {
     const s = exhaustSockets[i];
     const tipGroup = new THREE.Group();
     tipGroup.name = `ExhaustNozzleBezel_${i}`;
     tipGroup.userData.carZone = 'ignore';
-    tipGroup.position.set(s.x, s.y, s.z);
+    tipGroup.position.set(s.x, s.y, s.z + (hasMeasuredExhaust ? 0 : nozzleOuterR * 0.35));
+    const barrelMesh = new THREE.Mesh(nozzleBarrelGeo, exhaustBarrelMat);
+    barrelMesh.name = `ExhaustNozzleBarrel_${i}`;
+    barrelMesh.userData.carZone = 'ignore';
+    barrelMesh.position.z = nozzleBarrelLen * 0.5;
+    barrelMesh.castShadow = false;
+    barrelMesh.receiveShadow = false;
+    tipGroup.add(barrelMesh);
     const ringMesh = new THREE.Mesh(nozzleRingGeo, exhaustLipMat);
     ringMesh.name = `ExhaustNozzleRing_${i}`;
     ringMesh.userData.carZone = 'ignore';
