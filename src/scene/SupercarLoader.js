@@ -1557,20 +1557,38 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   // Keep raw GLB hidden until yawOffsetRad rotation, Box3 grounding, and PBR setup complete
   // (prevents brief backwards/unscaled flash on lamborghini_aventador.glb & async loads)
   clonedScene.visible = false;
-  // Remove unwanted baked shadow planes or OEM emblem nodes BEFORE measuring alignedBox
-  // (Box3.setFromObject still includes invisible nodes unless detached from the hierarchy!)
-  if (
-    (cfg.hiddenNodeMatchers && cfg.hiddenNodeMatchers.length > 0) ||
-    (cfg.debadgeNodeMatchers && cfg.debadgeNodeMatchers.length > 0)
-  ) {
+  // Remove unwanted baked shadow planes, OEM emblem nodes, AND strictly invisible alpha=0 helper shells
+  // (e.g. razor_f82 Misc/Misc.001 which inflate carLen by +12% and push exhaust/nitro off the bumper!)
+  // BEFORE measuring alignedBox (Box3.setFromObject still includes invisible nodes unless detached!).
+  {
     const nodesToRemove = [];
+    const hasExplicitMatchers =
+      (cfg.hiddenNodeMatchers && cfg.hiddenNodeMatchers.length > 0) ||
+      (cfg.debadgeNodeMatchers && cfg.debadgeNodeMatchers.length > 0);
     clonedScene.traverse((node) => {
       if (!node || node === clonedScene) return;
       if (
-        matchesAny(node.name, cfg.hiddenNodeMatchers) ||
-        matchesAny(node.name, cfg.debadgeNodeMatchers)
+        hasExplicitMatchers &&
+        (matchesAny(node.name, cfg.hiddenNodeMatchers) ||
+          matchesAny(node.name, cfg.debadgeNodeMatchers))
       ) {
         nodesToRemove.push(node);
+        return;
+      }
+      if (node.isMesh && node.material) {
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        const valid = mats.filter(Boolean);
+        const allZeroAlphaHelper =
+          valid.length > 0 &&
+          valid.every((m) => {
+            const mn = String(m.name || '').toLowerCase();
+            if (m.visible === false) return true;
+            if (m.transparent === true && typeof m.opacity === 'number' && m.opacity < 0.015) return true;
+            return /^misc(\.|$)|shadow_plane|ext_rim_blur|windowinside|wheel\.007/.test(mn);
+          });
+        if (allZeroAlphaHelper) {
+          nodesToRemove.push(node);
+        }
       }
     });
     for (let r = 0; r < nodesToRemove.length; r++) {
@@ -2091,6 +2109,49 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         }
       }
 
+      // Authoritative per-car GLB carZone tagging (works for ALL 13+ supercars, not just GT-86!)
+      if (upgraded && upgraded.userData) {
+        if (roleHint === 'tyre') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'taillight') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'carbon' || roleHint === 'mirror') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'paint') {
+          upgraded.userData.carZone = 'body';
+        } else if (roleHint === 'glass') {
+          upgraded.userData.carZone = 'glass';
+        } else if (roleHint === 'clear_glass') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'headlight') {
+          upgraded.userData.carZone = 'drl';
+        } else if (
+          matchesAny(mName, cfg.brakeRotorMatchers) &&
+          !matchesAny(mName, ['caliper', 'calliper', 'bluepad'])
+        ) {
+          upgraded.userData.carZone = 'ignore';
+        } else if (
+          matchesAny(mName, ['caliper', 'calliper', 'bluepad'])
+        ) {
+          upgraded.userData.carZone = 'caliper';
+        } else if (
+          matchesAny(mName, cfg.matteTrimMatchers) ||
+          matchesAny(mName, cfg.darkUnderbodyMatchers) ||
+          matchesAny(mName, cfg.debadgeMaterialMatchers) ||
+          matchesAny(mName, ['grille', 'grill', 'vent', 'interior', 'seat', 'dash', 'steer', 'misc', 'shadow'])
+        ) {
+          upgraded.userData.carZone = 'ignore';
+        } else if (
+          roleHint === 'brushed' &&
+          matchesAny(mName, ['wheel', 'rim']) &&
+          !matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga', 'disc', 'rotor']) &&
+          !matchesAny(mName, cfg.tyreMaterialMatchers) &&
+          !matchesAny(mName, cfg.brakeRotorMatchers)
+        ) {
+          upgraded.userData.carZone = 'rim';
+        }
+      }
+
       materialCloneMap.set(srcMat, upgraded);
       ownedMaterials.push(upgraded);
       return upgraded;
@@ -2100,8 +2161,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
     // CRITICAL FIX: Three.js still casts solid opaque shadows from meshes whose materials have
     // opacity === 0 or visible === false (e.g. razor_f82.glb's 2.46x6.19m invisible Misc/Misc.001
-    // flat planes and solstice_ie.glb's alpha=0 helper shells). Disable castShadow on them so
-    // non-default cars cast crisp real body/wing silhouettes instead of giant rectangular boxes!
+    // flat planes and solstice_ie.glb's alpha=0 helper shells). Disable castShadow on them AND
+    // mark them carZone='ignore' so GLASS/LIVERY customization NEVER turns them into floating slabs!
     const validMats = nextMats.filter(Boolean);
     const allInvisibleOrAlphaZero =
       validMats.length > 0 &&
@@ -2113,6 +2174,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     if (allInvisibleOrAlphaZero) {
       obj.castShadow = false;
       obj.receiveShadow = false;
+      obj.userData.carZone = 'ignore';
+      for (let im = 0; im < validMats.length; im++) {
+        validMats[im].userData.carZone = 'ignore';
+      }
       if (validMats.every((m) => m.visible === false || (m.transparent && m.opacity < 0.02))) {
         obj.visible = false;
       }
@@ -2342,18 +2407,18 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         rearDeckSamples++;
       }
 
-      // Measure rear bumper lower edge & real exhaust tip clusters for fused nitro flame anchoring
+      // Measure rear bumper lower edge & real exhaust tip clusters (incl. high-mounted center exhausts)
       if (
         !isWheelMesh &&
-        _scanVtx.z < -carLen * 0.34 &&
-        Math.abs(_scanVtx.x) < carWidth * 0.42 &&
-        _scanVtx.y > carHeight * 0.06 &&
-        _scanVtx.y < carHeight * 0.36
+        _scanVtx.z < -carLen * 0.30 &&
+        Math.abs(_scanVtx.x) < carWidth * 0.44 &&
+        _scanVtx.y > carHeight * 0.05 &&
+        _scanVtx.y < carHeight * 0.62
       ) {
-        if (_scanVtx.z < -carLen * 0.42 && Math.abs(_scanVtx.x) < carWidth * 0.34 && _scanVtx.y > carHeight * 0.08) {
+        if (_scanVtx.z < -carLen * 0.42 && Math.abs(_scanVtx.x) < carWidth * 0.34 && _scanVtx.y > carHeight * 0.08 && _scanVtx.y < carHeight * 0.36) {
           if (_scanVtx.z < rearDiffuserMinZ) rearDiffuserMinZ = _scanVtx.z;
         }
-        if (/exhaust|muffler|tailpipe|pipe|nozzle|tip/i.test(combined)) {
+        if (/exhaust|muffler|tailpipe|pipe|nozzle|tip/i.test(combined) && !/engine_pipe/i.test(combined)) {
           const eq = _scanVtx.x < 0 ? exhaustLeftQuad : exhaustRightQuad;
           if (_scanVtx.x < eq.minX) eq.minX = _scanVtx.x;
           if (_scanVtx.x > eq.maxX) eq.maxX = _scanVtx.x;
@@ -2869,8 +2934,14 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       tireRadius,
       wideTireRing,
       caliperMesh,
-      centerX: (fq.count >= 12 ? (fq.minX + fq.maxX) * 0.5 : rq.count >= 12 ? (rq.minX + rq.maxX) * 0.5 : outerX * 0.86),
-      centerZ,
+      centerX: sideSign * THREE.MathUtils.clamp(
+        Math.abs(fq.count >= 12 ? (fq.minX + fq.maxX) * 0.5 : rq.count >= 12 ? (rq.minX + rq.maxX) * 0.5 : outerX * 0.86),
+        carWidth * 0.30,
+        carWidth * 0.43
+      ),
+      centerZ: isFront
+        ? THREE.MathUtils.clamp(centerZ, carLen * 0.22, carLen * 0.36)
+        : THREE.MathUtils.clamp(centerZ, -carLen * 0.36, -carLen * 0.22),
       variants: {
         rim1: rim1Group,
         rim2: rim2Group,
@@ -2941,16 +3012,16 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const wingCarbonTex = getCarbonTextures();
   const carbonWingMat = new THREE.MeshPhysicalMaterial({
     name: 'Spoiler_CarbonFiber',
-    color: new THREE.Color(0x525864),
+    color: new THREE.Color(0x22262e),
     map: wingCarbonTex.albedo,
     normalMap: wingCarbonTex.normal,
     normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: wingCarbonTex.roughness,
-    metalness: 0.24,
-    roughness: 0.38,
-    clearcoat: 0.94,
-    clearcoatRoughness: 0.07,
-    envMapIntensity: 1.35,
+    metalness: 0.16,
+    roughness: 0.44,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.11,
+    envMapIntensity: 0.70,
     side: THREE.DoubleSide,
   });
   const billetStrutMat = new THREE.MeshPhysicalMaterial({
@@ -3151,29 +3222,43 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   // ---------------------------------------------------------------------------
   const exhaustBaseZFallback =
     rearDiffuserMinZ < Infinity
-      ? Math.max(-carLen * 0.495, rearDiffuserMinZ + carLen * 0.012)
-      : -carLen * 0.472;
-  const exhaustBaseYFallback = Math.max(0.00058, carHeight * 0.135);
-  const exhaustOffsetXFallback = carWidth * 0.215;
+      ? Math.max(-carLen * 0.488, rearDiffuserMinZ + carLen * 0.022)
+      : -carLen * 0.456;
+  const exhaustBaseYFallback = Math.max(0.00058, carHeight * 0.145);
+  const exhaustOffsetXFallback = carWidth * 0.205;
 
-  const hasMeasuredExhaust = exhaustLeftQuad.count >= 4 && exhaustRightQuad.count >= 4;
-  const exhaustSockets = hasMeasuredExhaust
+  const hasTwinMeasuredExhaust = exhaustLeftQuad.count >= 4 && exhaustRightQuad.count >= 4;
+  const hasCenterMeasuredExhaust = !hasTwinMeasuredExhaust && (exhaustLeftQuad.count + exhaustRightQuad.count) >= 4;
+  const hasMeasuredExhaust = hasTwinMeasuredExhaust || hasCenterMeasuredExhaust;
+  const exhaustSockets = hasTwinMeasuredExhaust
     ? [
         {
           x: (exhaustLeftQuad.minX + exhaustLeftQuad.maxX) * 0.5,
-          y: THREE.MathUtils.clamp((exhaustLeftQuad.minY + exhaustLeftQuad.maxY) * 0.5, carHeight * 0.08, carHeight * 0.34),
-          z: Math.min(-carLen * 0.38, exhaustLeftQuad.minZ + carLen * 0.010),
+          y: THREE.MathUtils.clamp((exhaustLeftQuad.minY + exhaustLeftQuad.maxY) * 0.5, carHeight * 0.07, carHeight * 0.58),
+          z: Math.min(-carLen * 0.34, exhaustLeftQuad.minZ + carLen * 0.016),
         },
         {
           x: (exhaustRightQuad.minX + exhaustRightQuad.maxX) * 0.5,
-          y: THREE.MathUtils.clamp((exhaustRightQuad.minY + exhaustRightQuad.maxY) * 0.5, carHeight * 0.08, carHeight * 0.34),
-          z: Math.min(-carLen * 0.38, exhaustRightQuad.minZ + carLen * 0.010),
+          y: THREE.MathUtils.clamp((exhaustRightQuad.minY + exhaustRightQuad.maxY) * 0.5, carHeight * 0.07, carHeight * 0.58),
+          z: Math.min(-carLen * 0.34, exhaustRightQuad.minZ + carLen * 0.016),
         },
       ]
-    : [
-        { x: -exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
-        { x: exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
-      ];
+    : hasCenterMeasuredExhaust
+      ? (() => {
+          const cq = exhaustLeftQuad.count >= exhaustRightQuad.count ? exhaustLeftQuad : exhaustRightQuad;
+          const cx = (cq.minX + cq.maxX) * 0.5;
+          const cy = THREE.MathUtils.clamp((cq.minY + cq.maxY) * 0.5, carHeight * 0.07, carHeight * 0.58);
+          const cz = Math.min(-carLen * 0.34, cq.minZ + carLen * 0.016);
+          const spread = Math.max(carWidth * 0.032, Math.min(carWidth * 0.07, (cq.maxX - cq.minX) * 0.30));
+          return [
+            { x: cx - spread, y: cy, z: cz },
+            { x: cx + spread, y: cy, z: cz },
+          ];
+        })()
+      : [
+          { x: -exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+          { x: exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+        ];
   const exhaustOffsetX = Math.max(Math.abs(exhaustSockets[0].x), Math.abs(exhaustSockets[1].x));
   const exhaustBaseY = (exhaustSockets[0].y + exhaustSockets[1].y) * 0.5;
   const exhaustBaseZ = (exhaustSockets[0].z + exhaustSockets[1].z) * 0.5;
@@ -3181,7 +3266,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const exhaustMountGroup = new THREE.Group();
   exhaustMountGroup.name = 'UpgradeExhaustSystem';
   exhaustMountGroup.userData.carZone = 'ignore';
-  exhaustMountGroup.visible = true;
+  exhaustMountGroup.visible = Boolean(hasMeasuredExhaust && key !== 'razor_f82');
   assemblyRoot.add(exhaustMountGroup);
 
   // Mount live 3D rear number plate onto the center rear bumper fascia well above the lower diffuser tailpipes
@@ -3840,8 +3925,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     for (let i = 0; i < tailHaloSprites.length; i++) {
       tailHaloSprites[i].visible = false;
     }
-    // Subtle crimson floor spill pool beneath rear bumper taillights in Night Mode
-    const tailPoolOp = THREE.MathUtils.lerp(0.0, allowHeadlightFloorPools ? 0.18 : 0.10, t);
+    // Subtle crimson floor spill pool beneath rear bumper taillights in Night Mode (no red floor washout)
+    const tailPoolOp = THREE.MathUtils.lerp(0.0, allowHeadlightFloorPools ? 0.09 : 0.05, t);
     tailFloorPoolMat.opacity = tailPoolOp;
     for (let i = 0; i < tailFloorPoolMeshes.length; i++) {
       tailFloorPoolMeshes[i].visible = tailPoolOp > 0.01;

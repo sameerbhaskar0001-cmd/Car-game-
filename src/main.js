@@ -1113,57 +1113,57 @@ async function initApp() {
             core: blPal.core.getHex(),
             mid: blPal.mid.getHex(),
             edge: blPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.40,
-            flameRadius: 0.029,
-            wobble: 0.036,
-            diamonds: 0.94,
-            glow: 0.56,
-            sparkRate: 48,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.23,
+            flameRadius: 0.015,
+            wobble: 0.024,
+            diamonds: 0.86,
+            glow: 0.36,
+            sparkRate: 28,
           },
           purple_overdrive: {
             core: puPal.core.getHex(),
             mid: puPal.mid.getHex(),
             edge: puPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.42,
-            flameRadius: 0.030,
-            wobble: 0.038,
-            diamonds: 0.94,
-            glow: 0.58,
-            sparkRate: 62,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.25,
+            flameRadius: 0.016,
+            wobble: 0.026,
+            diamonds: 0.88,
+            glow: 0.38,
+            sparkRate: 34,
           },
           orange_combustion: {
             core: gdPal.core.getHex(),
             mid: gdPal.mid.getHex(),
             edge: gdPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.43,
-            flameRadius: 0.031,
-            wobble: 0.040,
-            diamonds: 0.92,
-            glow: 0.60,
-            sparkRate: 74,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.26,
+            flameRadius: 0.016,
+            wobble: 0.028,
+            diamonds: 0.85,
+            glow: 0.40,
+            sparkRate: 38,
           },
           white_hot_max: {
             core: emPal.core.getHex(),
             mid: emPal.mid.getHex(),
             edge: emPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.44,
-            flameRadius: 0.031,
-            wobble: 0.040,
-            diamonds: 0.96,
-            glow: 0.62,
-            sparkRate: 84,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.27,
+            flameRadius: 0.017,
+            wobble: 0.028,
+            diamonds: 0.90,
+            glow: 0.42,
+            sparkRate: 42,
           },
         },
       });
@@ -2926,22 +2926,23 @@ async function initApp() {
       return;
     }
 
-    // Compute kart-anchored forward unit vector from C2-smoothed st.tangent + movement vector (velocityHeading).
-    // During active drifts, reduce camera yaw stiffness (8.2 vs 16.5) so the camera lags springily behind
-    // the car's 25°–35° visualYaw rotation and frames a dynamic 3/4 side profile of the sliding car!
-    const moveHeading = st.velocityHeading !== undefined ? st.velocityHeading : (st.headingYaw || 0.0);
+    // Verbatim SHUTO chase camera heading (index-f1daab86.html lines 7816–7818):
+    // side = clamp(s.angle, -0.55, 0.55) * 0.51
+    // goal = s.yaw + side   (converted to +LEFT CCW: goalYaw = visualYaw - side)
+    // damp rate = 8.8 + min(4, v * 0.11)
+    const shutoCamV = Math.abs(st.speed || 0.0) * 240.0;
+    const shutoCamSide = THREE.MathUtils.clamp(st.driftAngle || 0.0, -0.55, 0.55) * 0.51;
+    const shutoVisYaw = st.visualYaw !== undefined ? st.visualYaw : (st.headingYaw || 0.0);
+    const shutoGoalYaw = shutoVisYaw - shutoCamSide;
     _camTargetForward
       .copy(st.tangent)
-      .applyAxisAngle(
-        st.normal,
-        moveHeading * 0.82 + (st.driftAngle || 0.0) * 0.08
-      )
+      .applyAxisAngle(st.normal, shutoGoalYaw)
       .normalize();
     if (isScreenshotMode) {
       camForward.copy(_camTargetForward);
     } else {
-      const camYawStiffness = st.isDrifting ? 8.2 : 16.5;
-      camForward.lerp(_camTargetForward, 1.0 - Math.exp(-dt * camYawStiffness)).normalize();
+      const shutoYawRate = 8.8 + Math.min(4.0, shutoCamV * 0.11);
+      camForward.lerp(_camTargetForward, 1.0 - Math.exp(-dt * shutoYawRate)).normalize();
     }
 
     const carViewMode = urlParams.get('carview');
@@ -3376,19 +3377,15 @@ async function initApp() {
       const turnIntensity = Math.min(1.0, Math.abs(camCornerGForce));
       const driftSlideNorm = THREE.MathUtils.clamp(Math.abs(st.driftAngle || 0.0) / 0.68, 0.0, 1.0);
 
-      // Low-Slung Speed Stance (Zero Awkward Pullback!):
-      const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00006, 0.0, 0.00009);
-      const boostPull = isShockwaveNow ? -0.00022 : isBoostingNow ? -0.00010 : 0.0;
-      const driftPull = st.isDrifting ? 0.00018 + driftSlideNorm * 0.00012 : 0.0;
+      // Verbatim SHUTO follow distance offset: min(0.66, v * 0.012) scaled to kart rig (zero extra driftPull!)
+      const shutoSpeedMps = Math.abs(st.speed || 0.0) * 240.0;
+      const speedPull = Math.min(0.66, shutoSpeedMps * 0.012) / 240.0 * 0.55;
+      const boostPull = isShockwaveNow ? -0.00018 : isBoostingNow ? -0.00008 : 0.0;
       const airPull = THREE.MathUtils.clamp(hopH * 0.045, 0.0, 0.0012);
-      const turnTuckIn = st.isDrifting
-        ? -turnIntensity * 0.00006
-        : -turnIntensity * (isPortraitCam ? 0.00014 : 0.00012);
-      const brakePush = isBrakingNow && !isBoostingNow && !st.isDrifting ? -0.00012 : 0.0;
       const clampedOffset = THREE.MathUtils.clamp(
-        speedPull + boostPull + driftPull + airPull + turnTuckIn + brakePush,
-        -0.00045,
-        0.00125
+        speedPull + boostPull + airPull,
+        -0.00035,
+        0.0016
       );
       const desiredFollowDist = baseDist + clampedOffset;
       const distDampRate =
@@ -3445,44 +3442,12 @@ async function initApp() {
           1.0 - Math.exp(-dt * 18.0)
         );
       }
-      const laneWeaveFollowDelta = THREE.MathUtils.clamp(
-        (camLatOffsetFollow - curCarLat) * (isPortraitCam ? 0.04 : 0.05),
-        isPortraitCam ? -0.00014 : -0.00018,
-        isPortraitCam ? 0.00014 : 0.00018
-      );
-      const baseMaxSwing = (isPortraitCam ? 0.00010 : 0.00013) * (isHighFarCam ? 1.10 : 1.0);
-      const driftExtraSwing = (isPortraitCam ? 0.00008 : 0.00012) * driftSlideNorm;
+      // Verbatim SHUTO camera sits directly behind the yaw axis (zero exaggerated lateral spring swing!)
       const airSweepLat =
         airFactor * (stuntCamState.side || 1) * (isPortraitCam ? 0.00012 : 0.00016);
-      const maxSwing = baseMaxSwing + driftExtraSwing + Math.abs(airSweepLat) + 0.00012;
-      const weaveLagShift = -(st.lateralVel || 0.0) * 0.004 + laneWeaveFollowDelta;
-      const targetTurnLagLat = THREE.MathUtils.clamp(
-        -camCornerGForce * baseMaxSwing +
-          weaveLagShift +
-          (st.driftAngle || 0.0) * (isPortraitCam ? 0.00022 : 0.00028) +
-          airSweepLat,
-        -maxSwing,
-        maxSwing
-      );
-      if (isScreenshotMode) {
-        camTurnLagLat = targetTurnLagLat;
-        camTurnLagVel = 0.0;
-      } else {
-        const springSubSteps = Math.max(1, Math.ceil(Math.min(dt, 0.05) / 0.008));
-        const subDt = Math.min(dt, 0.05) / springSubSteps;
-        const camSpringK = airFactor > 0.05 ? 135.0 : st.isDrifting ? 155.0 : 175.0;
-        const camSpringD = airFactor > 0.05 ? 23.0 : st.isDrifting ? 25.0 : 27.0;
-        for (let step = 0; step < springSubSteps; step++) {
-          const latAccel = (targetTurnLagLat - camTurnLagLat) * camSpringK - camTurnLagVel * camSpringD;
-          camTurnLagVel += latAccel * subDt;
-          camTurnLagLat = THREE.MathUtils.clamp(
-            camTurnLagLat + camTurnLagVel * subDt,
-            -maxSwing,
-            maxSwing
-          );
-        }
-      }
-      const camSwingLat = camTurnLagLat;
+      camTurnLagLat = 0.0;
+      camTurnLagVel = 0.0;
+      const camSwingLat = airSweepLat;
 
       // Tactile shoulder rumble ONLY when riding road curbs/shoulders (zero vibration on smooth asphalt)
       const curbRumbleIntensity = !isScreenshotMode
@@ -3532,80 +3497,37 @@ async function initApp() {
         }
       }
 
-      // Dead-Center Car-Centric Look Target (keeps the airborne car safely framed inside the viewport):
-      const apexLookShift =
-        camCornerGForce * (isPortraitCam ? 0.00018 : 0.00024) -
-        (st.driftAngle || 0.0) * (isPortraitCam ? 0.00014 : 0.00018);
+      // Verbatim SHUTO straight-ahead look target (zero lateral offset / apex swing)
       const airLookOffset = -verticalJumpSeparationDrop * 0.14;
       _camSplineAhead
         .copy(st.position)
         .addScaledVector(camForward, (isHighFarCam ? 0.0225 : 0.0185) + airFactor * 0.003)
-        .addScaledVector(camRight, apexLookShift)
         .addScaledVector(st.normal, lookNormalLift + airLookOffset);
       _camDesiredLook.copy(_camSplineAhead);
 
-      // Locked Perspective FOV (minimal FOV stretch so the car never warps or shrinks):
-      const baseModeFov = isHighFarCam ? 60.5 : 56.5;
-      const speedFovGain = THREE.MathUtils.clamp(Math.pow(speedNorm, 1.12) * 0.95, 0.0, 1.1);
-      const nitroTierCam = Math.min(4, Math.max(0, st.activeNitroTier || (isShockwaveNow ? 4 : isBoostingNow ? 1 : 0)));
-      const boostFovBonus = isShockwaveNow
-        ? 1.8
-        : isBoostingNow
-          ? 0.6 + nitroTierCam * 0.25
-          : 0.0;
-      const airFovBonus = airFactor * 0.45;
-      const turnFocusTrim = -turnIntensity * 0.12;
-      const brakeFovTrim = isBrakingNow && !isBoostingNow ? -0.35 : 0.0;
-      const trafficFovWarp =
-        currentRaceMode === 'highway_rush'
-          ? (st.trafficFovPulse || 0.0) * 1.45 +
-            Math.min(1.5, Math.max(0, (st.nearMissStreak || 0) - 1) * 0.16)
-          : 0.0;
+      // Verbatim SHUTO FOV (index-f1daab86.html lines 7855–7856): base + min(11, v * 0.205), rate 3.1 Hz
+      const baseModeFov = isHighFarCam ? 60.0 : 57.0;
+      const shutoFovV = Math.abs(st.speed || 0.0) * 240.0;
+      const boostFovBonus = isShockwaveNow ? 2.2 : isBoostingNow ? 1.2 : 0.0;
       const targetArcadeFov = THREE.MathUtils.clamp(
-        baseModeFov +
-          speedFovGain +
-          boostFovBonus +
-          airFovBonus +
-          turnFocusTrim +
-          brakeFovTrim +
-          trafficFovWarp,
-        baseModeFov - 0.5,
-        baseModeFov + (currentRaceMode === 'highway_rush' ? 4.4 : 2.8)
+        baseModeFov + Math.min(11.0, shutoFovV * 0.205) + boostFovBonus,
+        baseModeFov,
+        baseModeFov + 13.0
       );
       if (Math.abs(camera.fov - targetArcadeFov) > 0.03) {
-        const fovRate = targetArcadeFov >= camera.fov ? 7.2 : 4.2;
         camera.fov = THREE.MathUtils.lerp(
           camera.fov,
           targetArcadeFov,
-          1.0 - Math.exp(-dt * fovRate)
+          isScreenshotMode ? 1.0 : 1.0 - Math.exp(-dt * 3.1)
         );
         camera.updateProjectionMatrix();
       }
 
-      // Ultra-Stable Horizon (minimal bank tilt so camera feels locked and planted):
-      const maxBankRad = st.isDrifting ? 0.022 : 0.014;
-      const rawBankTarget =
-        camCornerGForce * 0.014 - (st.driftAngle || 0.0) * 0.020;
-      const targetCamBankRoll = THREE.MathUtils.clamp(
-        rawBankTarget,
-        -maxBankRad,
-        maxBankRad
-      );
-      if (isScreenshotMode) {
-        camBankRollSmooth = targetCamBankRoll;
-      } else {
-        const bankRate =
-          Math.abs(targetCamBankRoll) > Math.abs(camBankRollSmooth) ? 6.8 : 5.8;
-        camBankRollSmooth = THREE.MathUtils.lerp(
-          camBankRollSmooth,
-          targetCamBankRoll,
-          1.0 - Math.exp(-dt * bankRate)
-        );
-      }
+      // Verbatim SHUTO flat level horizon (zero exaggerated camera bank roll!)
+      camBankRollSmooth = 0.0;
       _camBlendedUp
         .set(0, 0.88, 0)
         .addScaledVector(st.normal, 0.12)
-        .addScaledVector(camRight, camBankRollSmooth)
         .normalize();
       camCurrentUp.copy(_camBlendedUp);
 
@@ -6219,20 +6141,42 @@ async function initApp() {
       watchdogAccumMs = 0;
       // Reset clock delta right after race setup so frame 1 clamps dt cleanly and GAS/BRAKE respond immediately
       clock.getDelta();
-      // Signal MatchLoadingScreen after 2 rendered warm frames so frame 1 of race play has zero stutter
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
+      // Wait for real rival supercar GLBs (up to 4.2s) behind MatchLoadingScreen so ZERO box placeholders appear!
+      const signalMatchReady = () => {
+        if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
-            try {
-              window.dispatchEvent(
-                new CustomEvent('cm-match-load-phase', { detail: { progress: 100, phase: 'GRID READY' } })
-              );
-              window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
-            } catch (_err) {
-              // ignore
-            }
+            requestAnimationFrame(() => {
+              try {
+                window.dispatchEvent(
+                  new CustomEvent('cm-match-load-phase', { detail: { progress: 100, phase: 'GRID READY' } })
+                );
+                window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
+              } catch (_err) {
+                // ignore
+              }
+            });
           });
-        });
+        }
+      };
+      if (currentModeConfig.hasRivals && rivalsController?.attachCosmoRivalModels) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('cm-match-load-phase', { detail: { progress: 92, phase: 'LOADING RIVALS' } })
+          );
+        } catch (_err) {
+          // ignore
+        }
+        Promise.race([
+          rivalsController.attachCosmoRivalModels({
+            playerCarId: currentPlayerCarId,
+            playerPaintHex: currentPlayerPaintHex,
+          }),
+          new Promise((resolve) => setTimeout(resolve, 4200)),
+        ])
+          .catch(() => {})
+          .finally(() => signalMatchReady());
+      } else {
+        signalMatchReady();
       }
     },
     beginRaceCountdown() {
@@ -6556,8 +6500,8 @@ async function initApp() {
               } else {
                 vfx.setActive(true);
               }
-              vfx.triggerShiftFlame?.('up', 1.35);
-              vfx.triggerShockwave?.(1.15);
+              vfx.triggerShiftFlame?.('up', 1.1);
+              vfx.triggerShockwave?.(0.55);
               matchNitroWasActive = true;
             }
           } catch (_err) {
@@ -8407,6 +8351,38 @@ async function initApp() {
 
       const isOffRoadNow = Math.abs(st.lateralOffset || 0) > trackHalfW * 0.96;
       updatePlayerTyreLook(dt, liveSpeedKmh, Boolean(st.isDrifting), isOffRoadNow, false, wetFactor);
+
+      // Live race-loop NitroBoostVFX update & guaranteed immediate cutoff (fixes frozen shockwave / stuck flames)
+      {
+        const isRaceNitroOn =
+          currentAppScreen === 'RACE' &&
+          (st.boostActive || 0.0) > 0.0 &&
+          !st.crashFrozen &&
+          !st.raceFinished;
+        if (isRaceNitroOn) {
+          const vfx = ensureGarageNitroVfx();
+          if (vfx) {
+            if (!matchNitroWasActive) {
+              vfx.setTier(mapFlameColorToTier(activeNitroFlameColor || 'blue'), true);
+              if (typeof vfx.setInstantActive === 'function') {
+                vfx.setInstantActive(true);
+              } else {
+                vfx.setActive(true);
+              }
+              vfx.triggerShiftFlame?.('up', 1.1);
+              vfx.triggerShockwave?.(0.55);
+              matchNitroWasActive = true;
+            }
+            const nitroFade = THREE.MathUtils.clamp((st.boostActive || 0.0) / 0.28, 0.2, 1.0);
+            vfx.setIntensity(nitroFade);
+            vfx.setViewportHeight(renderer.domElement.height || 720);
+            vfx.update(dt, THREE.MathUtils.clamp(liveSpeedKmh / 360.0, 0.0, 1.0));
+          }
+        } else if (garageNitroVfx && (matchNitroWasActive || !isGarageMode)) {
+          garageNitroVfx.stopImmediate?.();
+          matchNitroWasActive = false;
+        }
+      }
 
       // Phase 1B / Deep Upgrade Part 2: Live clearcoat env scaling, close-range Midnight anti-washout
       // headlight proximity dimming + bumper beam clipping, puddle wakes, tunnel rain occlusion & 3D wipers

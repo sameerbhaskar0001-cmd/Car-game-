@@ -506,8 +506,11 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
 
       {/* ROOF-LOCKED OVERHEAD MARKERS (Player translucent title tag always stuck to car roof; rival chevrons optional) */}
       <div className="fixed inset-0 pointer-events-none z-10 overflow-hidden">
-        {/* 1. Translucent Yet Clearly Visible Equipped Profile Tag (e.g. STREET ROOKIE) Stuck Above Car Roof */}
-        {telemetry.cameraMode !== 3 && !isFinishCelebration && (
+        {/* 1. Translucent Equipped Profile Tag (hidden during countdown & when Overhead Tags setting is off) */}
+        {appSettings.showOverheadTags &&
+          telemetry.countdownStep === 0 &&
+          telemetry.cameraMode !== 3 &&
+          !isFinishCelebration && (
           <div
             ref={playerTagRef}
             style={{

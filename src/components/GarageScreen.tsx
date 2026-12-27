@@ -1329,7 +1329,36 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     const plateMeta = PLATE_STYLE_OPTIONS.find((p) => p.id === previewPers.plateStyle);
     const nitroLabel = `${NITRO_FLAME_OPTIONS.find((n) => n.id === previewPers.nitroFlameColor)?.label || previewPers.nitroFlameColor} Nitro`;
     const glowMeta = UNDERBODY_NEONS.find((g) => g.id === previewUnderbodyId);
+    const byTab = (() => {
+      if (customizeSubTab === 'glow') {
+        return check('underbody', previewUnderbodyId, glowMeta?.name || previewUnderbodyId, 'UNDERBODY GLOW', glowMeta?.hex || '#22D3EE');
+      }
+      if (customizeSubTab === 'plate') {
+        return check('plate', previewPers.plateStyle, plateMeta?.name || previewPers.plateStyle, 'LICENSE PLATE', plateMeta?.accentHex || '#38bdf8');
+      }
+      if (customizeSubTab === 'nitro') {
+        return check('nitro', previewPers.nitroFlameColor, nitroLabel, 'NITRO FLAME', NITRO_FLAME_PRESETS[previewPers.nitroFlameColor]?.swatch || '#38bdf8');
+      }
+      if (customizeSubTab === 'paint' && paintSubGroup === 'finish') {
+        return check('finish', previewPers.finish, finishLabel, 'PAINT FINISH', '#fb923c');
+      }
+      if (customizeSubTab === 'livery') {
+        if (liverySubGroup === 'roof') return check('zone', previewPers.roofZone, roofLabel, 'ROOF FINISH', '#f59e0b');
+        if (liverySubGroup === 'hood') return check('zone', previewPers.hoodZone, hoodLabel, 'HOOD FINISH', '#f59e0b');
+        return check('stripe', previewPers.stripe, `${stripeLabel} Stripe`, 'LIVERY STRIPE', previewPers.stripeColor || '#ffffff');
+      }
+      if (customizeSubTab === 'rims') {
+        if (rimsSubGroup === 'finish') return check('rimFinish', previewPers.rimFinish, rimFinLabel, 'RIM FINISH', '#e2e8f0');
+        if (rimsSubGroup === 'calipers') return check('caliper', previewPers.caliperColor, calLabel, 'BRAKE CALIPER', CALIPER_COLORS[previewPers.caliperColor] || '#ef4444');
+      }
+      if (customizeSubTab === 'glass') {
+        if (glassSubGroup === 'drl') return check('drlTint', previewPers.drlTint, drlLabel, 'HEADLIGHT DRL', '#7dd3fc');
+        return check('windowTint', previewPers.windowTint, tintLabel, 'WINDOW TINT', '#94a3b8');
+      }
+      return null;
+    })();
     return (
+      byTab ||
       check('underbody', previewUnderbodyId, glowMeta?.name || previewUnderbodyId, 'UNDERBODY GLOW', glowMeta?.hex || '#22D3EE') ||
       check('plate', previewPers.plateStyle, plateMeta?.name || previewPers.plateStyle, 'LICENSE PLATE', plateMeta?.accentHex || '#38bdf8') ||
       check('nitro', previewPers.nitroFlameColor, nitroLabel, 'NITRO FLAME', NITRO_FLAME_PRESETS[previewPers.nitroFlameColor]?.swatch || '#38bdf8') ||

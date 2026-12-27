@@ -754,9 +754,9 @@ export interface DrlPreset {
 }
 
 export const DRL_TINT_PRESETS: Readonly<Record<DrlTint, DrlPreset>> = {
-  white: { color: '#eef5ff', emissive: '#e6f2ff', intensity: 1.55 },
-  gt3_yellow: { color: '#ffd54a', emissive: '#ffbf0d', intensity: 1.75 },
-  ice_blue: { color: '#94dbff', emissive: '#38bdf8', intensity: 1.65 },
+  white: { color: '#eef5ff', emissive: '#e6f2ff', intensity: 1.60 },
+  gt3_yellow: { color: '#ffd026', emissive: '#ffa800', intensity: 2.20 },
+  ice_blue: { color: '#38c8ff', emissive: '#00aaff', intensity: 2.40 },
 };
 
 export function createDrlMaterial(tint: DrlTint, translucentLens = false): MeshStandardMaterial {
@@ -764,12 +764,12 @@ export function createDrlMaterial(tint: DrlTint, translucentLens = false): MeshS
   const mat = new MeshStandardMaterial({
     color: p.color,
     emissive: p.emissive,
-    // Keep translucent headlight lens covers optical & refined (never flat neon stickers)
-    emissiveIntensity: translucentLens ? p.intensity * 0.56 : p.intensity,
-    roughness: translucentLens ? 0.08 : 0.22,
+    // Crisp optical DRL color on both headlight lens covers and internal emitters (never invisible/washed out)
+    emissiveIntensity: translucentLens ? p.intensity * 0.85 : p.intensity,
+    roughness: translucentLens ? 0.08 : 0.20,
     metalness: 0.06,
     transparent: translucentLens,
-    opacity: translucentLens ? (tint === 'white' ? 0.34 : 0.46) : 1.0,
+    opacity: translucentLens ? (tint === 'white' ? 0.38 : 0.68) : 1.0,
     depthWrite: !translucentLens,
     side: translucentLens ? DoubleSide : FrontSide,
     toneMapped: false,
@@ -962,10 +962,10 @@ type Classified = CarZone | 'ignore';
 const RX = {
   // Strict non-body denylist checked BEFORE any zone classification or fallback paint assignment.
   hardExclude:
-    /shadow|contact[-_ ]?ao|contact[-_ ]?shadow|floor[-_ ]?pool|pool|halo|glow|neon|underbody|undercar|underside|ground|floor|plane|quad|turntable|pedestal|decal|spoiler|wing|customspoiler|carbonlip|gtprodual|endplate|strut|billet|aeroaccent|splitter|diffuser|exhaust|muffler|pipe|nozzle|tire|tyre|rubber|padanga|widetire|disc|rotor|interior|seat|steer|dash|engine|bottom|chassis[-_ ]?ao|customrim[-_ ]?backing|customrim[-_ ]?neoncyanring/,
+    /shadow|shadow[-_ ]?plane|contact[-_ ]?ao|contact[-_ ]?shadow|floor[-_ ]?pool|pool|halo|glow|neon|underbody|undercar|underside|ground|floor|plane|quad|turntable|pedestal|decal|spoiler|wing|customspoiler|carbonlip|gtprodual|endplate|strut|billet|aeroaccent|splitter|diffuser|exhaust|muffler|pipe|nozzle|tire|tyre|rubber|padanga|widetire|wheel\.009|wheel\.010|wheel\.007|misc(\.|$)|disc|rotor|interior|seat|steer|dash|engine|bottom|chassis[-_ ]?ao|customrim[-_ ]?backing|customrim[-_ ]?neoncyanring/,
   caliper: /calip|brake[-_ ]?cal/,
   ignore:
-    /tire|tyre|rubber|padanga|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|muffler|engine|underbody|undercar|underside|bottom|grille|grill|vent|wiper|spoiler|wing|splitter|diffuser|carbon|plastic|shadow|contact|pool|halo|glow|neon|ground|floor|plane|quad|decal|turntable|pedestal/,
+    /tire|tyre|rubber|padanga|wheel\.009|wheel\.010|wheel\.007|misc(\.|$)|disc|rotor|brake(?![-_ ]?light)|interior|seat|steer|dash|exhaust|muffler|engine|underbody|undercar|underside|bottom|grille|grill|vent|wiper|spoiler|wing|splitter|diffuser|carbon|plastic|shadow|contact|pool|halo|glow|neon|ground|floor|plane|quad|decal|turntable|pedestal/,
   plate: /licen[sc]e|number[-_ ]?plate|registration|plate/,
   // Rear/tail/brake/reverse/mirror glass must NEVER be tinted by Window Tint or DRL
   glassExclude: /mirror|redglass|glass[-_ ]?red|detail[-_ ]?glass[-_ ]?red|tail[-_ ]?light[-_ ]?glass|taillight[-_ ]?glass|brake[-_ ]?lamp|reverse[-_ ]?light|black[-_ ]?glass|int[-_ ]?glass/,
@@ -1120,10 +1120,11 @@ function scanSlots(root: Object3D): SlotTarget[] {
   let maxRadius = 0;
 
   root.traverse((obj) => {
-    if (!isMesh(obj) || obj.userData[FX_FLAG]) return;
+    if (!isMesh(obj) || !obj.visible || obj.userData[FX_FLAG]) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     mats.forEach((mat, slot) => {
-      if (!mat) return;
+      if (!mat || mat.visible === false) return;
+      if (mat.transparent && (mat.opacity ?? 1) < 0.05) return;
       const zone = classifySlot(obj, mat, root);
       if (zone === 'ignore') return;
       if (zone) {
@@ -1430,18 +1431,31 @@ class CarPersonalization implements CarPersonalizationHandle {
       if (uCol?.value) uCol.value.copy(stripeCol);
     }
 
+    const matByTransform = new Map<string, MeshStandardMaterial>();
+    for (const om of this.overlayMats) {
+      const k = typeof om.userData?.__m2cKey === 'string' ? om.userData.__m2cKey : '';
+      if (k && !matByTransform.has(k)) matByTransform.set(k, om);
+    }
     const seen = new Set<Mesh>();
     for (const t of this.targets) {
       if (t.zone !== 'body' && t.zone !== 'hood' && t.zone !== 'roof') continue;
       if ((t.mesh as { isSkinnedMesh?: boolean }).isSkinnedMesh) continue;
+      if (!t.mesh.visible) continue;
       if (seen.has(t.mesh)) continue;
       seen.add(t.mesh);
       let overlay = this.overlays.get(t.mesh);
       if (!overlay) {
         const m2c = this.meshToCarMats.get(t.mesh) ?? new Matrix4();
-        const om = createStripeOverlayMaterial(tex, stripeCol, this.stripeUniforms, m2c);
-        this.overlayMats.push(om);
-        overlay = new Mesh(t.mesh.geometry, om);
+        const el = m2c.elements;
+        const m2cKey = `${Math.round(el[0] * 100)}_${Math.round(el[5] * 100)}_${Math.round(el[10] * 100)}_${Math.round(el[12] * 1000)}_${Math.round(el[13] * 1000)}_${Math.round(el[14] * 1000)}`;
+        let sharedMat = matByTransform.get(m2cKey);
+        if (!sharedMat) {
+          sharedMat = createStripeOverlayMaterial(tex, stripeCol, this.stripeUniforms, m2c);
+          sharedMat.userData.__m2cKey = m2cKey;
+          matByTransform.set(m2cKey, sharedMat);
+          this.overlayMats.push(sharedMat);
+        }
+        overlay = new Mesh(t.mesh.geometry, sharedMat);
         overlay.name = `${t.mesh.name || 'mesh'}__stripe`;
         overlay.userData[FX_FLAG] = true;
         overlay.userData.carZone = 'ignore';
