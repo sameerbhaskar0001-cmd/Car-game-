@@ -725,7 +725,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.steeringAway = false;
     state.lastRoadTurnDeg = 0.0;
     state.lastSteerTurnDeg = 0.0;
-    state.boostCharge = 0.0;
+    state.boostCharge = 1.0;
     state.boostActive = 0.0;
     state.activeNitroTier = 0;
     state.shockwaveTimer = 0.0;
@@ -939,12 +939,24 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
   ];
 
   function triggerNitroBoost() {
-    // Pure Reflex Race Master Mode: Nitro boost system is completely disabled.
-    state.boostCharge = 0.0;
-    state.boostActive = 0.0;
-    state.shockwaveTimer = 0.0;
-    state.activeNitroTier = 0;
-    return false;
+    if (state.countdownLocked || state.raceFinished || state.fuelStallActive) return false;
+    if ((state.boostActive || 0.0) > 0.05) return false;
+    const charge = state.boostCharge ?? 0.0;
+    if (charge < 0.35) return false;
+
+    const tier = charge >= 0.90 ? 4 : charge >= 0.65 ? 3 : 2;
+    const cfg = NITRO_TIER_CONFIG[tier];
+    const durMult = state.nitroDurationMultiplier || 1.0;
+    const powerMult = state.nitroPowerMultiplier || 1.0;
+    const boostDur = (tier === 4 ? 2.9 : tier === 3 ? 2.2 : 1.6) * durMult;
+
+    state.activeNitroTier = tier;
+    state.boostActive = boostDur;
+    state.shockwaveTimer = tier === 4 ? boostDur : 0.0;
+    state.boostCharge = Math.max(0.0, charge - (tier === 4 ? 1.0 : charge));
+    state.speed = Math.max(state.speed || 0.0, 0.055) + cfg.kick * powerMult;
+    state.cameraShake = Math.max(state.cameraShake || 0.0, 0.065);
+    return true;
   }
 
   function setVehicleStats({
@@ -1037,9 +1049,12 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       } else if (code === 'KeyD' || code === 'ArrowRight') {
         kbKeys.right = true;
         if (state.autopilot) setAutopilot(false);
-      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE') {
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE' || code === 'Space') {
+        if (code === 'Space') e.preventDefault();
         kbKeys.drift = true;
         if (state.autopilot) setAutopilot(false);
+      } else if (code === 'KeyN') {
+        triggerNitroBoost();
       } else if (code === 'KeyP') {
         setAutopilot(!state.autopilot);
       } else if (code === 'KeyR') {
@@ -1056,7 +1071,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         kbKeys.left = false;
       } else if (code === 'KeyD' || code === 'ArrowRight') {
         kbKeys.right = false;
-      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE') kbKeys.drift = false;
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyC' || code === 'KeyE' || code === 'Space') kbKeys.drift = false;
       syncCombinedKeys();
     };
 
@@ -1177,10 +1192,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.speed = Math.max(0.015, state.speed * Math.exp(-3.4 * clampedDt));
     } else {
       // Hybrid Player Control:
-      // - Holding Gas pedal (`keys.forward`) -> throttle = +1.0 (accelerates up to 160-185 KM/H with twin blue exhaust flames)
-      // - Releasing Gas pedal -> throttle = 0.0 (auto-cruises at ~65 KM/H with zero exhaust flames)
-      // - Holding Brake pedal (`keys.backward || keys.drift`) -> slows below cruise speed
-      if (keys.forward && !keys.backward && !keys.drift && !state.countdownLocked) {
+      // - Holding Gas pedal (`keys.forward`) -> throttle = +1.0
+      // - Releasing Gas pedal -> throttle = 0.0 (smooth cruise)
+      // - Holding BRK pedal (`keys.backward`) -> brakes cleanly
+      // - Holding DRIFT (`keys.drift`) -> SHUTO rear-slip handbrake drift (NEVER slams reverse/brake lockout!)
+      if (keys.forward && !keys.backward && !state.countdownLocked) {
         throttle = 1.0;
       }
       const digitalTurn = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
@@ -1197,26 +1213,22 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.recentSteerTimer = Math.max(0.0, state.recentSteerTimer - clampedDt);
       }
 
-      if (keys.backward || keys.drift) {
+      if (keys.backward) {
         throttle = -1.0;
       }
     }
 
-    const hasCornerSteerIntent =
-      Math.abs(turnRight) > 0.14 &&
-      (Math.abs(frame.signedCurvature) > 0.16 || Math.abs(turnRight) > 0.45);
     const manualBrakeToDrift = Boolean(
       !isAiCruise &&
         !state.countdownLocked &&
-        Math.abs(state.speed) > 0.085 &&
-        (keys.drift || keys.backward) &&
-        keys.forward &&
-        hasCornerSteerIntent
+        !state.raceFinished &&
+        Math.abs(state.speed) > 0.032 &&
+        keys.drift &&
+        !keys.backward
     );
     state.isBraking = Boolean(
       !isAiCruise &&
-        (keys.backward || keys.drift) &&
-        !manualBrakeToDrift &&
+        keys.backward &&
         !state.countdownLocked &&
         state.speed > 0.008
     );
@@ -1275,8 +1287,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       }
     } else {
       state.activeNitroTier = 0;
+      // Steady driving-based Nitro recharge (strictly NOT tied to drifting!)
+      if (!state.countdownLocked && !state.raceFinished && !state.fuelStallActive && state.speed > 0.025) {
+        state.boostCharge = Math.min(1.0, (state.boostCharge ?? 0.0) + clampedDt / 9.5);
+      }
     }
-    // Strictly NO passive / auto Nitro recharge! Nitro is earned ONLY by collecting blue road Nitro bottles.
 
     // Longitudinal speed update
     const sWrapped = ((state.s % totalLength) + totalLength) % totalLength;
@@ -1557,10 +1572,10 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       const dsForward = state.speed * Math.cos(prevYaw) * clampedDt;
       const roadTurnRad = (frame.geomCurvature || 0.0) * dsForward;
 
-      const maxYawLimit = state.isDrifting ? 0.46 : isOnStraightaway ? 0.26 : 0.42;
+      const maxYawLimit = state.isDrifting ? 0.62 : isOnStraightaway ? 0.28 : 0.44;
       const nitroGripAssist = state.boostActive > 0 ? 1.12 : 1.0;
       const baseSteerTurnRate =
-        (state.isDrifting ? 3.15 : 2.58) * steerSpeedFactor * handlingBoost * nitroGripAssist;
+        (state.isDrifting ? 3.55 : 2.65) * steerSpeedFactor * handlingBoost * nitroGripAssist;
       const isAirborneOrOnRamp = Boolean(state.isAirborne || state.onRampSurface);
       const steerTurnRad = isAirborneOrOnRamp
         ? 0.0
@@ -1610,7 +1625,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     }
 
     state.turnRight = turnRight;
-    state.steerAngle = -(isAiCruise ? turnRight : state.steerSmooth) * 0.40;
+    state.steerAngle = -(isAiCruise ? turnRight : state.steerSmooth) * 0.42;
     state.steerInput = THREE.MathUtils.lerp(
       state.steerInput,
       turnRight,
@@ -1618,11 +1633,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     );
 
     if (!isAiCruise) {
-      // HIGHWAY-GRIP STEERING MODEL:
-      // All four tires stay planted on the asphalt with crisp lane-change grip (no wild sideways kart-drifting).
-      const speedFastEnough = state.speed > manualMaxSpeed * 0.42;
-      const absCurv = Math.abs(frame.signedCurvature);
-      const inCurve = absCurv > 0.18;
+      // SHUTO-STYLE SMOOTH REAR-SLIP DRIFT MODEL (zero fake drift-exit boost, zero auto-nitro!)
+      const speedFastEnough = state.speed > 0.032;
       const turnSign = Math.abs(turnRight) > 0.08 ? Math.sign(turnRight) : 0;
 
       if (turnSign !== 0 && speedFastEnough && !state.countdownLocked && !state.raceFinished) {
@@ -1637,21 +1649,16 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.steerHoldDir = 0;
       }
 
-      const holdingDriftButton = Boolean(keys.drift || keys.backward);
-      const onStraightawayReleased =
-        !inCurve && !holdingDriftButton && (state.driftReleaseGrace || 0.0) <= 0.0;
-
+      const holdingDriftButton = Boolean(keys.drift && !keys.backward);
       const continueExistingDrift =
         state.isDrifting &&
-        state.speed > manualMaxSpeed * 0.35 &&
-        !onStraightawayReleased &&
-        (manualBrakeToDrift ||
-          (inCurve && turnSign === state.driftDir) ||
-          (state.driftReleaseGrace || 0.0) > 0.0);
+        state.speed > 0.028 &&
+        (holdingDriftButton || (state.driftReleaseGrace || 0.0) > 0.0);
 
       const wantsDrift = Boolean(
         !state.countdownLocked &&
           !state.raceFinished &&
+          !keys.backward &&
           speedFastEnough &&
           (manualBrakeToDrift || continueExistingDrift)
       );
@@ -1659,8 +1666,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.isBraking = Boolean(
         !state.countdownLocked &&
           !state.raceFinished &&
-          (keys.backward || keys.drift) &&
-          !wantsDrift &&
+          keys.backward &&
           state.speed > 0.008
       );
 
@@ -1669,38 +1675,33 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.isDrifting = true;
           state.justStartedDrift = true;
           state.driftDuration = 0.0;
-          state.driftEntrySpeed = Math.max(state.speed, manualMaxSpeed * 0.85);
+          state.driftEntrySpeed = Math.max(state.speed, manualMaxSpeed * 0.55);
           state.driftDir =
             turnSign ||
             state.lastSteerSign ||
             Math.sign(frame.signedCurvature) ||
             Math.sign(state.steerInput) ||
             1;
-          state.driftReleaseGrace = 0.20;
-          // Planted highway-grip rear scrub (~2.5°–4.8° max slip angle — zero wild sideways spin!)
+          state.driftReleaseGrace = 0.14;
           state.driftAngle = THREE.MathUtils.lerp(
             state.driftAngle || 0.0,
-            -state.driftDir * 0.045,
-            0.45
+            -state.driftDir * 0.16,
+            0.35
           );
-          state.cameraShake = Math.max(state.cameraShake || 0.0, 0.025);
           if ((state.driftChainTimer || 0.0) > 0.0) {
             state.driftCombo = Math.min(5, (state.driftCombo || 1) + 1);
           } else {
             state.driftCombo = 1;
           }
           state.currentDriftPoints = 0;
-        } else if (
-          turnSign === state.driftDir ||
-          manualBrakeToDrift
-        ) {
-          state.driftReleaseGrace = 0.18;
+        } else if (holdingDriftButton) {
+          // Allow fluid left<->right drift transitions while holding DRIFT button
+          if (turnSign !== 0 && turnSign !== state.driftDir && Math.abs(state.driftAngle || 0.0) < 0.24) {
+            state.driftDir = turnSign;
+          }
+          state.driftReleaseGrace = 0.12;
         } else {
-          const drainRate = turnSign === -state.driftDir ? 2.8 : 1.8;
-          state.driftReleaseGrace = Math.max(
-            0.0,
-            (state.driftReleaseGrace || 0.0) - clampedDt * drainRate
-          );
+          state.driftReleaseGrace = Math.max(0.0, (state.driftReleaseGrace || 0.0) - clampedDt * 3.2);
         }
         state.driftDuration = (state.driftDuration || 0.0) + clampedDt;
         state.driftChainTimer = 2.6;
@@ -1709,67 +1710,51 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.raceLongestDriftSec = Math.max(state.raceLongestDriftSec || 0.0, state.driftDuration);
         }
 
-        const pushingIntoDrift = turnSign === state.driftDir || manualBrakeToDrift;
-        const counterFeather = turnSign === -state.driftDir;
-        state.driftChargeTimer = Math.min(1.0, (state.driftDuration || 0.0) / 1.35);
-        state.driftBoostTier =
-          state.driftDuration >= 1.35
-            ? 3
-            : state.driftDuration >= 0.85
-              ? 2
-              : state.driftDuration >= 0.35
-                ? 1
-                : 0;
+        // Gentle SHUTO handbrake scrub only (never kills speed or grants free nitro/boost)
+        const handbrakeDrag = keys.forward ? 0.06 : 0.34;
+        state.speed = Math.max(0.025, state.speed * Math.exp(-handbrakeDrag * clampedDt));
 
-        // Highway-Grip Cornering Slip Angle (~2.5°–5.0° max so all 4 tires look planted on the asphalt):
-        const minDriftRad = 0.045; // ~2.5° subtle rear-tire scrub
-        const maxDriftRad = 0.088; // ~5.0° controlled corner-carving slip angle
-        const tierProgress = THREE.MathUtils.clamp((state.driftDuration || 0.0) / 1.2, 0.0, 1.0);
-        const steerCommit =
-          manualBrakeToDrift
-            ? 0.82 + 0.18 * tierProgress
-            : pushingIntoDrift
-              ? 0.68 + 0.32 * tierProgress
-              : counterFeather
-                ? 0.18
-                : 0.48 + 0.24 * tierProgress;
+        // Pure SHUTO visual slip angle — zero fake boost tier charge
+        state.driftChargeTimer = 0.0;
+        state.driftBoostTier = 0;
+
+        const pushingIntoDrift = turnSign === state.driftDir;
+        const counterFeather = turnSign === -state.driftDir;
+        const minDriftRad = 0.21; // ~12° unmistakable rear tail-out slide
+        const maxDriftRad = 0.43; // ~24.6° smooth, stylish SHUTO drift sweep
+        const rampProgress = THREE.MathUtils.clamp((state.driftDuration || 0.0) / 0.48, 0.0, 1.0);
+        const steerCommit = pushingIntoDrift
+          ? 0.72 + 0.28 * rampProgress
+          : counterFeather
+            ? 0.28
+            : 0.56 + 0.18 * rampProgress;
         const rawTargetRad = THREE.MathUtils.lerp(minDriftRad, maxDriftRad, steerCommit);
         const driftAngleMult = state.driftAngleMultiplier || 1.0;
-        const targetMagnitude = THREE.MathUtils.clamp(rawTargetRad * driftAngleMult, 0.040, 0.095);
+        const targetMagnitude = THREE.MathUtils.clamp(rawTargetRad * driftAngleMult, 0.18, 0.46);
         const targetSlipAngle = -state.driftDir * targetMagnitude;
-        const slipSnapRate = Math.abs(targetSlipAngle) > Math.abs(state.driftAngle || 0.0) ? 15.0 : 12.5;
+        const slipSnapRate = Math.abs(targetSlipAngle) > Math.abs(state.driftAngle || 0.0) ? 7.8 : 9.4;
         state.driftAngle = THREE.MathUtils.lerp(
           state.driftAngle,
           targetSlipAngle,
           1.0 - Math.exp(-slipSnapRate * clampedDt)
         );
 
-        // Live Drift Score Accrual
+        // Live Drift Score Accrual (for Drift Challenge mode only — no boost/nitro granted)
         const speedFactor = THREE.MathUtils.clamp(state.speed / Math.max(0.08, manualMaxSpeed), 0.35, 1.45);
-        const tierMult = 1.0 + (state.driftBoostTier || 0) * 0.38;
         const comboMult = state.driftCombo || 1;
-        const ptsDelta = clampedDt * 420.0 * speedFactor * tierMult * comboMult;
+        const ptsDelta = clampedDt * 420.0 * speedFactor * comboMult;
         state.currentDriftPoints = (state.currentDriftPoints || 0) + ptsDelta;
         state.driftScore = Math.round((state.driftScore || 0) + ptsDelta);
       } else {
-        if (state.isDrifting && state.speed > 0.045) {
+        if (state.isDrifting && state.speed > 0.03) {
           const sustainedDriftSec = state.driftDuration || 0.0;
           const comboMult = state.driftCombo || 1;
-          state.lateralVel = (state.lateralVel || 0.0) * 0.25;
-
-          if (sustainedDriftSec >= 0.75) {
-            const surgeDur = sustainedDriftSec >= 1.35 ? 0.72 : 0.52;
-            state.cornerExitSurgeTimer = Math.max(state.cornerExitSurgeTimer || 0.0, surgeDur);
-            state.driftExitBoostTimer = Math.max(state.driftExitBoostTimer || 0.0, surgeDur);
-            state.speed = Math.min(manualMaxSpeed * 1.06, state.speed + 0.0075);
-            state.cameraShake = Math.max(state.cameraShake || 0.0, 0.045);
-            state.driftScore = Math.round((state.driftScore || 0) + 380 * comboMult);
-          } else {
-            state.driftScore = Math.round(
-              (state.driftScore || 0) + Math.round(sustainedDriftSec * 140) * comboMult
-            );
-          }
+          state.lateralVel = (state.lateralVel || 0.0) * 0.32;
+          state.driftScore = Math.round(
+            (state.driftScore || 0) + Math.round(sustainedDriftSec * 140) * comboMult
+          );
         }
+        // Strictly NO drift-exit speed boost / surge / nitro!
         state.isDrifting = false;
         state.driftDir = 0;
         state.driftBoostTier = 0;
@@ -1784,11 +1769,11 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
             state.driftCombo = 1;
           }
         }
-        // Crisp counter-snap damping back to 0.0 with zero sloppy wobble
+        // Smooth SHUTO self-aligning snap back to straight with zero wobble
         state.driftAngle = THREE.MathUtils.lerp(
           state.driftAngle,
           0.0,
-          1.0 - Math.exp(-16.0 * clampedDt)
+          1.0 - Math.exp(-10.5 * clampedDt)
         );
         if (Math.abs(state.driftAngle) < 0.005) {
           state.driftAngle = 0.0;
