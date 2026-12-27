@@ -1113,57 +1113,57 @@ async function initApp() {
             core: blPal.core.getHex(),
             mid: blPal.mid.getHex(),
             edge: blPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.40,
-            flameRadius: 0.029,
-            wobble: 0.036,
-            diamonds: 0.94,
-            glow: 0.56,
-            sparkRate: 48,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.23,
+            flameRadius: 0.015,
+            wobble: 0.024,
+            diamonds: 0.86,
+            glow: 0.36,
+            sparkRate: 28,
           },
           purple_overdrive: {
             core: puPal.core.getHex(),
             mid: puPal.mid.getHex(),
             edge: puPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.42,
-            flameRadius: 0.030,
-            wobble: 0.038,
-            diamonds: 0.94,
-            glow: 0.58,
-            sparkRate: 62,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.25,
+            flameRadius: 0.016,
+            wobble: 0.026,
+            diamonds: 0.88,
+            glow: 0.38,
+            sparkRate: 34,
           },
           orange_combustion: {
             core: gdPal.core.getHex(),
             mid: gdPal.mid.getHex(),
             edge: gdPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.43,
-            flameRadius: 0.031,
-            wobble: 0.040,
-            diamonds: 0.92,
-            glow: 0.60,
-            sparkRate: 74,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.26,
+            flameRadius: 0.016,
+            wobble: 0.028,
+            diamonds: 0.85,
+            glow: 0.40,
+            sparkRate: 38,
           },
           white_hot_max: {
             core: emPal.core.getHex(),
             mid: emPal.mid.getHex(),
             edge: emPal.outer.getHex(),
-            coreHdr: 2.40,
-            midHdr: 1.50,
-            edgeHdr: 0.96,
-            flameLength: 0.44,
-            flameRadius: 0.031,
-            wobble: 0.040,
-            diamonds: 0.96,
-            glow: 0.62,
-            sparkRate: 84,
+            coreHdr: 1.55,
+            midHdr: 0.96,
+            edgeHdr: 0.56,
+            flameLength: 0.27,
+            flameRadius: 0.017,
+            wobble: 0.028,
+            diamonds: 0.90,
+            glow: 0.42,
+            sparkRate: 42,
           },
         },
       });
@@ -3379,7 +3379,7 @@ async function initApp() {
       // Low-Slung Speed Stance (Zero Awkward Pullback!):
       const speedPull = THREE.MathUtils.clamp(speedNorm * 0.00006, 0.0, 0.00009);
       const boostPull = isShockwaveNow ? -0.00022 : isBoostingNow ? -0.00010 : 0.0;
-      const driftPull = st.isDrifting ? 0.00018 + driftSlideNorm * 0.00012 : 0.0;
+      const driftPull = st.isDrifting ? 0.00028 + driftSlideNorm * 0.00022 : 0.0;
       const airPull = THREE.MathUtils.clamp(hopH * 0.045, 0.0, 0.0012);
       const turnTuckIn = st.isDrifting
         ? -turnIntensity * 0.00006
@@ -3451,7 +3451,7 @@ async function initApp() {
         isPortraitCam ? 0.00014 : 0.00018
       );
       const baseMaxSwing = (isPortraitCam ? 0.00010 : 0.00013) * (isHighFarCam ? 1.10 : 1.0);
-      const driftExtraSwing = (isPortraitCam ? 0.00008 : 0.00012) * driftSlideNorm;
+      const driftExtraSwing = (isPortraitCam ? 0.00016 : 0.00024) * driftSlideNorm;
       const airSweepLat =
         airFactor * (stuntCamState.side || 1) * (isPortraitCam ? 0.00012 : 0.00016);
       const maxSwing = baseMaxSwing + driftExtraSwing + Math.abs(airSweepLat) + 0.00012;
@@ -3459,7 +3459,7 @@ async function initApp() {
       const targetTurnLagLat = THREE.MathUtils.clamp(
         -camCornerGForce * baseMaxSwing +
           weaveLagShift +
-          (st.driftAngle || 0.0) * (isPortraitCam ? 0.00022 : 0.00028) +
+          (st.driftAngle || 0.0) * (isPortraitCam ? 0.00030 : 0.00042) +
           airSweepLat,
         -maxSwing,
         maxSwing
@@ -6219,20 +6219,42 @@ async function initApp() {
       watchdogAccumMs = 0;
       // Reset clock delta right after race setup so frame 1 clamps dt cleanly and GAS/BRAKE respond immediately
       clock.getDelta();
-      // Signal MatchLoadingScreen after 2 rendered warm frames so frame 1 of race play has zero stutter
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => {
+      // Wait for real rival supercar GLBs (up to 4.2s) behind MatchLoadingScreen so ZERO box placeholders appear!
+      const signalMatchReady = () => {
+        if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
-            try {
-              window.dispatchEvent(
-                new CustomEvent('cm-match-load-phase', { detail: { progress: 100, phase: 'GRID READY' } })
-              );
-              window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
-            } catch (_err) {
-              // ignore
-            }
+            requestAnimationFrame(() => {
+              try {
+                window.dispatchEvent(
+                  new CustomEvent('cm-match-load-phase', { detail: { progress: 100, phase: 'GRID READY' } })
+                );
+                window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
+              } catch (_err) {
+                // ignore
+              }
+            });
           });
-        });
+        }
+      };
+      if (currentModeConfig.hasRivals && rivalsController?.attachCosmoRivalModels) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('cm-match-load-phase', { detail: { progress: 92, phase: 'LOADING RIVALS' } })
+          );
+        } catch (_err) {
+          // ignore
+        }
+        Promise.race([
+          rivalsController.attachCosmoRivalModels({
+            playerCarId: currentPlayerCarId,
+            playerPaintHex: currentPlayerPaintHex,
+          }),
+          new Promise((resolve) => setTimeout(resolve, 4200)),
+        ])
+          .catch(() => {})
+          .finally(() => signalMatchReady());
+      } else {
+        signalMatchReady();
       }
     },
     beginRaceCountdown() {
@@ -6556,8 +6578,8 @@ async function initApp() {
               } else {
                 vfx.setActive(true);
               }
-              vfx.triggerShiftFlame?.('up', 1.35);
-              vfx.triggerShockwave?.(1.15);
+              vfx.triggerShiftFlame?.('up', 1.1);
+              vfx.triggerShockwave?.(0.55);
               matchNitroWasActive = true;
             }
           } catch (_err) {
@@ -8407,6 +8429,38 @@ async function initApp() {
 
       const isOffRoadNow = Math.abs(st.lateralOffset || 0) > trackHalfW * 0.96;
       updatePlayerTyreLook(dt, liveSpeedKmh, Boolean(st.isDrifting), isOffRoadNow, false, wetFactor);
+
+      // Live race-loop NitroBoostVFX update & guaranteed immediate cutoff (fixes frozen shockwave / stuck flames)
+      {
+        const isRaceNitroOn =
+          currentAppScreen === 'RACE' &&
+          (st.boostActive || 0.0) > 0.0 &&
+          !st.crashFrozen &&
+          !st.raceFinished;
+        if (isRaceNitroOn) {
+          const vfx = ensureGarageNitroVfx();
+          if (vfx) {
+            if (!matchNitroWasActive) {
+              vfx.setTier(mapFlameColorToTier(activeNitroFlameColor || 'blue'), true);
+              if (typeof vfx.setInstantActive === 'function') {
+                vfx.setInstantActive(true);
+              } else {
+                vfx.setActive(true);
+              }
+              vfx.triggerShiftFlame?.('up', 1.1);
+              vfx.triggerShockwave?.(0.55);
+              matchNitroWasActive = true;
+            }
+            const nitroFade = THREE.MathUtils.clamp((st.boostActive || 0.0) / 0.28, 0.2, 1.0);
+            vfx.setIntensity(nitroFade);
+            vfx.setViewportHeight(renderer.domElement.height || 720);
+            vfx.update(dt, THREE.MathUtils.clamp(liveSpeedKmh / 360.0, 0.0, 1.0));
+          }
+        } else if (garageNitroVfx && (matchNitroWasActive || !isGarageMode)) {
+          garageNitroVfx.stopImmediate?.();
+          matchNitroWasActive = false;
+        }
+      }
 
       // Phase 1B / Deep Upgrade Part 2: Live clearcoat env scaling, close-range Midnight anti-washout
       // headlight proximity dimming + bumper beam clipping, puddle wakes, tunnel rain occlusion & 3D wipers

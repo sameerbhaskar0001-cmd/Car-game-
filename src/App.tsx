@@ -484,7 +484,7 @@ export default function App() {
   useEffect(() => {
     const dismiss = () => {
       const elapsed = Date.now() - matchLoadStartRef.current;
-      const waitMs = Math.max(0, 650 - elapsed);
+      const waitMs = Math.max(0, 900 - elapsed);
       if (matchLoadTimerRef.current !== null) {
         window.clearTimeout(matchLoadTimerRef.current);
       }

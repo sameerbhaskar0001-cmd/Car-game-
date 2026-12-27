@@ -948,7 +948,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     const cfg = NITRO_TIER_CONFIG[tier];
     const durMult = state.nitroDurationMultiplier || 1.0;
     const powerMult = state.nitroPowerMultiplier || 1.0;
-    const boostDur = (tier === 4 ? 2.9 : tier === 3 ? 2.2 : 1.6) * durMult;
+    const boostDur = (tier === 4 ? 1.85 : tier === 3 ? 1.45 : 1.10) * durMult;
 
     state.activeNitroTier = tier;
     state.boostActive = boostDur;
@@ -1215,6 +1215,9 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
 
       if (keys.backward) {
         throttle = -1.0;
+      } else if ((state.boostActive || 0.0) > 0.0 && !state.countdownLocked) {
+        // Nitro ignition always thrusts forward smoothly so the car never slows down mid-flame
+        throttle = 1.0;
       }
     }
 
@@ -1224,7 +1227,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         !state.raceFinished &&
         Math.abs(state.speed) > 0.032 &&
         keys.drift &&
-        !keys.backward
+        !keys.backward &&
+        Math.abs(turnRight) > 0.08
     );
     state.isBraking = Boolean(
       !isAiCruise &&
@@ -1676,18 +1680,15 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           state.justStartedDrift = true;
           state.driftDuration = 0.0;
           state.driftEntrySpeed = Math.max(state.speed, manualMaxSpeed * 0.55);
-          state.driftDir =
-            turnSign ||
-            state.lastSteerSign ||
-            Math.sign(frame.signedCurvature) ||
-            Math.sign(state.steerInput) ||
-            1;
-          state.driftReleaseGrace = 0.14;
-          state.driftAngle = THREE.MathUtils.lerp(
-            state.driftAngle || 0.0,
-            -state.driftDir * 0.16,
-            0.35
-          );
+          // Strictly use active player steering direction — NEVER auto-pick left/right!
+          state.driftDir = turnSign !== 0 ? turnSign : Math.sign(state.steerSmooth) || 0;
+          if (state.driftDir === 0) {
+            state.isDrifting = false;
+          }
+          state.driftReleaseGrace = state.isDrifting ? 0.12 : 0.0;
+          state.driftAngle = state.isDrifting
+            ? THREE.MathUtils.lerp(state.driftAngle || 0.0, -state.driftDir * 0.12, 0.30)
+            : state.driftAngle;
           if ((state.driftChainTimer || 0.0) > 0.0) {
             state.driftCombo = Math.min(5, (state.driftCombo || 1) + 1);
           } else {
@@ -1695,13 +1696,18 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
           }
           state.currentDriftPoints = 0;
         } else if (holdingDriftButton) {
-          // Allow fluid left<->right drift transitions while holding DRIFT button
-          if (turnSign !== 0 && turnSign !== state.driftDir && Math.abs(state.driftAngle || 0.0) < 0.24) {
-            state.driftDir = turnSign;
+          // Allow fluid left<->right drift transitions while holding DRIFT button;
+          // if player releases both Left & Right arrows, bleed grace smoothly so car straightens!
+          if (turnSign !== 0) {
+            if (turnSign !== state.driftDir && Math.abs(state.driftAngle || 0.0) < 0.22) {
+              state.driftDir = turnSign;
+            }
+            state.driftReleaseGrace = 0.14;
+          } else {
+            state.driftReleaseGrace = Math.max(0.0, (state.driftReleaseGrace || 0.0) - clampedDt * 2.8);
           }
-          state.driftReleaseGrace = 0.12;
         } else {
-          state.driftReleaseGrace = Math.max(0.0, (state.driftReleaseGrace || 0.0) - clampedDt * 3.2);
+          state.driftReleaseGrace = Math.max(0.0, (state.driftReleaseGrace || 0.0) - clampedDt * 3.8);
         }
         state.driftDuration = (state.driftDuration || 0.0) + clampedDt;
         state.driftChainTimer = 2.6;
@@ -1718,16 +1724,16 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         state.driftChargeTimer = 0.0;
         state.driftBoostTier = 0;
 
-        const pushingIntoDrift = turnSign === state.driftDir;
-        const counterFeather = turnSign === -state.driftDir;
-        const minDriftRad = 0.21; // ~12° unmistakable rear tail-out slide
-        const maxDriftRad = 0.43; // ~24.6° smooth, stylish SHUTO drift sweep
-        const rampProgress = THREE.MathUtils.clamp((state.driftDuration || 0.0) / 0.48, 0.0, 1.0);
+        const pushingIntoDrift = turnSign === state.driftDir && state.driftDir !== 0;
+        const counterFeather = turnSign === -state.driftDir && state.driftDir !== 0;
+        const minDriftRad = 0.16; // ~9° clean rear tail-out slide
+        const maxDriftRad = 0.36; // ~20.6° smooth, stylish SHUTO drift sweep
+        const rampProgress = THREE.MathUtils.clamp((state.driftDuration || 0.0) / 0.42, 0.0, 1.0);
         const steerCommit = pushingIntoDrift
           ? 0.72 + 0.28 * rampProgress
           : counterFeather
-            ? 0.28
-            : 0.56 + 0.18 * rampProgress;
+            ? 0.24
+            : 0.12;
         const rawTargetRad = THREE.MathUtils.lerp(minDriftRad, maxDriftRad, steerCommit);
         const driftAngleMult = state.driftAngleMultiplier || 1.0;
         const targetMagnitude = THREE.MathUtils.clamp(rawTargetRad * driftAngleMult, 0.18, 0.46);

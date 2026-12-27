@@ -860,8 +860,8 @@ export function createRivalRacersController(splineData, scene) {
       });
 
     rivalModelsLoadPromise = (async () => {
-      // Give the player car GLB and frame-1 race render priority before streaming rival supercars
-      await yieldToFrame(240);
+      // Yield 1 short slice so MatchLoadingScreen paints cleanly while streaming real rival supercars immediately
+      await yieldToFrame(16);
       for (let i = 0; i < missingSpecs.length; i++) {
         const carSpec = missingSpecs[i];
         if (rivalCarPool.has(carSpec.id)) continue;

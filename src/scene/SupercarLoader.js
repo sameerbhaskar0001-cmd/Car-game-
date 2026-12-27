@@ -2091,6 +2091,49 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         }
       }
 
+      // Authoritative per-car GLB carZone tagging (works for ALL 13+ supercars, not just GT-86!)
+      if (upgraded && upgraded.userData) {
+        if (roleHint === 'tyre') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'taillight') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'carbon' || roleHint === 'mirror') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'paint') {
+          upgraded.userData.carZone = 'body';
+        } else if (roleHint === 'glass') {
+          upgraded.userData.carZone = 'glass';
+        } else if (roleHint === 'clear_glass') {
+          upgraded.userData.carZone = 'ignore';
+        } else if (roleHint === 'headlight') {
+          upgraded.userData.carZone = 'drl';
+        } else if (
+          matchesAny(mName, cfg.brakeRotorMatchers) &&
+          !matchesAny(mName, ['caliper', 'calliper', 'bluepad'])
+        ) {
+          upgraded.userData.carZone = 'ignore';
+        } else if (
+          matchesAny(mName, ['caliper', 'calliper', 'bluepad'])
+        ) {
+          upgraded.userData.carZone = 'caliper';
+        } else if (
+          matchesAny(mName, cfg.matteTrimMatchers) ||
+          matchesAny(mName, cfg.darkUnderbodyMatchers) ||
+          matchesAny(mName, cfg.debadgeMaterialMatchers) ||
+          matchesAny(mName, ['grille', 'grill', 'vent', 'interior', 'seat', 'dash', 'steer', 'misc', 'shadow'])
+        ) {
+          upgraded.userData.carZone = 'ignore';
+        } else if (
+          roleHint === 'brushed' &&
+          matchesAny(mName, ['wheel', 'rim']) &&
+          !matchesAny(mName, ['tire', 'tyre', 'rubber', 'padanga', 'disc', 'rotor']) &&
+          !matchesAny(mName, cfg.tyreMaterialMatchers) &&
+          !matchesAny(mName, cfg.brakeRotorMatchers)
+        ) {
+          upgraded.userData.carZone = 'rim';
+        }
+      }
+
       materialCloneMap.set(srcMat, upgraded);
       ownedMaterials.push(upgraded);
       return upgraded;
@@ -2100,8 +2143,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
     // CRITICAL FIX: Three.js still casts solid opaque shadows from meshes whose materials have
     // opacity === 0 or visible === false (e.g. razor_f82.glb's 2.46x6.19m invisible Misc/Misc.001
-    // flat planes and solstice_ie.glb's alpha=0 helper shells). Disable castShadow on them so
-    // non-default cars cast crisp real body/wing silhouettes instead of giant rectangular boxes!
+    // flat planes and solstice_ie.glb's alpha=0 helper shells). Disable castShadow on them AND
+    // mark them carZone='ignore' so GLASS/LIVERY customization NEVER turns them into floating slabs!
     const validMats = nextMats.filter(Boolean);
     const allInvisibleOrAlphaZero =
       validMats.length > 0 &&
@@ -2113,6 +2156,10 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     if (allInvisibleOrAlphaZero) {
       obj.castShadow = false;
       obj.receiveShadow = false;
+      obj.userData.carZone = 'ignore';
+      for (let im = 0; im < validMats.length; im++) {
+        validMats[im].userData.carZone = 'ignore';
+      }
       if (validMats.every((m) => m.visible === false || (m.transparent && m.opacity < 0.02))) {
         obj.visible = false;
       }
@@ -2869,8 +2916,14 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
       tireRadius,
       wideTireRing,
       caliperMesh,
-      centerX: (fq.count >= 12 ? (fq.minX + fq.maxX) * 0.5 : rq.count >= 12 ? (rq.minX + rq.maxX) * 0.5 : outerX * 0.86),
-      centerZ,
+      centerX: sideSign * THREE.MathUtils.clamp(
+        Math.abs(fq.count >= 12 ? (fq.minX + fq.maxX) * 0.5 : rq.count >= 12 ? (rq.minX + rq.maxX) * 0.5 : outerX * 0.86),
+        carWidth * 0.30,
+        carWidth * 0.43
+      ),
+      centerZ: isFront
+        ? THREE.MathUtils.clamp(centerZ, carLen * 0.22, carLen * 0.36)
+        : THREE.MathUtils.clamp(centerZ, -carLen * 0.36, -carLen * 0.22),
       variants: {
         rim1: rim1Group,
         rim2: rim2Group,
@@ -2941,16 +2994,16 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const wingCarbonTex = getCarbonTextures();
   const carbonWingMat = new THREE.MeshPhysicalMaterial({
     name: 'Spoiler_CarbonFiber',
-    color: new THREE.Color(0x525864),
+    color: new THREE.Color(0x22262e),
     map: wingCarbonTex.albedo,
     normalMap: wingCarbonTex.normal,
     normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: wingCarbonTex.roughness,
-    metalness: 0.24,
-    roughness: 0.38,
-    clearcoat: 0.94,
-    clearcoatRoughness: 0.07,
-    envMapIntensity: 1.35,
+    metalness: 0.16,
+    roughness: 0.44,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.11,
+    envMapIntensity: 0.70,
     side: THREE.DoubleSide,
   });
   const billetStrutMat = new THREE.MeshPhysicalMaterial({
@@ -3181,7 +3234,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const exhaustMountGroup = new THREE.Group();
   exhaustMountGroup.name = 'UpgradeExhaustSystem';
   exhaustMountGroup.userData.carZone = 'ignore';
-  exhaustMountGroup.visible = true;
+  exhaustMountGroup.visible = Boolean(hasMeasuredExhaust && key !== 'razor_f82');
   assemblyRoot.add(exhaustMountGroup);
 
   // Mount live 3D rear number plate onto the center rear bumper fascia well above the lower diffuser tailpipes
@@ -3840,8 +3893,8 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     for (let i = 0; i < tailHaloSprites.length; i++) {
       tailHaloSprites[i].visible = false;
     }
-    // Subtle crimson floor spill pool beneath rear bumper taillights in Night Mode
-    const tailPoolOp = THREE.MathUtils.lerp(0.0, allowHeadlightFloorPools ? 0.18 : 0.10, t);
+    // Subtle crimson floor spill pool beneath rear bumper taillights in Night Mode (no red floor washout)
+    const tailPoolOp = THREE.MathUtils.lerp(0.0, allowHeadlightFloorPools ? 0.09 : 0.05, t);
     tailFloorPoolMat.opacity = tailPoolOp;
     for (let i = 0; i < tailFloorPoolMeshes.length; i++) {
       tailFloorPoolMeshes[i].visible = tailPoolOp > 0.01;

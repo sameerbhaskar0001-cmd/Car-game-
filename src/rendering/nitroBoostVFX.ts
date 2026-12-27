@@ -901,8 +901,8 @@ export class NitroBoostVFX {
       this.nozzleCoronas.push(corona);
     }
 
-    // ---- shockwave placement: just behind the exhaust plane, facing the rear axis
-    this.ringPos.copy(centroid).addScaledVector(rear, carLen * 0.05);
+    // ---- shockwave placement: crisp small pulse cleanly behind the exhaust tips (never clips license plate!)
+    this.ringPos.copy(centroid).addScaledVector(rear, carLen * 0.14);
     this.ringQuat.setFromUnitVectors(zAxis, rear);
     for (let i = 0; i < RING_POOL; i++) {
       const uProgress: THREE.IUniform<number> = { value: 1 };
@@ -927,7 +927,7 @@ export class NitroBoostVFX {
       rmesh.visible = false;
       rmesh.frustumCulled = false;
       this.root.add(rmesh);
-      this.rings.push({ mesh: rmesh, uProgress, uAlpha, uColor, age: 0, life: 0.5, maxRadius: carLen, active: false });
+      this.rings.push({ mesh: rmesh, uProgress, uAlpha, uColor, age: 0, life: 0.34, maxRadius: carLen * 0.24, active: false });
     }
 
     // ---- ground glow pool under the rear bumper (Y = +0.004 * carLen)
