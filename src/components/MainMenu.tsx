@@ -318,21 +318,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
       {/* FRAMELESS BOTTOM ROW: Equipped Vehicle Title (Left) + Skewed Glass/Orange Dock (Right) */}
       <footer className="relative z-10 pointer-events-none w-full flex items-end justify-between gap-3 shrink-0">
-        {/* Bottom-Left: Frameless Class Badge + Car Name with subtle contrast scrim */}
-        <div
-          className="relative pointer-events-none flex flex-col gap-1 min-w-0"
-          style={{
-            textShadow: '0 2px 10px rgba(0,0,0,0.92), 0 0 22px rgba(0,0,0,0.68)',
-          }}
-        >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -left-6 -bottom-4 -right-8 -top-5 -z-10"
-            style={{
-              background:
-                'radial-gradient(ellipse at 25% 75%, rgba(4,7,15,0.58) 0%, rgba(4,7,15,0.22) 55%, transparent 100%)',
-            }}
-          />
+        {/* Bottom-Left: Frameless Class Badge + Car Name (seamless corner scrim above, zero clipped shadow boxes) */}
+        <div className="relative pointer-events-none flex flex-col gap-1 min-w-0">
           <div className="self-start flex items-center bg-[#141416]/82 backdrop-blur-sm border border-white/25 rounded-[4px] overflow-hidden -skew-x-[10deg]">
             <span className="px-2 py-0.5 bg-[#f97316] text-[#111] font-['Orbitron'] italic font-black text-[10px] leading-none">
               {equippedKit.tier || 'S'}
@@ -341,7 +328,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               PR {displayPr}
             </span>
           </div>
-          <h1 className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white uppercase tracking-[-0.02em] leading-none truncate">
+          <h1
+            className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white uppercase tracking-[-0.02em] leading-none whitespace-nowrap overflow-visible"
+            style={{
+              textShadow: '0 2px 4px rgba(0,0,0,0.85), 0 4px 14px rgba(0,0,0,0.45)',
+            }}
+          >
             {equippedKit.name}
           </h1>
         </div>
