@@ -7,7 +7,7 @@ import { createVehicleContactShadowRig } from '../rendering/tyreContactShadow';
  * Street Vehicle Pack Extractor, Normalizer & Studio PBR Material Polisher
  *
  * Extracts ALL 10 real-world low-poly .glb passenger vehicles from /public/models/traffic/
- * (`passenger_pack.glb` or `generic_passenger_car_pack.glb`) plus `box_truck.glb`:
+ * (`passenger_pack.glb`) plus `box_truck.glb`:
  *   Garage + Traffic: street_hatchback, street_sedan, street_suv, street_wagon, street_box_truck
  *   Road Traffic Pool (all 11 real models): + street_compact, street_coupe, street_minivan,
  *                                           street_offroad, street_pickup, street_sport

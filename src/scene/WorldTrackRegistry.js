@@ -67,7 +67,7 @@ export const DEFAULT_TRACK_ID_BY_MAP = {
   city: 'sr-summer-night',
   forest: 'sr-autumn-day',
   desert: 'sr-winter-sunset',
-  canyon: 'hw-snow',
+  canyon: 'hw-canyon',
 };
 
 export function resolveTrackThemeKey(rawId = 'coast') {

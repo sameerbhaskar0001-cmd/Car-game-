@@ -1419,11 +1419,11 @@ export function computeRealPhysicsValues(
 ): RealPhysicsValues {
   // Base calibrated constants in KartPhysicsController.js (1:1 synced with HUD speedKmh = speed * 864.0):
   // manualMaxSpeed = 0.172 * topSpeedMultiplier (starter 0.94x => ~140 km/h; S+ upgraded => ~200+ km/h)
-  // manualAccel = 0.128 * accelMultiplier
+  // manualAccel = 0.045 * accelMultiplier (1:1 synced with KartPhysicsController.js)
   // 4-Tier Blue Nitro: 1=+18km/h (1.5s), 2=+28km/h (2.4s), 3=+38km/h (3.3s), 4/MAX=+48km/h (4.2s)
   const manualMaxSpeed = Number((0.172 * physics.topSpeedMultiplier).toFixed(5));
   const topSpeedKmh = Number((manualMaxSpeed * 864.0).toFixed(1));
-  const manualAccel = Number((0.128 * physics.accelMultiplier).toFixed(5));
+  const manualAccel = Number((0.045 * physics.accelMultiplier).toFixed(5));
   const gripMultiplier = Number(physics.handlingMultiplier.toFixed(4));
   const baseDriftAngleRad = Number((0.36 * physics.driftAngleMultiplier).toFixed(4));
   const baseDriftAngleDeg = Number(((baseDriftAngleRad * 180) / Math.PI).toFixed(2));
@@ -1528,7 +1528,7 @@ export function getEffectiveCarPerformance(
   const pr = computeCarPR({ speed, acceleration, handling, drift });
   const carClass: 'D' | 'C' | 'B' | 'A' | 'S' = kit.tier;
 
-  const isMaxUpgraded = eng === 5 && trb === 5 && tir === 5;
+  const isMaxUpgraded = eng === 5 && trb === 5 && tir === 5 && nit === 5;
   const fuel = getTrafficFuelSpec(kit, engSteps + trbSteps + tirSteps + nitSteps);
 
   // Multiplicative compounding for Engine across all 4 stats (matching UI stat deltas +3 Spd, +1 Acc, +1 Grp, +1 Drf):

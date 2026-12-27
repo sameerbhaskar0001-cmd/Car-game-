@@ -439,7 +439,7 @@ function loadDailyStreakState(): DailyStreakState {
         return {
           streakDay: savedDay,
           claimedToday: true,
-          todayReward: DAILY_STREAK_REWARDS[savedDay - 1] ?? 100,
+          todayReward: DAILY_STREAK_REWARDS[savedDay - 1] ?? DAILY_STREAK_REWARDS[0],
           lastClaimDate: lastDate,
         };
       }
@@ -448,7 +448,7 @@ function loadDailyStreakState(): DailyStreakState {
         return {
           streakDay: nextDay,
           claimedToday: false,
-          todayReward: DAILY_STREAK_REWARDS[nextDay - 1] ?? 100,
+          todayReward: DAILY_STREAK_REWARDS[nextDay - 1] ?? DAILY_STREAK_REWARDS[0],
           lastClaimDate: lastDate,
         };
       }
@@ -3254,7 +3254,7 @@ export default function App() {
   const handleClaimDailyReward = useCallback(() => {
     if (dailyStreak.claimedToday) return;
     const today = getLocalDateStamp();
-    const reward = DAILY_STREAK_REWARDS[dailyStreak.streakDay - 1] ?? 5000;
+    const reward = DAILY_STREAK_REWARDS[dailyStreak.streakDay - 1] ?? DAILY_STREAK_REWARDS[0];
     const nextState: DailyStreakState = {
       streakDay: dailyStreak.streakDay,
       claimedToday: true,
