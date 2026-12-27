@@ -368,6 +368,14 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     steerHoldTimer: 0.0,
     steerHoldDir: 0,
     driftReleaseGrace: 0.0,
+    suspHeave: 0.0,
+    suspPitch: 0.0,
+    suspRoll: 0.0,
+    shutoGear: 1,
+    shutoRpm: 990,
+    shutoSlip: 0.0,
+    shutoDrift: 0.0,
+    shutoAngle: 0.0,
     cornerCleanTimer: 0.0,
     boostCharge: 0.0, // 0.0 to 1.0 (4 segments of 0.25 each — earned strictly from blue road Nitro bottles)
     boostActive: 0.0, // remaining active Nitro boost timer
@@ -804,7 +812,304 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     state.prevSlopeAngleRad = state.slopeAngleRad;
   }
 
+  // ---------------------------------------------------------------------------
+  // VERBATIM SHUTO VEHICLE PHYSICS (from index-f1daab86.html lines 695–969)
+  // SI units throughout. Fixed 120 Hz sub-step. Zero fake drift-to-boost.
+  // ---------------------------------------------------------------------------
+  const SHUTO_SPEC = {
+    mass: 1455,
+    wheelbase: 2.72,
+    front: 0.445,
+    height: 0.462,
+    inertia: 1.58,
+    radius: 0.346,
+    final: 3.73,
+    gears: [3.16, 3.24, 2.22, 1.63, 1.29, 1.04, 0.87, 0.74],
+    idle: 990,
+    shift: 8100,
+    red: 8400,
+    torque: 695,
+    efficiency: 0.896,
+    cda: 0.656,
+    traction: 0.735,
+    grip: 1.39,
+    damping: 1.0,
+    steer: 0.586,
+    shiftTime: 0.096,
+  };
+  const SHUTO_L = SHUTO_SPEC.wheelbase;
+  const SHUTO_A = SHUTO_L * (1.0 - SHUTO_SPEC.front);
+  const SHUTO_B = SHUTO_L - SHUTO_A;
+  const SHUTO_FIXED = 1.0 / 120.0;
+  const shutoClamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const shutoUnit = (v) => shutoClamp(v, 0.0, 1.0);
+  const shutoBlend = (a, b, t) => a + (b - a) * t;
+  const shutoDamp = (a, b, hz, dt) => shutoBlend(a, b, 1.0 - Math.exp(-hz * dt));
+
+  const shuto = {
+    vx: 0.0,
+    vz: 0.0,
+    yaw: 0.0,
+    yawRate: 0.0,
+    steer: 0.0,
+    brake: 0.0,
+    gear: 1,
+    rpm: SHUTO_SPEC.idle,
+    load: 0.0,
+    slip: 0.0,
+    drift: 0.0,
+    angle: 0.0,
+    wheelspin: 0.0,
+    shift: 0.0,
+    heave: 0.0,
+    pitch: 0.0,
+    roll: 0.0,
+    wheels: [0, 0, 0, 0],
+    steerInput: 0.0,
+    shiftHold: 0.0,
+    reverseHold: 0.0,
+    lock: 0.0,
+    longAccel: 0.0,
+    latAccel: 0.0,
+    pitchVelocity: 0.0,
+    rollVelocity: 0.0,
+    heaveVelocity: 0.0,
+    brakeHold: 0.0,
+    dtBank: 0.0,
+    distX: 0.0,
+    distZ: 0.0,
+  };
+
+  function resetShuto() {
+    shuto.vx = 0.0;
+    shuto.vz = 0.0;
+    shuto.yaw = 0.0;
+    shuto.yawRate = 0.0;
+    shuto.steer = 0.0;
+    shuto.brake = 0.0;
+    shuto.gear = 1;
+    shuto.rpm = SHUTO_SPEC.idle;
+    shuto.load = 0.0;
+    shuto.slip = 0.0;
+    shuto.drift = 0.0;
+    shuto.angle = 0.0;
+    shuto.wheelspin = 0.0;
+    shuto.shift = 0.0;
+    shuto.heave = 0.0;
+    shuto.pitch = 0.0;
+    shuto.roll = 0.0;
+    shuto.wheels[0] = shuto.wheels[1] = shuto.wheels[2] = shuto.wheels[3] = 0.0;
+    shuto.steerInput = 0.0;
+    shuto.shiftHold = 0.0;
+    shuto.reverseHold = 0.0;
+    shuto.lock = 0.0;
+    shuto.longAccel = 0.0;
+    shuto.latAccel = 0.0;
+    shuto.pitchVelocity = 0.0;
+    shuto.rollVelocity = 0.0;
+    shuto.heaveVelocity = 0.0;
+    shuto.brakeHold = 0.0;
+    shuto.dtBank = 0.0;
+    shuto.distX = 0.0;
+    shuto.distZ = 0.0;
+    state.suspHeave = 0.0;
+    state.suspPitch = 0.0;
+    state.suspRoll = 0.0;
+    state.shutoGear = 1;
+    state.shutoRpm = SHUTO_SPEC.idle;
+    state.shutoSlip = 0.0;
+    state.shutoDrift = 0.0;
+    state.shutoAngle = 0.0;
+  }
+
+  function stepShutoSub(h, frame, gasIn, brakeIn, turnIn, handIn, wet, nitroActive, nitroAccelMult) {
+    const spec = SHUTO_SPEC;
+    const L = SHUTO_L;
+    const a = SHUTO_A;
+    const b = SHUTO_B;
+    const s = shuto;
+    const gas = shutoUnit(gasIn);
+    const brake = shutoUnit(brakeIn);
+    const turn = shutoClamp(turnIn, -1.0, 1.0);
+    const hand = shutoUnit(handIn);
+    let sx = Math.sin(s.yaw);
+    let cz = Math.cos(s.yaw);
+    const u = s.vx * sx - s.vz * cz;
+    const v = s.vx * cz + s.vz * sx;
+    const speed = Math.abs(u);
+    const velocity = Math.hypot(u, v);
+    const dynamic = shutoUnit((speed - 2.6) / 4.7);
+    const sideAngle = Math.atan2(v, Math.max(3.0, speed));
+    s.shiftHold = Math.max(0.0, s.shiftHold - h);
+    s.shift = Math.max(0.0, s.shift - h);
+    if (brake > 0.1 && gas < 0.08 && u < 0.48 && !hand) {
+      s.reverseHold += h;
+      if (s.reverseHold >= 0.22 || u < -0.65) s.gear = -1;
+    } else {
+      s.reverseHold = 0.0;
+    }
+    if (s.gear < 0 && ((gas > 0.08 && u > -0.4) || u > 1.6)) s.gear = 1;
+    const reverse = s.gear === -1;
+    const opposition = (!reverse && u < -0.55 && gas > 0.02) || (reverse && u > 0.55 && brake > 0.02);
+    const demand = opposition ? 0.0 : reverse ? brake : gas;
+    const footBrake = opposition ? Math.max(gas, brake) : reverse ? gas : brake;
+    s.brakeHold = footBrake > 0.015 || hand ? 0.08 : Math.max(0.0, s.brakeHold - h);
+    s.brake = s.brakeHold ? Math.max(0.7, footBrake, hand) : 0.0;
+    s.lock = shutoDamp(s.lock, hand, hand ? 15.0 : 6.8, h);
+    const grip = spec.grip * 9.81 * (1.0 - 0.222 * wet) * (1.0 + 0.000031 * speed * speed);
+    const loadF = shutoClamp(spec.front - (s.longAccel * spec.height) / (L * 9.81), 0.25, 0.75);
+
+    // Dual-clutch shift hysteresis and variable launch clutch
+    const revScale = (spec.final * 60.0) / (2.0 * Math.PI * spec.radius);
+    let ratio = spec.gears[Math.max(0, s.gear)];
+    const coupled = speed * revScale * ratio;
+    if (!reverse && !s.shiftHold) {
+      let next = s.gear;
+      if (coupled > spec.shift * (0.69 + demand * 0.31) && next < spec.gears.length - 1) next++;
+      else if (next > 1 && speed * revScale * spec.gears[next - 1] < spec.shift * (0.47 + demand * 0.285)) next--;
+      if (next !== s.gear) {
+        s.gear = next;
+        ratio = spec.gears[next];
+        s.shift = spec.shiftTime;
+        s.shiftHold = 0.26;
+      }
+    }
+    const rev = Math.max(speed * revScale * ratio, spec.idle + demand * 2440.0 * shutoUnit(1.0 - speed * 0.039));
+    const power = demand * (s.shift > 0.0 ? 0.16 : 1.0) * (reverse ? 0.53 : 1.0);
+    const rpmTarget = shutoClamp(rev + s.wheelspin * 1170.0, spec.idle, spec.red);
+    s.rpm = shutoDamp(s.rpm, rpmTarget, s.shift ? 23.0 : 15.0, h);
+    s.load = shutoDamp(s.load, power, 21.0, h);
+    const torqueCurve =
+      0.696 +
+      0.318 * shutoUnit((s.rpm - 900.0) / 2370.0) -
+      0.166 * shutoUnit((s.rpm / spec.red - 0.72) / 0.28);
+    const engine = (spec.torque * torqueCurve * ratio * spec.final * spec.efficiency) / (spec.mass * spec.radius);
+    const driven = engine * power * (1.0 - s.lock * 0.9) * (nitroActive ? nitroAccelMult : 1.0);
+    const maxDrive = grip * spec.traction * (1.0 - s.lock * 0.48) * (nitroActive ? 1.55 : 1.0);
+    const bound = reverse ? 15.0 : (spec.red / (revScale * ratio)) * (nitroActive ? 1.24 : 1.0);
+    const drive = Math.min(maxDrive, driven) * shutoUnit((bound - speed) * 0.72);
+    s.wheelspin = shutoDamp(
+      s.wheelspin,
+      shutoUnit((driven - maxDrive) * 0.088) * shutoUnit(1.2 - speed * 0.056),
+      8.0,
+      h
+    );
+    const brakeAccel = grip * footBrake * 0.984 + s.lock * (4.2 + Math.min(8.0, speed * 0.31));
+    const drag = (0.6125 * spec.cda * speed * speed) / spec.mass + 0.135 + wet * 0.043 + (1.0 - demand) * 0.000087 * s.rpm;
+    const freeSpeed = u + (reverse ? -drive : drive) * h;
+    const ax = (reverse ? -drive : drive) - Math.sign(freeSpeed) * Math.min(drag + brakeAccel, Math.abs(freeSpeed) / h);
+
+    // Dynamic bicycle. Per-axle slip angles & saturating tanh tyres.
+    s.steerInput = shutoDamp(
+      s.steerInput,
+      turn,
+      Math.abs(turn) < Math.abs(s.steerInput) || turn * s.steerInput < 0.0 ? 15.0 : 8.6,
+      h
+    );
+    const steerLimit = spec.steer / (1.0 + 0.0053 * speed * speed) + 0.013;
+    const d = s.steerInput * Math.min(spec.steer, steerLimit + s.lock * 0.205);
+    const slide = shutoUnit((Math.abs(sideAngle) - 0.075) * 3.25) * dynamic;
+    const drifting = Math.max(slide, s.lock * dynamic);
+    const counter = u > 0.0 ? sideAngle * (0.27 + 0.52 * slide) : 0.0;
+    s.steer = shutoClamp(d + counter, -spec.steer, spec.steer);
+    const alphaF = Math.atan2(v + s.yawRate * a, Math.max(2.5, speed)) - Math.sign(u) * s.steer;
+    const alphaR = Math.atan2(v - s.yawRate * b, Math.max(2.5, speed));
+    const gripF = grip * loadF * Math.sqrt(Math.max(0.0, 1.0 - 0.72 * footBrake * footBrake));
+    const gripR =
+      grip *
+      (1.0 - loadF) *
+      (1.0 - s.lock * 0.84) *
+      Math.sqrt(Math.max(0.0, 1.0 - 0.268 * Math.pow(drive / Math.max(0.01, maxDrive), 2) - 0.42 * footBrake * footBrake));
+    const front = -gripF * Math.tanh(12.0 * alphaF);
+    const rear = -gripR * Math.tanh(13.5 * alphaR);
+    let lateral = front * Math.cos(s.steer) + rear;
+    const yawAccel = (a * front * Math.cos(s.steer) - b * rear) / spec.inertia;
+
+    // Stability yaw controller when rear breaks loose
+    const kinematic = (u * Math.tan(d)) / L;
+    const limit = Math.min(2.3, (grip / Math.max(speed, 1.5)) * (1.0 + drifting * 0.58));
+    const yawDemand = shutoClamp(kinematic, -limit, limit);
+    let omega = s.yawRate + yawAccel * h;
+    omega = shutoDamp(omega, yawDemand, 2.1 + drifting * 3.6 + (1.0 - Math.abs(s.steerInput)) * 2.7, h);
+    omega = shutoClamp(omega, -limit * 0.99 - 0.1, limit * 0.99 + 0.1);
+    if (u > 0.0) {
+      omega += sideAngle * (1.0 - s.lock * 0.86) * (6.0 + slide * 6.0) * h;
+      const restore = -v * (1.0 - s.lock * 0.63) * (1.85 + slide * 1.35);
+      lateral = shutoClamp(lateral + restore, -grip * (1.05 + drifting * 0.27), grip * (1.05 + drifting * 0.27));
+    }
+    s.yawRate = shutoBlend(shutoDamp(s.yawRate, kinematic, 16.0, h), omega, dynamic);
+    const tireDrag = Math.min(speed / h, Math.abs(front * Math.sin(s.steer)) * 0.55 + Math.abs(v) * slide * 0.31);
+    const du = ax - Math.sign(u) * tireDrag;
+    const uNext = u + du * h;
+    const vNext = shutoBlend(shutoDamp(v, b * s.yawRate, 16.0, h), v + lateral * h, dynamic);
+    s.vx = sx * uNext + cz * vNext;
+    s.vz = -cz * uNext + sx * vNext;
+    s.yaw += s.yawRate * h;
+    s.distX += s.vx * h;
+    s.distZ += s.vz * h;
+
+    // Rotate velocity & relative yaw cleanly with curved track tangent so corners load tyres naturally
+    const fwdStepM = Math.max(0.0, -s.vz);
+    const roadTurnRad = (frame.geomCurvature || 0.0) * (fwdStepM / 240.0) * h;
+    if (roadTurnRad !== 0.0) {
+      const rotCw = -roadTurnRad;
+      const cr = Math.cos(rotCw);
+      const sr = Math.sin(rotCw);
+      const nvx = s.vx * cr - s.vz * sr;
+      const nvz = s.vx * sr + s.vz * cr;
+      s.vx = nvx;
+      s.vz = nvz;
+      s.yaw += rotCw;
+    }
+    // Prevent wrong-way full spinout loops on enclosed race corridors
+    s.yaw = shutoClamp(s.yaw, -1.15, 1.15);
+    // Keep forward velocity >= 0 so lap/checkpoint counters never unwind backwards
+    if (s.vz > 0.0) s.vz = 0.0;
+
+    sx = Math.sin(s.yaw);
+    cz = Math.cos(s.yaw);
+    const curSpeed = s.vx * sx - s.vz * cz;
+    s.angle = Math.atan2(s.vx * cz + s.vz * sx, Math.max(2.0, Math.abs(curSpeed)));
+    const slip = Math.max(
+      shutoUnit((Math.abs(alphaF) - 0.105) * 3.2),
+      shutoUnit((Math.abs(alphaR) - 0.06) * 3.6),
+      s.wheelspin * 0.72,
+      s.lock,
+      slide
+    );
+    s.slip = shutoDamp(s.slip, slip * shutoUnit(velocity * 0.215), 16.0, h);
+    s.drift = shutoDamp(s.drift, shutoUnit((Math.abs(s.angle) - 0.097) * 3.8) * shutoUnit((u - 4.0) * 0.25), 12.0, h);
+    s.longAccel = shutoDamp(s.longAccel, du, 12.0, h);
+    s.latAccel = shutoDamp(s.latAccel, shutoBlend(u * s.yawRate, lateral, dynamic), 12.0, h);
+
+    // Verbatim SHUTO sprung-mass suspension (heave, pitch, roll)
+    const w = s.wheels;
+    for (let i = 0; i < 4; i++) {
+      const l = i < 2 ? a : -b;
+      const t = i & 1 ? 0.84 : -0.84;
+      const wx = s.distX + sx * l + cz * t;
+      const wz = s.distZ - cz * l + sx * t;
+      const seam = Math.min(Math.abs(wx - 40.0 * Math.round(wx / 40.0)), Math.abs(wz - 40.0 * Math.round(wz / 40.0)));
+      const wy =
+        0.0044 * Math.sin(1.2 * wx + 0.87 * wz) +
+        0.0021 * Math.sin(2.73 * wx - 2.61 * wz) +
+        0.0018 * Math.sin(6.51 * wx + 5.24 * wz) -
+        Math.max(0.0, 1.0 - seam / 0.165) * 0.012;
+      w[i] = shutoDamp(w[i], wy, 70.0, h);
+    }
+    const ride = 0.25 * (w[0] + w[1] + w[2] + w[3]);
+    const pitch = (0.5 * (w[0] + w[1] - w[2] - w[3])) / L + 0.00265 * s.longAccel;
+    const roll = 0.295 * (w[1] + w[3] - w[0] - w[2]) + s.latAccel * 0.0036;
+    s.heaveVelocity += ((ride - s.heave) * 206.0 - 17.0 * s.heaveVelocity) * h;
+    s.pitchVelocity += ((pitch - s.pitch) * 178.0 - 16.5 * spec.damping * s.pitchVelocity) * h;
+    s.rollVelocity += ((roll - s.roll) * 145.0 - 14.6 * spec.damping * s.rollVelocity) * h;
+    s.heave = shutoClamp(s.heave + s.heaveVelocity * h, -0.055, 0.066);
+    s.pitch = shutoClamp(s.pitch + s.pitchVelocity * h, -0.067, 0.065);
+    s.roll = shutoClamp(s.roll + s.rollVelocity * h, -0.093, 0.093);
+  }
+
   function resetToStart() {
+    resetShuto();
     state.victoryCruise = false;
     state.raceFinished = false;
     state.totalRaceTime = 0.0;
@@ -1328,6 +1633,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       0.14
     );
 
+    let usedShutoManual = false;
     if (isAiCruise) {
       const baseSlowdown = Math.max(
         catDynamicSlowdown,
@@ -1350,8 +1656,119 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       const autoAccel = THREE.MathUtils.clamp(speedErr * 4.2, -0.95, 0.48);
       state.speed += (autoAccel + gravitySlopeAccel) * clampedDt;
       state.speed = THREE.MathUtils.clamp(state.speed, 0.0, boostMaxSpeed);
+    } else if (
+      !state.countdownLocked &&
+      !state.raceFinished &&
+      (state.spinoutTimer || 0.0) <= 0.0 &&
+      !state.fuelStallActive &&
+      !state.isAirborne &&
+      !state.onRampSurface &&
+      (state.wallWreckRealTimer || 0.0) <= 0.0
+    ) {
+      usedShutoManual = true;
+      const isNitroBoosting = (state.boostActive || 0.0) > 0.0 && !keys.backward;
+      if (keys.backward) {
+        state.boostActive = 0.0;
+        state.shockwaveTimer = 0.0;
+        state.activeNitroTier = 0;
+      }
+      const activeTierIdx = isNitroBoosting
+        ? Math.min(4, Math.max(1, state.activeNitroTier || (state.shockwaveTimer > 0 ? 4 : 1)))
+        : 0;
+      const activeTierCfg = NITRO_TIER_CONFIG[activeTierIdx];
+      const nitroAccelMult = isNitroBoosting
+        ? activeTierCfg.accelMult * (state.nitroPowerMultiplier || 1.0)
+        : 1.0;
+
+      // Sync SHUTO SI velocity cleanly if external impact / wall slide / teleport altered speed
+      const curFwdMps = Math.max(0.0, (state.speed || 0.0) * 240.0);
+      const curLatMps = (state.lateralVel || 0.0) * 240.0;
+      if (
+        Math.abs(-shuto.vz - curFwdMps) > 4.5 ||
+        Math.abs(shuto.vx - curLatMps) > 4.5
+      ) {
+        shuto.vz = -curFwdMps;
+        shuto.vx = curLatMps;
+        shuto.yaw = -(state.headingYaw || 0.0);
+      }
+
+      const shutoGas = keys.backward ? 0.0 : (keys.forward || isNitroBoosting ? 1.0 : 0.0);
+      const shutoBrake = keys.backward ? 1.0 : 0.0;
+      const shutoHand = keys.drift && !keys.backward ? 1.0 : 0.0;
+      const wetLevel = state.isWetRoad ? 1.0 : 0.0;
+
+      shuto.dtBank = Math.min(0.08, shuto.dtBank + clampedDt);
+      while (shuto.dtBank >= SHUTO_FIXED) {
+        stepShutoSub(
+          SHUTO_FIXED,
+          frame,
+          shutoGas,
+          shutoBrake,
+          turnRight,
+          shutoHand,
+          wetLevel,
+          isNitroBoosting,
+          nitroAccelMult
+        );
+        shuto.dtBank -= SHUTO_FIXED;
+      }
+
+      const fwdMps = Math.max(0.0, -shuto.vz);
+      const rightMps = shuto.vx;
+      state.speed = fwdMps / 240.0;
+      state.lateralVel = rightMps / 240.0;
+      state.headingYaw = -shuto.yaw;
+      state.velocityHeading = -Math.atan2(rightMps, Math.max(2.0, fwdMps));
+      state.visualYaw = -shuto.yaw;
+      state.driftAngle = -shuto.yaw - state.velocityHeading;
+      state.turnRight = turnRight;
+      state.steerSmooth = shuto.steerInput;
+      state.steerInput = shuto.steerInput;
+      state.steerAngle = -shuto.steer;
+      state.smoothThrottle = shuto.load;
+      state.isAccelerating = Boolean(shutoGas > 0.1 && !keys.backward);
+      state.isBraking = Boolean(shutoBrake > 0.1 && fwdMps > 1.2);
+
+      // Pure SHUTO drift state (ZERO auto-turn, ZERO drift-exit boost, ZERO auto-nitro!)
+      const wasDrifting = Boolean(state.isDrifting);
+      const nowDrifting = shuto.drift > 0.08 && fwdMps > 4.0;
+      state.isDrifting = nowDrifting;
+      state.justStartedDrift = nowDrifting && !wasDrifting;
+      state.driftDir = nowDrifting ? Math.sign(shuto.yawRate || shuto.steerInput || 0) : 0;
+      state.driftChargeTimer = 0.0;
+      state.driftBoostTier = 0;
+      if (nowDrifting) {
+        state.driftDuration = (state.driftDuration || 0.0) + clampedDt;
+        state.driftChainTimer = 2.6;
+        state.raceDriftMeters = (state.raceDriftMeters || 0.0) + fwdMps * clampedDt;
+        state.raceLongestDriftSec = Math.max(state.raceLongestDriftSec || 0.0, state.driftDuration);
+        const ptsDelta = shuto.drift * fwdMps * clampedDt * 8.0;
+        state.currentDriftPoints = (state.currentDriftPoints || 0) + ptsDelta;
+        state.driftScore = Math.round((state.driftScore || 0) + ptsDelta);
+      } else {
+        state.driftDuration = 0.0;
+        state.currentDriftPoints = 0;
+        if ((state.driftChainTimer || 0.0) > 0.0) {
+          state.driftChainTimer = Math.max(0.0, state.driftChainTimer - clampedDt);
+        }
+      }
+
+      // Verbatim SHUTO heavy grounded suspension (heave, nose-dive/squat pitch, body roll)
+      state.suspHeave = shuto.heave * 0.004167 * 1.6;
+      state.suspPitch = -shuto.pitch;
+      state.suspRoll = shuto.roll;
+      state.shutoGear = shuto.gear;
+      state.shutoRpm = shuto.rpm;
+      state.shutoSlip = shuto.slip;
+      state.shutoDrift = shuto.drift;
+      state.shutoAngle = shuto.angle;
+
+      const curKmh = Math.round(fwdMps * 3.6);
+      if (curKmh > (state.raceTopSpeedKmh || 0)) {
+        state.raceTopSpeedKmh = curKmh;
+      }
     } else {
-      // Manual mode: Hybrid speed curve (~65 KM/H auto-cruise, 160-185 KM/H Gas pedal, Brake slows below cruise)
+      // Fallback for countdown / finish / spinout / fuel-stall / airborne / ramp / wreck states
       if (state.isBraking || throttle < 0) {
         state.boostActive = 0.0;
         state.shockwaveTimer = 0.0;
@@ -1516,7 +1933,8 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         );
 
     // 1. Decoupled Movement Vector (velocityHeading) vs Visual Drift Body Rotation (visualYaw)
-    // Guides velocityHeading along a clean, predictable racing arc with ZERO snap-back wobble or fishtailing!
+    // (Skipped during verbatim SHUTO manual driving so SHUTO slip/yaw/drift stay 100% untouched!)
+    if (!usedShutoManual) {
     if (state.spinoutTimer > 0) {
       const spinRate = 14.5 * (state.spinoutDir || 1);
       state.headingYaw += spinRate * clampedDt;
@@ -1793,6 +2211,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
         }
       }
     }
+    } // end if (!usedShutoManual)
     state.visualYaw = (state.velocityHeading || 0.0) + (state.driftAngle || 0.0);
 
     // 2. Clean Predictable Racing Arc Path (Zero Fishtailing)
@@ -1831,15 +2250,14 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       state.postLandingGraceTimer = Math.max(0.0, state.postLandingGraceTimer - clampedDt);
     }
 
-    if (isAiCruise) {
+    if (usedShutoManual) {
+      lateralDot = state.lateralVel || 0.0;
+    } else if (isAiCruise) {
       lateralDot =
         state.speed * (-Math.sin(state.velocityHeading)) +
         turnRight * 0.024 * (0.35 + 0.65 * Math.min(1.0, Math.abs(state.speed) / 0.10));
     } else {
       const handlingBoost = state.handlingMultiplier || 1.0;
-      // True velocity projection along spline normal/right + active steering carve:
-      // During active drifts, combine authentic outward rear-end slide weight with strong inward apex carving
-      // so the player can visibly drift wide or tuck tight onto the apex via counter-steer!
       const driftOutwardSlide = state.isDrifting
         ? Math.sin(state.driftAngle || 0.0) * Math.abs(state.speed) * 0.022
         : 0.0;
@@ -1889,19 +2307,24 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
       }
     }
 
-    // Critically-Damped Lateral Arc Tracking (zero fishtailing on drift exit!)
-    const lateralInertiaRate = isAiCruise
-      ? 14.0
-      : state.isDrifting
-        ? 6.4
-        : turnRight === 0
-          ? 12.5
-          : 9.2;
-    state.lateralVel = THREE.MathUtils.lerp(
-      state.lateralVel || 0.0,
-      lateralDot,
-      1.0 - Math.exp(-lateralInertiaRate * clampedDt)
-    );
+    // When verbatim SHUTO physics ran, preserve its exact lateralVel (no extra arcade lerp!)
+    if (usedShutoManual && !state.onRampSurface && !state.isAirborne && (state.hopHeight || 0) <= 0.00025) {
+      state.lateralVel = lateralDot;
+      shuto.vx = state.lateralVel * 240.0;
+    } else {
+      const lateralInertiaRate = isAiCruise
+        ? 14.0
+        : state.isDrifting
+          ? 6.4
+          : turnRight === 0
+            ? 12.5
+            : 9.2;
+      state.lateralVel = THREE.MathUtils.lerp(
+        state.lateralVel || 0.0,
+        lateralDot,
+        1.0 - Math.exp(-lateralInertiaRate * clampedDt)
+      );
+    }
     state.lateralOffset += state.lateralVel * clampedDt;
 
     if (state.isAirborne || (state.hopHeight || 0) > 0.00025) {

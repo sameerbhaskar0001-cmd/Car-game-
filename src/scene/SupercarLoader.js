@@ -1557,20 +1557,38 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   // Keep raw GLB hidden until yawOffsetRad rotation, Box3 grounding, and PBR setup complete
   // (prevents brief backwards/unscaled flash on lamborghini_aventador.glb & async loads)
   clonedScene.visible = false;
-  // Remove unwanted baked shadow planes or OEM emblem nodes BEFORE measuring alignedBox
-  // (Box3.setFromObject still includes invisible nodes unless detached from the hierarchy!)
-  if (
-    (cfg.hiddenNodeMatchers && cfg.hiddenNodeMatchers.length > 0) ||
-    (cfg.debadgeNodeMatchers && cfg.debadgeNodeMatchers.length > 0)
-  ) {
+  // Remove unwanted baked shadow planes, OEM emblem nodes, AND strictly invisible alpha=0 helper shells
+  // (e.g. razor_f82 Misc/Misc.001 which inflate carLen by +12% and push exhaust/nitro off the bumper!)
+  // BEFORE measuring alignedBox (Box3.setFromObject still includes invisible nodes unless detached!).
+  {
     const nodesToRemove = [];
+    const hasExplicitMatchers =
+      (cfg.hiddenNodeMatchers && cfg.hiddenNodeMatchers.length > 0) ||
+      (cfg.debadgeNodeMatchers && cfg.debadgeNodeMatchers.length > 0);
     clonedScene.traverse((node) => {
       if (!node || node === clonedScene) return;
       if (
-        matchesAny(node.name, cfg.hiddenNodeMatchers) ||
-        matchesAny(node.name, cfg.debadgeNodeMatchers)
+        hasExplicitMatchers &&
+        (matchesAny(node.name, cfg.hiddenNodeMatchers) ||
+          matchesAny(node.name, cfg.debadgeNodeMatchers))
       ) {
         nodesToRemove.push(node);
+        return;
+      }
+      if (node.isMesh && node.material) {
+        const mats = Array.isArray(node.material) ? node.material : [node.material];
+        const valid = mats.filter(Boolean);
+        const allZeroAlphaHelper =
+          valid.length > 0 &&
+          valid.every((m) => {
+            const mn = String(m.name || '').toLowerCase();
+            if (m.visible === false) return true;
+            if (m.transparent === true && typeof m.opacity === 'number' && m.opacity < 0.015) return true;
+            return /^misc(\.|$)|shadow_plane|ext_rim_blur|windowinside|wheel\.007/.test(mn);
+          });
+        if (allZeroAlphaHelper) {
+          nodesToRemove.push(node);
+        }
       }
     });
     for (let r = 0; r < nodesToRemove.length; r++) {
@@ -2389,18 +2407,18 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         rearDeckSamples++;
       }
 
-      // Measure rear bumper lower edge & real exhaust tip clusters for fused nitro flame anchoring
+      // Measure rear bumper lower edge & real exhaust tip clusters (incl. high-mounted center exhausts)
       if (
         !isWheelMesh &&
-        _scanVtx.z < -carLen * 0.34 &&
-        Math.abs(_scanVtx.x) < carWidth * 0.42 &&
-        _scanVtx.y > carHeight * 0.06 &&
-        _scanVtx.y < carHeight * 0.36
+        _scanVtx.z < -carLen * 0.30 &&
+        Math.abs(_scanVtx.x) < carWidth * 0.44 &&
+        _scanVtx.y > carHeight * 0.05 &&
+        _scanVtx.y < carHeight * 0.62
       ) {
-        if (_scanVtx.z < -carLen * 0.42 && Math.abs(_scanVtx.x) < carWidth * 0.34 && _scanVtx.y > carHeight * 0.08) {
+        if (_scanVtx.z < -carLen * 0.42 && Math.abs(_scanVtx.x) < carWidth * 0.34 && _scanVtx.y > carHeight * 0.08 && _scanVtx.y < carHeight * 0.36) {
           if (_scanVtx.z < rearDiffuserMinZ) rearDiffuserMinZ = _scanVtx.z;
         }
-        if (/exhaust|muffler|tailpipe|pipe|nozzle|tip/i.test(combined)) {
+        if (/exhaust|muffler|tailpipe|pipe|nozzle|tip/i.test(combined) && !/engine_pipe/i.test(combined)) {
           const eq = _scanVtx.x < 0 ? exhaustLeftQuad : exhaustRightQuad;
           if (_scanVtx.x < eq.minX) eq.minX = _scanVtx.x;
           if (_scanVtx.x > eq.maxX) eq.maxX = _scanVtx.x;
@@ -3204,29 +3222,43 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   // ---------------------------------------------------------------------------
   const exhaustBaseZFallback =
     rearDiffuserMinZ < Infinity
-      ? Math.max(-carLen * 0.495, rearDiffuserMinZ + carLen * 0.012)
-      : -carLen * 0.472;
-  const exhaustBaseYFallback = Math.max(0.00058, carHeight * 0.135);
-  const exhaustOffsetXFallback = carWidth * 0.215;
+      ? Math.max(-carLen * 0.488, rearDiffuserMinZ + carLen * 0.022)
+      : -carLen * 0.456;
+  const exhaustBaseYFallback = Math.max(0.00058, carHeight * 0.145);
+  const exhaustOffsetXFallback = carWidth * 0.205;
 
-  const hasMeasuredExhaust = exhaustLeftQuad.count >= 4 && exhaustRightQuad.count >= 4;
-  const exhaustSockets = hasMeasuredExhaust
+  const hasTwinMeasuredExhaust = exhaustLeftQuad.count >= 4 && exhaustRightQuad.count >= 4;
+  const hasCenterMeasuredExhaust = !hasTwinMeasuredExhaust && (exhaustLeftQuad.count + exhaustRightQuad.count) >= 4;
+  const hasMeasuredExhaust = hasTwinMeasuredExhaust || hasCenterMeasuredExhaust;
+  const exhaustSockets = hasTwinMeasuredExhaust
     ? [
         {
           x: (exhaustLeftQuad.minX + exhaustLeftQuad.maxX) * 0.5,
-          y: THREE.MathUtils.clamp((exhaustLeftQuad.minY + exhaustLeftQuad.maxY) * 0.5, carHeight * 0.08, carHeight * 0.34),
-          z: Math.min(-carLen * 0.38, exhaustLeftQuad.minZ + carLen * 0.010),
+          y: THREE.MathUtils.clamp((exhaustLeftQuad.minY + exhaustLeftQuad.maxY) * 0.5, carHeight * 0.07, carHeight * 0.58),
+          z: Math.min(-carLen * 0.34, exhaustLeftQuad.minZ + carLen * 0.016),
         },
         {
           x: (exhaustRightQuad.minX + exhaustRightQuad.maxX) * 0.5,
-          y: THREE.MathUtils.clamp((exhaustRightQuad.minY + exhaustRightQuad.maxY) * 0.5, carHeight * 0.08, carHeight * 0.34),
-          z: Math.min(-carLen * 0.38, exhaustRightQuad.minZ + carLen * 0.010),
+          y: THREE.MathUtils.clamp((exhaustRightQuad.minY + exhaustRightQuad.maxY) * 0.5, carHeight * 0.07, carHeight * 0.58),
+          z: Math.min(-carLen * 0.34, exhaustRightQuad.minZ + carLen * 0.016),
         },
       ]
-    : [
-        { x: -exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
-        { x: exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
-      ];
+    : hasCenterMeasuredExhaust
+      ? (() => {
+          const cq = exhaustLeftQuad.count >= exhaustRightQuad.count ? exhaustLeftQuad : exhaustRightQuad;
+          const cx = (cq.minX + cq.maxX) * 0.5;
+          const cy = THREE.MathUtils.clamp((cq.minY + cq.maxY) * 0.5, carHeight * 0.07, carHeight * 0.58);
+          const cz = Math.min(-carLen * 0.34, cq.minZ + carLen * 0.016);
+          const spread = Math.max(carWidth * 0.032, Math.min(carWidth * 0.07, (cq.maxX - cq.minX) * 0.30));
+          return [
+            { x: cx - spread, y: cy, z: cz },
+            { x: cx + spread, y: cy, z: cz },
+          ];
+        })()
+      : [
+          { x: -exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+          { x: exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+        ];
   const exhaustOffsetX = Math.max(Math.abs(exhaustSockets[0].x), Math.abs(exhaustSockets[1].x));
   const exhaustBaseY = (exhaustSockets[0].y + exhaustSockets[1].y) * 0.5;
   const exhaustBaseZ = (exhaustSockets[0].z + exhaustSockets[1].z) * 0.5;
