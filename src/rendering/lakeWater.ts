@@ -104,9 +104,10 @@ void main(){
   float foam=1.0-smoothstep(.15,1.0,bank/max(.0000001,foamWidth)+a.y*.32+b.x*.18);
   color=mix(color,sky*1.24,foam*.68*step(.0000001,foamWidth));
   vec3 H=normalize(V+normalize(lightDir));
-  float spec=pow(clamp(dot(N,H),0.0,1.0),mix(1100.0,240.0,wind));
+  float spec=pow(max(dot(N,H),1e-4),mix(1100.0,240.0,wind));
   color+=sun*min(1.35,glare*spec);
   color=mix(color,fogTint,smoothstep(.06,1.0,dist/fogFar));
+  color=clamp(color,vec3(0.0),vec3(12.0));
   gl_FragColor=vec4(color,1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

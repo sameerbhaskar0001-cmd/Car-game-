@@ -206,7 +206,7 @@ export function buildMicroKart() {
           vPlumeU = u;
           vLocalPos = position;
 
-          float flutter = pow(u, 1.75) * 0.00014;
+          float flutter = pow(max(u, 1e-4), 1.75) * 0.00014;
           vec3 displaced = position;
           displaced.x += sin(u * 20.0 - uTime * 68.0 + uPhase) * flutter;
           displaced.y += cos(u * 18.0 - uTime * 58.0 + uPhase * 1.6) * flutter * 0.72;
@@ -237,7 +237,7 @@ export function buildMicroKart() {
           float lick = (w1 * 0.58 + w2 * 0.42);
 
           // Sharp flickering tip cut-off (no blunt cone edge, no soft smoky tail)
-          float tipCutoff = 1.0 - u + lick * 0.16 * pow(u, 0.75);
+          float tipCutoff = 1.0 - u + lick * 0.16 * pow(max(u, 1e-4), 0.75);
           float axialMask = smoothstep(0.02, 0.28, tipCutoff) * smoothstep(0.0, 0.05, u + 0.04);
 
           // Crisp fire edge tuned for rear chase-cam grazing angles (bold & vivid, never smoky)
@@ -286,7 +286,7 @@ export function buildMicroKart() {
           float u = clamp(-position.z / 0.0046, 0.0, 1.0);
           vPlumeU = u;
           vec3 displaced = position;
-          float flutter = pow(u, 1.8) * 0.00008;
+          float flutter = pow(max(u, 1e-4), 1.8) * 0.00008;
           displaced.x += sin(u * 22.0 - uTime * 78.0 + uPhase) * flutter;
           vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
           vViewPos = -mvPos.xyz;
@@ -308,7 +308,7 @@ export function buildMicroKart() {
 
           // Crisp pulsing Mach shock diamonds inside the blue outer flame
           float machWave = 0.5 + 0.5 * cos(u * 22.0 - uTime * 54.0 + uPhase);
-          float machPulse = pow(machWave, 2.4);
+          float machPulse = pow(max(machWave, 1e-4), 2.4);
 
           float axial = smoothstep(1.0, 0.12, u);
           float coreEdge = smoothstep(0.04, 0.34, ndotv);
@@ -521,7 +521,7 @@ export function buildMicroKart() {
       void main() {
         // vUv.y = 1 near car nose, 0 at far cone end
         float axial = smoothstep(0.0, 0.85, vUv.y) * smoothstep(1.0, 0.86, vUv.y);
-        float edgeSoft = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 1.9);
+        float edgeSoft = pow(max(abs(dot(normalize(vNormal), normalize(vViewDir))), 1e-4), 1.9);
         float alpha = clamp(axial * edgeSoft * uIntensity * 0.18, 0.0, 0.22);
         if (alpha < 0.004) discard;
         gl_FragColor = vec4(uColor * (0.90 + 0.35 * vUv.y), alpha);
@@ -669,7 +669,7 @@ export function buildMicroKart() {
         gl_Position = projectionMatrix * mvPosition;
 
         // Smooth ember size curve: blooms quickly then shrinks as the ember cools
-        float lifeScale = smoothstep(0.0, 0.12, aLife) * (0.38 + 0.62 * pow(aLife, 0.7));
+        float lifeScale = smoothstep(0.0, 0.12, aLife) * (0.38 + 0.62 * pow(max(aLife, 1e-4), 0.7));
         float basePointSize = clamp((4.8 * uSparkScale * aSize * lifeScale) / max(0.05, -mvPosition.z), 0.0, 16.0);
 
         // Evaluate optical Depth of Field from the spark's OWN 3D view-space depth (mvPosition.z)
@@ -714,7 +714,7 @@ export function buildMicroKart() {
         float blurLerp = clamp(vDofFactor * 0.35, 0.0, 1.0);
         float core = exp(-d * d * mix(34.0, 8.0, blurLerp));
         float midFire = exp(-d * d * mix(10.5, 4.5, blurLerp)) * smoothstep(0.5, 0.08, d);
-        float outerHalo = pow(max(0.0, 1.0 - d * 2.0), mix(2.2, 1.3, blurLerp)) * 0.65;
+        float outerHalo = pow(max(1e-4, 1.0 - d * 2.0), mix(2.2, 1.3, blurLerp)) * 0.65;
 
         // Temperature color shift as the spark cools over its lifetime (white-yellow -> fiery orange -> deep ember red)
         vec3 deepEmber = vec3(0.92, 0.16, 0.02);
@@ -2228,7 +2228,7 @@ export function buildMicroKart() {
           `
           vec3 kViewDir = normalize( vViewPosition );
           float kNdotV = clamp( abs( dot( normal, kViewDir ) ), 0.0, 1.0 );
-          float kGrazing = pow( 1.0 - kNdotV, 2.15 );
+          float kGrazing = pow( max( 1.0 - kNdotV, 1e-4 ), 2.15 );
           float kTopFill = clamp( normal.y * 0.65 + normal.z * 0.35, 0.0, 1.0 );
           vec3 minFloorRgb = diffuseColor.rgb * (${minFloorStrength.toFixed(3)} + ${topFillStrength.toFixed(3)} * kTopFill);
           vec3 rimHighlightRgb = mix(diffuseColor.rgb, vec3(1.0, 0.97, 0.92), 0.48) * (kGrazing * ${rimStrength.toFixed(3)});
