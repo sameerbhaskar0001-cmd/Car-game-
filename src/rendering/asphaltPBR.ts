@@ -118,7 +118,7 @@ vec3 apShoulder(vec3 rgb,float cap){
   float peak=max(max(rgb.r,rgb.g),rgb.b);
   float excess=max(peak-.45*cap,0.);
   float mapped=.45*cap+(.55*cap)*(excess/(.55*cap+excess));
-  return rgb*min(1.,mapped/max(peak,1e-7));
+  return rgb*min(1.,mapped/max(peak,1e-4));
 }`;
 const surface=`
 vec4 apDetail=texture2D(apPacked,apMeters/apTile);
@@ -131,10 +131,10 @@ apDetail.rg+=.52*(apChips.rg*apRot);
 apDetail.b=clamp(apDetail.b+.68*apChips.b,0.,1.);
 #endif
 float apGrain=apDetail.b-.5;
-float apEdge=abs(apMeters.x)*2./apWidth;
+float apEdge=abs(apMeters.x)*2./max(apWidth,1e-4);
 // Two lanes; two tire contact bands per lane, centered about each lane axis.
 float apTrack=1.-smoothstep(.045,.155,abs(abs(apEdge-.5)-.21));
-float apHeight=apTerrain(apMeters/apBasin)+.025*apGrain-.055*apTrack;
+float apHeight=apTerrain(apMeters/max(apBasin,1e-4))+.025*apGrain-.055*apTrack;
 float apWaterline=mix(.08,.61,uWetness);
 float apAA=.029+min(fwidth(apHeight),.12);
 float apWater=(1.-smoothstep(apWaterline-apAA,apWaterline+apAA,apHeight))*smoothstep(.08,.46,uWetness);
@@ -148,18 +148,20 @@ float apMatte=clamp(apDry-.105*apTrack+.14*apGrain+.24*(roughnessFactor-1.),.72,
 roughnessFactor=mix(mix(apMatte-.30*apDamp,apPool,apWater),.88,apFrost);
 `;
 const normals=`
-// Differential road frame in view space. Normalize after rescaling for tiny world units.
+// Differential road frame in view space. Normalize safely for tiny world units & mediump mobile GPUs.
 vec3 apDx=dFdx(-vViewPosition)*apInvScale,apDy=dFdy(-vViewPosition)*apInvScale;
 vec2 apUx=dFdx(apMeters),apUy=dFdy(apMeters);
-float apSign=sign(apUx.x*apUy.y-apUx.y*apUy.x);
+float apDet=apUx.x*apUy.y-apUx.y*apUx.x;
+float apSign=apDet>=0.?1.:-1.;
 vec3 apT=(apDx*apUy.y-apDy*apUx.y)*apSign;
 vec3 apB=(apDy*apUx.x-apDx*apUy.x)*apSign;
-apT/=max(1e-12,length(apT)); apB/=max(1e-12,length(apB));
-float apGrazing=1.-abs(dot(apFlat,normalize(vViewPosition)));
+apT/=max(1e-5,length(apT)); apB/=max(1e-5,length(apB));
+vec3 apViewDir=vViewPosition/max(1e-5,length(vViewPosition));
+float apGrazing=1.-abs(dot(apFlat,apViewDir));
 vec2 apPerturb=(apDetail.rg-vec2(127./255.))*apSlope*(1.+.8*apGrazing)*(1.-.32*apTrack)*(1.-.94*apWater);
 #if AP_LEVEL > 0
 float apActivity=apRain*apWater*(1.-apTunnel)*smoothstep(.35,.51,uWetness);
-vec2 apCell=apMeters*(.32/apRadius);
+vec2 apCell=apMeters*(.32/max(apRadius,1e-4));
 apActivity*=1.-smoothstep(.015,.12,length(fwidth(apCell)));
 if(apActivity>.001){
   vec2 rings=apRing(apCell,0.);
@@ -169,7 +171,8 @@ if(apActivity>.001){
   apPerturb+=rings*(.033*apActivity);
 }
 #endif
-normal=normalize(mix(normal,apFlat,.94*apWater)+apT*apPerturb.x+apB*apPerturb.y);
+vec3 apNormOut=mix(normal,apFlat,.94*apWater)+apT*apPerturb.x+apB*apPerturb.y;
+normal=apNormOut/max(1e-5,length(apNormOut));
 `;
 const project='#include <project_vertex>', rough='#include <roughnessmap_fragment>', norm='#include <normal_fragment_maps>';
 const spec=/vec3\s+totalSpecular\s*=\s*reflectedLight\.directSpecular\s*\+\s*reflectedLight\.indirectSpecular\s*;/;
@@ -211,29 +214,35 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
     apSnow:{value:0},apRain:{value:0},apDry:{value:0},apPool:{value:0},apAbsorb:{value:0},apLimit:{value:1}
   };
   if(supported){
-    material.customProgramCacheKey=()=>`apbr-1-${quality}-${options.coordinates??'world'}`;
+    material.customProgramCacheKey=()=>`apbr-2-${quality}-${options.coordinates??'world'}`;
     material.onBeforeCompile=(s,renderer)=>{
-      if(!renderer.capabilities.isWebGL2) throw new Error('Asphalt PBR requires WebGL2');
-      if(!compatible(s.vertexShader,s.fragmentShader)) throw new Error('Unexpected shader modification before asphalt patch');
-      Object.assign(s.uniforms,u);
-      const position=options.coordinates==='uv'?'apMeters=(uv-vec2(.5,0.))*apUV+apOffset;':`
-        vec4 apPos=vec4(transformed,1.);
-        #ifdef USE_BATCHING
-          apPos=batchingMatrix*apPos;
-        #endif
-        #ifdef USE_INSTANCING
-          apPos=instanceMatrix*apPos;
-        #endif
-        apMeters=(modelMatrix*apPos).xz*apInvScale+apOffset;`;
-      s.vertexShader='varying vec2 apMeters; uniform vec2 apUV,apOffset; uniform float apInvScale;\n'+s.vertexShader.replace(project,project+'\n'+position+'\n');
-      const level={low:0,medium:1,high:2}[quality];
-      s.fragmentShader=`#define AP_LEVEL ${level}\nuniform float apInvScale;\n${declarations}\n`+s.fragmentShader
-        .replace(rough,rough+'\n'+surface)
-        .replace(norm,'vec3 apFlat=normal;\n'+norm+'\n'+normals)
-        .replace(spec,`// Reserve headroom for PMREM when a punctual source saturates.
-          float apBudget=apLimit*mix(.24,.83,apWater)*(1.+.32*apGrain);
-          vec3 apDirect=apShoulder(reflectedLight.directSpecular,apBudget);
-          vec3 totalSpecular=apShoulder(apDirect+reflectedLight.indirectSpecular,apLimit);`);
+      try {
+        if(!renderer.capabilities.isWebGL2 || !compatible(s.vertexShader,s.fragmentShader)) {
+          console.warn('[AsphaltPBR] Falling back to standard matte material');
+          return;
+        }
+        Object.assign(s.uniforms,u);
+        const position=options.coordinates==='uv'?'apMeters=(uv-vec2(.5,0.))*apUV+apOffset;':`
+          vec4 apPos=vec4(transformed,1.);
+          #ifdef USE_BATCHING
+            apPos=batchingMatrix*apPos;
+          #endif
+          #ifdef USE_INSTANCING
+            apPos=instanceMatrix*apPos;
+          #endif
+          apMeters=(modelMatrix*apPos).xz*apInvScale+apOffset;`;
+        s.vertexShader='varying vec2 apMeters; uniform vec2 apUV,apOffset; uniform float apInvScale;\n'+s.vertexShader.replace(project,project+'\n'+position+'\n');
+        const level={low:0,medium:1,high:2}[quality];
+        s.fragmentShader=`#define AP_LEVEL ${level}\nuniform float apInvScale;\n${declarations}\n`+s.fragmentShader
+          .replace(rough,rough+'\n'+surface)
+          .replace(norm,'vec3 apFlat=normal;\n'+norm+'\n'+normals)
+          .replace(spec,`// Reserve headroom for PMREM when a punctual source saturates.
+            float apBudget=apLimit*mix(.24,.83,apWater)*(1.+.32*apGrain);
+            vec3 apDirect=apShoulder(reflectedLight.directSpecular,apBudget);
+            vec3 totalSpecular=apShoulder(apDirect+reflectedLight.indirectSpecular,apLimit);`);
+      } catch (err) {
+        console.warn('[AsphaltPBR] Shader patch skipped:', err);
+      }
     };
   }
   let disposed=false;

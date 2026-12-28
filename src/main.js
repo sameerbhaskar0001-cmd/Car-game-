@@ -8298,7 +8298,31 @@ async function initApp() {
       if (alpineManagesSky && activeWorldMap.setCamera) {
         activeWorldMap.setCamera(camera);
       }
-      if (!alpineManagesSky && atmosphere.applyMapAtmospherePreset) {
+      if (alpineManagesSky && activeWorldMap.getLightConfig) {
+        const lc = activeWorldMap.getLightConfig();
+        if (lc) {
+          if (atmosphere.sunLight) {
+            atmosphere.sunLight.visible = true;
+            atmosphere.sunLight.color.setHex(lc.sunColor);
+            atmosphere.sunLight.intensity = lc.sunIntensity;
+            atmosphere.sunLight.position.set(0.45, 0.72, -0.55);
+          }
+          if (atmosphere.hemiLight) {
+            atmosphere.hemiLight.visible = true;
+            atmosphere.hemiLight.color.setHex(lc.hemiSky);
+            atmosphere.hemiLight.groundColor.setHex(lc.hemiGround);
+            atmosphere.hemiLight.intensity = lc.hemiIntensity;
+          }
+          if (atmosphere.goldenFillLight) atmosphere.goldenFillLight.visible = false;
+          if (atmosphere.rimLight) atmosphere.rimLight.visible = false;
+          if (atmosphere.windowGlowLight) atmosphere.windowGlowLight.visible = false;
+          if (atmosphere.lampKeyLight) atmosphere.lampKeyLight.visible = false;
+          if (atmosphere.lampGlowPoint) atmosphere.lampGlowPoint.visible = false;
+          if (Number.isFinite(lc.envIntensity)) {
+            scene.environmentIntensity = lc.envIntensity;
+          }
+        }
+      } else if (!alpineManagesSky && atmosphere.applyMapAtmospherePreset) {
         atmosphere.applyMapAtmospherePreset(
           currentMapId,
           false,
@@ -9162,13 +9186,17 @@ async function initApp() {
     const frameStartMs = performance.now();
     renderer.info.autoReset = false;
     renderer.info.reset();
-    const useAlpinePostFx =
-      currentAppScreen === 'RACE' &&
-      !isSoftwareGl &&
-      !isGarageMode &&
-      !isHomeOutdoorMode &&
-      !gpuLowPowerTier &&
-      Boolean(activeWorldMap && activeWorldMap.managesPostFx);
+    // Always restore shadowMap.autoUpdate outside Lobby/Garage so static showroom caching
+    // never leaks into RACE regardless of post-processing branch.
+    if (!isGarageMode && !isHomeOutdoorMode && renderer.shadowMap.enabled) {
+      renderer.shadowMap.autoUpdate = true;
+      lastGarageShadowYaw = NaN;
+      lastLobbyShadowYaw = NaN;
+    }
+    // Route Alpine Lake Pass through the same proven GT7/EffectComposer/direct WebGL2 render
+    // pipeline used by all working tracks (PostFXPipeline's HalfFloatType/NoToneMapping path
+    // silently dropped MeshStandardMaterial/MeshPhysicalMaterial on mobile WebGL2).
+    const useAlpinePostFx = false;
     if (!useAlpinePostFx && alpinePostFx) {
       disposeAlpinePostFx();
     }
