@@ -11,12 +11,12 @@ function weather(wetness:number, snow:number, rain:number, dryRoughness:number,
   return {wetness,snow,rain,dryRoughness,puddleRoughness,absorption,maxSpecularIntensity};
 }
 export const asphaltPresets = {
-  dry_day: weather(0,0,0,.80,.34,.58,.62),
-  alpine_mist: weather(.48,0,.08,.56,.30,.46,.56),
-  golden_sunset: weather(.42,0,0,.58,.32,.48,.58),
-  midnight_wet: weather(.62,0,.20,.52,.28,.42,.62),
-  heavy_storm: weather(.72,0,.68,.50,.27,.40,.58),
-  winter_snow: weather(.38,1,0,.70,.34,.52,.60)
+  dry_day: weather(0,0,0,.74,.14,.84,.82),
+  alpine_mist: weather(.68,0,.12,.48,.09,.72,.92),
+  golden_sunset: weather(.56,0,0,.52,.10,.76,.92),
+  midnight_wet: weather(.82,0,.25,.42,.07,.68,1.05),
+  heavy_storm: weather(.94,0,.78,.36,.05,.62,1.15),
+  winter_snow: weather(.52,1,0,.60,.12,.76,.88)
 } as const;
 export type AsphaltPreset = keyof typeof asphaltPresets;
 export interface AsphaltMaps {
@@ -137,18 +137,18 @@ float apEdge=abs(apMeters.x)*2./max(apWidth,1e-4);
 // Four-lane mountain road wear bands; dark damp tyre channels smoothly blended along lanes.
 float apTrack=1.-smoothstep(.04,.22,abs(abs(apEdge-.5)-.20));
 // Gentle isotropic multi-scale dampness (no zebra-striped diagonal ovals!).
-float apHeight=apTerrain(apMeters/max(apBasin*1.45,1e-4))+.018*apGrain-.06*apTrack;
-float apWaterline=mix(.10,.42,uWetness);
-float apAA=.28+min(fwidth(apHeight),.18);
-float apWater=(1.-smoothstep(apWaterline-apAA,apWaterline+apAA,apHeight))*smoothstep(.12,.52,uWetness)*0.55;
+float apHeight=apTerrain(apMeters/max(apBasin*1.45,1e-4))+.018*apGrain-.08*apTrack;
+float apWaterline=mix(.14,.62,uWetness);
+float apAA=.045+min(fwidth(apHeight),.12);
+float apWater=(1.-smoothstep(apWaterline-apAA,apWaterline+apAA,apHeight))*smoothstep(.08,.45,uWetness)*0.90;
 float apFrost=apSnow*smoothstep(.78,.99,apEdge+.13*(apHeight-.5)+.05*apGrain);
 apWater*=1.-apFrost;
-float apDamp=uWetness*(.44+.18*apTrack);
-diffuseColor.rgb*=mix(1.,.82,apTrack)*(1.+apGrain*.20*(1.-.45*apWater));
-diffuseColor.rgb*=mix(1.,apAbsorb,mix(apDamp,0.72,apWater));
-diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.31,.345,.38)*(1.+.28*apGrain),apFrost);
-float apMatte=clamp(apDry-.07*apTrack+.08*apGrain+.18*(roughnessFactor-1.),.48,.86);
-roughnessFactor=mix(mix(apMatte-.14*apDamp,apPool,apWater),.88,apFrost);
+float apDamp=uWetness*(.42+.18*apTrack);
+diffuseColor.rgb*=mix(1.,.88,apTrack)*(1.+apGrain*.18*(1.-.55*apWater));
+diffuseColor.rgb*=mix(1.,apAbsorb,mix(apDamp*0.65,0.88,apWater));
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.37,.41)*(1.+.24*apGrain),apFrost);
+float apMatte=clamp(apDry-.06*apTrack+.08*apGrain+.16*(roughnessFactor-1.),.28,.82);
+roughnessFactor=mix(mix(apMatte-.18*apDamp,apPool,apWater),.84,apFrost);
 `;
 const normals=`
 // Differential road frame in view space. Normalize safely for tiny world units & mediump mobile GPUs.
@@ -189,12 +189,12 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
   if(![scale,width,tile,basin,radius].every(x=>Number.isFinite(x)&&x>0)) throw new RangeError('Asphalt lengths and worldScale must be positive');
   let quality=options.quality??'medium', enabled=options.ripples??true;
   const own=!options.maps, maps=options.maps??createProceduralAsphaltMaps(quality==='high'?1024:512);
-  const material=new T.MeshStandardMaterial({color:options.tintHex??0x282b31});
+  const material=new T.MeshStandardMaterial({color:options.tintHex??0x424750});
   const source=options.source;
   if(source && options.useExistingMaps!==false){
     material.copy(source); // Standard fields only; never inherit Physical clearcoat or custom callbacks.
     if(options.tintHex!==undefined) material.color.setHex(options.tintHex);
-    else if(!source.map && source.color.getHex()===0xffffff) material.color.setHex(0x282b31);
+    else if(!source.map && source.color.getHex()===0xffffff) material.color.setHex(0x424750);
     material.emissive.set(0); material.emissiveMap=null;
   }
   material.name='Asphalt PBR'; material.metalness=0; material.metalnessMap=null;
@@ -240,10 +240,11 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
         s.fragmentShader=`#define AP_LEVEL ${level}\nuniform float apInvScale;\n${declarations}\n`+s.fragmentShader
           .replace(rough,rough+'\n'+surface)
           .replace(norm,'vec3 apFlat=normal;\n'+norm+'\n'+normals)
-          .replace(spec,`// Subtle satin wet tarmac reflection (no blurry white zebra bands or glare).
-            float apBudget=apLimit*mix(.12,.26,apWater)*(1.+.14*apGrain);
+          .replace(spec,`// Crisp wet-tarmac & puddle reflection (panorama IBL shines through puddles cleanly).
+            float apBudget=apLimit*mix(.42,.95,apWater)*(1.+.10*apGrain);
             vec3 apDirect=apShoulder(reflectedLight.directSpecular,apBudget);
-            vec3 totalSpecular=apShoulder(apDirect+reflectedLight.indirectSpecular*mix(.34,.50,apWater),apLimit);`);
+            vec3 apInd=reflectedLight.indirectSpecular*mix(.68,1.22,apWater);
+            vec3 totalSpecular=min(apShoulder(apDirect+apInd,apLimit*1.35),vec3(8.0));`);
       } catch (err) {
         console.warn('[AsphaltPBR] Shader patch skipped:', err);
       }
@@ -253,7 +254,7 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
   function sync(){
     u.uWetness.value=unit(current.wetness);u.apSnow.value=unit(current.snow);
     u.apRain.value=enabled?unit(current.rain):0;u.apDry.value=unit(current.dryRoughness);
-    u.apPool.value=T.MathUtils.clamp(current.puddleRoughness,.26,.38);
+    u.apPool.value=T.MathUtils.clamp(current.puddleRoughness,.04,.28);
     u.apAbsorb.value=unit(current.absorption);u.apLimit.value=Math.max(.001,current.maxSpecularIntensity);
   }
   sync();

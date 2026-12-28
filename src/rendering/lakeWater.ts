@@ -210,6 +210,7 @@ function rippleTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.magFilter = THREE.LinearFilter
   t.minFilter = THREE.LinearMipmapLinearFilter
+  t.anisotropy = 8
   t.generateMipmaps = true
   t.needsUpdate = true
   return t
@@ -264,16 +265,17 @@ void main(){
   float dist=max(length(ray),.000001);
   vec3 V=ray/dist;
 
-  // 3-octave rotated normal ripples (long wind swell + cross chop + micro capillary sparkle)
+  // 3-octave rotated normal ripples with distance fade across ALL octaves (stops far dashed aliasing!)
   vec2 p=vWorld.xz/tile;
   mat2 r1=mat2(.80,.60,-.60,.80);
   mat2 r2=mat2(.54,-.84,.84,.54);
-  vec2 a=texture2D(ripple,p*.46+drift.xy*.38).rg*2.0-1.0;
-  vec2 b=(texture2D(ripple,r1*p*1.22+drift.zw*.74).rg*2.0-1.0)*r1;
-  float microFade=1.0-smoothstep(tile*16.,tile*58.,dist);
-  vec2 c=(texture2D(ripple,r2*p*3.15+drift.yx*1.32).rg*2.0-1.0)*r2*microFade;
+  float rippleFade=1.0-smoothstep(tile*18.,tile*62.,dist);
+  float microFade=1.0-smoothstep(tile*10.,tile*36.,dist);
+  vec2 a=(texture2D(ripple,p*.46+drift.xy*.38).rg*2.0-1.0)*rippleFade;
+  vec2 b=((texture2D(ripple,r1*p*1.22+drift.zw*.74).rg*2.0-1.0)*r1)*rippleFade;
+  vec2 c=((texture2D(ripple,r2*p*3.15+drift.yx*1.32).rg*2.0-1.0)*r2)*microFade;
 
-  vec2 slope=(a*.82+b*.52+c*.28)*(.022+.16*wind);
+  vec2 slope=(a*.80+b*.50+c*.26)*(.020+.14*wind);
   if(rain>.04 && microFade>.05){
     slope+=rainRippleSlope(vWorld.xz/max(tile*.16,.001),clockTime)*rain*microFade*.35;
   }
@@ -292,7 +294,7 @@ void main(){
   // Subtle damp rocky bed tint right along the wet waterline
   body=mix(body*vec3(.52,.58,.56),body,smoothstep(0.0,max(shelf*.09,.0001),bank));
 
-  // Reflected environment along R = reflect(-V, N): sky gradient + clouds + sun Mie + alpine ridge silhouette
+  // Reflected environment along R = reflect(-V, N): sky gradient + moving clouds + smooth horizon blend
   vec3 L=normalize(lightDir);
   vec3 R=reflect(-V,N);
   float ry=max(R.y,0.0);
@@ -314,32 +316,34 @@ void main(){
   cCol+=sun*pow(max(rMu,1e-4),7.0)*.28*(1.0-rain*.65);
   reflSky=mix(reflSky,cCol,cMask*.78);
 
-  // Subtle reflected alpine mountain silhouette hugging the horizon
-  float az=atan(rDir.z,rDir.x);
-  float ridge=.058+.036*sin(az*3.0+.6)+.024*sin(az*7.0-1.1)+.014*cos(az*13.0+.4);
-  float mtnMask=(1.0-smoothstep(ridge-.018,ridge+.012,ry))*smoothstep(0.0,.010,ry+.010);
-  reflSky=mix(reflSky,mountainTint,mtnMask*.66);
+  // Smooth horizon aerial blend (replaces fake sine-sum ridge that caused grazing dashed edges)
+  float horizMix=1.0-smoothstep(0.0,.095,ry);
+  reflSky=mix(reflSky,mix(horizonColor,mountainTint,.22),horizMix*.58);
 
-  // Schlick Fresnel with realistic water F0 (crystal shallows downward, mirror across the lake)
+  // Schlick Fresnel softly capped at grazing angles
   float NdotV=clamp(dot(N,V),0.0,1.0);
   float f=1.0-NdotV;
-  float fresnel=.035+.885*f*f*f*f*f;
-  fresnel=clamp(fresnel,.07,.91);
+  float fresnel=clamp(.035+.84*f*f*f*f*f,.06,.88);
   vec3 color=mix(body,reflSky,fresnel);
 
-  // Lacy animated multi-frequency shoreline foam hugging real rocks & banks
-  float wavePulse=sin(clockTime*1.35-bank/max(foamWidth*.65,.0001)+a.x*2.2)*.5+.5;
-  float foamNoise=a.y*.42+b.x*.28+c.y*.22;
-  float foamEdge=bank/max(.000001,foamWidth)+foamNoise*.85-wavePulse*.22;
-  float foam=(1.0-smoothstep(.10,.95,foamEdge))*step(.000001,foamWidth);
-  float lacyBreak=smoothstep(-.18,.52,b.y+a.x*.65);
-  vec3 foamCol=mix(horizonColor,cloudRim,.55)*(1.0+.18*(1.0-night));
-  color=mix(color,foamCol,foam*(.36+.44*lacyBreak)*(1.0-rain*.22));
+  // Distance-faded, fwidth anti-aliased shoreline foam (eliminates far waterline staircase dashes!)
+  float foamDistFade=1.0-smoothstep(tile*4.0,tile*15.0,dist);
+  float bankAA=max(fwidth(bank),.0001);
+  float foamAliasFade=1.0-smoothstep(foamWidth*.45,foamWidth*1.4,bankAA);
+  if(foamWidth>.000001 && foamDistFade>.01 && foamAliasFade>.01){
+    float wavePulse=sin(clockTime*1.35-bank/max(foamWidth*.65,.0001)+a.x*2.2)*.5+.5;
+    float foamNoise=a.y*.42+b.x*.28+c.y*.22;
+    float foamEdge=bank/max(.000001,foamWidth)+foamNoise*.85-wavePulse*.22;
+    float foam=1.0-smoothstep(.10,.95,foamEdge);
+    float lacyBreak=smoothstep(-.18,.52,b.y+a.x*.65);
+    vec3 foamCol=mix(horizonColor,cloudRim,.55)*(1.0+.14*(1.0-night));
+    color=mix(color,foamCol,foam*foamDistFade*foamAliasFade*(.32+.40*lacyBreak)*(1.0-rain*.22));
+  }
 
   // Dual-lobe sun/moon glitter path (tight specular spark + soft shimmering ribbon)
   vec3 H=normalize(V+L);
   float NdotH=max(dot(N,H),1e-4);
-  float tightSpark=pow(NdotH,mix(740.0,220.0,wind));
+  float tightSpark=pow(NdotH,mix(740.0,220.0,wind))*rippleFade;
   float softRibbon=pow(NdotH,mix(76.0,26.0,wind));
   color+=sun*min(2.2,glare*(tightSpark*1.25+softRibbon*.28));
 

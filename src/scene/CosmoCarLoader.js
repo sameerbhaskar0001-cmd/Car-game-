@@ -388,6 +388,9 @@ export async function createCosmoCarInstance(carId = 'ferrari', customPaintHex =
     const gltf = await loadCosmoGlb(normId);
     gltfSceneSource = gltf.scene;
   } catch (err) {
+    if (options && options.throwOnFail) {
+      throw err;
+    }
     console.warn('Using placeholder car scene fallback:', err);
     gltfSceneSource = buildPlaceholderCarScene();
   }
