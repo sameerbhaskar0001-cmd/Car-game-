@@ -212,15 +212,74 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-function resolvePresetKey(season, timeOfDay, wetness) {
+function resolvePresetKey(season, timeOfDay, wetness, weatherMode = null) {
   const tod = String(timeOfDay || 'golden_hour').toLowerCase();
   const sea = String(season || 'spring').toLowerCase();
-  if (wetness >= 0.78 && tod !== 'midnight') return 'heavy_storm';
+  const wx = String(weatherMode || '').toLowerCase();
+  if (wx === 'heavy_storm' || wx === 'storm') return 'heavy_storm';
   if (tod === 'midnight' || tod === 'twilight' || tod === 'night') return 'midnight_wet';
   if (tod === 'sunset' || tod === 'golden_hour') return 'golden_sunset';
   if (sea === 'winter') return 'winter_overcast';
-  if (tod === 'dawn' || tod === 'morning' || wetness >= 0.42) return 'alpine_mist';
+  if (wx === 'light_rain' || wx === 'rain' || tod === 'dawn' || tod === 'morning' || wetness >= 0.55) {
+    return 'alpine_mist';
+  }
   return 'coastal_day';
+}
+
+function createTerrainDetailTexture() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n1 = noise2D(x * 0.08, y * 0.08);
+      const n2 = noise2D(x * 0.24 + 17.3, y * 0.24 - 9.1);
+      const n3 = hash2(x, y);
+      const v = Math.round(178 + (n1 - 0.5) * 58 + (n2 - 0.5) * 34 + (n3 - 0.5) * 20);
+      const idx = (y * size + x) * 4;
+      d[idx] = Math.max(110, Math.min(245, v));
+      d[idx + 1] = Math.max(112, Math.min(245, v + 3));
+      d[idx + 2] = Math.max(106, Math.min(240, v - 2));
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(28, 28);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createGantryBannerTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 96;
+  const ctx = c.getContext('2d');
+  const bg = ctx.createLinearGradient(0, 0, 512, 0);
+  bg.addColorStop(0.0, '#0f172a');
+  bg.addColorStop(0.5, '#1e293b');
+  bg.addColorStop(1.0, '#0f172a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 96);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(0, 0, 512, 6);
+  ctx.fillRect(0, 90, 512, 6);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 34px "Orbitron", "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ALPINE LAKE PASS', 256, 48);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function createLampPoolTexture() {
@@ -517,21 +576,26 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     }
     const cliffBlend = 1 - smoothstep(0.68, 0.88, ny);
     cTmp.lerp(cRock, cliffBlend);
-    cTmp.lerp(cScree, smoothstep(42, 78, yM) * 0.65);
+    cTmp.lerp(cScree, smoothstep(38, 66, yM) * 0.72);
+    // Crisp high-altitude snow dusting on upper mountain peaks
+    const snowMask = smoothstep(46, 68, yM) * smoothstep(0.50, 0.84, ny);
+    cTmp.lerp(new THREE.Color(0xd2dce6), snowMask * 0.82);
 
-    const shade = 0.88 + 0.24 * patch;
+    const shade = 0.86 + 0.26 * patch;
     colors[i * 3] = cTmp.r * shade;
     colors[i * 3 + 1] = cTmp.g * shade;
     colors[i * 3 + 2] = cTmp.b * shade;
   }
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
+  const terrainDetailTex = trackTex(createTerrainDetailTexture());
   const terrainMat = trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.94,
+      map: terrainDetailTex,
+      roughness: 0.92,
       metalness: 0.02,
-      envMapIntensity: 0.52,
+      envMapIntensity: 0.48,
     })
   );
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
@@ -571,7 +635,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     uvScaleMeters: [ROAD_WIDTH_M, 1.0],
     roadWidthMeters: ROAD_WIDTH_M,
     aggregateTileMeters: 1.7,
-    puddleScaleMeters: 18,
+    puddleScaleMeters: 11.5,
     maps: sharedAsphaltMaps,
     quality: currentDetail === 'high' ? 'high' : currentDetail === 'low' ? 'low' : 'medium',
     preset: PRESET_MAP[activePresetKey].asphalt,
@@ -748,8 +812,19 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   const gantryGroup = new THREE.Group();
   gantryGroup.name = 'AlpineStartGantry';
   gantryGroup.position.set(meta.startStraight.x * WS, BASE_GROUND_Y + meta.startStraight.y * WS, 0);
-  const gantryDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.42, metalness: 0.78 }));
-  const gantryTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.36, metalness: 0.52 }));
+  const gantryDarkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x26303d, roughness: 0.44, metalness: 0.68 }));
+  const gantryTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.34, metalness: 0.48 }));
+  const gantryBannerTex = trackTex(createGantryBannerTexture());
+  const gantryBannerMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: gantryBannerTex,
+      emissiveMap: gantryBannerTex,
+      emissive: new THREE.Color(0x9bd7ff),
+      emissiveIntensity: 0.55,
+      roughness: 0.38,
+      metalness: 0.25,
+    })
+  );
   const pillarGeo = trackGeo(new THREE.BoxGeometry(0.65 * WS, 7.6 * WS, 0.85 * WS));
   for (const sx of [-1, 1]) {
     const p = new THREE.Mesh(pillarGeo, gantryDarkMat);
@@ -760,6 +835,14 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   const beam = new THREE.Mesh(beamGeo, gantryDarkMat);
   beam.position.set(0, 7.1 * WS, 0);
   gantryGroup.add(beam);
+  const bannerGeo = trackGeo(new THREE.PlaneGeometry(14.8 * WS, 1.12 * WS));
+  const bannerFront = new THREE.Mesh(bannerGeo, gantryBannerMat);
+  bannerFront.position.set(0, 7.1 * WS, 0.59 * WS);
+  gantryGroup.add(bannerFront);
+  const bannerBack = new THREE.Mesh(bannerGeo, gantryBannerMat);
+  bannerBack.rotation.y = Math.PI;
+  bannerBack.position.set(0, 7.1 * WS, -0.59 * WS);
+  gantryGroup.add(bannerBack);
   const stripeGeo = trackGeo(new THREE.BoxGeometry(16.6 * WS, 0.16 * WS, 1.2 * WS));
   const stripe = new THREE.Mesh(stripeGeo, gantryTrimMat);
   stripe.position.set(0, 7.82 * WS, 0);
@@ -770,9 +853,9 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   for (let i = 0; i < 5; i++) {
     const lMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x261212,
-        emissive: 0xff1e2d,
-        emissiveIntensity: 0.0,
+        color: 0x3b1818,
+        emissive: 0xff2a36,
+        emissiveIntensity: 0.45,
         roughness: 0.25,
         metalness: 0.1,
         toneMapped: false,
@@ -780,7 +863,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     );
     f1LensMats.push(lMat);
     const pod = new THREE.Mesh(podGeo, lMat);
-    pod.position.set((i - 2) * 1.15 * WS, 6.28 * WS, 0.58 * WS);
+    pod.position.set((i - 2) * 1.15 * WS, 6.24 * WS, 0.62 * WS);
     gantryGroup.add(pod);
   }
   rootGroup.add(gantryGroup);
@@ -812,10 +895,10 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     cableGroup.name = 'AlpineContinuousStayCables';
     const cableMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xd0d6dc,
-        roughness: 0.34,
-        metalness: 0.85,
-        envMapIntensity: 1.0,
+        color: 0xcbd5e1,
+        roughness: 0.42,
+        metalness: 0.65,
+        envMapIntensity: 0.85,
       })
     );
     const anchorsX = [16, 26, 36, 46, 56];
@@ -823,7 +906,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     const pylonHalfZ = [6.36, 5.9, 5.4, 4.9, 4.35]; // rotated +PI/2 so pylon local X maps to world Z!
     const deckAnchorY = 1.48;
     const deckAnchorHalfZ = 8.75;
-    const cylGeo = trackGeo(new THREE.CylinderGeometry(0.085 * WS, 0.085 * WS, 1.0, 6));
+    const cylGeo = trackGeo(new THREE.CylinderGeometry(0.135 * WS, 0.135 * WS, 1.0, 8));
     const total = anchorsX.length * 4;
     const im = new THREE.InstancedMesh(cylGeo, cableMat, total);
     const m4 = new THREE.Matrix4();
@@ -924,12 +1007,23 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     return out;
   }
 
-  // Build world-space transform Matrix4 at meter position with yaw/pitch/bank from road frame
-  function makeRoadFrameMatrix(xM, yM, zM, rightVec, upVec, fwdVec, yawOffset = 0, scale = 1) {
-    const basis = new THREE.Matrix4().makeBasis(rightVec, upVec, fwdVec);
+  // Build strictly right-handed (det = +1) world-space transform Matrix4 at meter position.
+  // WorldTrackRegistry gives right = tangent x up, so (right, up, tangent) has det = -1!
+  // Using zVec = right x up (= -tangent) guarantees det = +1 at every curve around the loop,
+  // preventing curbs, guardrails, lamps & canopies from flipping 90° straight across the road.
+  const _rhZ = new THREE.Vector3();
+  const _rhR = new THREE.Vector3();
+  const _rhU = new THREE.Vector3();
+  const _yAxis = new THREE.Vector3(0, 1, 0);
+  function makeRoadFrameMatrix(xM, yM, zM, rightVec, upVec, _fwdVec, yawOffset = 0, scale = 1) {
+    _rhR.copy(rightVec).normalize();
+    _rhU.copy(upVec).normalize();
+    _rhZ.crossVectors(_rhR, _rhU).normalize();
+    _rhU.crossVectors(_rhZ, _rhR).normalize();
+    const basis = new THREE.Matrix4().makeBasis(_rhR, _rhU, _rhZ);
     const q = new THREE.Quaternion().setFromRotationMatrix(basis);
     if (yawOffset !== 0) {
-      const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawOffset);
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(_yAxis, yawOffset);
       q.multiply(qYaw);
     }
     return new THREE.Matrix4().compose(
@@ -940,7 +1034,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   }
 
   function makeFlatYMatrix(xM, yM, zM, rotY = 0, sx = 1, sy = sx, sz = sx) {
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+    const q = new THREE.Quaternion().setFromAxisAngle(_yAxis, rotY);
     return new THREE.Matrix4().compose(
       new THREE.Vector3(xM * WS, BASE_GROUND_Y + yM * WS, zM * WS),
       q,
@@ -955,7 +1049,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       uvScaleMeters: uvScaleM,
       roadWidthMeters: ROAD_WIDTH_M,
       aggregateTileMeters: 1.7,
-      puddleScaleMeters: 18,
+      puddleScaleMeters: 11.5,
       maps: sharedAsphaltMaps,
       source: origMat?.isMeshStandardMaterial ? origMat : undefined,
       useExistingMaps: Boolean(origMat?.map),
@@ -1117,8 +1211,8 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     // --- 6D. Modular Curb Shoulders (24m), W-Beam Guardrails (12m), Jersey Barriers (6m) ---
     const openRoadFilter = (s) => {
       if (s.isBridge || s.isTunnel) return false;
-      if (Math.abs(s.z - meta.tunnel.z) < 16 && Math.abs(s.x) < 84) return false;
-      if (Math.abs(s.z - meta.bridge.z) < 16 && Math.abs(s.x) < 62) return false;
+      if (Math.abs(s.z - meta.tunnel.z) < 22 && Math.abs(s.x) < 92) return false;
+      if (Math.abs(s.z - meta.bridge.z) < 22 && Math.abs(s.x) < 70) return false;
       return true;
     };
 
@@ -1323,21 +1417,44 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         const distOut = 28.0;
         const cx = s.x + s.rx * distOut;
         const cz = s.z + s.rz * distOut;
-        const cy = getTerrainHeightM(cx, cz) - 2.2;
+        const cy = getTerrainHeightM(cx, cz) - 3.6;
         cliffMats.push(makeFlatYMatrix(cx, cy, cz, Math.atan2(-s.rx, -s.rz), 1.35, 1.25, 1.15));
       }
       buildInstancedFromPrims(prims, cliffMats, 'AlpineCliff', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.65) });
     }
 
-    // --- 6I. Vegetation & Micro-Detail Scatter (Strada Passo Sera layered forest density!) ---
+    // --- 6I. Vegetation & Micro-Detail Scatter (strictly grounded, zero floating trees!) ---
     const rnd = mulberry32(42069);
     const isClearOfSpecialZones = (xM, zM) => {
-      if (Math.abs(xM) < 88 && Math.abs(zM - meta.tunnel.z) < 20) return false;
-      if (Math.abs(xM) < 68 && Math.abs(zM - meta.bridge.z) < 20) return false;
+      if (Math.abs(xM) < 118 && Math.abs(zM - meta.tunnel.z) < 38) return false;
+      if (Math.abs(xM) < 76 && Math.abs(zM - meta.bridge.z) < 26) return false;
       return true;
     };
+    const sampleMinGroundM = (xM, zM, rM) => {
+      const h0 = getTerrainHeightM(xM, zM);
+      if (rM <= 0.1) return { minY: h0, maxDiff: 0 };
+      const h1 = getTerrainHeightM(xM + rM, zM);
+      const h2 = getTerrainHeightM(xM - rM, zM);
+      const h3 = getTerrainHeightM(xM, zM + rM);
+      const h4 = getTerrainHeightM(xM, zM - rM);
+      const minY = Math.min(h0, h1, h2, h3, h4);
+      const maxY = Math.max(h0, h1, h2, h3, h4);
+      return { minY, maxDiff: maxY - minY };
+    };
 
-    const scatterOnRoadSide = (stepM, minOffM, maxOffM, bothSides, filterFn, sinkM, minScale, maxScale, minWaterM = 1.6) => {
+    const scatterOnRoadSide = (
+      stepM,
+      minOffM,
+      maxOffM,
+      bothSides,
+      filterFn,
+      sinkM,
+      minScale,
+      maxScale,
+      minWaterM = 1.6,
+      probeRadiusM = 2.0,
+      maxSlopeDiffM = 8.0
+    ) => {
       const mats = [];
       const row = sampleEveryMeters(stepM, filterFn);
       for (const s of row) {
@@ -1347,10 +1464,10 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
           const xM = s.x + s.rx * side * off;
           const zM = s.z + s.rz * side * off;
           if (!isClearOfSpecialZones(xM, zM)) continue;
-          const yM = getTerrainHeightM(xM, zM);
-          if (yM < minWaterM) continue;
+          const { minY, maxDiff } = sampleMinGroundM(xM, zM, probeRadiusM);
+          if (minY < minWaterM || maxDiff > maxSlopeDiffM) continue;
           const scl = lerp(minScale, maxScale, rnd());
-          mats.push(makeFlatYMatrix(xM, yM - sinkM * scl, zM, rnd() * Math.PI * 2, scl));
+          mats.push(makeFlatYMatrix(xM, minY - sinkM * scl, zM, rnd() * Math.PI * 2, scl));
         }
       }
       return mats;
@@ -1370,12 +1487,12 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         const xM = s.x + s.rx * side * 10.2;
         const zM = s.z + s.rz * side * 10.2;
         if (!isClearOfSpecialZones(xM, zM)) continue;
-        const yM = getTerrainHeightM(xM, zM);
-        if (yM < 1.2) continue;
+        const { minY, maxDiff } = sampleMinGroundM(xM, zM, 2.6);
+        if (minY < 1.2 || maxDiff > 6.5) continue;
         rVec.set(s.rx, 0, s.rz).normalize();
         uVec.set(0, 1, 0);
-        fVec.crossVectors(uVec, rVec).normalize();
-        mats.push(makeRoadFrameMatrix(xM, yM - 0.35, zM, rVec, uVec, fVec, side > 0 ? 0 : Math.PI, lerp(0.95, 1.22, rnd())));
+        fVec.set(0, 0, 1); // makeRoadFrameMatrix computes strictly right-handed z = r x u
+        mats.push(makeRoadFrameMatrix(xM, minY - 1.15, zM, rVec, uVec, fVec, side > 0 ? 0 : Math.PI, lerp(0.95, 1.22, rnd())));
       }
       buildInstancedFromPrims(prims, mats, 'CanopyOverhang', {
         castShadow: currentDetail === 'high',
@@ -1386,37 +1503,37 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
 
     if (assets.pineTall) {
       const prims = extractGltfPrimitives(assets.pineTall);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 24 : 15, 13.5, 36, true, forestFilter, 0.5, 0.85, 1.38);
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 24 : 15, 13.5, 36, true, forestFilter, 1.8, 0.85, 1.38, 1.8, 2.8, 5.2);
       buildInstancedFromPrims(prims, mats, 'PineTall', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.56) });
     }
 
     if (assets.pineCluster) {
       const prims = extractGltfPrimitives(assets.pineCluster);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 42 : 28, 28, 72, true, forestFilter, 0.7, 1.0, 1.65);
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 42 : 28, 28, 72, true, forestFilter, 2.6, 1.0, 1.65, 2.0, 5.0, 6.8);
       buildInstancedFromPrims(prims, mats, 'PineCluster', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.55) });
     }
 
     if (assets.shrubBush) {
       const prims = extractGltfPrimitives(assets.shrubBush);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 20 : 12, 9.2, 16.5, true, openRoadFilter, 0.22, 0.85, 1.45, 0.8);
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 20 : 12, 9.2, 16.5, true, openRoadFilter, 0.55, 0.85, 1.45, 0.8, 1.4, 3.6);
       buildInstancedFromPrims(prims, mats, 'ShrubBush', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.58) });
     }
 
     if (assets.grassFernPatch) {
       const prims = extractGltfPrimitives(assets.grassFernPatch);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 18 : 10, 8.6, 13.5, true, openRoadFilter, 0.14, 0.9, 1.55, 0.6);
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 18 : 10, 8.6, 13.5, true, openRoadFilter, 0.32, 0.9, 1.55, 0.6, 1.0, 3.2);
       buildInstancedFromPrims(prims, mats, 'GrassFern', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.58) });
     }
 
     if (assets.mossRockCluster) {
       const prims = extractGltfPrimitives(assets.mossRockCluster);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 30 : 18, 9.8, 21.0, true, openRoadFilter, 0.24, 0.85, 1.65, 0.3);
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 30 : 18, 9.8, 21.0, true, openRoadFilter, 0.65, 0.85, 1.65, 0.3, 2.2, 5.0);
       buildInstancedFromPrims(prims, mats, 'MossRock', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.68) });
     }
 
     if (assets.boulderVerge) {
       const prims = extractGltfPrimitives(assets.boulderVerge);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 40 : 24, 12.0, 26.0, true, openRoadFilter, 0.45, 0.8, 1.5, 0.2);
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 40 : 24, 12.0, 26.0, true, openRoadFilter, 1.15, 0.8, 1.5, 0.2, 2.8, 5.8);
       buildInstancedFromPrims(prims, mats, 'BoulderVerge', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.68) });
     }
 
@@ -1495,20 +1612,24 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     }
   }
 
-  function setWetness(wetness) {
+  let currentWeatherMode = 'clear';
+  function setWetness(wetness, weatherMode = null) {
     currentWetness = THREE.MathUtils.clamp(Number(wetness) || 0, 0, 1);
-    const nextKey = resolvePresetKey(currentSeason, currentTimeOfDay, currentWetness);
+    if (weatherMode !== null && weatherMode !== undefined) {
+      currentWeatherMode = String(weatherMode || 'clear').toLowerCase();
+    }
+    const nextKey = resolvePresetKey(currentSeason, currentTimeOfDay, currentWetness, currentWeatherMode);
     if (nextKey !== activePresetKey) applyAtmospherePreset(nextKey, false);
   }
 
   function setSeason(season, immediate = false) {
     currentSeason = String(season || 'spring').toLowerCase();
-    applyAtmospherePreset(resolvePresetKey(currentSeason, currentTimeOfDay, currentWetness), immediate);
+    applyAtmospherePreset(resolvePresetKey(currentSeason, currentTimeOfDay, currentWetness, currentWeatherMode), immediate);
   }
 
   function setTimeOfDay(tod, immediate = false) {
     currentTimeOfDay = String(tod || 'golden_hour').toLowerCase();
-    applyAtmospherePreset(resolvePresetKey(currentSeason, currentTimeOfDay, currentWetness), immediate);
+    applyAtmospherePreset(resolvePresetKey(currentSeason, currentTimeOfDay, currentWetness, currentWeatherMode), immediate);
   }
 
   function setDetailLevel(level) {

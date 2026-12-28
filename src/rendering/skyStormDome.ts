@@ -253,20 +253,20 @@ void main(){
   vec3 speed=mat3(viewMatrix)*velocity;
   vec2 dir=speed.xy+view.xy*speed.z/max(-view.z,scaleM*.5);
   vec2 side=normalize(vec2(-dir.y,dir.x)+vec2(.00001));
-  float width=scaleM*(.009+.0012*clamp(depth,0.,22.))*(.7+seed.w*.7);
-  view.xy+=side*position.x*width+dir*position.y*scaleM*(.010+.012*seed.w);
+  float width=scaleM*(.0032+.00045*clamp(depth,0.,22.))*(.65+seed.w*.55);
+  view.xy+=side*position.x*width+dir*position.y*scaleM*(.006+.008*seed.w);
   gl_Position=projectionMatrix*view;
   local=position.xy;
   float boundary=max(max(abs(cell.x),abs(cell.y)),abs(cell.z));
-  fade=(1.-smoothstep(.42,.5,boundary))*smoothstep(.65,2.6,depth)*(.42+.58*seed.w);
+  fade=(1.-smoothstep(.42,.5,boundary))*smoothstep(.85,3.0,depth)*(.35+.45*seed.w);
 }`
 const dropFragment = `
 uniform float intensity;
 varying vec2 local;
 varying float fade;
 void main(){
-  float alpha=(1.-abs(local.x))*(1.-local.y*local.y)*intensity*fade;
-  gl_FragColor=vec4(.63,.81,1.,alpha);
+  float alpha=(1.-abs(local.x))*(1.-local.y*local.y)*intensity*fade*0.42;
+  gl_FragColor=vec4(.72,.80,.90,alpha);
   #include <colorspace_fragment>
 }`
 export function createSkyStormDome(options: SkyOptions): SkyController {

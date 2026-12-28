@@ -29,12 +29,12 @@ interface Weather {
   light: [number,number,number]; glare: number; wind: number; visibility: number
 }
 export const waterPresets: Record<WaterPreset, Weather> = {
-  alpine_mist: { shallowColor:0x329d94, deepColor:0x03484e, sky:0xa6c5d2, fog:0xc0d2d6, sun:0xffebc7, light:[-.24,.25,-1], glare:1.6, wind:.35, visibility:.68 },
-  coastal_day: { shallowColor:0x53e4cf, deepColor:0x046587, sky:0x73bfff, fog:0xc3e6ff, sun:0xfff9e0, light:[.44,.46,-1], glare:3, wind:.46, visibility:1 },
-  golden_sunset: { shallowColor:0x77958b, deepColor:0x283c50, sky:0xffa46f, fog:0xf9aa84, sun:0xffb14b, light:[-.37,.14,-1], glare:3.4, wind:.22, visibility:.83 },
-  midnight_wet: { shallowColor:0x164055, deepColor:0x041023, sky:0x274673, fog:0x243451, sun:0x91bdff, light:[.22,.29,-1], glare:1.1, wind:.56, visibility:.56 },
-  heavy_storm: { shallowColor:0x426065, deepColor:0x0b202c, sky:0x546572, fog:0x718089, sun:0xb6d2e4, light:[-.2,.48,-1], glare:.32, wind:1, visibility:.28 },
-  winter_overcast: { shallowColor:0x8fbabc, deepColor:0x30596a, sky:0xcad8e4, fog:0xdce3ed, sun:0xebfaff, light:[.3,.4,-1], glare:.74, wind:.13, visibility:.51 }
+  alpine_mist: { shallowColor:0x287f7c, deepColor:0x063542, sky:0x8fb2c2, fog:0xb4c8d1, sun:0xffebc7, light:[-.24,.25,-1], glare:1.25, wind:.30, visibility:.72 },
+  coastal_day: { shallowColor:0x32bfa9, deepColor:0x045270, sky:0x73bfff, fog:0xc3e6ff, sun:0xfff9e0, light:[.44,.46,-1], glare:2.1, wind:.40, visibility:1 },
+  golden_sunset: { shallowColor:0x2d6464, deepColor:0x0b2638, sky:0xd98f6f, fog:0xd99679, sun:0xffc57a, light:[-.37,.16,-1], glare:1.75, wind:.24, visibility:.82 },
+  midnight_wet: { shallowColor:0x103347, deepColor:0x030d1c, sky:0x243e66, fog:0x1d2b44, sun:0x91bdff, light:[.22,.29,-1], glare:.95, wind:.45, visibility:.60 },
+  heavy_storm: { shallowColor:0x28434a, deepColor:0x081924, sky:0x4a5b68, fog:0x60707c, sun:0xaac6d8, light:[-.2,.48,-1], glare:.28, wind:.85, visibility:.42 },
+  winter_overcast: { shallowColor:0x5f8f96, deepColor:0x1f4252, sky:0xbccad6, fog:0xcbd5df, sun:0xebfaff, light:[.3,.4,-1], glare:.65, wind:.16, visibility:.58 }
 }
 
 // Periodic, band-limited height gradients. Generate once, sample twice per pixel.

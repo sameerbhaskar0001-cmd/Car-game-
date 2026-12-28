@@ -503,57 +503,57 @@ async function initApp() {
 
   function createSunsetOutdoorEnv() {
     const sunsetScene = new THREE.Scene();
-    sunsetScene.background = new THREE.Color(0x2d2d56);
+    sunsetScene.background = new THREE.Color(0x3b445e);
     const domeGeo = new THREE.SphereGeometry(28, 16, 10);
     const domeMat = new THREE.MeshBasicMaterial({
-      color: 0x4b4272,
+      color: 0x4f5670,
       side: THREE.BackSide,
     });
     sunsetScene.add(new THREE.Mesh(domeGeo, domeMat));
 
     const stripGeo = new THREE.BoxGeometry(1, 1, 1);
-    // Blazing molten orange-gold low sun glow band ahead (-Z)
+    // Soft balanced warm amber low sun glow ahead (-Z) without harsh side clipping
     const sunBand = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.45, 1.24, 0.56) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.96, 0.64) })
     );
-    sunBand.position.set(-4.5, 3.4, -14.5);
-    sunBand.scale.set(20.0, 4.6, 0.4);
+    sunBand.position.set(0, 4.2, -14.5);
+    sunBand.scale.set(22.0, 5.2, 0.4);
     sunsetScene.add(sunBand);
 
-    // Luminous rear-sky amber-violet horizon reflection (+Z) so rear trunk & bumper visibly reflect sunset!
+    // Subtle warm-slate rear horizon bounce (+Z)
     const rearGlow = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.42, 0.86, 0.72) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.78, 0.76) })
     );
-    rearGlow.position.set(0, 3.4, 14.5);
-    rearGlow.scale.set(22.0, 4.4, 0.4);
+    rearGlow.position.set(0, 4.0, 14.5);
+    rearGlow.scale.set(22.0, 4.8, 0.4);
     sunsetScene.add(rearGlow);
 
-    // Warm rose-coral cloud canopy reflection overhead (car roofs catch vibrant sunset glow)
+    // Soft rose-gold overhead sky dome reflection
     const cloudCanopy = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.52, 0.82, 0.64) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.06, 0.86, 0.80) })
     );
-    cloudCanopy.position.set(0, 12.5, -1);
-    cloudCanopy.scale.set(18.0, 0.35, 18.0);
+    cloudCanopy.position.set(0, 12.5, 0);
+    cloudCanopy.scale.set(20.0, 0.35, 20.0);
     sunsetScene.add(cloudCanopy);
 
-    // Warm sunset lateral reflections along left/right horizons
+    // Symmetrical balanced warm-cool lateral horizon reflections (no hard left/right split!)
     const sideGlowL = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.84, 0.52) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.98, 0.82, 0.72) })
     );
     sideGlowL.position.set(-14, 4.0, 0);
-    sideGlowL.scale.set(0.35, 3.8, 20.0);
+    sideGlowL.scale.set(0.35, 4.2, 22.0);
     sunsetScene.add(sideGlowL);
 
     const sideGlowR = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.20, 0.68, 0.62) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.80, 0.74) })
     );
     sideGlowR.position.set(14, 4.0, 0);
-    sideGlowR.scale.set(0.35, 3.8, 20.0);
+    sideGlowR.scale.set(0.35, 4.2, 22.0);
     sunsetScene.add(sideGlowR);
 
     return sunsetScene;
@@ -8685,7 +8685,7 @@ async function initApp() {
       }
 
       if (activeWorldMap && activeWorldMap.setWetness) {
-        activeWorldMap.setWetness(wetFactor);
+        activeWorldMap.setWetness(wetFactor, currentWeather);
       }
       if (audioSynth.setRainAmbience) {
         audioSynth.setRainAmbience(
