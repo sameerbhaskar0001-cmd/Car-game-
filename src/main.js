@@ -8321,6 +8321,9 @@ async function initApp() {
           if (Number.isFinite(lc.envIntensity)) {
             scene.environmentIntensity = lc.envIntensity;
           }
+          if (Number.isFinite(lc.exposure)) {
+            renderer.toneMappingExposure = lc.exposure;
+          }
         }
       } else if (!alpineManagesSky && atmosphere.applyMapAtmospherePreset) {
         atmosphere.applyMapAtmospherePreset(

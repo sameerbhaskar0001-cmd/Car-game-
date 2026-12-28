@@ -64,16 +64,17 @@ const PRESET_MAP = {
     water: 'coastal_day',
     postFx: 'coastal_day',
     lut: 'tropical_coast',
-    fogColor: 0xc3e6ff,
-    fogDensity: 0.24,
+    fogColor: 0xaed4f2,
+    fogDensity: 0.72,
     lampOn: 0.0,
     beaconOn: 0.15,
-    sunIntensity: 2.35,
-    sunColor: 0xfff5e0,
-    hemiSky: 0x99ccff,
-    hemiGround: 0x455046,
-    hemiIntensity: 1.05,
-    envIntensity: 0.95,
+    sunIntensity: 2.65,
+    sunColor: 0xfff3d8,
+    hemiSky: 0x8bbef2,
+    hemiGround: 0x2c3b30,
+    hemiIntensity: 0.85,
+    envIntensity: 0.88,
+    exposure: 1.02,
   },
   alpine_mist: {
     sky: 'alpine_mist',
@@ -81,16 +82,17 @@ const PRESET_MAP = {
     water: 'alpine_mist',
     postFx: 'alpine_mist',
     lut: 'alpine_mist',
-    fogColor: 0xc8d7e0,
-    fogDensity: 0.36,
-    lampOn: 0.22,
-    beaconOn: 0.35,
-    sunIntensity: 1.95,
-    sunColor: 0xffe8c2,
-    hemiSky: 0xb7cadb,
-    hemiGround: 0x3b4840,
-    hemiIntensity: 1.1,
-    envIntensity: 0.98,
+    fogColor: 0xb2c3d0,
+    fogDensity: 1.12,
+    lampOn: 0.28,
+    beaconOn: 0.42,
+    sunIntensity: 2.25,
+    sunColor: 0xffe4b8,
+    hemiSky: 0x99b4ca,
+    hemiGround: 0x243028,
+    hemiIntensity: 0.88,
+    envIntensity: 0.88,
+    exposure: 1.04,
   },
   golden_sunset: {
     sky: 'golden_sunset',
@@ -98,16 +100,17 @@ const PRESET_MAP = {
     water: 'golden_sunset',
     postFx: 'golden_sunset',
     lut: 'golden_sunset',
-    fogColor: 0xd99b76,
-    fogDensity: 0.31,
-    lampOn: 0.55,
-    beaconOn: 0.7,
-    sunIntensity: 2.5,
-    sunColor: 0xffcf88,
-    hemiSky: 0xe8a484,
-    hemiGround: 0x3a3235,
-    hemiIntensity: 0.92,
-    envIntensity: 1.05,
+    fogColor: 0xc29378,
+    fogDensity: 0.92,
+    lampOn: 0.62,
+    beaconOn: 0.78,
+    sunIntensity: 2.95,
+    sunColor: 0xffc070,
+    hemiSky: 0x7c93b8,
+    hemiGround: 0x1e2524,
+    hemiIntensity: 0.72,
+    envIntensity: 0.86,
+    exposure: 1.06,
   },
   midnight_wet: {
     sky: 'midnight_clear',
@@ -115,16 +118,17 @@ const PRESET_MAP = {
     water: 'midnight_wet',
     postFx: 'midnight_wet',
     lut: 'neon_city_night',
-    fogColor: 0x18253d,
-    fogDensity: 0.34,
+    fogColor: 0x121d33,
+    fogDensity: 0.98,
     lampOn: 1.0,
     beaconOn: 1.0,
-    sunIntensity: 0.95,
-    sunColor: 0xaec8f5,
-    hemiSky: 0x45608c,
-    hemiGround: 0x1b222e,
+    sunIntensity: 1.15,
+    sunColor: 0x9ec0f5,
+    hemiSky: 0x3b5885,
+    hemiGround: 0x121824,
     hemiIntensity: 0.78,
-    envIntensity: 0.95,
+    envIntensity: 0.92,
+    exposure: 1.02,
   },
   heavy_storm: {
     sky: 'heavy_storm',
@@ -132,16 +136,17 @@ const PRESET_MAP = {
     water: 'heavy_storm',
     postFx: 'heavy_storm',
     lut: 'heavy_storm',
-    fogColor: 0x5c6f82,
-    fogDensity: 0.44,
-    lampOn: 0.95,
+    fogColor: 0x4b5f73,
+    fogDensity: 1.32,
+    lampOn: 1.0,
     beaconOn: 1.0,
-    sunIntensity: 0.85,
-    sunColor: 0x9ab3cc,
-    hemiSky: 0x5d7084,
-    hemiGround: 0x20272c,
-    hemiIntensity: 0.72,
-    envIntensity: 0.85,
+    sunIntensity: 1.05,
+    sunColor: 0x9cb7d1,
+    hemiSky: 0x566e85,
+    hemiGround: 0x182026,
+    hemiIntensity: 0.76,
+    envIntensity: 0.84,
+    exposure: 1.0,
   },
   winter_overcast: {
     sky: 'winter_overcast',
@@ -149,16 +154,17 @@ const PRESET_MAP = {
     water: 'winter_overcast',
     postFx: 'alpine_mist',
     lut: 'winter_blue',
-    fogColor: 0xd4dee8,
-    fogDensity: 0.38,
-    lampOn: 0.32,
-    beaconOn: 0.5,
-    sunIntensity: 1.5,
-    sunColor: 0xf4f8ff,
-    hemiSky: 0xcbd8e6,
-    hemiGround: 0x596573,
-    hemiIntensity: 1.2,
-    envIntensity: 1.02,
+    fogColor: 0xc2cfdc,
+    fogDensity: 1.15,
+    lampOn: 0.35,
+    beaconOn: 0.55,
+    sunIntensity: 1.75,
+    sunColor: 0xf2f7ff,
+    hemiSky: 0xb6c7d9,
+    hemiGround: 0x424e5b,
+    hemiIntensity: 0.95,
+    envIntensity: 0.92,
+    exposure: 1.02,
   },
 };
 
@@ -1473,68 +1479,68 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       return mats;
     };
 
-    const forestFilter = (s) => !s.isBridge && !s.isTunnel && (!s.isStartStraight || Math.abs(s.z) > 68);
-    const canopyFilter = (s) => !s.isBridge && !s.isTunnel && !s.isStartStraight && (s.z < -85 || s.x > 160);
+    const forestFilter = (s) => !s.isBridge && !s.isTunnel && (!s.isStartStraight || Math.abs(s.z) > 58);
+    const canopyFilter = (s) => !s.isBridge && !s.isTunnel && (!s.isStartStraight || Math.abs(s.z) > 52);
 
-    // Hero overhead overhanging canopy framing the mountain pass curves
+    // Dense Strada-style overhanging leafy canopy framing curves & straights (keeps full 14m road clear!)
     if (assets.canopyOverhang) {
       const prims = extractGltfPrimitives(assets.canopyOverhang);
       const mats = [];
-      const rows = sampleEveryMeters(currentDetail === 'low' ? 44 : 26, canopyFilter);
+      const rows = sampleEveryMeters(currentDetail === 'low' ? 24 : 14, canopyFilter);
       for (let i = 0; i < rows.length; i++) {
         const s = rows[i];
         const side = i % 2 === 0 ? 1 : -1;
-        const xM = s.x + s.rx * side * 10.2;
-        const zM = s.z + s.rz * side * 10.2;
+        const xM = s.x + s.rx * side * 9.5;
+        const zM = s.z + s.rz * side * 9.5;
         if (!isClearOfSpecialZones(xM, zM)) continue;
         const { minY, maxDiff } = sampleMinGroundM(xM, zM, 2.6);
-        if (minY < 1.2 || maxDiff > 6.5) continue;
+        if (minY < 1.2 || maxDiff > 7.5) continue;
         rVec.set(s.rx, 0, s.rz).normalize();
         uVec.set(0, 1, 0);
         fVec.set(0, 0, 1); // makeRoadFrameMatrix computes strictly right-handed z = r x u
-        mats.push(makeRoadFrameMatrix(xM, minY - 1.15, zM, rVec, uVec, fVec, side > 0 ? 0 : Math.PI, lerp(0.95, 1.22, rnd())));
+        mats.push(makeRoadFrameMatrix(xM, minY - 1.2, zM, rVec, uVec, fVec, side > 0 ? 0 : Math.PI, lerp(1.0, 1.32, rnd())));
       }
       buildInstancedFromPrims(prims, mats, 'CanopyOverhang', {
         castShadow: currentDetail === 'high',
         receiveShadow: true,
-        onMaterial: (m) => tuneGlbMat(m, 0.58),
+        onMaterial: (m) => tuneGlbMat(m, 0.72),
       });
     }
 
     if (assets.pineTall) {
       const prims = extractGltfPrimitives(assets.pineTall);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 24 : 15, 13.5, 36, true, forestFilter, 1.8, 0.85, 1.38, 1.8, 2.8, 5.2);
-      buildInstancedFromPrims(prims, mats, 'PineTall', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.56) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 16 : 9, 9.8, 28, true, forestFilter, 1.85, 0.92, 1.48, 1.6, 2.8, 6.2);
+      buildInstancedFromPrims(prims, mats, 'PineTall', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.68) });
     }
 
     if (assets.pineCluster) {
       const prims = extractGltfPrimitives(assets.pineCluster);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 42 : 28, 28, 72, true, forestFilter, 2.6, 1.0, 1.65, 2.0, 5.0, 6.8);
-      buildInstancedFromPrims(prims, mats, 'PineCluster', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.55) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 28 : 16, 17, 56, true, forestFilter, 2.6, 1.05, 1.78, 1.8, 5.0, 7.8);
+      buildInstancedFromPrims(prims, mats, 'PineCluster', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.66) });
     }
 
     if (assets.shrubBush) {
       const prims = extractGltfPrimitives(assets.shrubBush);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 20 : 12, 9.2, 16.5, true, openRoadFilter, 0.55, 0.85, 1.45, 0.8, 1.4, 3.6);
-      buildInstancedFromPrims(prims, mats, 'ShrubBush', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.58) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 12 : 6, 8.3, 14.5, true, openRoadFilter, 0.55, 0.92, 1.55, 0.8, 1.4, 4.4);
+      buildInstancedFromPrims(prims, mats, 'ShrubBush', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.70) });
     }
 
     if (assets.grassFernPatch) {
       const prims = extractGltfPrimitives(assets.grassFernPatch);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 18 : 10, 8.6, 13.5, true, openRoadFilter, 0.32, 0.9, 1.55, 0.6, 1.0, 3.2);
-      buildInstancedFromPrims(prims, mats, 'GrassFern', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.58) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 10 : 5, 8.1, 12.0, true, openRoadFilter, 0.34, 0.95, 1.62, 0.6, 1.0, 4.0);
+      buildInstancedFromPrims(prims, mats, 'GrassFern', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.70) });
     }
 
     if (assets.mossRockCluster) {
       const prims = extractGltfPrimitives(assets.mossRockCluster);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 30 : 18, 9.8, 21.0, true, openRoadFilter, 0.65, 0.85, 1.65, 0.3, 2.2, 5.0);
-      buildInstancedFromPrims(prims, mats, 'MossRock', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.68) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 18 : 10, 8.8, 18.0, true, openRoadFilter, 0.65, 0.9, 1.72, 0.3, 2.2, 5.6);
+      buildInstancedFromPrims(prims, mats, 'MossRock', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.76) });
     }
 
     if (assets.boulderVerge) {
       const prims = extractGltfPrimitives(assets.boulderVerge);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 40 : 24, 12.0, 26.0, true, openRoadFilter, 1.15, 0.8, 1.5, 0.2, 2.8, 5.8);
-      buildInstancedFromPrims(prims, mats, 'BoulderVerge', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.68) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 24 : 14, 10.2, 22.0, true, openRoadFilter, 1.15, 0.85, 1.58, 0.2, 2.8, 6.2);
+      buildInstancedFromPrims(prims, mats, 'BoulderVerge', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.76) });
     }
 
     // --- 6J. Outer Horizon Mountain Ring ---
@@ -1777,6 +1783,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         hemiGround: p.hemiGround,
         hemiIntensity: p.hemiIntensity,
         envIntensity: p.envIntensity,
+        exposure: p.exposure ?? 1.02,
       };
     },
     getTunnelFactor: () => currentTunnelFactor,
