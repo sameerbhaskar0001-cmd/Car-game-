@@ -250,6 +250,15 @@ async function initApp() {
       if (liveReflectionProbe && liveReflectionProbe.handleContextRestored) {
         liveReflectionProbe.handleContextRestored();
       }
+      if (cachedAlpineEnvRT) {
+        try {
+          cachedAlpineEnvRT.dispose();
+        } catch {
+          // ignore lost context disposal
+        }
+        cachedAlpineEnvRT = null;
+        cachedAlpineEnvKey = '';
+      }
       renderer.setSize(window.innerWidth, window.innerHeight);
       if (composer) composer.setSize(window.innerWidth, window.innerHeight);
     },
@@ -647,6 +656,45 @@ async function initApp() {
       return bakeSingleFallbackEnv('sunset', createSunsetOutdoorEnv, 0.085);
     }
     return bakeSingleFallbackEnv('day', createDaylightOutdoorEnv, 0.06);
+  }
+
+  let cachedAlpineEnvKey = '';
+  let cachedAlpineEnvRT = null;
+  function getAlpineFallbackEnvTex(worldMap) {
+    if (!worldMap || !worldMap.createEnvScene) return null;
+    const presetKey = worldMap.getPresetKey ? worldMap.getPresetKey() : 'default';
+    const cacheKey = `${worldMap.mapId || 'alpine'}:${presetKey}`;
+    if (cachedAlpineEnvRT && cachedAlpineEnvKey === cacheKey) {
+      return cachedAlpineEnvRT.texture;
+    }
+    let tmpScene = null;
+    let gen = null;
+    try {
+      gen = new THREE.PMREMGenerator(renderer);
+      tmpScene = worldMap.createEnvScene();
+      const nextRT = gen.fromScene(tmpScene, 0.045);
+      const prevRT = cachedAlpineEnvRT;
+      cachedAlpineEnvRT = nextRT;
+      cachedAlpineEnvKey = cacheKey;
+      if (scene && scene.environment === prevRT?.texture) {
+        scene.environment = nextRT.texture;
+      }
+      if (prevRT) prevRT.dispose();
+      return nextRT.texture;
+    } catch (err) {
+      console.warn('[Env] Alpine PMREM fallback skipped safely:', err);
+      return cachedAlpineEnvRT ? cachedAlpineEnvRT.texture : null;
+    } finally {
+      if (tmpScene) {
+        tmpScene.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.geometry?.dispose?.();
+            obj.material?.dispose?.();
+          }
+        });
+      }
+      gen?.dispose?.();
+    }
   }
 
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
@@ -1456,6 +1504,10 @@ async function initApp() {
             if (microKart?.kartRoot) _probeExcludedBuf.push(microKart.kartRoot);
             if (microKart?.driftSmokeMesh) _probeExcludedBuf.push(microKart.driftSmokeMesh);
             if (rainFx?.mesh) _probeExcludedBuf.push(rainFx.mesh);
+            if (activeWorldMap?.getRainMesh) {
+              const alpineRain = activeWorldMap.getRainMesh();
+              if (alpineRain) _probeExcludedBuf.push(alpineRain);
+            }
             if (weatherSystem?.group) _probeExcludedBuf.push(weatherSystem.group);
             if (weatherSystem?.rootGroup) _probeExcludedBuf.push(weatherSystem.rootGroup);
             if (tyreSpray?.mesh) _probeExcludedBuf.push(tyreSpray.mesh);
@@ -5737,6 +5789,9 @@ async function initApp() {
     currentSeason = normalizeSeasonMode(seasonMode);
     if (activeWorldMap && activeWorldMap.setSeason) {
       activeWorldMap.setSeason(currentSeason, true);
+      if (activeWorldMap.managesSkyAndFog && liveReflectionProbe) {
+        liveReflectionProbe.invalidate(true);
+      }
     }
     if (atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
@@ -5768,13 +5823,20 @@ async function initApp() {
       currentAppScreen === 'MENU' ||
       currentAppScreen === 'SPLASH' ||
       currentAppScreen === 'MISSIONS';
+    const alpineTodEnv =
+      !inShowroomScreen && activeWorldMap?.managesSkyAndFog
+        ? getAlpineFallbackEnvTex(activeWorldMap)
+        : null;
     const customTodEnv = !inShowroomScreen
-      ? getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
+      ? alpineTodEnv || getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
       : null;
     if (customTodEnv) {
       scene.environment = customTodEnv;
     } else if (hdriManager) {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
+    }
+    if (!inShowroomScreen && activeWorldMap?.managesSkyAndFog && liveReflectionProbe) {
+      liveReflectionProbe.invalidate(true);
     }
     if (microKart.setHeadlightIntensity && currentAppScreen !== 'GARAGE') {
       microKart.setHeadlightIntensity(
@@ -5811,13 +5873,20 @@ async function initApp() {
       currentAppScreen === 'MENU' ||
       currentAppScreen === 'SPLASH' ||
       currentAppScreen === 'MISSIONS';
+    const alpineWeatherEnv =
+      !inShowroomScreen && activeWorldMap?.managesSkyAndFog
+        ? getAlpineFallbackEnvTex(activeWorldMap)
+        : null;
     const customTodEnv = !inShowroomScreen
-      ? getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
+      ? alpineWeatherEnv || getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
       : null;
     if (customTodEnv) {
       scene.environment = customTodEnv;
     } else if (hdriManager) {
       hdriManager.setMapAndWeather(currentMapId, currentWeather);
+    }
+    if (!inShowroomScreen && activeWorldMap?.managesSkyAndFog && liveReflectionProbe) {
+      liveReflectionProbe.invalidate(true);
     }
     if (microKart.setHeadlightIntensity && currentAppScreen !== 'GARAGE') {
       microKart.setHeadlightIntensity(
@@ -7680,9 +7749,9 @@ async function initApp() {
       }
       if (hdriManager) hdriManager.setShowroomBoost(false);
       const alpineSkyEnvOnly = Boolean(activeWorldMap && activeWorldMap.managesSkyAndFog);
-      const customTodEnv = getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
-      const activeLiveProbeEnv =
-        !alpineSkyEnvOnly && liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
+      const alpineFallbackEnv = alpineSkyEnvOnly ? getAlpineFallbackEnvTex(activeWorldMap) : null;
+      const customTodEnv = alpineFallbackEnv || getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
+      const activeLiveProbeEnv = liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
       const desiredOutdoorEnv = activeLiveProbeEnv || customTodEnv;
       if (desiredOutdoorEnv && scene.environment !== desiredOutdoorEnv) {
         scene.environment = desiredOutdoorEnv;
@@ -8466,9 +8535,9 @@ async function initApp() {
         raceEntryGraceFrames--;
       }
 
-      // Defer live CubeCamera reflection probe until first 18 race frames render cleanly (zero race-start stall!)
-      // On alpineManagesSky maps, keep the safe baked outdoor env so shader cubemap passes never poison PBR materials.
-      if (!alpineManagesSky && liveReflectionProbe && raceEntryGraceFrames <= 42) {
+      // Defer live CubeCamera reflection probe until initial race entry frames render cleanly (zero start stall!).
+      // Uses lazy 1-face-per-frame UnsignedByteType CubeCamera on mobile with fault-isolated try/catch.
+      if (liveReflectionProbe && raceEntryGraceFrames <= 42) {
         const liveEnvTex = liveReflectionProbe.update(
           renderer,
           scene,

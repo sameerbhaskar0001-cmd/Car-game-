@@ -3,6 +3,7 @@ import { getSharedGltfLoader, getMaxPbrAnisotropy } from './PbrAssetManager.js';
 import { BASE_GROUND_Y, WORLD_UNITS_PER_METER } from './WorldTrackRegistry.js';
 import { buildCornerWarningChevrons } from './CornerChevronBuilder.js';
 import { createSkyStormDome } from '../rendering/skyStormDome';
+import { getSharedCloudLookupTexture } from '../rendering/cloudRecipes';
 import { createAsphaltPBR, createProceduralAsphaltMaps } from '../rendering/asphaltPBR';
 import { createLakeWater } from '../rendering/lakeWater';
 import {
@@ -14,9 +15,9 @@ import {
  * Alpine Lake Pass (`alpine_pass` / `sr-alpine-pass`) — Dedicated Milestone 2 Flagship World Builder.
  *
  * Integrates ALL 20 modular Astra GLB assets under `/models/alpine/` and ALL 6 custom WebGL2 modules:
- *   - skyStormDome.ts       (atmospheric sky, volumetric clouds, stars, lightning, instanced rain)
+ *   - skyStormDome.ts       (atmospheric sky, volumetric Worley clouds, stars, lightning, instanced rain)
  *   - asphaltPBR.ts         (live wet puddles, aggregate grain, tyre tracks, rain ripples, specular cap)
- *   - lakeWater.ts          (deep emerald alpine basin reflecting sky/clouds/sun with shore foam)
+ *   - lakeWater.ts          (deep emerald alpine basin reflecting sky/clouds/mountains/sun with shoreMap foam)
  *   - roadDecals.ts         (chunked instanced 512px PBR markings, grid boxes, finish line, wear)
  *   - colorGradingLUT.ts    (via postFXPipeline.ts)
  *   - postFXPipeline.ts     (driven lazily by src/main.js when racing on alpine_pass)
@@ -68,14 +69,23 @@ const PRESET_MAP = {
     fogDensity: 0.72,
     lampOn: 0.0,
     beaconOn: 0.15,
+    deckBeaconOn: 0.45,
     sunIntensity: 2.65,
     sunColor: 0xfff3d8,
     sunDir: [0.331, 0.469, -0.819],
     hemiSky: 0x8bbef2,
     hemiGround: 0x2c3b30,
     hemiIntensity: 0.85,
-    envIntensity: 0.88,
+    envIntensity: 1.02,
     exposure: 1.02,
+    skyZenith: 0x0c49a3,
+    skyHorizon: 0xcbe9ff,
+    cloudRim: 0xfffaf0,
+    cloudShadow: 0x6d8aa8,
+    mountainTint: 0x294456,
+    cloudCover: 0.44,
+    rain: 0.0,
+    night: 0.0,
   },
   alpine_mist: {
     sky: 'alpine_mist',
@@ -87,14 +97,23 @@ const PRESET_MAP = {
     fogDensity: 1.12,
     lampOn: 0.28,
     beaconOn: 0.42,
+    deckBeaconOn: 1.35,
     sunIntensity: 2.25,
     sunColor: 0xffe4b8,
     sunDir: [0.398, 0.208, -0.894],
     hemiSky: 0x99b4ca,
     hemiGround: 0x243028,
     hemiIntensity: 0.88,
-    envIntensity: 0.88,
+    envIntensity: 1.00,
     exposure: 1.04,
+    skyZenith: 0x2c5687,
+    skyHorizon: 0xd3e0ec,
+    cloudRim: 0xf2f4f7,
+    cloudShadow: 0x566c82,
+    mountainTint: 0x283a47,
+    cloudCover: 0.62,
+    rain: 0.0,
+    night: 0.0,
   },
   golden_sunset: {
     sky: 'golden_sunset',
@@ -106,14 +125,23 @@ const PRESET_MAP = {
     fogDensity: 0.64,
     lampOn: 0.56,
     beaconOn: 0.78,
+    deckBeaconOn: 2.35,
     sunIntensity: 2.85,
     sunColor: 0xffcc88,
     sunDir: [0.430, 0.191, -0.882],
     hemiSky: 0x7c97c2,
     hemiGround: 0x1d2524,
     hemiIntensity: 0.82,
-    envIntensity: 0.82,
+    envIntensity: 0.98,
     exposure: 1.03,
+    skyZenith: 0x1b3460,
+    skyHorizon: 0xf0ab72,
+    cloudRim: 0xffd7a3,
+    cloudShadow: 0x3d4460,
+    mountainTint: 0x21293c,
+    cloudCover: 0.50,
+    rain: 0.0,
+    night: 0.0,
   },
   midnight_wet: {
     sky: 'midnight_clear',
@@ -125,14 +153,23 @@ const PRESET_MAP = {
     fogDensity: 0.98,
     lampOn: 1.0,
     beaconOn: 1.0,
+    deckBeaconOn: 3.15,
     sunIntensity: 1.15,
     sunColor: 0x9ec0f5,
     sunDir: [0.327, 0.292, -0.899],
     hemiSky: 0x3b5885,
     hemiGround: 0x121824,
     hemiIntensity: 0.78,
-    envIntensity: 0.92,
+    envIntensity: 1.08,
     exposure: 1.02,
+    skyZenith: 0x030b24,
+    skyHorizon: 0x28436b,
+    cloudRim: 0x486494,
+    cloudShadow: 0x0d1a30,
+    mountainTint: 0x0a1424,
+    cloudCover: 0.28,
+    rain: 0.0,
+    night: 1.0,
   },
   heavy_storm: {
     sky: 'heavy_storm',
@@ -144,14 +181,23 @@ const PRESET_MAP = {
     fogDensity: 1.32,
     lampOn: 1.0,
     beaconOn: 1.0,
+    deckBeaconOn: 3.25,
     sunIntensity: 1.05,
     sunColor: 0x9cb7d1,
     sunDir: [0.354, 0.156, -0.922],
     hemiSky: 0x566e85,
     hemiGround: 0x182026,
     hemiIntensity: 0.76,
-    envIntensity: 0.84,
+    envIntensity: 0.96,
     exposure: 1.0,
+    skyZenith: 0x182536,
+    skyHorizon: 0x5f7489,
+    cloudRim: 0x8299b0,
+    cloudShadow: 0x23303e,
+    mountainTint: 0x1d2934,
+    cloudCover: 0.88,
+    rain: 1.0,
+    night: 0.0,
   },
   winter_overcast: {
     sky: 'winter_overcast',
@@ -163,14 +209,23 @@ const PRESET_MAP = {
     fogDensity: 1.15,
     lampOn: 0.35,
     beaconOn: 0.55,
+    deckBeaconOn: 1.65,
     sunIntensity: 1.75,
     sunColor: 0xf2f7ff,
     sunDir: [0.233, 0.276, -0.932],
     hemiSky: 0xb6c7d9,
     hemiGround: 0x424e5b,
     hemiIntensity: 0.95,
-    envIntensity: 0.92,
+    envIntensity: 1.02,
     exposure: 1.02,
+    skyZenith: 0x526b85,
+    skyHorizon: 0xe0e8f0,
+    cloudRim: 0xf2f6fa,
+    cloudShadow: 0x6e8094,
+    mountainTint: 0x3b4d5d,
+    cloudCover: 0.74,
+    rain: 0.0,
+    night: 0.0,
   },
 };
 
@@ -373,6 +428,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   const streetLampLensMats = [];
   const catseyeLensMats = [];
   const beaconMats = [];
+  const deckBeaconMats = [];
   const tunnelLedMats = [];
   let lampPoolMesh = null;
   let lampPoolMat = null;
@@ -557,14 +613,33 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   );
   terrainGeo.rotateX(-Math.PI / 2);
 
+  const terrainHeights = new Float32Array((TERRAIN_SEGS + 1) * (TERRAIN_SEGS + 1));
   const posAttr = terrainGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
     const xM = posAttr.getX(i) / WS;
     const zM = posAttr.getZ(i) / WS;
     const yM = getTerrainHeightM(xM, zM);
     posAttr.setY(i, BASE_GROUND_Y + yM * WS);
+    const gx = Math.max(0, Math.min(TERRAIN_SEGS, Math.round((xM / TERRAIN_SPAN_M + 0.5) * TERRAIN_SEGS)));
+    const gz = Math.max(0, Math.min(TERRAIN_SEGS, Math.round((zM / TERRAIN_SPAN_M + 0.5) * TERRAIN_SEGS)));
+    terrainHeights[gz * (TERRAIN_SEGS + 1) + gx] = yM;
   }
   terrainGeo.computeVertexNormals();
+
+  const sampleTerrainGridM = (xM, zM) => {
+    const fx = Math.max(0, Math.min(TERRAIN_SEGS - 0.001, (xM / TERRAIN_SPAN_M + 0.5) * TERRAIN_SEGS));
+    const fz = Math.max(0, Math.min(TERRAIN_SEGS - 0.001, (zM / TERRAIN_SPAN_M + 0.5) * TERRAIN_SEGS));
+    const ix = Math.floor(fx);
+    const iz = Math.floor(fz);
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const row = TERRAIN_SEGS + 1;
+    const h00 = terrainHeights[iz * row + ix];
+    const h10 = terrainHeights[iz * row + ix + 1];
+    const h01 = terrainHeights[(iz + 1) * row + ix];
+    const h11 = terrainHeights[(iz + 1) * row + ix + 1];
+    return lerp(lerp(h00, h10, tx), lerp(h01, h11, tx), tz);
+  };
 
   const normAttr = terrainGeo.attributes.normal;
   const colors = new Float32Array(posAttr.count * 3);
@@ -620,20 +695,90 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   rootGroup.add(terrainMesh);
 
   // -------------------------------------------------------------------------
-  // 2. ALPINE LAKE WATER MODULE (lakeWater.ts)
+  // 2. ALPINE LAKE WATER MODULE (lakeWater.ts) + REAL BAKED SHOREMAP (256x256)
   // -------------------------------------------------------------------------
+  const LAKE_SPAN_M = 1120;
+  const LAKE_CENTER_Z_M = 55;
+  const SHORE_SIZE = 256;
+  const SHORE_RANGE_M = 42.0;
+  const shoreDist = new Float32Array(SHORE_SIZE * SHORE_SIZE);
+  const shoreHeight = new Float32Array(SHORE_SIZE * SHORE_SIZE);
+  const shoreCellM = LAKE_SPAN_M / SHORE_SIZE;
+  const shoreDiagM = shoreCellM * 1.41421356;
+  for (let iy = 0; iy < SHORE_SIZE; iy++) {
+    // PlaneGeometry.rotateX(-PI/2) maps v=0 -> z=+halfSpan, v=1 -> z=-halfSpan
+    const v = (iy + 0.5) / SHORE_SIZE;
+    const zM = LAKE_CENTER_Z_M + (0.5 - v) * LAKE_SPAN_M;
+    for (let ix = 0; ix < SHORE_SIZE; ix++) {
+      const u = (ix + 0.5) / SHORE_SIZE;
+      const xM = (u - 0.5) * LAKE_SPAN_M;
+      const h = sampleTerrainGridM(xM, zM);
+      const idx = iy * SHORE_SIZE + ix;
+      shoreHeight[idx] = h;
+      shoreDist[idx] = h >= LAKE_Y_M - 0.12 ? 0.0 : 1e6;
+    }
+  }
+  for (let iy = 0; iy < SHORE_SIZE; iy++) {
+    const row = iy * SHORE_SIZE;
+    for (let ix = 0; ix < SHORE_SIZE; ix++) {
+      const idx = row + ix;
+      let d = shoreDist[idx];
+      if (ix > 0) d = Math.min(d, shoreDist[idx - 1] + shoreCellM);
+      if (iy > 0) {
+        const up = idx - SHORE_SIZE;
+        d = Math.min(d, shoreDist[up] + shoreCellM);
+        if (ix > 0) d = Math.min(d, shoreDist[up - 1] + shoreDiagM);
+        if (ix + 1 < SHORE_SIZE) d = Math.min(d, shoreDist[up + 1] + shoreDiagM);
+      }
+      shoreDist[idx] = d;
+    }
+  }
+  for (let iy = SHORE_SIZE - 1; iy >= 0; iy--) {
+    const row = iy * SHORE_SIZE;
+    for (let ix = SHORE_SIZE - 1; ix >= 0; ix--) {
+      const idx = row + ix;
+      let d = shoreDist[idx];
+      if (ix + 1 < SHORE_SIZE) d = Math.min(d, shoreDist[idx + 1] + shoreCellM);
+      if (iy + 1 < SHORE_SIZE) {
+        const dn = idx + SHORE_SIZE;
+        d = Math.min(d, shoreDist[dn] + shoreCellM);
+        if (ix + 1 < SHORE_SIZE) d = Math.min(d, shoreDist[dn + 1] + shoreDiagM);
+        if (ix > 0) d = Math.min(d, shoreDist[dn - 1] + shoreDiagM);
+      }
+      shoreDist[idx] = d;
+    }
+  }
+  const shorePixels = new Uint8Array(SHORE_SIZE * SHORE_SIZE);
+  for (let i = 0; i < shorePixels.length; i++) {
+    const depthM = Math.max(0.0, LAKE_Y_M - shoreHeight[i]);
+    // Combine true shoreline distance with shallow shelf depth for luminous glacial banks
+    const effM = Math.min(shoreDist[i], depthM * 7.5);
+    shorePixels[i] = Math.round(Math.max(0, Math.min(1, effM / SHORE_RANGE_M)) * 255);
+  }
+  const shoreMapTex = trackTex(new THREE.DataTexture(shorePixels, SHORE_SIZE, SHORE_SIZE, THREE.RedFormat));
+  shoreMapTex.flipY = false;
+  shoreMapTex.unpackAlignment = 1;
+  shoreMapTex.wrapS = THREE.ClampToEdgeWrapping;
+  shoreMapTex.wrapT = THREE.ClampToEdgeWrapping;
+  shoreMapTex.minFilter = THREE.LinearFilter;
+  shoreMapTex.magFilter = THREE.LinearFilter;
+  shoreMapTex.generateMipmaps = false;
+  shoreMapTex.needsUpdate = true;
+
   lakeWater = createLakeWater({
     cameraFar: activeCamera?.far || 12.0,
     worldScale: WS,
-    widthMeters: 1120,
-    lengthMeters: 1120,
-    tileMeters: 14,
-    foamMeters: 1.4,
-    shallowMeters: 18,
+    widthMeters: LAKE_SPAN_M,
+    lengthMeters: LAKE_SPAN_M,
+    tileMeters: 16,
+    foamMeters: 2.2,
+    shallowMeters: 16,
+    shoreMap: shoreMapTex,
+    shoreRangeMeters: SHORE_RANGE_M,
     preset: PRESET_MAP[activePresetKey].water,
     transitionSeconds: 1.0,
   });
-  lakeWater.mesh.position.set(0, BASE_GROUND_Y + LAKE_Y_M * WS, 55 * WS);
+  lakeWater.mesh.position.set(0, BASE_GROUND_Y + LAKE_Y_M * WS, LAKE_CENTER_Z_M * WS);
   lakeWater.mesh.name = 'AlpineLakeWater';
   lakeWater.mesh.renderOrder = 0;
   rootGroup.add(lakeWater.mesh);
@@ -929,22 +1074,130 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     rootGroup.add(cableGroup);
   }
 
+  // Helper: massive tapered concrete bridge abutments, waterline caisson piers & warm amber deck-edge LED beacons
+  function buildBridgeAbutmentsAndBeacons() {
+    const bridgeGroup = new THREE.Group();
+    bridgeGroup.name = 'AlpineBridgeAbutmentsAndBeacons';
+    const concreteMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x6b737c,
+        roughness: 0.90,
+        metalness: 0.04,
+        envMapIntensity: 0.55,
+      })
+    );
+    const wetCollarMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b434b,
+        roughness: 0.52,
+        metalness: 0.08,
+        envMapIntensity: 0.72,
+      })
+    );
+
+    // 2 heavy tapered concrete abutment piers anchoring both bridge ends firmly into the lakebed
+    const abutTopY = meta.bridge.y - 0.8;
+    const abutBotY = -2.5;
+    const abutH = abutTopY - abutBotY;
+    const abutMidY = (abutTopY + abutBotY) * 0.5;
+    const abutGeo = trackGeo(new THREE.BoxGeometry(6.8 * WS, abutH * WS, 19.2 * WS));
+    for (const sideX of [-1, 1]) {
+      const pier = new THREE.Mesh(abutGeo, concreteMat);
+      pier.position.set(sideX * 60.5 * WS, BASE_GROUND_Y + abutMidY * WS, meta.bridge.z * WS);
+      pier.castShadow = false;
+      pier.receiveShadow = true;
+      bridgeGroup.add(pier);
+
+      // Wet waterline concrete collar right at lake level
+      const collarGeo = trackGeo(new THREE.BoxGeometry(7.6 * WS, 2.2 * WS, 20.0 * WS));
+      const collar = new THREE.Mesh(collarGeo, wetCollarMat);
+      collar.position.set(sideX * 60.5 * WS, BASE_GROUND_Y + (LAKE_Y_M + 0.1) * WS, meta.bridge.z * WS);
+      collar.receiveShadow = true;
+      bridgeGroup.add(collar);
+    }
+
+    // 2 intermediate waterline caisson footing piers flanking the main cable-stayed span
+    const midTopY = meta.bridge.y - 2.3;
+    const midH = midTopY - abutBotY;
+    const midY = (midTopY + abutBotY) * 0.5;
+    const caissonGeo = trackGeo(new THREE.BoxGeometry(2.9 * WS, midH * WS, 17.6 * WS));
+    const midCollarGeo = trackGeo(new THREE.BoxGeometry(3.5 * WS, 2.0 * WS, 18.4 * WS));
+    for (const sideX of [-1, 1]) {
+      const cPier = new THREE.Mesh(caissonGeo, concreteMat);
+      cPier.position.set(sideX * 36.0 * WS, BASE_GROUND_Y + midY * WS, meta.bridge.z * WS);
+      cPier.receiveShadow = true;
+      bridgeGroup.add(cPier);
+
+      const cCollar = new THREE.Mesh(midCollarGeo, wetCollarMat);
+      cCollar.position.set(sideX * 36.0 * WS, BASE_GROUND_Y + (LAKE_Y_M + 0.1) * WS, meta.bridge.z * WS);
+      cCollar.receiveShadow = true;
+      bridgeGroup.add(cCollar);
+    }
+
+    // Warm amber deck-edge architectural beacon strips visible across the emerald lake
+    const deckBeaconMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffb857,
+        emissive: new THREE.Color(0xff9d2e),
+        emissiveIntensity: PRESET_MAP[activePresetKey].deckBeaconOn,
+        roughness: 0.25,
+        metalness: 0.05,
+        toneMapped: false,
+      })
+    );
+    deckBeaconMats.push(deckBeaconMat);
+    const barGeo = trackGeo(new THREE.BoxGeometry(3.2 * WS, 0.26 * WS, 0.26 * WS));
+    const barCount = 15 * 2;
+    const barIm = new THREE.InstancedMesh(barGeo, deckBeaconMat, barCount);
+    const bm = new THREE.Matrix4();
+    let bi = 0;
+    for (const sideZ of [-1, 1]) {
+      for (let k = 0; k < 15; k++) {
+        const bx = lerp(-56, 56, k / 14);
+        bm.makeTranslation(
+          bx * WS,
+          BASE_GROUND_Y + (meta.bridge.y + 1.18) * WS,
+          (meta.bridge.z + sideZ * 9.14) * WS
+        );
+        barIm.setMatrixAt(bi++, bm);
+      }
+    }
+    barIm.instanceMatrix.needsUpdate = true;
+    barIm.computeBoundingSphere();
+    barIm.name = 'BridgeAmberDeckBeacons';
+    bridgeGroup.add(barIm);
+    allInstancedMeshes.push(barIm);
+
+    rootGroup.add(bridgeGroup);
+  }
+
   // Helper: build instanced meshes for all extracted GLB primitives along matrix list
   function buildInstancedFromPrims(prims, matrices, label, opts = {}) {
     if (!prims.length || !matrices.length) return [];
     const created = [];
+    const tmpCol = new THREE.Color();
     for (const prim of prims) {
       const geo = trackGeo(prim.geometry.clone());
       let mat = prim.material ? prim.material.clone() : new THREE.MeshStandardMaterial({ color: 0x808080 });
       if (opts.onMaterial) mat = opts.onMaterial(mat, prim) || mat;
+      if (opts.colorFn) {
+        // InstancedMesh multiplies instanceColor directly; ensure vertexColors doesn't expect missing attr
+        mat.vertexColors = false;
+      }
       trackMat(mat);
 
       const im = new THREE.InstancedMesh(geo, mat, matrices.length);
       for (let i = 0; i < matrices.length; i++) {
         im.setMatrixAt(i, matrices[i]);
+        if (opts.colorFn) {
+          tmpCol.setRGB(1, 1, 1);
+          opts.colorFn(i, prim, tmpCol);
+          im.setColorAt(i, tmpCol);
+        }
       }
       im.instanceMatrix.setUsage(THREE.StaticDrawUsage);
       im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.computeBoundingSphere();
       im.name = `${label}_${prim.name || 'part'}`;
       im.castShadow = Boolean(opts.castShadow);
@@ -1020,6 +1273,17 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     );
   }
 
+  const _tiltEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  function makeTiltedYMatrix(xM, yM, zM, rotY, tiltX, tiltZ, sx = 1, sy = sx, sz = sx) {
+    _tiltEuler.set(tiltX, rotY, tiltZ, 'YXZ');
+    const q = new THREE.Quaternion().setFromEuler(_tiltEuler);
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(xM * WS, BASE_GROUND_Y + yM * WS, zM * WS),
+      q,
+      new THREE.Vector3(sx * WS, sy * WS, sz * WS)
+    );
+  }
+
   function upgradeDeckMaterial(origMat, tunnelFactor, uvScaleM) {
     const ctrl = createAsphaltPBR({
       worldScale: WS,
@@ -1072,7 +1336,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     // --- 6A. Road Surface Tile skipped: AlpinePbrRoadRibbon covers full 2052m seamlessly (zero seam bar!) ---
     startFallbackDeck.visible = false;
 
-    // --- 6B. Cable-Stayed Bridge (5× spans + 1× hero A-frame pylon + continuous steel stay cables!) ---
+    // --- 6B. Cable-Stayed Bridge (5× spans + 1× hero A-frame pylon + abutments + beacons + stay cables!) ---
     if (assets.bridgeSpanDeck) {
       // Skip duplicate GLB asphalt, chopped stub cables & painted stripes (continuous road ribbon + decals own top surface)
       const prims = extractGltfPrimitives(assets.bridgeSpanDeck, {
@@ -1086,14 +1350,16 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         receiveShadow: true,
         onMaterial: (m, prim) => {
           if (prim.matName === 'amber' && 'emissive' in m) {
-            m.emissive = new THREE.Color(0xffaa33);
-            m.emissiveIntensity = PRESET_MAP[activePresetKey].beaconOn * 1.4;
-            beaconMats.push(m);
+            m.emissive = new THREE.Color(0xffa438);
+            m.emissiveIntensity = PRESET_MAP[activePresetKey].deckBeaconOn;
+            m.toneMapped = false;
+            deckBeaconMats.push(m);
           }
           return tuneGlbMat(m, 0.78);
         },
       });
       buildContinuousBridgeStayCables();
+      buildBridgeAbutmentsAndBeacons();
     }
 
     if (assets.bridgePylonAframe) {
@@ -1423,20 +1689,68 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       });
     }
 
-    // --- 6I. Vegetation & Micro-Detail Scatter (strictly grounded, zero floating trees!) ---
+    // --- 6I. Vegetation & Micro-Detail Scatter (organic jitter, lean, per-instance tints & far-shore groves!) ---
     const rnd = mulberry32(42069);
+    const FOLIAGE_TINTS = [0xbcd9cf, 0xd4ead4, 0xe8f5da, 0xfaf3cf, 0xdfeede, 0xc7e0c2];
+    const LARCH_TINT = 0xffe0ad;
+    const ROCK_TINTS = [0xd4dde6, 0xecebe6, 0xdfe5d2, 0xc8d2da, 0xe2dfd5];
+
+    const tuneFoliageMat = (m, envMul = 0.82) => {
+      if (!m) return m;
+      const mn = (m.name || '').toLowerCase();
+      if (mn.includes('foliage') || mn.includes('mask') || mn.includes('fern')) {
+        m.roughness = 0.80;
+        m.metalness = 0.0;
+        m.alphaTest = 0.45;
+        m.side = THREE.DoubleSide;
+        return tuneGlbMat(m, envMul);
+      }
+      return tuneGlbMat(m, 0.56);
+    };
+
+    const makeFoliageColorFn = (allowLarch = false, seedOffset = 0) => (i, prim, out) => {
+      const mn = (prim.matName || '').toLowerCase();
+      const h = hash2(i + seedOffset * 131, seedOffset * 71 + 17);
+      if (mn.includes('bark')) {
+        const b = 0.84 + h * 0.28;
+        out.setRGB(b, b * 0.96, b * 0.92);
+        return;
+      }
+      if (allowLarch && h > 0.915) {
+        out.setHex(LARCH_TINT);
+      } else {
+        const ti = Math.floor(hash2(i * 17 + seedOffset, seedOffset + 9) * FOLIAGE_TINTS.length) % FOLIAGE_TINTS.length;
+        out.setHex(FOLIAGE_TINTS[ti]);
+      }
+      const l = 0.88 + hash2(i + 5, seedOffset + 43) * 0.24;
+      out.multiplyScalar(l);
+    };
+
+    const makeRockColorFn = (seedOffset = 0) => (i, prim, out) => {
+      const mn = (prim.matName || '').toLowerCase();
+      if (mn.includes('moss')) {
+        const ti = Math.floor(hash2(i * 13 + seedOffset, 29) * FOLIAGE_TINTS.length) % FOLIAGE_TINTS.length;
+        out.setHex(FOLIAGE_TINTS[ti]);
+        out.multiplyScalar(0.86 + hash2(i, seedOffset + 3) * 0.26);
+        return;
+      }
+      const ti = Math.floor(hash2(i * 19 + seedOffset, 7) * ROCK_TINTS.length) % ROCK_TINTS.length;
+      out.setHex(ROCK_TINTS[ti]);
+      out.multiplyScalar(0.84 + hash2(i + 3, seedOffset + 11) * 0.28);
+    };
+
     const isClearOfSpecialZones = (xM, zM) => {
       if (Math.abs(xM) < 118 && Math.abs(zM - meta.tunnel.z) < 38) return false;
       if (Math.abs(xM) < 76 && Math.abs(zM - meta.bridge.z) < 26) return false;
       return true;
     };
     const sampleMinGroundM = (xM, zM, rM) => {
-      const h0 = getTerrainHeightM(xM, zM);
+      const h0 = sampleTerrainGridM(xM, zM);
       if (rM <= 0.1) return { minY: h0, maxDiff: 0 };
-      const h1 = getTerrainHeightM(xM + rM, zM);
-      const h2 = getTerrainHeightM(xM - rM, zM);
-      const h3 = getTerrainHeightM(xM, zM + rM);
-      const h4 = getTerrainHeightM(xM, zM - rM);
+      const h1 = sampleTerrainGridM(xM + rM, zM);
+      const h2 = sampleTerrainGridM(xM - rM, zM);
+      const h3 = sampleTerrainGridM(xM, zM + rM);
+      const h4 = sampleTerrainGridM(xM, zM - rM);
       const minY = Math.min(h0, h1, h2, h3, h4);
       const maxY = Math.max(h0, h1, h2, h3, h4);
       return { minY, maxDiff: maxY - minY };
@@ -1453,7 +1767,9 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       maxScale,
       minWaterM = LAKE_Y_M + 0.8,
       probeRadiusM = 2.0,
-      maxSlopeDiffM = 8.0
+      maxSlopeDiffM = 8.0,
+      leanMaxRad = 0.0,
+      jitterFrac = 0.34
     ) => {
       const mats = [];
       const row = sampleEveryMeters(stepM, filterFn);
@@ -1468,14 +1784,46 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
                 : [rnd() < 0.5 ? -1 : 1];
         for (const side of sides) {
           const off = lerp(minOffM, maxOffM, rnd());
-          const xM = s.x + s.rx * side * off;
-          const zM = s.z + s.rz * side * off;
+          const arcJit = (rnd() * 2 - 1) * stepM * jitterFrac;
+          const xM = s.x + s.rx * side * off + s.tx * arcJit;
+          const zM = s.z + s.rz * side * off + s.tz * arcJit;
           if (!isClearOfSpecialZones(xM, zM)) continue;
           const { minY, maxDiff } = sampleMinGroundM(xM, zM, probeRadiusM);
           if (minY < minWaterM || maxDiff > maxSlopeDiffM) continue;
           const scl = lerp(minScale, maxScale, rnd());
-          mats.push(makeFlatYMatrix(xM, minY - sinkM * scl, zM, rnd() * Math.PI * 2, scl));
+          if (leanMaxRad > 0) {
+            const tx = (rnd() * 2 - 1) * leanMaxRad;
+            const tz = (rnd() * 2 - 1) * leanMaxRad;
+            mats.push(makeTiltedYMatrix(xM, minY - sinkM * scl, zM, rnd() * Math.PI * 2, tx, tz, scl, scl * lerp(0.92, 1.12, rnd()), scl));
+          } else {
+            mats.push(makeFlatYMatrix(xM, minY - sinkM * scl, zM, rnd() * Math.PI * 2, scl));
+          }
         }
+      }
+      return mats;
+    };
+
+    // Scenic far-shore pine groves filling outer hillsides visible across the lake
+    const scatterScenicGroves = (targetCount, minScale, maxScale, sinkM) => {
+      const mats = [];
+      let tries = 0;
+      const maxTries = targetCount * 8;
+      while (mats.length < targetCount && tries < maxTries) {
+        tries++;
+        const ang = rnd() * Math.PI * 2;
+        const rad = lerp(240, 445, rnd());
+        const cx = Math.cos(ang) * rad;
+        const cz = Math.sin(ang) * rad;
+        if (!isClearOfSpecialZones(cx, cz)) continue;
+        // Skip tunnel massif roof zone & road corridor so no tree pokes onto asphalt
+        const { minY, maxDiff } = sampleMinGroundM(cx, cz, 4.0);
+        if (minY < LAKE_Y_M + 1.4 || minY > 56.0 || maxDiff > 9.5) continue;
+        const { distM } = nearestRoadSample(cx, cz);
+        if (distM < 22.0) continue;
+        const scl = lerp(minScale, maxScale, rnd());
+        const tx = (rnd() * 2 - 1) * 0.065;
+        const tz = (rnd() * 2 - 1) * 0.065;
+        mats.push(makeTiltedYMatrix(cx, minY - sinkM * scl, cz, rnd() * Math.PI * 2, tx, tz, scl, scl * lerp(0.9, 1.16, rnd()), scl));
       }
       return mats;
     };
@@ -1491,61 +1839,88 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       for (let i = 0; i < rows.length; i++) {
         const s = rows[i];
         const side = 1; // +right is always OUTER mountain side on this CCW loop
-        const xM = s.x + s.rx * side * 9.5;
-        const zM = s.z + s.rz * side * 9.5;
+        const xM = s.x + s.rx * side * (9.3 + rnd() * 1.1);
+        const zM = s.z + s.rz * side * (9.3 + rnd() * 1.1);
         if (!isClearOfSpecialZones(xM, zM)) continue;
         const { minY, maxDiff } = sampleMinGroundM(xM, zM, 2.6);
         if (minY < LAKE_Y_M + 0.6 || maxDiff > 7.5) continue;
         rVec.set(s.rx, 0, s.rz).normalize();
         uVec.set(0, 1, 0);
         fVec.set(0, 0, 1); // makeRoadFrameMatrix computes strictly right-handed z = r x u
-        mats.push(makeRoadFrameMatrix(xM, minY - 1.25, zM, rVec, uVec, fVec, 0, lerp(1.05, 1.38, rnd())));
+        mats.push(makeRoadFrameMatrix(xM, minY - 1.25, zM, rVec, uVec, fVec, (rnd() - 0.5) * 0.24, lerp(1.02, 1.44, rnd())));
       }
       buildInstancedFromPrims(prims, mats, 'CanopyOverhang', {
         castShadow: currentDetail === 'high',
         receiveShadow: true,
-        onMaterial: (m) => tuneGlbMat(m, 0.72),
+        onMaterial: (m) => tuneFoliageMat(m, 0.84),
+        colorFn: makeFoliageColorFn(true, 1),
       });
     }
 
     if (assets.pineTall) {
       const prims = extractGltfPrimitives(assets.pineTall);
-      const outerPines = scatterOnRoadSide(currentDetail === 'low' ? 14 : 8, 9.8, 28, 'outer', forestFilter, 1.85, 0.94, 1.52, LAKE_Y_M + 1.0, 2.8, 6.8);
+      const outerPines = scatterOnRoadSide(currentDetail === 'low' ? 14 : 8, 9.8, 30, 'outer', forestFilter, 1.85, 0.72, 1.66, LAKE_Y_M + 1.0, 2.8, 6.8, 0.065, 0.36);
       // Rare lone framing pines along lake shore so water stays wide open & scenic!
-      const innerPines = scatterOnRoadSide(currentDetail === 'low' ? 68 : 48, 9.2, 13.5, 'inner', forestFilter, 1.8, 0.85, 1.18, LAKE_Y_M + 0.8, 2.2, 6.8);
-      buildInstancedFromPrims(prims, outerPines.concat(innerPines), 'PineTall', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.68) });
+      const innerPines = scatterOnRoadSide(currentDetail === 'low' ? 68 : 48, 9.2, 13.5, 'inner', forestFilter, 1.8, 0.76, 1.24, LAKE_Y_M + 0.8, 2.2, 6.8, 0.055, 0.28);
+      const farPines = scatterScenicGroves(currentDetail === 'low' ? 65 : currentDetail === 'high' ? 190 : 125, 0.88, 1.72, 2.0);
+      buildInstancedFromPrims(prims, outerPines.concat(innerPines, farPines), 'PineTall', {
+        receiveShadow: true,
+        onMaterial: (m) => tuneFoliageMat(m, 0.82),
+        colorFn: makeFoliageColorFn(true, 2),
+      });
     }
 
     if (assets.pineCluster) {
       const prims = extractGltfPrimitives(assets.pineCluster);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 24 : 14, 16, 54, 'outer', forestFilter, 2.6, 1.08, 1.82, LAKE_Y_M + 1.2, 5.0, 8.2);
-      buildInstancedFromPrims(prims, mats, 'PineCluster', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.66) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 24 : 13, 16, 56, 'outer', forestFilter, 2.6, 0.92, 1.88, LAKE_Y_M + 1.2, 5.0, 8.2, 0.06, 0.38);
+      const farClusters = scatterScenicGroves(currentDetail === 'low' ? 40 : currentDetail === 'high' ? 115 : 75, 1.05, 1.95, 2.8);
+      buildInstancedFromPrims(prims, mats.concat(farClusters), 'PineCluster', {
+        receiveShadow: true,
+        onMaterial: (m) => tuneFoliageMat(m, 0.80),
+        colorFn: makeFoliageColorFn(true, 3),
+      });
     }
 
     if (assets.shrubBush) {
       const prims = extractGltfPrimitives(assets.shrubBush);
-      const outerShrubs = scatterOnRoadSide(currentDetail === 'low' ? 12 : 6, 8.3, 14.5, 'outer', openRoadFilter, 0.55, 0.94, 1.58, LAKE_Y_M + 0.4, 1.4, 4.8);
-      const innerShrubs = scatterOnRoadSide(currentDetail === 'low' ? 24 : 15, 8.3, 10.6, 'inner', openRoadFilter, 0.52, 0.72, 1.12, LAKE_Y_M + 0.3, 1.2, 5.2);
-      buildInstancedFromPrims(prims, outerShrubs.concat(innerShrubs), 'ShrubBush', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.70) });
+      const outerShrubs = scatterOnRoadSide(currentDetail === 'low' ? 12 : 6, 8.3, 14.5, 'outer', openRoadFilter, 0.55, 0.85, 1.62, LAKE_Y_M + 0.4, 1.4, 4.8, 0.04, 0.34);
+      const innerShrubs = scatterOnRoadSide(currentDetail === 'low' ? 24 : 15, 8.3, 10.6, 'inner', openRoadFilter, 0.52, 0.68, 1.18, LAKE_Y_M + 0.3, 1.2, 5.2, 0.04, 0.30);
+      buildInstancedFromPrims(prims, outerShrubs.concat(innerShrubs), 'ShrubBush', {
+        receiveShadow: true,
+        onMaterial: (m) => tuneFoliageMat(m, 0.78),
+        colorFn: makeFoliageColorFn(false, 4),
+      });
     }
 
     if (assets.grassFernPatch) {
       const prims = extractGltfPrimitives(assets.grassFernPatch);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 10 : 5, 8.1, 11.8, 'both', openRoadFilter, 0.34, 0.95, 1.62, LAKE_Y_M + 0.25, 1.0, 4.6);
-      buildInstancedFromPrims(prims, mats, 'GrassFern', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.70) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 10 : 5, 8.1, 11.8, 'both', openRoadFilter, 0.34, 0.88, 1.68, LAKE_Y_M + 0.25, 1.0, 4.6, 0.05, 0.38);
+      buildInstancedFromPrims(prims, mats, 'GrassFern', {
+        receiveShadow: true,
+        onMaterial: (m) => tuneFoliageMat(m, 0.76),
+        colorFn: makeFoliageColorFn(false, 5),
+      });
     }
 
     if (assets.mossRockCluster) {
       const prims = extractGltfPrimitives(assets.mossRockCluster);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 16 : 9, 8.7, 17.0, 'both', openRoadFilter, 0.65, 0.92, 1.72, LAKE_Y_M - 0.6, 2.2, 6.2);
-      buildInstancedFromPrims(prims, mats, 'MossRock', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.74) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 16 : 9, 8.7, 17.0, 'both', openRoadFilter, 0.65, 0.84, 1.76, LAKE_Y_M - 0.6, 2.2, 6.2, 0.0, 0.34);
+      buildInstancedFromPrims(prims, mats, 'MossRock', {
+        receiveShadow: true,
+        onMaterial: (m) => tuneGlbMat(m, 0.70),
+        colorFn: makeRockColorFn(6),
+      });
     }
 
     if (assets.boulderVerge) {
       const prims = extractGltfPrimitives(assets.boulderVerge);
-      const mats = scatterOnRoadSide(currentDetail === 'low' ? 20 : 12, 9.8, 20.5, 'outer', openRoadFilter, 1.15, 0.88, 1.62, LAKE_Y_M - 0.4, 2.8, 6.8);
-      const shoreBoulders = scatterOnRoadSide(currentDetail === 'low' ? 32 : 20, 10.5, 16.5, 'inner', openRoadFilter, 1.25, 0.78, 1.32, LAKE_Y_M - 1.2, 2.6, 7.5);
-      buildInstancedFromPrims(prims, mats.concat(shoreBoulders), 'BoulderVerge', { receiveShadow: true, onMaterial: (m) => tuneGlbMat(m, 0.74) });
+      const mats = scatterOnRoadSide(currentDetail === 'low' ? 20 : 12, 9.8, 20.5, 'outer', openRoadFilter, 1.15, 0.82, 1.68, LAKE_Y_M - 0.4, 2.8, 6.8, 0.0, 0.34);
+      const shoreBoulders = scatterOnRoadSide(currentDetail === 'low' ? 32 : 18, 10.2, 16.8, 'inner', openRoadFilter, 1.25, 0.72, 1.38, LAKE_Y_M - 1.2, 2.6, 7.5, 0.0, 0.34);
+      buildInstancedFromPrims(prims, mats.concat(shoreBoulders), 'BoulderVerge', {
+        receiveShadow: true,
+        onMaterial: (m) => tuneGlbMat(m, 0.70),
+        colorFn: makeRockColorFn(7),
+      });
     }
 
     // --- 6J. Outer Horizon Mountain Ring ---
@@ -1609,6 +1984,22 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     if (skyController) skyController.applySkyPreset(p.sky, immediate);
     if (lakeWater) {
       lakeWater.applyWaterPreset(p.water, immediate ? 0 : 1.1);
+      if (lakeWater.setAtmosphere) {
+        lakeWater.setAtmosphere(
+          {
+            zenith: p.skyZenith,
+            horizon: p.skyHorizon,
+            sunGlow: p.sunColor,
+            cloudRim: p.cloudRim,
+            cloudShadow: p.cloudShadow,
+            mountainTint: p.mountainTint,
+            cloudCover: p.cloudCover,
+            rain: p.rain,
+            night: p.night,
+          },
+          immediate
+        );
+      }
       if (lakeWater.setFog) lakeWater.setFog(p.fogColor, p.fogDensity);
     }
     for (const ac of asphaltControllers) ac.applyAsphaltPreset(p.asphalt, immediate);
@@ -1616,6 +2007,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     for (const m of streetLampLensMats) m.emissiveIntensity = p.lampOn * 3.4;
     for (const m of catseyeLensMats) m.emissiveIntensity = 0.65 + p.lampOn * 2.2;
     for (const m of beaconMats) m.emissiveIntensity = p.beaconOn * 3.0;
+    for (const m of deckBeaconMats) m.emissiveIntensity = p.deckBeaconOn;
     if (lampPoolMat) lampPoolMat.opacity = p.lampOn * 0.16;
     if (lampPoolMesh) lampPoolMesh.visible = p.lampOn > 0.08;
     if (chevronsApi && chevronsApi.setTimeOfDay) {
@@ -1769,6 +2161,75 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     if (rootGroup.parent) rootGroup.parent.remove(rootGroup);
   }
 
+  // Lightweight 1-sphere sky + Worley cloud + alpine ridge + emerald lake bounce scene for instant
+  // frame-1 PMREM car reflections (replaces flat 5-box fallback env; caller owns mesh geo/mat disposal,
+  // NOT the shared getSharedCloudLookupTexture singleton).
+  function createEnvScene() {
+    const p = PRESET_MAP[activePresetKey] || PRESET_MAP.alpine_mist;
+    const envScene = new THREE.Scene();
+    const cloudLut = getSharedCloudLookupTexture();
+    const sunVec = new THREE.Vector3(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
+    const sphereGeo = new THREE.SphereGeometry(28, 32, 20);
+    const sphereMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uCloudLut: { value: cloudLut },
+        uZenith: { value: new THREE.Color(p.skyZenith) },
+        uHorizon: { value: new THREE.Color(p.skyHorizon) },
+        uSunCol: { value: new THREE.Color(p.sunColor) },
+        uSunDir: { value: sunVec },
+        uCloudRim: { value: new THREE.Color(p.cloudRim) },
+        uCloudShadow: { value: new THREE.Color(p.cloudShadow) },
+        uMountain: { value: new THREE.Color(p.mountainTint) },
+        uLakeBounce: { value: new THREE.Color(p.night > 0.5 ? 0x0a1c2d : 0x164c56) },
+        uCover: { value: p.cloudCover },
+        uNight: { value: p.night },
+        uRain: { value: p.rain },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vDir;
+        uniform sampler2D uCloudLut;
+        uniform vec3 uZenith, uHorizon, uSunCol, uSunDir, uCloudRim, uCloudShadow, uMountain, uLakeBounce;
+        uniform float uCover, uNight, uRain;
+        void main() {
+          vec3 d = normalize(vDir);
+          float y = d.y;
+          float up = clamp(y, 0.0, 1.0);
+          float mu = clamp(dot(d, normalize(uSunDir)), -1.0, 1.0);
+          vec3 col = mix(uHorizon, uZenith, pow(max(up, 1e-4), 0.52));
+          float mie = pow(max(mu, 1e-4), 10.0) * 0.65 + pow(max(mu, 1e-4), 64.0) * 1.45;
+          col += uSunCol * mie * (1.0 - uRain * 0.65) * (0.35 + 0.65 * (1.0 - uNight));
+          if (y > 0.02) {
+            vec2 cUv = d.xz / (y + 0.16) * 0.18;
+            vec4 lut = texture2D(uCloudLut, cUv);
+            float covTh = mix(0.72, 0.24, clamp(uCover, 0.0, 1.0));
+            float mask = smoothstep(covTh - 0.12, covTh + 0.26, mix(lut.r, lut.g, 0.5)) * smoothstep(0.02, 0.12, y);
+            vec3 cCol = mix(uCloudShadow, uCloudRim, smoothstep(0.22, 0.80, lut.g));
+            col = mix(col, cCol, mask * 0.82);
+          }
+          float az = atan(d.z, d.x);
+          float ridge = 0.07 + 0.04 * sin(az * 3.0 + 0.6) + 0.024 * sin(az * 7.0 - 1.1);
+          float mMask = (1.0 - smoothstep(ridge - 0.02, ridge + 0.015, y)) * smoothstep(-0.04, 0.01, y);
+          col = mix(col, uMountain, mMask * 0.88);
+          float groundMask = smoothstep(0.01, -0.10, y);
+          vec3 groundCol = mix(uLakeBounce, uHorizon * 0.35, 0.28 + 0.22 * (1.0 - uNight));
+          col = mix(col, groundCol, groundMask);
+          gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(6.0)), 1.0);
+        }
+      `,
+    });
+    const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+    envScene.add(sphere);
+    return envScene;
+  }
+
   if (scene) scene.add(rootGroup);
   if (activeCamera) ensureSkyDome(activeCamera);
   applyAtmospherePreset(activePresetKey, true);
@@ -1800,6 +2261,8 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       };
     },
     getTunnelFactor: () => currentTunnelFactor,
+    getRainMesh: () => skyController?.rainSystem || null,
+    createEnvScene,
     whenReady: loadPromise,
     getLoadProgress: () => (loadKeys.length > 0 ? loadedAssetCount / loadKeys.length : 1),
     getActiveStreetLampPositions,

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { getSharedCloudLookupTexture } from './cloudRecipes'
 
 export const WORLD_UNITS_PER_METER = 0.003388
 export type SkyQuality = 'low' | 'medium' | 'high'
@@ -42,9 +43,32 @@ export function capSkyDPR(
 ) {
   renderer.setPixelRatio(Math.min(1.75, ratio || 1))
 }
-const tiers = { low: [2, 400], medium: [4, 900], high: [6, 1600] }
+
+// Volumetric steps, sun-shadow taps, rain streak instance count
+const tiers: Record<SkyQuality, [number, number, number]> = {
+  low: [0, 0, 400],
+  medium: [8, 1, 900],
+  high: [16, 2, 1600],
+}
+
+interface CloudShape {
+  baseAltKm: number
+  topAltKm: number
+  coverage: number
+  density: number
+  erosion: number
+  billow: number
+  anvil: number
+  underside: number
+  silver: number
+  overcast: number
+  mackerel: number
+  cirrus: number
+}
+
 function atmosphere(
   top: number,
+  mid: number,
   horizon: number,
   shadow: number,
   rim: number,
@@ -56,11 +80,13 @@ function atmosphere(
   night: number,
   rain: number,
   power: number,
+  cloud: CloudShape,
 ) {
   const e = THREE.MathUtils.degToRad(elevation),
     a = THREE.MathUtils.degToRad(azimuth)
   return {
     top: new THREE.Color(top),
+    mid: new THREE.Color(mid),
     horizon: new THREE.Color(horizon),
     shadow: new THREE.Color(shadow),
     rim: new THREE.Color(rim),
@@ -69,100 +95,193 @@ function atmosphere(
       Math.sin(a) * Math.cos(e),
       Math.sin(e),
       -Math.cos(a) * Math.cos(e),
-    ),
+    ).normalize(),
     cover,
     haze,
     night,
     rain,
     power,
+    ...cloud,
   }
 }
+
 const skies = {
   coastal_day: atmosphere(
-    0x1255ad,
-    0xcaedff,
-    0x87a9c9,
-    0xffffff,
-    0xfffae6,
+    0x0c49a3,
+    0x3b86e0,
+    0xcbe9ff,
+    0x6d8aa8,
+    0xfffaf0,
+    0xfff6dc,
     28,
     22,
-    0.3,
-    0.12,
+    0.44,
+    0.10,
     0,
     0,
-    1,
+    1.05,
+    {
+      baseAltKm: 1.12,
+      topAltKm: 2.95,
+      coverage: 0.44,
+      density: 1.02,
+      erosion: 0.40,
+      billow: 0.86,
+      anvil: 0.22,
+      underside: 0.26,
+      silver: 1.55,
+      overcast: 0.04,
+      mackerel: 0.14,
+      cirrus: 0.34,
+    },
   ),
   alpine_mist: atmosphere(
-    0x486386,
-    0xdbe5ee,
-    0x64798f,
-    0xe7edf4,
-    0xffebc9,
-    12,
+    0x2c5687,
+    0x6789aa,
+    0xd3e0ec,
+    0x566c82,
+    0xf2f4f7,
+    0xffe6bd,
+    14,
     24,
     0.62,
-    0.71,
+    0.58,
     0,
     0,
-    0.64,
+    0.76,
+    {
+      baseAltKm: 0.92,
+      topAltKm: 2.45,
+      coverage: 0.62,
+      density: 1.06,
+      erosion: 0.34,
+      billow: 0.66,
+      anvil: 0.36,
+      underside: 0.42,
+      silver: 1.28,
+      overcast: 0.28,
+      mackerel: 0.18,
+      cirrus: 0.38,
+    },
   ),
   golden_sunset: atmosphere(
-    0x274069,
-    0xf2be88,
-    0x4c5873,
-    0xffe6c4,
-    0xffe8b0,
-    12,
+    0x1b3460,
+    0x556488,
+    0xf0ab72,
+    0x3d4460,
+    0xffd7a3,
+    0xffca80,
+    11,
     26,
-    0.44,
-    0.22,
+    0.50,
+    0.20,
     0,
     0,
-    1.18,
+    1.28,
+    {
+      baseAltKm: 1.02,
+      topAltKm: 3.45,
+      coverage: 0.50,
+      density: 1.18,
+      erosion: 0.38,
+      billow: 0.94,
+      anvil: 0.46,
+      underside: 0.44,
+      silver: 1.92,
+      overcast: 0.06,
+      mackerel: 0.12,
+      cirrus: 0.46,
+    },
   ),
   midnight_clear: atmosphere(
-    0x030a21,
-    0x263f63,
-    0x101c33,
-    0x3f5785,
+    0x030b24,
+    0x0e2042,
+    0x28436b,
+    0x0d1a30,
+    0x486494,
     0xc4ddff,
     17,
     20,
-    0.16,
-    0.14,
+    0.28,
+    0.12,
     1,
     0,
-    0.22,
+    0.26,
+    {
+      baseAltKm: 1.20,
+      topAltKm: 2.65,
+      coverage: 0.28,
+      density: 0.80,
+      erosion: 0.46,
+      billow: 0.65,
+      anvil: 0.18,
+      underside: 0.52,
+      silver: 0.95,
+      overcast: 0.05,
+      mackerel: 0.22,
+      cirrus: 0.24,
+    },
   ),
   heavy_storm: atmosphere(
-    0x1e2c3e,
-    0x64798e,
-    0x314052,
-    0x788ea3,
-    0xb0c8e0,
+    0x182536,
+    0x334659,
+    0x5f7489,
+    0x23303e,
+    0x8299b0,
+    0xb2cce6,
     9,
     21,
-    0.84,
-    0.48,
+    0.88,
+    0.42,
     0,
     1,
-    0.10,
+    0.18,
+    {
+      baseAltKm: 0.64,
+      topAltKm: 3.10,
+      coverage: 0.88,
+      density: 1.56,
+      erosion: 0.22,
+      billow: 0.66,
+      anvil: 0.72,
+      underside: 0.78,
+      silver: 0.58,
+      overcast: 0.64,
+      mackerel: 0.04,
+      cirrus: 0.18,
+    },
   ),
   winter_overcast: atmosphere(
-    0x687c90,
-    0xe5ecf1,
-    0x8594a5,
-    0xe4eaf1,
+    0x526b85,
+    0x8a9eb3,
+    0xe0e8f0,
+    0x6e8094,
+    0xf2f6fa,
     0xffffff,
     16,
     14,
-    0.82,
-    0.56,
+    0.74,
+    0.46,
     0,
     0,
-    0.18,
+    0.34,
+    {
+      baseAltKm: 0.95,
+      topAltKm: 2.35,
+      coverage: 0.74,
+      density: 1.12,
+      erosion: 0.32,
+      billow: 0.54,
+      anvil: 0.40,
+      underside: 0.38,
+      silver: 0.92,
+      overcast: 0.44,
+      mackerel: 0.20,
+      cirrus: 0.28,
+    },
   ),
 }
+
 const skyVertex = `
 varying vec3 ray;
 void main(){
@@ -170,75 +289,224 @@ void main(){
   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   gl_Position.z=gl_Position.w;
 }`
+
 const skyFragment = `
 varying vec3 ray;
-uniform sampler2D field;
-uniform vec3 zenith,horizon,shadowTint,rim,lightTint,sun;
-uniform vec2 heights,drift,disc;
-uniform float cloudUnit;
+uniform sampler2D uCloudLut;
+uniform vec3 zenith,midTint,horizon,shadowTint,rim,lightTint,sun;
+uniform vec2 drift,disc;
 uniform float cover,haze,night,rain,power,flash,clockTime,corona;
-uniform int octaves;
-float noiseAt(vec2 p){
-  vec2 f=fract(p);
-  return texture2D(field,(floor(p)+f*f*(3.-2.*f)+.5)/256.).r;
-}
-float fbm(vec2 p,int count){
-  float v=0.,w=.54, total=0.;
-  for(int i=0;i<6;i++){
-    if(i>=count)break;
-    v+=noiseAt(p)*w;total+=w;
-    p=mat2(1.64,1.23,-1.23,1.64)*p+17.2;w*=.51;
-  }
-  return v/total;
-}
-float hash(vec2 p){
+uniform float baseAltKm,topAltKm,cloudDensity,erosion,billow,anvil,underside,silver,overcast,mackerel,cirrus;
+uniform float raySteps,sunTaps;
+
+float hash21(vec2 p){
   vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-  q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
 }
+
+// Dual-lobe Henyey-Greenstein phase function (silver-lining forward scatter + soft back-scatter)
+float hgPhase(float cosTheta,float g){
+  float g2=g*g;
+  float denom=max(.002,1.+g2-2.*g*cosTheta);
+  return (1.-g2)/(4.*3.14159265*pow(denom,1.5));
+}
+
+float cloudPhase(float cosTheta){
+  return mix(hgPhase(cosTheta,-.26),hgPhase(cosTheta,.72),.74);
+}
+
+// Curved atmospheric slab intersection (km) matching physicalSky.ts landscape framing
+vec2 intersectCloudShell(vec3 dir,float bAlt,float tAlt){
+  const float R_EARTH=2600.;
+  float y=max(dir.y,.014);
+  float b=R_EARTH*y;
+  float r02=R_EARTH*R_EARTH;
+  float r1=R_EARTH+bAlt;
+  float r2=R_EARTH+tAlt;
+  float tEnter=-b+sqrt(max(0.,b*b+(r1*r1-r02)));
+  float tExit=-b+sqrt(max(0.,b*b+(r2*r2-r02)));
+  return vec2(tEnter,min(tExit,28.));
+}
+
+// 3D volumetric density evaluated with only 2 bilinear taps from tileable 128x128 RGBA LUT
+// (R: fBm, G: inverted-Worley cauliflower billows, B: fine erosion/ripples, A: macro coverage)
+float sampleCloud(vec2 posKm,float h,vec2 shift){
+  float bottomRamp=smoothstep(0.,.17,h);
+  float topCutoff=mix(.86,.98,anvil);
+  float topRamp=1.-smoothstep(topCutoff-.34,topCutoff,h);
+  float hProf=bottomRamp*topRamp;
+  if(hProf<=.001)return 0.;
+
+  vec4 macro=texture2D(uCloudLut,posKm*.056+shift*.34);
+  float anvilBoost=smoothstep(.55,.92,h)*anvil*.16;
+  float mWave=0.;
+  if(mackerel>.02){
+    vec2 mUv=posKm*vec2(.11,.24)+shift*.46;
+    float mBand=sin(mUv.x*16.+macro.r*3.8)*.5+.5;
+    mWave=(mBand*.65+macro.b*.35-.42)*mackerel*.34;
+  }
+
+  float baseShape=mix(macro.r,macro.g,.34+billow*.44);
+  baseShape=mix(baseShape,macro.a,.26)+anvilBoost+mWave;
+
+  float covThresh=mix(.76,.22,clamp(cover,0.,1.));
+  float raw=smoothstep(covThresh-.16,covThresh+.28,baseShape)*hProf;
+  if(raw<=.002)return 0.;
+
+  vec4 detail=texture2D(uCloudLut,posKm*.192+shift*.78+vec2(h*.24,-h*.18));
+  float erodePat=mix(detail.b,1.-detail.g,.48);
+  float sculpted=max(0.,raw-erodePat*erosion*(.32+.68*(1.-raw)));
+  return sculpted*cloudDensity;
+}
+
 void main(){
   vec3 d=normalize(ray);
-  float y=max(d.y,0.), mu=clamp(dot(d,normalize(sun)),-1.,1.);
-  float dist=length(d-normalize(sun));
-  float rayleigh=.75*(1.+mu*mu);
-  float mie=.018/pow(max(.03,1.66-1.63*mu),1.5);
-  vec3 col=mix(zenith,horizon,clamp(exp(-y*(3.8-2.*haze))*(.8+.18*rayleigh),0.,1.));
-  float radius=mix(disc.x,disc.y,night);
-  float aa=max(fwidth(dist),.0003);
-  float disk=1.-smoothstep(radius-aa,radius+aa,dist);
-  vec3 glow=lightTint*power*(mie*.32+corona*exp(-dist*15.)*.9);
+  float y=d.y;
+  float up=clamp(y,0.,1.);
+  vec3 sunDir=normalize(sun);
+  float mu=clamp(dot(d,sunDir),-1.,1.);
+  float dist=length(d-sunDir);
+  float sunVis=clamp(1.-night*1.05,0.,1.);
+
+  // 1. 3-stop Physical Rayleigh + Mie sky gradient
+  float midT=pow(max(up,1e-4),.42);
+  float zenT=pow(max(up,1e-4),.88);
+  vec3 col=mix(horizon,midTint,smoothstep(0.,.54,midT));
+  col=mix(col,zenith,smoothstep(.15,.98,zenT));
+
+  float sunsetMix=clamp(1.-smoothstep(.10,.34,sunDir.y),0.,1.)*(1.-night);
+  float horizonBand=exp(-abs(y)*8.5);
+  vec3 rayleighHaze=mix(horizon,lightTint,.22+.42*sunsetMix);
+  col=mix(col,rayleighHaze,horizonBand*(.32+.24*sunsetMix)*(1.-night*.55));
+
+  float cloudAtten=1.-overcast*.72;
+  float mieWide=pow(max(mu,1e-4),4.)*(.26+.58*sunsetMix)*sunVis;
+  float mieTight=pow(max(mu,1e-4),32.)*(.40+.48*sunsetMix)*sunVis;
+  vec3 glow=lightTint*power*(mieWide*.45+mieTight*.65+corona*exp(-dist*16.)*.52)*cloudAtten;
   col+=glow;
-  if(night>.80 && y>.01){
-    vec2 grid=d.xz/(y+.48)*165.;
-    float seed=hash(floor(grid));
-    float star=1.-smoothstep(.0,.22,length(fract(grid)-.5));
-    col+=star*step(.984,seed)*smoothstep(.80,1.,night)*smoothstep(.01,.23,y)*(.47+.20*sin(clockTime*2.+seed*905.));
+
+  // Stars & moon disc in clear night skies
+  if(night>.75 && y>.015){
+    vec2 grid=d.xz/(y+.44)*148.;
+    float seed=hash21(floor(grid));
+    float star=1.-smoothstep(0.,.22,length(fract(grid)-.5));
+    float starMask=smoothstep(.75,1.,night)*smoothstep(.015,.24,y)*(1.-cover*.80);
+    col+=vec3(.85,.92,1.)*star*step(.978,seed)*starMask*(.55+.28*sin(clockTime*(2.+seed*4.)+seed*62.8));
   }
-  col+=disk*lightTint*mix(4.*power,1.3,night);
-  if(d.y>-.045){
-    float slope=sqrt(y*y+.018);
-    vec2 highP=d.xz*heights.y/slope;
-    vec2 lowP=d.xz*heights.x/slope;
-    vec2 uv=lowP/cloudUnit*1.85+drift;
-    float veil=fbm(highP/(cloudUnit*3.1)*vec2(1.6,5.8)-drift*.54,max(2,octaves-1));
-    float wisps=smoothstep(.45,.76,veil)*(.1+.46*cover);
-    col=mix(col,rim+glow*.6,wisps);
-    float n=fbm(uv+veil*.49,octaves);
-    float edge=.73-.5*cover;
-    float mass=smoothstep(edge-.22,edge+.24,n);
-    float dense=smoothstep(edge-.06,edge+.44,n);
-    float lit=clamp(2.2*(n-noiseAt(uv+veil*.49+normalize(sun.xz)*.19))+.46,0.,1.);
-    vec3 cloud=mix(rim,shadowTint,clamp(.22+.58*dense-.28*lit+.10*rain,0.,1.));
-    cloud+=glow*(1.-dense)*1.12+lightTint*power*pow(max(mu,1e-4),13.)*(1.-mass)*1.4;
-    cloud+=vec3(.52,.68,1.)*flash*(.26+lit)*(.45+.55*(1.-dense));
-    col=mix(col,cloud,mass*smoothstep(-.045,.12,d.y)*0.88);
-    col=mix(col,horizon,(.18+.56*haze)*exp(-y*5.2));
+
+  float aa=max(fwidth(dist),.0004);
+  float radius=mix(disc.x,disc.y,night);
+  float disk=1.-smoothstep(radius-aa,radius+aa,dist);
+  col+=disk*lightTint*mix(3.6*power,1.45,night)*(1.-overcast*.88);
+
+  // 2. High-altitude cirrus wisps + curved-shell volumetric Worley cumulus
+  if(y>.006){
+    float horizonFade=smoothstep(.006,.042,y);
+    vec2 shift=drift;
+
+    // Distant wispy cirrus layer (1 cheap bilinear tap)
+    vec2 cirUv=d.xz/(y+.16)*vec2(.62,1.65)-shift*.24;
+    vec4 cirLut=texture2D(uCloudLut,cirUv*.24);
+    float cirMask=smoothstep(.54,.88,cirLut.r*.68+cirLut.b*.32)*cirrus*(1.-overcast*.45)*horizonFade;
+    col=mix(col,rim+glow*.42,cirMask*.36);
+
+    vec3 sunLitCol=mix(rim,lightTint*1.28,clamp(sunsetMix*.55,0.,1.));
+    sunLitCol=mix(sunLitCol,rim*.52,night*.65);
+    vec3 ambBase=shadowTint*(1.-underside*.36);
+
+    if(raySteps<1.){
+      // LOW TIER: crisp fast 2-tap layered Worley cumulus (zero ray-march loop)
+      vec2 pKm=d.xz/(y+.078)*1.55;
+      vec4 lut=texture2D(uCloudLut,pKm*.078+shift*.46);
+      vec4 lut2=texture2D(uCloudLut,pKm*.20+shift*.80);
+      float shape=mix(lut.r,lut.g,.48)-mix(lut2.b,1.-lut2.g,.45)*erosion*.45;
+      float covThresh=mix(.74,.22,clamp(cover,0.,1.));
+      float alpha=smoothstep(covThresh-.14,covThresh+.26,shape)*horizonFade*.86;
+      if(alpha>.004){
+        float lit=smoothstep(.20,.78,lut.g+sunsetMix*.16);
+        vec3 cloudCol=mix(ambBase,sunLitCol,lit);
+        float sv=pow(max(mu,1e-4),6.)*silver*sunVis*(1.-alpha*.45);
+        cloudCol+=lightTint*power*sv*.34;
+        cloudCol+=vec3(.48,.66,1.)*flash*(.28+.62*lit);
+        float aerial=1.-smoothstep(.010,.072,y);
+        cloudCol=mix(cloudCol,horizon,aerial*(.24+.28*haze));
+        col=mix(col,cloudCol,alpha);
+      }
+    } else {
+      // MEDIUM (8-step) & HIGH (16-step): genuine volumetric Beer-Lambert + Henyey-Greenstein ray-march!
+      vec2 slab=intersectCloudShell(d,baseAltKm,topAltKm);
+      float marchLen=max(.05,slab.y-slab.x);
+      int numSteps=raySteps>=12.?16:8;
+      float dtKm=marchLen/float(numSteps);
+
+      float jitter=hash21(d.xz*417.3+vec2(d.y*193.1,17.));
+      float t=slab.x+dtKm*jitter*.82;
+
+      float trans=1.;
+      vec3 scattered=vec3(0.);
+      float phase=cloudPhase(mu);
+      float silverGain=(.44+silver*.44)*sunVis;
+      float altSpan=max(.2,topAltKm-baseAltKm);
+
+      for(int i=0;i<16;i++){
+        if(i>=numSteps || trans<.03)break;
+        vec3 pKm=d*t;
+        float approxAlt=(t*y)+(t*t)/(2.*2600.);
+        float h=clamp((approxAlt-baseAltKm)/altSpan,0.,1.);
+
+        float dens=sampleCloud(pKm.xz,h,shift);
+        if(dens>.002){
+          // Optical depth toward sun (1 tap Medium, 2 taps High)
+          float sunOd=sampleCloud(pKm.xz+sunDir.xz*.55,clamp(h+max(sunDir.y,.14)*.22,0.,1.),shift)*.62;
+          if(sunTaps>=1.5){
+            sunOd+=sampleCloud(pKm.xz+sunDir.xz*1.45,clamp(h+max(sunDir.y,.14)*.52,0.,1.),shift)*.95;
+          }
+          float beer=exp(-sunOd*1.65);
+          float powder=1.-exp(-dens*2.2);
+          float lightEnergy=max(beer*(.45+.55*powder),beer*.25+.14);
+
+          vec3 ambient=mix(ambBase,sunLitCol*.76,smoothstep(.08,.85,h));
+          vec3 direct=sunLitCol*lightEnergy*(.66+phase*silverGain*1.32);
+          vec3 sampleCol=ambient*(.44+.26*(1.-underside))+direct*(.66+.34*sunVis);
+          sampleCol+=vec3(.52,.70,1.)*flash*(.30+.70*beer)*(.45+.55*(1.-h));
+
+          float sigma=dens*dtKm*.52;
+          float stepT=exp(-sigma);
+          scattered+=trans*sampleCol*(1.-stepT);
+          trans*=stepT;
+        }
+        t+=dtKm;
+      }
+
+      float alpha=clamp((1.-trans)*horizonFade,0.,.96);
+      if(alpha>.003){
+        vec3 cloudCol=scattered/max(1.-trans,.003);
+        float aerial=1.-smoothstep(.010,.068,y);
+        cloudCol=mix(cloudCol,horizon,aerial*(.24+.32*haze+.18*rain));
+        col=mix(col,cloudCol,alpha);
+      }
+    }
   }
-  col+=vec3(.22,.29,.45)*flash;
+
+  // 3. Restrained overcast wash & clean lower-hemisphere blend
+  if(overcast>.01){
+    vec3 ovTint=mix(horizon*.94,horizon*.62,rain);
+    col=mix(col,ovTint,overcast*(.12+.14*(1.-up)));
+  }
+  float belowH=smoothstep(.008,-.055,y);
+  col=mix(col,horizon*.86,belowH);
+  float fogTop=mix(.012,.038,max(rain,overcast*.48));
+  float fogBand=1.-smoothstep(-.012,fogTop,y);
+  col=mix(col,horizon,fogBand*(.56+.22*haze));
+
+  col+=vec3(.20,.27,.42)*flash;
   col=clamp(col,vec3(0.),vec3(12.));
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`
+
 const dropVertex = `
 attribute vec4 seed;
 uniform vec3 boxSize,phase,velocity;
@@ -260,6 +528,7 @@ void main(){
   float boundary=max(max(abs(cell.x),abs(cell.y)),abs(cell.z));
   fade=(1.-smoothstep(.42,.5,boundary))*smoothstep(.85,3.0,depth)*(.35+.45*seed.w);
 }`
+
 const dropFragment = `
 uniform float intensity;
 varying vec2 local;
@@ -269,6 +538,7 @@ void main(){
   gl_FragColor=vec4(.72,.80,.90,alpha);
   #include <colorspace_fragment>
 }`
+
 export function createSkyStormDome(options: SkyOptions): SkyController {
   const { scene, camera } = options
   const m = options.worldScale ?? WORLD_UNITS_PER_METER
@@ -278,33 +548,25 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
   const radius = far * 0.92,
     unit = Math.min(m, far / 42)
   let target = skies[options.preset ?? 'alpine_mist']
-  // Shared, periodic lattice: all cloud octaves use one small single-channel texture.
-  const data = new Uint8Array(256 * 256)
+
+  // Shared tileable 128x128 RGBA fBm + inverted-Worley cloud LUT (DO NOT dispose singleton!)
+  const cloudLut = getSharedCloudLookupTexture()
+
   let seed = 7831
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 4294967296
   }
-  for (let i = 0; i < data.length; i++) data[i] = random() * 256
-  const field = new THREE.DataTexture(data, 256, 256, THREE.RedFormat)
-  field.wrapS = field.wrapT = THREE.RepeatWrapping
-  field.minFilter = field.magFilter = THREE.LinearFilter
-  field.needsUpdate = true
+
   const u = {
-    field: { value: field },
+    uCloudLut: { value: cloudLut },
     zenith: { value: target.top.clone() },
+    midTint: { value: target.mid.clone() },
     horizon: { value: target.horizon.clone() },
     shadowTint: { value: target.shadow.clone() },
     rim: { value: target.rim.clone() },
     lightTint: { value: target.light.clone() },
     sun: { value: target.sun.clone() },
-    cloudUnit: { value: Math.min(1200 * m, radius * 0.17) },
-    heights: {
-      value: new THREE.Vector2(
-        Math.min(1200 * m, radius * 0.17),
-        Math.min(5900 * m, radius * 0.52),
-      ),
-    },
     drift: { value: new THREE.Vector2() },
     disc: {
       value: new THREE.Vector2(
@@ -318,22 +580,37 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
     night: { value: target.night },
     rain: { value: target.rain },
     power: { value: target.power },
+    baseAltKm: { value: target.baseAltKm },
+    topAltKm: { value: target.topAltKm },
+    cloudDensity: { value: target.density },
+    erosion: { value: target.erosion },
+    billow: { value: target.billow },
+    anvil: { value: target.anvil },
+    underside: { value: target.underside },
+    silver: { value: target.silver },
+    overcast: { value: target.overcast },
+    mackerel: { value: target.mackerel },
+    cirrus: { value: target.cirrus },
     flash: { value: 0 },
     clockTime: { value: 0 },
-    octaves: { value: 4 },
+    raySteps: { value: 8 },
+    sunTaps: { value: 1 },
   }
+
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 32, 16),
+    new THREE.SphereGeometry(radius, 32, 20),
     new THREE.ShaderMaterial({
       uniforms: u,
       vertexShader: skyVertex,
       fragmentShader: skyFragment,
       side: THREE.BackSide,
       depthWrite: false,
+      depthFunc: THREE.LessEqualDepth,
     }),
   )
   dome.frustumCulled = false
   dome.renderOrder = 999
+
   const geom = new THREE.InstancedBufferGeometry()
   geom.setAttribute(
     'position',
@@ -343,7 +620,7 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
     ),
   )
   geom.setIndex([0, 1, 2, 0, 2, 3])
-  const seeds = new Float32Array(tiers.high[1] * 4)
+  const seeds = new Float32Array(tiers.high[2] * 4)
   for (let i = 0; i < seeds.length; i++) seeds[i] = random()
   geom.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4))
   const box = new THREE.Vector3(26, 15, 32).multiplyScalar(unit),
@@ -372,6 +649,7 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
   rainSystem.renderOrder = 1000
   rainSystem.frustumCulled = false
   scene.add(dome, rainSystem)
+
   const forward = new THREE.Vector3(),
     offset = new THREE.Vector3(),
     lastOffset = new THREE.Vector3(),
@@ -379,20 +657,40 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
   let disposed = false,
     elapsed = 2,
     delay = 2 + Math.random() * 4
+
   function setQuality(q: SkyQuality) {
-    u.octaves.value = tiers[q][0]
-    geom.instanceCount = tiers[q][1]
+    const spec = tiers[q] || tiers.medium
+    u.raySteps.value = spec[0]
+    u.sunTaps.value = spec[1]
+    geom.instanceCount = spec[2]
   }
+
   function blend(k: number) {
     u.zenith.value.lerp(target.top, k)
+    u.midTint.value.lerp(target.mid, k)
     u.horizon.value.lerp(target.horizon, k)
     u.shadowTint.value.lerp(target.shadow, k)
     u.rim.value.lerp(target.rim, k)
     u.lightTint.value.lerp(target.light, k)
-    u.sun.value.lerp(target.sun, k)
-    for (const key of ['cover', 'haze', 'night', 'rain', 'power'] as const)
-      u[key].value += (target[key] - u[key].value) * k
+    u.sun.value.lerp(target.sun, k).normalize()
+    u.cover.value += (target.cover - u.cover.value) * k
+    u.haze.value += (target.haze - u.haze.value) * k
+    u.night.value += (target.night - u.night.value) * k
+    u.rain.value += (target.rain - u.rain.value) * k
+    u.power.value += (target.power - u.power.value) * k
+    u.baseAltKm.value += (target.baseAltKm - u.baseAltKm.value) * k
+    u.topAltKm.value += (target.topAltKm - u.topAltKm.value) * k
+    u.cloudDensity.value += (target.density - u.cloudDensity.value) * k
+    u.erosion.value += (target.erosion - u.erosion.value) * k
+    u.billow.value += (target.billow - u.billow.value) * k
+    u.anvil.value += (target.anvil - u.anvil.value) * k
+    u.underside.value += (target.underside - u.underside.value) * k
+    u.silver.value += (target.silver - u.silver.value) * k
+    u.overcast.value += (target.overcast - u.overcast.value) * k
+    u.mackerel.value += (target.mackerel - u.mackerel.value) * k
+    u.cirrus.value += (target.cirrus - u.cirrus.value) * k
   }
+
   function applySkyPreset(p: SkyPreset, immediate = false) {
     target = skies[p]
     if (immediate) {
@@ -401,6 +699,7 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
       updateSky(0)
     }
   }
+
   function updateSky(dt: number, drive?: DrivingState) {
     if (disposed) return
     const t = THREE.MathUtils.clamp(dt, 0, 0.25)
@@ -409,9 +708,9 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
         Math.exp((-t * 4) / Math.max(0.001, options.transitionSeconds ?? 1.6)),
     )
     u.clockTime.value = (u.clockTime.value + t) % 8192
-    const wind = t * (0.027 + 0.082 * u.rain.value)
-    u.drift.value.x += wind
-    u.drift.value.y += wind * 0.37
+    const wind = t * (0.011 + 0.032 * u.rain.value)
+    u.drift.value.x = (u.drift.value.x + wind) % 100
+    u.drift.value.y = (u.drift.value.y - wind * 0.42) % 100
     elapsed += t
     if (u.rain.value > 0.72 && (delay -= t) <= 0) {
       elapsed = 0
@@ -437,7 +736,6 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
     forward.x += 1.7
     forward.y -= 23
     velocity.lerp(forward, 1 - Math.exp(-t * 9))
-    // Integrate relative motion in box fractions and compensate for camera yaw.
     step
       .copy(velocity)
       .multiplyScalar(t * unit)
@@ -454,6 +752,7 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
       0.88
     rainSystem.visible = ru.intensity.value > 0.002
   }
+
   function dispose() {
     if (disposed) return
     disposed = true
@@ -461,11 +760,12 @@ export function createSkyStormDome(options: SkyOptions): SkyController {
     rainSystem.removeFromParent()
     dome.geometry.dispose()
     dome.material.dispose()
-    field.dispose()
+    // NOTE: cloudLut is shared singleton from cloudRecipes.ts — intentionally NOT disposed here.
     geom.dispose()
     rainSystem.material.dispose()
     options.onLightning?.(0)
   }
+
   setQuality(options.quality ?? 'medium')
   updateSky(0)
   return { dome, rainSystem, applySkyPreset, setQuality, updateSky, dispose }
