@@ -17,6 +17,7 @@ import {
 } from './PbrAssetManager.js';
 import { buildSlowRoadsWorld } from './SlowRoadsWorldBuilder.js';
 import { buildDriftGlbWorld } from './DriftGlbWorldBuilder.js';
+import { buildAlpineLakePassWorld } from './AlpineLakePassWorldBuilder.js';
 import { buildStraightHighwayWorld, isStraightHighwayId } from './StraightHighwayBuilder.js';
 import { normalizePhase1TimeOfDay, toLegacyTodBucket } from '../rendering/lightingLook';
 
@@ -1267,6 +1268,9 @@ export function buildRealWorldMap(mapId = 'coast', splineData, scene, initialEnv
     );
   }
   const safeMapId = resolveTrackThemeKey(mapId);
+  if (safeMapId === 'alpine_pass' || splineData?.isAlpinePass) {
+    return buildAlpineLakePassWorld(splineData, scene, initialEnv);
+  }
   if (safeMapId === 'drift') {
     return buildDriftGlbWorld(splineData, scene, initialEnv);
   }

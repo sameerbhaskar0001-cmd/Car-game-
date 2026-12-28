@@ -15,7 +15,7 @@ export type GameState =
   | 'RACE'
   | 'GAMEOVER';
 
-export type MapId = 'coast' | 'city' | 'canyon' | 'drift' | 'desert' | 'forest';
+export type MapId = 'alpine_pass' | 'coast' | 'city' | 'canyon' | 'drift' | 'desert' | 'forest';
 
 export type SeasonMode = 'spring' | 'summer' | 'autumn' | 'winter';
 export type TimeOfDayMode =
@@ -218,9 +218,27 @@ export interface MapSpec {
   description: string;
 }
 
-export const MAP_ORDER: MapId[] = ['coast', 'city', 'drift', 'desert', 'forest'];
+export const MAP_ORDER: MapId[] = ['alpine_pass', 'coast', 'city', 'drift', 'desert', 'forest'];
 
 export const MAP_SPECS: MapSpec[] = [
+  {
+    id: 'alpine_pass',
+    name: 'ALPINE LAKE PASS',
+    shortName: 'ALPINE PASS',
+    subtitle: 'Flagship Mountain Lake, Tunnel & Bridge Circuit',
+    environmentTag: 'PBR Wet Asphalt · Cable Bridge · Tunnel · Lake',
+    lengthLabel: '2.05 KM',
+    laps: 3,
+    goldTargetSec: 76,
+    accentHex: '#38bdf8',
+    secondaryHex: '#f59e0b',
+    skyTopHex: '#486386',
+    skyHorizonHex: '#ffad56',
+    fogHex: '#c8d7e0',
+    fogDensity: 0.34,
+    previewImage: circuitAlpineSnowImg,
+    description: 'Dedicated flagship alpine pass built from 20 modular 3D GLB assets: cable-stayed lake bridge, lit rock tunnel, wet PBR asphalt, instanced pine forests, atmospheric storm dome & color-graded PostFX.',
+  },
   {
     id: 'coast',
     name: 'AMALFI RIVIERA',
@@ -335,6 +353,7 @@ export function normalizeMapId(id: string | undefined | null): MapId {
   if (!id) return 'coast';
   const cleaned = String(id).trim().toLowerCase();
   if (
+    cleaned === 'alpine_pass' ||
     cleaned === 'coast' ||
     cleaned === 'city' ||
     cleaned === 'drift' ||
@@ -342,6 +361,9 @@ export function normalizeMapId(id: string | undefined | null): MapId {
     cleaned === 'forest'
   ) {
     return cleaned;
+  }
+  if (cleaned.includes('alpine_pass') || cleaned.includes('lake_pass')) {
+    return 'alpine_pass';
   }
   if (cleaned === 'canyon' || cleaned.includes('snow') || cleaned.includes('alpine') || cleaned.includes('glacier')) {
     return 'forest';
@@ -1619,6 +1641,7 @@ export const DEFAULT_CAREER_STATE: PlayerCareerState = {
   bestSingleRaceTime: null,
   claimedMissionIds: [],
   trackRecords: {
+    alpine_pass: { bestLap: null, bestTotalTime: null, bestStars: 0, racesCompleted: 0, wins: 0 },
     coast: { bestLap: null, bestTotalTime: null, bestStars: 0, racesCompleted: 0, wins: 0 },
     city: { bestLap: null, bestTotalTime: null, bestStars: 0, racesCompleted: 0, wins: 0 },
     canyon: { bestLap: null, bestTotalTime: null, bestStars: 0, racesCompleted: 0, wins: 0 },

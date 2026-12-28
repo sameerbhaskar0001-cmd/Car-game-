@@ -648,7 +648,7 @@ export default function App() {
             ...DEFAULT_CAREER_STATE.trackRecords,
             ...(parsed.trackRecords || {}),
           };
-          const mapIds: MapId[] = ['coast', 'city', 'canyon', 'drift', 'desert', 'forest'];
+          const mapIds: MapId[] = ['alpine_pass', 'coast', 'city', 'canyon', 'drift', 'desert', 'forest'];
           // Detect any legacy shared bestLap value (e.g. 12.35s leaked across multiple tracks)
           const lapCounts = new Map<string, number>();
           for (const id of mapIds) {
@@ -659,6 +659,7 @@ export default function App() {
             }
           }
           const sanitizedRecords: Record<MapId, typeof DEFAULT_CAREER_STATE.trackRecords.coast> = {
+            alpine_pass: { ...DEFAULT_CAREER_STATE.trackRecords.alpine_pass, ...(rawRecords.alpine_pass || {}) },
             coast: { ...DEFAULT_CAREER_STATE.trackRecords.coast, ...(rawRecords.coast || {}) },
             city: { ...DEFAULT_CAREER_STATE.trackRecords.city, ...(rawRecords.city || {}) },
             canyon: { ...DEFAULT_CAREER_STATE.trackRecords.canyon, ...(rawRecords.canyon || {}) },
