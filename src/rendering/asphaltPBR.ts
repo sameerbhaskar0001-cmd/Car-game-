@@ -11,12 +11,12 @@ function weather(wetness:number, snow:number, rain:number, dryRoughness:number,
   return {wetness,snow,rain,dryRoughness,puddleRoughness,absorption,maxSpecularIntensity};
 }
 export const asphaltPresets = {
-  dry_day: weather(0,0,0,.87,.1,.56,1),
-  alpine_mist: weather(.54,0,.12,.84,.09,.51,.96),
-  golden_sunset: weather(.68,0,0,.85,.082,.49,.94),
-  midnight_wet: weather(.83,0,.32,.82,.063,.45,1.06),
-  heavy_storm: weather(1,0,1,.86,.09,.43,.92),
-  winter_snow: weather(.48,1,0,.89,.11,.53,.93)
+  dry_day: weather(0,0,0,.80,.24,.56,.72),
+  alpine_mist: weather(.55,0,.08,.58,.22,.44,.68),
+  golden_sunset: weather(.45,0,0,.60,.24,.46,.70),
+  midnight_wet: weather(.68,0,.20,.56,.20,.40,.76),
+  heavy_storm: weather(.80,0,.68,.56,.19,.38,.68),
+  winter_snow: weather(.42,1,0,.72,.24,.50,.70)
 } as const;
 export type AsphaltPreset = keyof typeof asphaltPresets;
 export interface AsphaltMaps {
@@ -39,6 +39,8 @@ export interface AsphaltOptions {
   maps?: AsphaltMaps;
   source?: T.MeshStandardMaterial;
   useExistingMaps?: boolean;
+  /** Optional color multiplier to harmonize bright GLB road textures with the curved ribbon. */
+  tintHex?: number;
   quality?: AsphaltQuality;
   preset?: AsphaltPreset;
   maxSpecularIntensity?: number;
@@ -127,25 +129,27 @@ vec4 apDetail=texture2D(apPacked,apMeters/apTile);
 // larger chips with one rotated lower-frequency sample, also mip filtered.
 mat2 apRot=mat2(.8,.6,-.6,.8);
 vec3 apChips=texture2D(apPacked,apRot*apMeters/(apTile*4.25)).rgb-.5;
-apDetail.rg+=.52*(apChips.rg*apRot);
-apDetail.b=clamp(apDetail.b+.68*apChips.b,0.,1.);
+apDetail.rg+=.42*(apChips.rg*apRot);
+apDetail.b=clamp(apDetail.b+.52*apChips.b,0.,1.);
 #endif
 float apGrain=apDetail.b-.5;
 float apEdge=abs(apMeters.x)*2./max(apWidth,1e-4);
-// Two lanes; two tire contact bands per lane, centered about each lane axis.
-float apTrack=1.-smoothstep(.045,.155,abs(abs(apEdge-.5)-.21));
-float apHeight=apTerrain(apMeters/max(apBasin,1e-4))+.025*apGrain-.055*apTrack;
-float apWaterline=mix(.08,.61,uWetness);
-float apAA=.029+min(fwidth(apHeight),.12);
-float apWater=(1.-smoothstep(apWaterline-apAA,apWaterline+apAA,apHeight))*smoothstep(.08,.46,uWetness);
+// Four-lane mountain road wear bands; dark damp tyre channels along road travel.
+float apTrack=1.-smoothstep(.05,.18,abs(abs(apEdge-.5)-.20));
+// Stretch wetness longitudinally along road Z so sheen streaks naturally instead of circular cow-spots.
+vec2 apStretch=vec2(apMeters.x/max(apBasin*.55,1e-4),apMeters.y/max(apBasin*2.35,1e-4));
+float apHeight=apTerrain(apStretch)+.02*apGrain-.10*apTrack;
+float apWaterline=mix(.08,.46,uWetness);
+float apAA=.20+min(fwidth(apHeight),.18);
+float apWater=(1.-smoothstep(apWaterline-apAA,apWaterline+apAA,apHeight))*smoothstep(.08,.45,uWetness);
 float apFrost=apSnow*smoothstep(.78,.99,apEdge+.13*(apHeight-.5)+.05*apGrain);
 apWater*=1.-apFrost;
-float apDamp=uWetness*(.28+.22*apTrack);
-diffuseColor.rgb*=mix(1.,.78,apTrack)*(1.+apGrain*.56*(1.-.7*apWater));
+float apDamp=uWetness*(.42+.24*apTrack);
+diffuseColor.rgb*=mix(1.,.74,apTrack)*(1.+apGrain*.22*(1.-.60*apWater));
 diffuseColor.rgb*=mix(1.,apAbsorb,mix(apDamp,1.,apWater));
-diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.31,.345,.38)*(1.+.45*apGrain),apFrost);
-float apMatte=clamp(apDry-.105*apTrack+.14*apGrain+.24*(roughnessFactor-1.),.72,.90);
-roughnessFactor=mix(mix(apMatte-.30*apDamp,apPool,apWater),.88,apFrost);
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.31,.345,.38)*(1.+.32*apGrain),apFrost);
+float apMatte=clamp(apDry-.10*apTrack+.08*apGrain+.18*(roughnessFactor-1.),.48,.86);
+roughnessFactor=mix(mix(apMatte-.22*apDamp,apPool,apWater),.88,apFrost);
 `;
 const normals=`
 // Differential road frame in view space. Normalize safely for tiny world units & mediump mobile GPUs.
@@ -186,11 +190,12 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
   if(![scale,width,tile,basin,radius].every(x=>Number.isFinite(x)&&x>0)) throw new RangeError('Asphalt lengths and worldScale must be positive');
   let quality=options.quality??'medium', enabled=options.ripples??true;
   const own=!options.maps, maps=options.maps??createProceduralAsphaltMaps(quality==='high'?1024:512);
-  const material=new T.MeshStandardMaterial({color:0x515256});
+  const material=new T.MeshStandardMaterial({color:options.tintHex??0x282b31});
   const source=options.source;
   if(source && options.useExistingMaps!==false){
     material.copy(source); // Standard fields only; never inherit Physical clearcoat or custom callbacks.
-    if(!source.map && source.color.getHex()===0xffffff) material.color.setHex(0x515256);
+    if(options.tintHex!==undefined) material.color.setHex(options.tintHex);
+    else if(!source.map && source.color.getHex()===0xffffff) material.color.setHex(0x282b31);
     material.emissive.set(0); material.emissiveMap=null;
   }
   material.name='Asphalt PBR'; material.metalness=0; material.metalnessMap=null;
@@ -214,7 +219,7 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
     apSnow:{value:0},apRain:{value:0},apDry:{value:0},apPool:{value:0},apAbsorb:{value:0},apLimit:{value:1}
   };
   if(supported){
-    material.customProgramCacheKey=()=>`apbr-2-${quality}-${options.coordinates??'world'}`;
+    material.customProgramCacheKey=()=>`apbr-3-${quality}-${options.coordinates??'world'}`;
     material.onBeforeCompile=(s,renderer)=>{
       try {
         if(!renderer.capabilities.isWebGL2 || !compatible(s.vertexShader,s.fragmentShader)) {
@@ -236,10 +241,10 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
         s.fragmentShader=`#define AP_LEVEL ${level}\nuniform float apInvScale;\n${declarations}\n`+s.fragmentShader
           .replace(rough,rough+'\n'+surface)
           .replace(norm,'vec3 apFlat=normal;\n'+norm+'\n'+normals)
-          .replace(spec,`// Reserve headroom for PMREM when a punctual source saturates.
-            float apBudget=apLimit*mix(.24,.83,apWater)*(1.+.32*apGrain);
+          .replace(spec,`// Keep wet tarmac subtle & photorealistic (no harsh mirror cow-spot glare).
+            float apBudget=apLimit*mix(.14,.36,apWater)*(1.+.18*apGrain);
             vec3 apDirect=apShoulder(reflectedLight.directSpecular,apBudget);
-            vec3 totalSpecular=apShoulder(apDirect+reflectedLight.indirectSpecular,apLimit);`);
+            vec3 totalSpecular=apShoulder(apDirect+reflectedLight.indirectSpecular*mix(.46,.66,apWater),apLimit);`);
       } catch (err) {
         console.warn('[AsphaltPBR] Shader patch skipped:', err);
       }
@@ -249,7 +254,7 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
   function sync(){
     u.uWetness.value=unit(current.wetness);u.apSnow.value=unit(current.snow);
     u.apRain.value=enabled?unit(current.rain):0;u.apDry.value=unit(current.dryRoughness);
-    u.apPool.value=T.MathUtils.clamp(current.puddleRoughness,.053,.12);
+    u.apPool.value=T.MathUtils.clamp(current.puddleRoughness,.16,.28);
     u.apAbsorb.value=unit(current.absorption);u.apLimit.value=Math.max(.001,current.maxSpecularIntensity);
   }
   sync();

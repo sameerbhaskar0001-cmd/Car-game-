@@ -1748,21 +1748,21 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.taillightMaterialMatchers)) {
-        // Flush HDR taillight & brake-light lens (zero protruding boxes; soft GT7 filmic red glow!)
+        // Flush HDR taillight & brake-light lens (crisp ruby glass depth steady; brightens cleanly on brake!)
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(0x6b040d),
-          emissive: new THREE.Color(0xff0b1c),
-          emissiveIntensity: 2.8,
-          roughness: 0.09,
-          metalness: 0.08,
+          color: new THREE.Color(0x520309),
+          emissive: new THREE.Color(0xe60918),
+          emissiveIntensity: 1.15,
+          roughness: 0.12,
+          metalness: 0.10,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-          envMapIntensity: 1.0,
+          clearcoatRoughness: 0.05,
+          envMapIntensity: 0.92,
           toneMapped: true,
         });
-        upgraded.userData.dayEmissiveHex = 0xff0b1c;
-        upgraded.userData.dayEmissiveIntensity = 2.8;
+        upgraded.userData.dayEmissiveHex = 0xe60918;
+        upgraded.userData.dayEmissiveIntensity = 1.15;
         rearBrakeMaterials.push(upgraded);
       } else if (
         (key === 'lemans_proto' && mName.toLowerCase() === 'headlamp') ||

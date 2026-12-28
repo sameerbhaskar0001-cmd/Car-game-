@@ -107,46 +107,46 @@ const skies = {
     0.64,
   ),
   golden_sunset: atmosphere(
-    0x403863,
-    0xffad56,
-    0x623f51,
-    0xffb958,
-    0xffdf88,
+    0x2a3f68,
+    0xffb86c,
+    0x4b4d6e,
+    0xffe0b2,
+    0xffe4a0,
     11,
     26,
-    0.48,
-    0.18,
+    0.46,
+    0.26,
     0,
     0,
-    1.35,
+    1.28,
   ),
   midnight_clear: atmosphere(
-    0x02051a,
-    0x243857,
-    0x0e172b,
-    0x364970,
+    0x030a21,
+    0x263f63,
+    0x101c33,
+    0x3f5785,
     0xc4ddff,
     17,
     20,
+    0.16,
     0.14,
-    0.08,
     1,
     0,
-    0.18,
+    0.22,
   ),
   heavy_storm: atmosphere(
-    0x0c1629,
-    0x687d96,
-    0x111928,
-    0x516177,
-    0x96b3d4,
+    0x162235,
+    0x5c738a,
+    0x1d2938,
+    0x6b8299,
+    0xa5c0de,
     9,
     21,
-    0.91,
-    0.36,
+    0.88,
+    0.42,
     0,
     1,
-    0.055,
+    0.09,
   ),
   winter_overcast: atmosphere(
     0x687c90,
@@ -253,20 +253,20 @@ void main(){
   vec3 speed=mat3(viewMatrix)*velocity;
   vec2 dir=speed.xy+view.xy*speed.z/max(-view.z,scaleM*.5);
   vec2 side=normalize(vec2(-dir.y,dir.x)+vec2(.00001));
-  float width=scaleM*(.009+.0012*clamp(depth,0.,22.))*(.7+seed.w*.7);
-  view.xy+=side*position.x*width+dir*position.y*scaleM*(.010+.012*seed.w);
+  float width=scaleM*(.0032+.00045*clamp(depth,0.,22.))*(.65+seed.w*.55);
+  view.xy+=side*position.x*width+dir*position.y*scaleM*(.006+.008*seed.w);
   gl_Position=projectionMatrix*view;
   local=position.xy;
   float boundary=max(max(abs(cell.x),abs(cell.y)),abs(cell.z));
-  fade=(1.-smoothstep(.42,.5,boundary))*smoothstep(.65,2.6,depth)*(.42+.58*seed.w);
+  fade=(1.-smoothstep(.42,.5,boundary))*smoothstep(.85,3.0,depth)*(.35+.45*seed.w);
 }`
 const dropFragment = `
 uniform float intensity;
 varying vec2 local;
 varying float fade;
 void main(){
-  float alpha=(1.-abs(local.x))*(1.-local.y*local.y)*intensity*fade;
-  gl_FragColor=vec4(.63,.81,1.,alpha);
+  float alpha=(1.-abs(local.x))*(1.-local.y*local.y)*intensity*fade*0.42;
+  gl_FragColor=vec4(.72,.80,.90,alpha);
   #include <colorspace_fragment>
 }`
 export function createSkyStormDome(options: SkyOptions): SkyController {

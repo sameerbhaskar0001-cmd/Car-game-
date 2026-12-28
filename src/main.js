@@ -64,6 +64,7 @@ import {
   updateCinematicGradePass,
 } from './rendering/nitroPostFx';
 import { PostFXPipeline } from './rendering/postFXPipeline';
+import { ColorGradingController, LUT_GLSL } from './rendering/colorGradingLUT';
 import {
   computeAutoHeadlightLevel,
   computeHeadlightProximityAttenuation,
@@ -374,55 +375,47 @@ async function initApp() {
     moonStrip.scale.set(5.2, 0.25, 14.0);
     nightScene.add(moonStrip);
 
-    // Metropolitan warm sodium-amber streetlamp reflection ribbons on left & right flanks
-    const cityStripL = new THREE.Mesh(
+    // Symmetrical cool silver-slate moonlit horizon bounce (eliminates fake orange-left / blue-right road split!)
+    const sideSlateL = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.72, 0.34) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.36, 0.46, 0.64) })
     );
-    cityStripL.position.set(-14, 3.0, 0);
-    cityStripL.scale.set(0.35, 1.8, 18.0);
-    nightScene.add(cityStripL);
+    sideSlateL.position.set(-14, 3.4, 0);
+    sideSlateL.scale.set(0.35, 3.2, 22.0);
+    nightScene.add(sideSlateL);
 
-    const cityStripR = new THREE.Mesh(
+    const sideSlateR = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.66, 0.32) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.36, 0.46, 0.64) })
     );
-    cityStripR.position.set(14, 3.0, 0);
-    cityStripR.scale.set(0.35, 1.8, 18.0);
-    nightScene.add(cityStripR);
+    sideSlateR.position.set(14, 3.4, 0);
+    sideSlateR.scale.set(0.35, 3.2, 22.0);
+    nightScene.add(sideSlateR);
 
-    // Distant cool-blue & amber downtown horizon skyline bounce ahead (-Z)
+    // Distant cool-blue horizon skyline bounce ahead (-Z)
     const horizonStrip = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.78, 1.25) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.42, 0.56, 0.82) })
     );
-    horizonStrip.position.set(0, 2.6, -15);
-    horizonStrip.scale.set(14.0, 1.6, 0.35);
+    horizonStrip.position.set(0, 3.0, -15);
+    horizonStrip.scale.set(22.0, 2.8, 0.35);
     nightScene.add(horizonStrip);
 
-    // Warm overhead highway sodium/LED reflection ribbons so dark cars show sleek light lines at night
-    const hwyRibbonL = new THREE.Mesh(
+    // Soft symmetrical overhead moonlit cloud deck so dark cars show clean liquid highlights
+    const cloudDeck = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.96, 0.68) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.42, 0.52, 0.72) })
     );
-    hwyRibbonL.position.set(-7.5, 9.5, 0);
-    hwyRibbonL.scale.set(1.8, 0.35, 22.0);
-    nightScene.add(hwyRibbonL);
-
-    const hwyRibbonR = new THREE.Mesh(
-      stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.68, 0.92, 1.38) })
-    );
-    hwyRibbonR.position.set(7.5, 9.5, 0);
-    hwyRibbonR.scale.set(1.8, 0.35, 22.0);
-    nightScene.add(hwyRibbonR);
+    cloudDeck.position.set(0, 11.5, 0);
+    cloudDeck.scale.set(18.0, 0.35, 22.0);
+    nightScene.add(cloudDeck);
 
     const rearHorizonGlow = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.45, 0.56, 0.88) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.34, 0.44, 0.68) })
     );
     rearHorizonGlow.position.set(0, 3.2, 14.5);
-    rearHorizonGlow.scale.set(18.0, 2.8, 0.35);
+    rearHorizonGlow.scale.set(20.0, 2.8, 0.35);
     nightScene.add(rearHorizonGlow);
 
     return nightScene;
@@ -503,57 +496,57 @@ async function initApp() {
 
   function createSunsetOutdoorEnv() {
     const sunsetScene = new THREE.Scene();
-    sunsetScene.background = new THREE.Color(0x2d2d56);
+    sunsetScene.background = new THREE.Color(0x3b445e);
     const domeGeo = new THREE.SphereGeometry(28, 16, 10);
     const domeMat = new THREE.MeshBasicMaterial({
-      color: 0x4b4272,
+      color: 0x4f5670,
       side: THREE.BackSide,
     });
     sunsetScene.add(new THREE.Mesh(domeGeo, domeMat));
 
     const stripGeo = new THREE.BoxGeometry(1, 1, 1);
-    // Blazing molten orange-gold low sun glow band ahead (-Z)
+    // Soft balanced warm amber low sun glow ahead (-Z) without harsh side clipping
     const sunBand = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.45, 1.24, 0.56) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.96, 0.64) })
     );
-    sunBand.position.set(-4.5, 3.4, -14.5);
-    sunBand.scale.set(20.0, 4.6, 0.4);
+    sunBand.position.set(0, 4.2, -14.5);
+    sunBand.scale.set(22.0, 5.2, 0.4);
     sunsetScene.add(sunBand);
 
-    // Luminous rear-sky amber-violet horizon reflection (+Z) so rear trunk & bumper visibly reflect sunset!
+    // Subtle warm-slate rear horizon bounce (+Z)
     const rearGlow = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.42, 0.86, 0.72) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.78, 0.76) })
     );
-    rearGlow.position.set(0, 3.4, 14.5);
-    rearGlow.scale.set(22.0, 4.4, 0.4);
+    rearGlow.position.set(0, 4.0, 14.5);
+    rearGlow.scale.set(22.0, 4.8, 0.4);
     sunsetScene.add(rearGlow);
 
-    // Warm rose-coral cloud canopy reflection overhead (car roofs catch vibrant sunset glow)
+    // Soft rose-gold overhead sky dome reflection
     const cloudCanopy = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.52, 0.82, 0.64) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.06, 0.86, 0.80) })
     );
-    cloudCanopy.position.set(0, 12.5, -1);
-    cloudCanopy.scale.set(18.0, 0.35, 18.0);
+    cloudCanopy.position.set(0, 12.5, 0);
+    cloudCanopy.scale.set(20.0, 0.35, 20.0);
     sunsetScene.add(cloudCanopy);
 
-    // Warm sunset lateral reflections along left/right horizons
+    // Symmetrical balanced warm-cool lateral horizon reflections (no hard left/right split!)
     const sideGlowL = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 0.84, 0.52) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.98, 0.82, 0.72) })
     );
     sideGlowL.position.set(-14, 4.0, 0);
-    sideGlowL.scale.set(0.35, 3.8, 20.0);
+    sideGlowL.scale.set(0.35, 4.2, 22.0);
     sunsetScene.add(sideGlowL);
 
     const sideGlowR = new THREE.Mesh(
       stripGeo,
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.20, 0.68, 0.62) })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.92, 0.80, 0.74) })
     );
     sideGlowR.position.set(14, 4.0, 0);
-    sideGlowR.scale.set(0.35, 3.8, 20.0);
+    sideGlowR.scale.set(0.35, 4.2, 22.0);
     sunsetScene.add(sideGlowR);
 
     return sunsetScene;
@@ -641,16 +634,19 @@ async function initApp() {
   function getCustomOutdoorEnvTexForTod(todMode, weatherMode = currentWeather) {
     const t = normalizePhase1TimeOfDay(todMode);
     const w = normalizePhase1Weather(weatherMode);
+    if (w === 'heavy_storm') {
+      return bakeSingleFallbackEnv('fog', createFogOutdoorEnv, 0.08);
+    }
     if (t === 'midnight' || t === 'twilight') {
-      return bakeSingleFallbackEnv('night', createMidnightOutdoorEnv, 0.04);
+      return bakeSingleFallbackEnv('night', createMidnightOutdoorEnv, 0.075);
+    }
+    if (w === 'overcast' || w === 'light_rain') {
+      return bakeSingleFallbackEnv('fog', createFogOutdoorEnv, 0.08);
     }
     if (t === 'sunset' || t === 'golden_hour' || t === 'dawn') {
-      return bakeSingleFallbackEnv('sunset', createSunsetOutdoorEnv, 0.04);
+      return bakeSingleFallbackEnv('sunset', createSunsetOutdoorEnv, 0.085);
     }
-    if (w === 'overcast' || w === 'light_rain' || w === 'heavy_storm') {
-      return bakeSingleFallbackEnv('fog', createFogOutdoorEnv, 0.04);
-    }
-    return bakeSingleFallbackEnv('day', createDaylightOutdoorEnv, 0.04);
+    return bakeSingleFallbackEnv('day', createDaylightOutdoorEnv, 0.06);
   }
 
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
@@ -664,6 +660,9 @@ async function initApp() {
   let sparkRenderPass = null;
   let bloomPass = null;
   let cinematicGradePass = null;
+  let alpineLutController = null;
+  let alpineLutPass = null;
+  let lastAlpineLutComposerPreset = '';
   let fxaaPass = null;
   const postPassState = {
     bokehEnabled: false,
@@ -795,6 +794,51 @@ async function initApp() {
 
     cinematicGradePass = createCinematicGradePass();
     composer.addPass(cinematicGradePass);
+
+    if (!alpineLutController) {
+      alpineLutController = new ColorGradingController({
+        size: currentGraphicsQuality === 'high' ? 32 : 16,
+        initial: 'neutral',
+        intensity: 0.0,
+        preload: 'none',
+      });
+    }
+    alpineLutPass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uLutA: { value: null },
+        uLutB: { value: null },
+        uBlend: { value: 0 },
+        uLutIntensity: { value: 0 },
+        uLutSize: { value: alpineLutController.size },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        varying vec2 vUv;
+        #define LUT_TEX2D(s, uv) texture2D(s, uv)
+        ${LUT_GLSL}
+        void main() {
+          vec4 texel = texture2D(tDiffuse, vUv);
+          vec3 graded = applyColorGrading(clamp(texel.rgb, 0.0, 1.0));
+          gl_FragColor = vec4(graded, texel.a);
+        }
+      `,
+    });
+    // Share live uniform object references directly so update(dt) is zero-allocation!
+    alpineLutPass.uniforms.uLutA = alpineLutController.uniforms.uLutA;
+    alpineLutPass.uniforms.uLutB = alpineLutController.uniforms.uLutB;
+    alpineLutPass.uniforms.uBlend = alpineLutController.uniforms.uBlend;
+    alpineLutPass.uniforms.uLutIntensity = alpineLutController.uniforms.uLutIntensity;
+    alpineLutPass.uniforms.uLutSize = alpineLutController.uniforms.uLutSize;
+    alpineLutPass.enabled = false;
+    composer.addPass(alpineLutPass);
 
     fxaaPass = new ShaderPass(FXAAShader);
     const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -2036,6 +2080,13 @@ async function initApp() {
       try {
         cinematicGradePass?.material?.dispose?.();
         cinematicGradePass = null;
+      } catch {}
+      try {
+        alpineLutPass?.material?.dispose?.();
+        alpineLutPass = null;
+        alpineLutController?.dispose?.();
+        alpineLutController = null;
+        lastAlpineLutComposerPreset = '';
       } catch {}
       try {
         fxaaPass?.material?.dispose?.();
@@ -8305,7 +8356,11 @@ async function initApp() {
             atmosphere.sunLight.visible = true;
             atmosphere.sunLight.color.setHex(lc.sunColor);
             atmosphere.sunLight.intensity = lc.sunIntensity;
-            atmosphere.sunLight.position.set(0.45, 0.72, -0.55);
+            if (Array.isArray(lc.sunDir) && lc.sunDir.length === 3) {
+              atmosphere.sunLight.position.set(lc.sunDir[0], lc.sunDir[1], lc.sunDir[2]);
+            } else {
+              atmosphere.sunLight.position.set(0.45, 0.72, -0.55);
+            }
           }
           if (atmosphere.hemiLight) {
             atmosphere.hemiLight.visible = true;
@@ -8320,6 +8375,9 @@ async function initApp() {
           if (atmosphere.lampGlowPoint) atmosphere.lampGlowPoint.visible = false;
           if (Number.isFinite(lc.envIntensity)) {
             scene.environmentIntensity = lc.envIntensity;
+          }
+          if (Number.isFinite(lc.exposure)) {
+            renderer.toneMappingExposure = lc.exposure;
           }
         }
       } else if (!alpineManagesSky && atmosphere.applyMapAtmospherePreset) {
@@ -8685,7 +8743,7 @@ async function initApp() {
       }
 
       if (activeWorldMap && activeWorldMap.setWetness) {
-        activeWorldMap.setWetness(wetFactor);
+        activeWorldMap.setWetness(wetFactor, currentWeather);
       }
       if (audioSynth.setRainAmbience) {
         audioSynth.setRainAmbience(
@@ -9200,6 +9258,9 @@ async function initApp() {
     if (!useAlpinePostFx && alpinePostFx) {
       disposeAlpinePostFx();
     }
+    const isAlpineLutActive = Boolean(
+      activeWorldMap && activeWorldMap.managesSkyAndFog && activeWorldMap.getLutPreset
+    );
     const usePostComposer =
       !useAlpinePostFx &&
       !isSoftwareGl &&
@@ -9207,7 +9268,8 @@ async function initApp() {
       !isHomeOutdoorMode &&
       !gpuLowPowerTier &&
       (postPassState.bokehEnabled ||
-        (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.01));
+        (postPassState.bloomEnabled && (postPassState.bloomStrength ?? 0) > 0.01) ||
+        (isAlpineLutActive && currentGraphicsQuality !== 'low'));
     if (useAlpinePostFx) {
       const fx = ensureAlpinePostFx();
       if (fx) {
@@ -9261,6 +9323,24 @@ async function initApp() {
           liveSpeedRatio,
           (physics.state.boostActive || 0) > 0
         );
+        if (alpineLutPass && alpineLutController) {
+          if (isAlpineLutActive) {
+            const desiredLut = activeWorldMap.getLutPreset() || 'alpine_mist';
+            if (desiredLut !== lastAlpineLutComposerPreset) {
+              alpineLutController.setPreset(desiredLut, lastAlpineLutComposerPreset ? 1.1 : 0);
+              alpineLutController.setIntensity(0.68, !lastAlpineLutComposerPreset);
+              lastAlpineLutComposerPreset = desiredLut;
+            }
+            alpineLutController.update(dt);
+            alpineLutPass.enabled = alpineLutController.enabled;
+          } else {
+            alpineLutPass.enabled = false;
+            if (lastAlpineLutComposerPreset) {
+              alpineLutController.setIntensity(0, true);
+              lastAlpineLutComposerPreset = '';
+            }
+          }
+        }
         activeComposer.render();
       } catch (composerErr) {
         console.warn('[Render] PostComposer fallback to direct WebGL render:', composerErr);
