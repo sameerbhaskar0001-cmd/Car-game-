@@ -230,11 +230,27 @@ async function initApp() {
   let raceEntryGraceFrames = 0;
   let lastAnimateErrorLogMs = 0;
   let gpuLowPowerTier = isSoftwareGl;
+  let contextLostBanner = null;
+  function setContextLostBannerVisible(show) {
+    if (show) {
+      if (!contextLostBanner && typeof document !== 'undefined') {
+        contextLostBanner = document.createElement('div');
+        contextLostBanner.textContent = 'GPU CONTEXT LOST — RESTORING…';
+        contextLostBanner.style.cssText =
+          'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;padding:6px 14px;border-radius:999px;background:rgba(185,28,28,0.92);color:#fff;font:700 12px/1.2 system-ui,sans-serif;letter-spacing:0.06em;pointer-events:none;';
+        document.body.appendChild(contextLostBanner);
+      }
+      if (contextLostBanner) contextLostBanner.style.display = 'block';
+    } else if (contextLostBanner) {
+      contextLostBanner.style.display = 'none';
+    }
+  }
   renderer.domElement.addEventListener(
     'webglcontextlost',
     (event) => {
       event.preventDefault();
       isWebGLContextLost = true;
+      setContextLostBannerVisible(true);
       console.warn('[GPU Shield] WebGL context lost — pausing render loop safely for auto-restore.');
     },
     false
@@ -243,6 +259,7 @@ async function initApp() {
     'webglcontextrestored',
     () => {
       isWebGLContextLost = false;
+      setContextLostBannerVisible(false);
       console.info('[GPU Shield] WebGL context restored — rebuilding HDRI PMREM and resuming.');
       if (hdriManager && hdriManager.handleContextRestored) {
         hdriManager.handleContextRestored();
@@ -259,8 +276,18 @@ async function initApp() {
         cachedAlpineEnvRT = null;
         cachedAlpineEnvKey = '';
       }
+      if (alpinePanoEnvCache.size > 0) {
+        alpinePanoEnvCache.forEach((rt) => {
+          try {
+            rt?.dispose?.();
+          } catch {
+            // ignore
+          }
+        });
+        alpinePanoEnvCache.clear();
+      }
       renderer.setSize(window.innerWidth, window.innerHeight);
-      if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+      syncPostSize();
     },
     false
   );
@@ -697,6 +724,51 @@ async function initApp() {
     }
   }
 
+  const alpinePanoEnvCache = new Map();
+  const alpinePanoLoading = new Set();
+  const alpinePanoLoader = new THREE.TextureLoader();
+  function getAlpinePanoramaEnvTex(worldMap) {
+    const url = worldMap?.getSkyPanoUrl?.();
+    if (!url) return getAlpineFallbackEnvTex(worldMap);
+    const cached = alpinePanoEnvCache.get(url);
+    if (cached) return cached.texture;
+    if (!alpinePanoLoading.has(url)) {
+      alpinePanoLoading.add(url);
+      alpinePanoLoader.load(
+        url,
+        (equirectTex) => {
+          alpinePanoLoading.delete(url);
+          let gen = null;
+          try {
+            equirectTex.colorSpace = THREE.SRGBColorSpace;
+            equirectTex.mapping = THREE.EquirectangularReflectionMapping;
+            gen = new THREE.PMREMGenerator(renderer);
+            gen.compileEquirectangularShader();
+            const pmremRT = gen.fromEquirectangular(equirectTex);
+            alpinePanoEnvCache.set(url, pmremRT);
+            if (
+              activeWorldMap?.managesSkyAndFog &&
+              activeWorldMap.getSkyPanoUrl?.() === url &&
+              scene
+            ) {
+              scene.environment = pmremRT.texture;
+            }
+          } catch (err) {
+            console.warn('[Env] Alpine panorama PMREM bake failed:', url, err);
+          } finally {
+            equirectTex?.dispose?.();
+            gen?.dispose?.();
+          }
+        },
+        undefined,
+        () => {
+          alpinePanoLoading.delete(url);
+        }
+      );
+    }
+    return getAlpineFallbackEnvTex(worldMap);
+  }
+
   // Real 360° Photographic HDRI Manager (Poly Haven CC0 — venice_sunset, shanghai_bund, pizzo_pernice)
   hdriManager = createHdriEnvironmentManager(renderer, scene, fallbackStudioEnvTex);
 
@@ -721,15 +793,33 @@ async function initApp() {
   };
   let pendingBokehRenderPatch = null;
 
+  function syncPostSize(w = window.innerWidth, h = window.innerHeight) {
+    if (composer) {
+      if (typeof composer.setPixelRatio === 'function') {
+        composer.setPixelRatio(currentPixelRatio);
+      }
+      composer.setSize(w, h);
+    }
+    if (alpinePostFx) {
+      alpinePostFx.resize(w, h, currentPixelRatio);
+    }
+    if (fxaaPass && fxaaPass.material?.uniforms?.resolution) {
+      const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
+      if (sz.x > 0 && sz.y > 0) {
+        fxaaPass.material.uniforms.resolution.value.set(1.0 / sz.x, 1.0 / sz.y);
+      }
+    }
+  }
+
   function ensurePostComposer() {
     if (composer) return composer;
 
     composer = new EffectComposer(renderer);
     const rtSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-    // Avoid MSAA + FloatType DepthTexture combo on Android WebGL2 (known Adreno/Mali stall & blackout hazard);
-    // UnsignedIntType depth + FXAAShader handles crisp edges across every mobile GPU cleanly.
+    // Permanently samples = 0 on Android WebGL2 (avoids MSAA+DepthTexture blackout hazard);
+    // FXAAShader handles crisp edges across every mobile GPU. Only RT1 needs depthTexture.
     composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.UnsignedIntType);
-    composer.renderTarget2.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.UnsignedIntType);
+    composer.renderTarget2.depthTexture = null;
     composer.renderTarget1.samples = 0;
     composer.renderTarget2.samples = 0;
 
@@ -889,10 +979,9 @@ async function initApp() {
     composer.addPass(alpineLutPass);
 
     fxaaPass = new ShaderPass(FXAAShader);
-    const drawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-    fxaaPass.material.uniforms['resolution'].value.set(1.0 / drawSize.x, 1.0 / drawSize.y);
     fxaaPass.enabled = postPassState.fxaaEnabled;
     composer.addPass(fxaaPass);
+    syncPostSize();
 
     return composer;
   }
@@ -5515,19 +5604,7 @@ async function initApp() {
     camera.clearViewOffset();
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    if (composer) {
-      composer.setSize(w, h);
-    }
-    if (alpinePostFx) {
-      alpinePostFx.resize(w, h, currentPixelRatio);
-    }
-    if (fxaaPass) {
-      const newDrawSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-      fxaaPass.material.uniforms['resolution'].value.set(
-        1.0 / newDrawSize.x,
-        1.0 / newDrawSize.y
-      );
-    }
+    syncPostSize(w, h);
   });
 
   const clock = new THREE.Clock();
@@ -5768,7 +5845,7 @@ async function initApp() {
     // so frame-1 race inputs (GAS, BRAKE, steering) respond instantaneously!
     syncPhase1Environment(true);
     requestAnimationFrame(() => {
-      if (atmosphere.applyMapAtmospherePreset) {
+      if (!activeWorldMap?.managesSkyAndFog && atmosphere.applyMapAtmospherePreset) {
         atmosphere.applyMapAtmospherePreset(
           currentMapId,
           currentAppScreen === 'GARAGE',
@@ -5793,7 +5870,7 @@ async function initApp() {
         liveReflectionProbe.invalidate(true);
       }
     }
-    if (atmosphere.applyMapAtmospherePreset) {
+    if (!activeWorldMap?.managesSkyAndFog && atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
         currentMapId,
         currentAppScreen === 'GARAGE',
@@ -5825,7 +5902,7 @@ async function initApp() {
       currentAppScreen === 'MISSIONS';
     const alpineTodEnv =
       !inShowroomScreen && activeWorldMap?.managesSkyAndFog
-        ? getAlpineFallbackEnvTex(activeWorldMap)
+        ? getAlpinePanoramaEnvTex(activeWorldMap)
         : null;
     const customTodEnv = !inShowroomScreen
       ? alpineTodEnv || getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
@@ -5845,7 +5922,7 @@ async function initApp() {
       );
     }
     syncPhase1Environment(true);
-    if (atmosphere.applyMapAtmospherePreset) {
+    if (!activeWorldMap?.managesSkyAndFog && atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
         currentMapId,
         currentAppScreen === 'GARAGE',
@@ -5875,7 +5952,7 @@ async function initApp() {
       currentAppScreen === 'MISSIONS';
     const alpineWeatherEnv =
       !inShowroomScreen && activeWorldMap?.managesSkyAndFog
-        ? getAlpineFallbackEnvTex(activeWorldMap)
+        ? getAlpinePanoramaEnvTex(activeWorldMap)
         : null;
     const customTodEnv = !inShowroomScreen
       ? alpineWeatherEnv || getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather)
@@ -5895,7 +5972,7 @@ async function initApp() {
       );
     }
     syncPhase1Environment(true);
-    if (atmosphere.applyMapAtmospherePreset) {
+    if (!activeWorldMap?.managesSkyAndFog && atmosphere.applyMapAtmospherePreset) {
       atmosphere.applyMapAtmospherePreset(
         currentMapId,
         currentAppScreen === 'GARAGE',
@@ -5924,8 +6001,13 @@ async function initApp() {
   let speedLinesAndShakeEnabled = true;
   let externalUiPaused = false;
 
+  let hasInitializedQuality = false;
   function applyGraphicsQualityTier(tier) {
     const normalized = tier === 'low' || tier === 'medium' ? tier : 'high';
+    if (hasInitializedQuality && normalized === currentGraphicsQuality) {
+      return;
+    }
+    hasInitializedQuality = true;
     currentGraphicsQuality = normalized;
     const rawDpr = window.devicePixelRatio || 1;
     if (normalized === 'low') {
@@ -5975,11 +6057,7 @@ async function initApp() {
       bloomPass.strength = postPassState.bloomStrength;
     }
     syncShowroomShadowQuality(normalized);
-    if (composer && renderer.capabilities.isWebGL2) {
-      const samples = normalized === 'low' ? 0 : 4;
-      composer.renderTarget1.samples = samples;
-      composer.renderTarget2.samples = samples;
-    }
+    // Keep composer targets strictly samples = 0 permanently (avoids r183/Adreno mid-race FBO blackout).
     if (alpinePostFx) {
       alpinePostFx.setQuality(
         normalized === 'high' ? 'high' : normalized === 'low' ? 'low' : 'medium'
@@ -6003,10 +6081,7 @@ async function initApp() {
     renderer.shadowMap.needsUpdate = true;
     currentPixelRatio = qualityMaxDpr;
     renderer.setPixelRatio(currentPixelRatio);
-    if (fxaaPass) {
-      const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
-      fxaaPass.material.uniforms['resolution'].value.set(1.0 / sz.x, 1.0 / sz.y);
-    }
+    syncPostSize();
     if (vfxManager && vfxManager.setParticleQuality) {
       vfxManager.setParticleQuality(normalized);
     }
@@ -6117,7 +6192,7 @@ async function initApp() {
             scene.background = outdoorFallbackBgColor.clone();
           }
           ensureActiveWorldMapBuilt(true);
-          if (atmosphere.applyMapAtmospherePreset) {
+          if (!activeWorldMap?.managesSkyAndFog && atmosphere.applyMapAtmospherePreset) {
             atmosphere.applyMapAtmospherePreset(
               currentMapId,
               false,
@@ -7749,9 +7824,10 @@ async function initApp() {
       }
       if (hdriManager) hdriManager.setShowroomBoost(false);
       const alpineSkyEnvOnly = Boolean(activeWorldMap && activeWorldMap.managesSkyAndFog);
-      const alpineFallbackEnv = alpineSkyEnvOnly ? getAlpineFallbackEnvTex(activeWorldMap) : null;
-      const customTodEnv = alpineFallbackEnv || getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
-      const activeLiveProbeEnv = liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
+      const alpinePanoEnv = alpineSkyEnvOnly ? getAlpinePanoramaEnvTex(activeWorldMap) : null;
+      const customTodEnv = alpinePanoEnv || getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
+      const activeLiveProbeEnv =
+        !alpineSkyEnvOnly && liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
       const desiredOutdoorEnv = activeLiveProbeEnv || customTodEnv;
       if (desiredOutdoorEnv && scene.environment !== desiredOutdoorEnv) {
         scene.environment = desiredOutdoorEnv;
@@ -8535,9 +8611,9 @@ async function initApp() {
         raceEntryGraceFrames--;
       }
 
-      // Defer live CubeCamera reflection probe until initial race entry frames render cleanly (zero start stall!).
-      // Uses lazy 1-face-per-frame UnsignedByteType CubeCamera on mobile with fault-isolated try/catch.
-      if (liveReflectionProbe && raceEntryGraceFrames <= 42) {
+      // On Alpine Pass, high-contrast equirectangular panorama PMREM provides crisp HDR-balanced reflections
+      // at zero extra scene-render cost per frame (no 8-bit 128px cube clip or doubled draw calls).
+      if (!alpineManagesSky && liveReflectionProbe && raceEntryGraceFrames <= 42) {
         const liveEnvTex = liveReflectionProbe.update(
           renderer,
           scene,

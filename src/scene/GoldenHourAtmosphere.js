@@ -769,6 +769,10 @@ export function buildGoldenHourAtmosphere(scene) {
     timeOfDay = 'day',
     season = 'summer'
   ) {
+    // Alpine Lake Pass owns its own sky, fog, sun, hemi & IBL while active outdoors.
+    if (!isShowroom && String(mapId || '').toLowerCase() === 'alpine_pass') {
+      return;
+    }
     sunbeamGroup.visible = false;
     dustPoints.visible = false;
     micAuraCone.visible = false;

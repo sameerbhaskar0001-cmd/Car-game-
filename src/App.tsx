@@ -1576,7 +1576,6 @@ export default function App() {
         engine.setCameraMode?.(appSettings.cameraMode);
       }
       engine.setFrameRateLimit?.(appSettings.frameRateLimit);
-      engine.setGraphicsQuality?.(appSettings.graphicsQuality);
       engine.setDynamicCloudsWeather?.(appSettings.dynamicCloudsWeather);
       engine.setSpeedLinesAndShake?.(appSettings.speedLinesAndShake);
       engine.setHapticsEnabled?.(appSettings.hapticVibration);
@@ -1597,6 +1596,22 @@ export default function App() {
       return () => window.clearInterval(interval);
     }
   }, [appSettings, getEngine]);
+
+  // Isolate graphicsQuality so toggling mute/camera/steering mid-race never touches WebGL render targets.
+  useEffect(() => {
+    const syncQuality = () => {
+      const engine = getEngine();
+      if (!engine) return false;
+      engine.setGraphicsQuality?.(appSettings.graphicsQuality);
+      return true;
+    };
+    if (!syncQuality()) {
+      const interval = window.setInterval(() => {
+        if (syncQuality()) window.clearInterval(interval);
+      }, 100);
+      return () => window.clearInterval(interval);
+    }
+  }, [appSettings.graphicsQuality, getEngine]);
 
   const handleUpdateSettings = useCallback((partial: Partial<AppSettings>) => {
     setAppSettings((prev) => ({ ...prev, ...partial }));
