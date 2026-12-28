@@ -327,13 +327,16 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     return t;
   };
 
-  // Dedicated directional + hemi fill rig for crisp Alpine light/lightning modulation
+  // Dedicated lighting state exposed to main.js so Alpine reuses the scene's existing
+  // atmosphere sunLight/hemiLight instead of changing NUM_DIR_LIGHTS / NUM_HEMI_LIGHTS
+  // (which forces a full mobile WebGL2 shader recompile of every MeshStandardMaterial!).
   const alpineSun = new THREE.DirectionalLight(
     PRESET_MAP[activePresetKey].sunColor,
     PRESET_MAP[activePresetKey].sunIntensity
   );
   alpineSun.position.set(0.45, 0.72, -0.55);
   alpineSun.castShadow = false;
+  alpineSun.visible = false;
   rootGroup.add(alpineSun);
 
   const alpineHemi = new THREE.HemisphereLight(
@@ -341,6 +344,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     PRESET_MAP[activePresetKey].hemiGround,
     PRESET_MAP[activePresetKey].hemiIntensity
   );
+  alpineHemi.visible = false;
   rootGroup.add(alpineHemi);
 
   // Extract spline meter coordinates for terrain sculpting, road ribbon, and instance clearance
@@ -636,7 +640,15 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   const startFallbackGeo = trackGeo(
     new THREE.PlaneGeometry(ROAD_WIDTH_M * WS, startLenM * WS).rotateX(-Math.PI / 2)
   );
-  const startFallbackDeck = new THREE.Mesh(startFallbackGeo, ribbonAsphalt.material);
+  const startFallbackMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b3e44,
+      roughness: 0.86,
+      metalness: 0.05,
+      envMapIntensity: 0.65,
+    })
+  );
+  const startFallbackDeck = new THREE.Mesh(startFallbackGeo, startFallbackMat);
   startFallbackDeck.name = 'AlpineStartFallbackDeck';
   startFallbackDeck.position.set(
     meta.startStraight.x * WS,
@@ -1634,6 +1646,18 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     getPostFxPreset: () => PRESET_MAP[activePresetKey].postFx,
     getLutPreset: () => PRESET_MAP[activePresetKey].lut,
     getFogConfig: () => ({ color: PRESET_MAP[activePresetKey].fogColor, density: PRESET_MAP[activePresetKey].fogDensity }),
+    getLightConfig: () => {
+      const p = PRESET_MAP[activePresetKey];
+      const flashDelta = Math.max(0, alpineSun.intensity - baseSunIntensity);
+      return {
+        sunColor: p.sunColor,
+        sunIntensity: p.sunIntensity + flashDelta,
+        hemiSky: p.hemiSky,
+        hemiGround: p.hemiGround,
+        hemiIntensity: p.hemiIntensity,
+        envIntensity: p.envIntensity,
+      };
+    },
     getTunnelFactor: () => currentTunnelFactor,
     getActiveStreetLampPositions,
     setF1StartLights,
