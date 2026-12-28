@@ -59,7 +59,14 @@ varying vec2 vUv;
 uniform sampler2D source;
 uniform vec2 texel;
 float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
-vec3 readAt(vec2 p){return texture2D(source,p).rgb;}
+vec3 safeRGB(vec3 c){
+  return vec3(
+    (c.r>=0. && c.r<=65000.) ? c.r : 0.,
+    (c.g>=0. && c.g<=65000.) ? c.g : 0.,
+    (c.b>=0. && c.b<=65000.) ? c.b : 0.
+  );
+}
+vec3 readAt(vec2 p){return safeRGB(texture2D(source,p).rgb);}
 `;
 // Gate BEFORE downsampling so a one-pixel LED survives. One-sided C1 knee:
 // no energy leaks below the cutoff, even with a wide soft knee.
@@ -165,15 +172,15 @@ void main(){
       c*=1.-.12*amount;
     }
     if(strength>0.){
-      vec3 g=texture2D(glow,p).rgb;
-      if(wideMix>0.)g=mix(g,texture2D(wideGlow,p).rgb,wideMix);
+      vec3 g=safeRGB(texture2D(glow,p).rgb);
+      if(wideMix>0.)g=mix(g,safeRGB(texture2D(wideGlow,p).rgb),wideMix);
       c+=strength*g;
     }
-    c=film(max(c,vec3(0.))*grade.x*(vec3(1.)+grade.w*vec3(.32,.025,-.32)));
+    c=film(max(safeRGB(c),vec3(0.))*grade.x*(vec3(1.)+grade.w*vec3(.32,.025,-.32)));
     c=mix(vec3(luma(c)),c,grade.z);
-    c=pow(max(c,vec3(0.)),vec3(grade.y+boost*.045+nitro*.025));
+    c=pow(max(safeRGB(c),vec3(1e-4)),vec3(grade.y+boost*.045+nitro*.025));
   }
-  gl_FragColor=vec4(clamp(c,0.,1.),1.);
+  gl_FragColor=vec4(clamp(safeRGB(c),0.,1.),1.);
   #include <colorspace_fragment>
   if(p.x>=split){
     gl_FragColor.rgb=applyColorGrading(gl_FragColor.rgb);
@@ -363,7 +370,8 @@ export class PostFXPipeline {
       face = r.getActiveCubeFace(),
       level = r.getActiveMipmapLevel();
     const clear = r.autoClear,
-      scissor = r.getScissorTest();
+      scissor = r.getScissorTest(),
+      prevFrameTone = r.toneMapping;
     try {
       r.toneMapping = THREE.NoToneMapping;
       r.setScissorTest(false);
@@ -407,6 +415,7 @@ export class PostFXPipeline {
       u.split.value = unit(this.split);
       this.pass(this.final, this.main, null);
     } finally {
+      r.toneMapping = prevFrameTone;
       r.autoClear = clear;
       r.setRenderTarget(old, face, level);
       r.setScissorTest(scissor);

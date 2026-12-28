@@ -327,9 +327,9 @@ void main() {
   float u = vUv.x;
   vec3 n = normalize(vN);
   vec3 vd = normalize(vV);
-  float ndv = abs(dot(n, vd));
-  float fres = pow(1.0 - ndv, 2.0);
-  float axis = pow(ndv, 1.5);
+  float ndv = clamp(abs(dot(n, vd)), 0.0, 1.0);
+  float fres = pow(max(1.0 - ndv, 1e-4), 2.0);
+  float axis = pow(max(ndv, 1e-4), 1.5);
 
   // flickering noise tongue scrolling away from the nozzle
   vec2 np = vec2(u * 6.0 + floor(uSeed * 6.0), v * 3.2 - uTime * uNoiseSpeed);
@@ -339,7 +339,7 @@ void main() {
   float nozzle = smoothstep(0.0, 0.05, v);
 
   // mach diamonds: bright beads inside the core
-  float dia = 1.0 + uDiamonds * pow(max(0.0, sin(v * 34.0 - uTime * 3.0 + uSeed * 6.0)), 6.0) * (1.0 - v);
+  float dia = 1.0 + uDiamonds * pow(max(1e-4, sin(v * 34.0 - uTime * 3.0 + uSeed * 6.0)), 6.0) * (1.0 - v);
   float heat = axis * (1.0 - v * 0.8) * (0.65 + 0.7 * nz) * dia;
   heat = clamp(heat, 0.0, 1.0);
 
@@ -347,6 +347,7 @@ void main() {
   vec3 col = uEdge;
   col = mix(col, uMid, smoothstep(0.18, 0.55, heat));
   col = mix(col, uCore, smoothstep(0.5, 0.85, heat));
+  col = clamp(col, vec3(0.0), vec3(12.0));
 
   float alpha = tongue * nozzle * (0.35 + 0.65 * smoothstep(0.0, 0.5, heat + fres * 0.4)) * uIntensity;
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
@@ -368,10 +369,13 @@ uniform float uAlpha;
 uniform vec3 uColor;
 varying float vR;
 void main() {
-  float lead = pow(vR, 2.5);
-  float soft = 1.0 - smoothstep(0.85, 1.0, vR);
-  float fade = pow(1.0 - uProgress, 1.6);
-  gl_FragColor = vec4(uColor, lead * soft * fade * uAlpha);
+  float r = clamp(vR, 0.0, 1.0);
+  float p = clamp(uProgress, 0.0, 1.0);
+  if (p >= 0.999 || r <= 0.001) discard;
+  float lead = pow(max(r, 1e-4), 2.5);
+  float soft = 1.0 - smoothstep(0.85, 1.0, r);
+  float fade = pow(max(1.0 - p, 1e-4), 1.6);
+  gl_FragColor = vec4(clamp(uColor, vec3(0.0), vec3(12.0)), clamp(lead * soft * fade * uAlpha, 0.0, 1.0));
   #include <colorspace_fragment>
 }
 `;
@@ -392,10 +396,11 @@ varying vec2 vUv;
 void main() {
   vec2 p = (vUv - 0.5) * 2.0;
   float r = length(p);
-  float fall = pow(clamp(1.0 - r, 0.0, 1.0), 2.2);
+  if (r >= 0.999) discard;
+  float fall = pow(max(1.0 - r, 1e-4), 2.2);
   float nearCar = 0.55 + 0.45 * smoothstep(-1.0, 1.0, p.y);
   float flick = 0.92 + 0.08 * sin(uTime * 41.0) * sin(uTime * 23.0 + 1.3);
-  gl_FragColor = vec4(uColor, fall * nearCar * flick * uIntensity);
+  gl_FragColor = vec4(clamp(uColor, vec3(0.0), vec3(12.0)), clamp(fall * nearCar * flick * uIntensity, 0.0, 1.0));
   #include <colorspace_fragment>
 }
 `;
@@ -428,12 +433,13 @@ const SPARK_FRAG = /* glsl */ `
 varying vec3 vCol;
 varying float vLife;
 void main() {
+  if (vLife >= 0.999) discard;
   float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = (1.0 - smoothstep(0.15, 1.0, d)) * pow(1.0 - vLife, 0.8);
+  float a = (1.0 - smoothstep(0.15, 1.0, d)) * pow(max(1.0 - clamp(vLife, 0.0, 1.0), 1e-4), 0.8);
   if (a < 0.01) discard;
   // spark starts hot (colour boosted) and cools to its base colour
-  vec3 c = vCol * (1.0 + 0.8 * (1.0 - smoothstep(0.0, 0.35, vLife)));
-  gl_FragColor = vec4(c, a);
+  vec3 c = clamp(vCol * (1.0 + 0.8 * (1.0 - smoothstep(0.0, 0.35, vLife))), vec3(0.0), vec3(12.0));
+  gl_FragColor = vec4(c, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
 }
 `;

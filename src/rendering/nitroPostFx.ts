@@ -183,6 +183,13 @@ const NITRO_CINEMATIC_SHADER = {
     uniform float uAberration;
     varying vec2 vUv;
 
+    vec3 safeCol(vec3 c) {
+      float r = (c.r >= 0.0 && c.r <= 65000.0) ? c.r : 0.0;
+      float g = (c.g >= 0.0 && c.g <= 65000.0) ? c.g : 0.0;
+      float b = (c.b >= 0.0 && c.b <= 65000.0) ? c.b : 0.0;
+      return vec3(r, g, b);
+    }
+
     void main() {
       vec2 center = vec2(0.5, 0.46);
       vec2 dir = vUv - center;
@@ -195,19 +202,21 @@ const NITRO_CINEMATIC_SHADER = {
       vec3 col;
       if (blurAmt > 0.0008) {
         vec2 stepVec = dir * (blurAmt * 0.024);
-        vec3 acc = texture2D(tDiffuse, vUv).rgb * 0.36;
-        acc += texture2D(tDiffuse, vUv - stepVec * 0.55).rgb * 0.25;
-        acc += texture2D(tDiffuse, vUv - stepVec * 1.1).rgb * 0.21;
-        acc += texture2D(tDiffuse, vUv - stepVec * 1.65).rgb * 0.18;
+        vec3 acc = safeCol(texture2D(tDiffuse, vUv).rgb) * 0.36;
+        acc += safeCol(texture2D(tDiffuse, vUv - stepVec * 0.55).rgb) * 0.25;
+        acc += safeCol(texture2D(tDiffuse, vUv - stepVec * 1.1).rgb) * 0.21;
+        acc += safeCol(texture2D(tDiffuse, vUv - stepVec * 1.65).rgb) * 0.18;
         col = acc;
       } else {
-        col = texture2D(tDiffuse, vUv).rgb;
+        col = safeCol(texture2D(tDiffuse, vUv).rgb);
       }
 
       if (uAberration > 0.0008) {
         vec2 abOffset = dir * (uAberration * edgeMask * 0.0045);
-        col.r = mix(col.r, texture2D(tDiffuse, vUv + abOffset).r, 0.55);
-        col.b = mix(col.b, texture2D(tDiffuse, vUv - abOffset).b, 0.55);
+        vec3 sR = safeCol(texture2D(tDiffuse, vUv + abOffset).rgb);
+        vec3 sB = safeCol(texture2D(tDiffuse, vUv - abOffset).rgb);
+        col.r = mix(col.r, sR.r, 0.55);
+        col.b = mix(col.b, sB.b, 0.55);
       }
 
       // Split-tone contrast & saturation calibrated for GT7 output (preserves deep shadows & crisp highlights)
@@ -219,12 +228,12 @@ const NITRO_CINEMATIC_SHADER = {
 
       // Gentle filmic S-curve around mid-grey without clipping bright headlights/taillights
       col = (col - 0.5) * uContrast + 0.5;
-      col = clamp(col, vec3(0.0), vec3(1.0));
+      col = clamp(safeCol(col), vec3(0.0), vec3(1.0));
 
       float vig = 1.0 - smoothstep(0.48, 1.10, dist) * uVignette;
       col *= vig;
 
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(safeCol(col), 1.0);
     }
   `,
 };

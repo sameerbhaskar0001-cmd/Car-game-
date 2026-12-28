@@ -7516,7 +7516,15 @@ async function initApp() {
       activeStageMode = 'race';
       if (lastStageMode !== 'RACE') {
         lastStageMode = 'RACE';
-        scene.fog = null;
+        if (activeWorldMap && activeWorldMap.managesSkyAndFog && activeWorldMap.getFogConfig) {
+          const alpineFog = activeWorldMap.getFogConfig();
+          if (alpineFog && Number.isFinite(alpineFog.density)) {
+            scene.fog = new THREE.FogExp2(alpineFog.color, alpineFog.density);
+          }
+          renderer.toneMappingExposure = 1.0;
+        } else {
+          scene.fog = null;
+        }
         if (Math.abs(camera.far - 12.0) > 0.1 || Math.abs(camera.near - 0.002) > 0.0002) {
           camera.near = 0.002;
           camera.far = 12.0;
@@ -7562,8 +7570,10 @@ async function initApp() {
         }
       }
       if (hdriManager) hdriManager.setShowroomBoost(false);
+      const alpineSkyEnvOnly = Boolean(activeWorldMap && activeWorldMap.managesSkyAndFog);
       const customTodEnv = getCustomOutdoorEnvTexForTod(currentTimeOfDay, currentWeather);
-      const activeLiveProbeEnv = liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
+      const activeLiveProbeEnv =
+        !alpineSkyEnvOnly && liveReflectionProbe ? liveReflectionProbe.getEnvTexture() : null;
       const desiredOutdoorEnv = activeLiveProbeEnv || customTodEnv;
       if (desiredOutdoorEnv && scene.environment !== desiredOutdoorEnv) {
         scene.environment = desiredOutdoorEnv;
@@ -8317,7 +8327,8 @@ async function initApp() {
       }
 
       // Defer live CubeCamera reflection probe until first 18 race frames render cleanly (zero race-start stall!)
-      if (liveReflectionProbe && raceEntryGraceFrames <= 42) {
+      // On alpineManagesSky maps, keep the safe baked outdoor env so shader cubemap passes never poison PBR materials.
+      if (!alpineManagesSky && liveReflectionProbe && raceEntryGraceFrames <= 42) {
         const liveEnvTex = liveReflectionProbe.update(
           renderer,
           scene,

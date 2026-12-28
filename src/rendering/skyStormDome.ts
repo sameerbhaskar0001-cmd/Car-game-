@@ -228,12 +228,13 @@ void main(){
     float dense=smoothstep(edge,edge+.37,n);
     float lit=clamp(2.9*(n-noiseAt(uv+veil*.49+normalize(sun.xz)*.19))+.42,0.,1.);
     vec3 cloud=mix(rim,shadowTint,clamp(.23+.82*dense-.33*lit+.16*rain,0.,1.));
-    cloud+=glow*(1.-dense)*1.34+lightTint*power*pow(max(mu,0.),13.)*(1.-mass)*1.9;
+    cloud+=glow*(1.-dense)*1.34+lightTint*power*pow(max(mu,1e-4),13.)*(1.-mass)*1.9;
     cloud+=vec3(.52,.68,1.)*flash*(.26+lit)*(.45+.55*(1.-dense));
     col=mix(col,cloud,mass*smoothstep(-.045,.085,d.y));
     col=mix(col,horizon,(.13+.55*haze)*exp(-y*6.));
   }
   col+=vec3(.22,.29,.45)*flash;
+  col=clamp(col,vec3(0.),vec3(12.));
   gl_FragColor=vec4(col,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

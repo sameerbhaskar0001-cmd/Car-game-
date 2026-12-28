@@ -551,7 +551,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   });
   lakeWater.mesh.position.set(0, BASE_GROUND_Y + LAKE_Y_M * WS, 55 * WS);
   lakeWater.mesh.name = 'AlpineLakeWater';
-  lakeWater.mesh.renderOrder = 2;
+  lakeWater.mesh.renderOrder = 0;
   rootGroup.add(lakeWater.mesh);
 
   // -------------------------------------------------------------------------
@@ -630,6 +630,21 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   roadRibbonMesh.name = 'AlpinePbrRoadRibbon';
   roadRibbonMesh.receiveShadow = true;
   rootGroup.add(roadRibbonMesh);
+
+  // Synchronous Start/Finish straight fallback PBR deck (frame-1 visible while road_surface_tile.glb loads)
+  const startLenM = Math.max(120, Math.abs(meta.startStraight.zStart - meta.startStraight.zEnd) + 2);
+  const startFallbackGeo = trackGeo(
+    new THREE.PlaneGeometry(ROAD_WIDTH_M * WS, startLenM * WS).rotateX(-Math.PI / 2)
+  );
+  const startFallbackDeck = new THREE.Mesh(startFallbackGeo, ribbonAsphalt.material);
+  startFallbackDeck.name = 'AlpineStartFallbackDeck';
+  startFallbackDeck.position.set(
+    meta.startStraight.x * WS,
+    BASE_GROUND_Y + (meta.startStraight.y - 0.01) * WS,
+    (meta.startStraight.zStart + meta.startStraight.zEnd) * 0.5 * WS
+  );
+  startFallbackDeck.receiveShadow = true;
+  rootGroup.add(startFallbackDeck);
 
   // Subtle dark asphalt skirt directly under road edges so banked outer edges never expose a slit
   const skirtPos = [];
@@ -982,6 +997,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
           return tuneGlbMat(m, 0.75);
         },
       });
+      startFallbackDeck.visible = false;
     }
 
     // --- 6B. Cable-Stayed Bridge (5× spans + 1× hero A-frame pylon + continuous steel stay cables!) ---
