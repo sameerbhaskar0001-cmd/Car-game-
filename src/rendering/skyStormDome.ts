@@ -107,18 +107,18 @@ const skies = {
     0.64,
   ),
   golden_sunset: atmosphere(
-    0x2a3f68,
-    0xffb86c,
-    0x4b4d6e,
-    0xffe0b2,
-    0xffe4a0,
-    11,
+    0x274069,
+    0xf2be88,
+    0x4c5873,
+    0xffe6c4,
+    0xffe8b0,
+    12,
     26,
-    0.46,
-    0.26,
+    0.44,
+    0.22,
     0,
     0,
-    1.28,
+    1.18,
   ),
   midnight_clear: atmosphere(
     0x030a21,
@@ -135,18 +135,18 @@ const skies = {
     0.22,
   ),
   heavy_storm: atmosphere(
-    0x162235,
-    0x5c738a,
-    0x1d2938,
-    0x6b8299,
-    0xa5c0de,
+    0x1e2c3e,
+    0x64798e,
+    0x314052,
+    0x788ea3,
+    0xb0c8e0,
     9,
     21,
-    0.88,
-    0.42,
+    0.84,
+    0.48,
     0,
     1,
-    0.09,
+    0.10,
   ),
   winter_overcast: atmosphere(
     0x687c90,
@@ -224,14 +224,14 @@ void main(){
     col=mix(col,rim+glow*.6,wisps);
     float n=fbm(uv+veil*.49,octaves);
     float edge=.73-.5*cover;
-    float mass=smoothstep(edge-.085,edge+.105,n);
-    float dense=smoothstep(edge,edge+.37,n);
-    float lit=clamp(2.9*(n-noiseAt(uv+veil*.49+normalize(sun.xz)*.19))+.42,0.,1.);
-    vec3 cloud=mix(rim,shadowTint,clamp(.23+.82*dense-.33*lit+.16*rain,0.,1.));
-    cloud+=glow*(1.-dense)*1.34+lightTint*power*pow(max(mu,1e-4),13.)*(1.-mass)*1.9;
+    float mass=smoothstep(edge-.22,edge+.24,n);
+    float dense=smoothstep(edge-.06,edge+.44,n);
+    float lit=clamp(2.2*(n-noiseAt(uv+veil*.49+normalize(sun.xz)*.19))+.46,0.,1.);
+    vec3 cloud=mix(rim,shadowTint,clamp(.22+.58*dense-.28*lit+.10*rain,0.,1.));
+    cloud+=glow*(1.-dense)*1.12+lightTint*power*pow(max(mu,1e-4),13.)*(1.-mass)*1.4;
     cloud+=vec3(.52,.68,1.)*flash*(.26+lit)*(.45+.55*(1.-dense));
-    col=mix(col,cloud,mass*smoothstep(-.045,.085,d.y));
-    col=mix(col,horizon,(.13+.55*haze)*exp(-y*6.));
+    col=mix(col,cloud,mass*smoothstep(-.045,.12,d.y)*0.88);
+    col=mix(col,horizon,(.18+.56*haze)*exp(-y*5.2));
   }
   col+=vec3(.22,.29,.45)*flash;
   col=clamp(col,vec3(0.),vec3(12.));

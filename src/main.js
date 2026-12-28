@@ -678,12 +678,12 @@ async function initApp() {
 
     composer = new EffectComposer(renderer);
     const rtSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-    composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
-    composer.renderTarget2.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.FloatType);
-    if (renderer.capabilities.isWebGL2 && currentGraphicsQuality !== 'low') {
-      composer.renderTarget1.samples = 4;
-      composer.renderTarget2.samples = 4;
-    }
+    // Avoid MSAA + FloatType DepthTexture combo on Android WebGL2 (known Adreno/Mali stall & blackout hazard);
+    // UnsignedIntType depth + FXAAShader handles crisp edges across every mobile GPU cleanly.
+    composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.UnsignedIntType);
+    composer.renderTarget2.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.UnsignedIntType);
+    composer.renderTarget1.samples = 0;
+    composer.renderTarget2.samples = 0;
 
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
@@ -6236,57 +6236,115 @@ async function initApp() {
         activeCameraMode === 2 || activeCameraMode === 4 ? activeCameraMode : 1;
       setCameraMode(raceCam);
       syncKartScaleForCamera(raceCam);
-      dismissWelcomeAndStartRace(modeId, options || {});
-      try {
-        window.dispatchEvent(
-          new CustomEvent('cm-match-load-phase', { detail: { progress: 90, phase: 'WARMING SHADERS' } })
-        );
-      } catch (_err) {
-        // ignore
-      }
-      // Grant a 60-frame race-entry grace window so initial shader compile never triggers DPR downgrade
-      // and live CubeCamera PMREM allocates cleanly after the first 18 smooth race frames.
-      raceEntryGraceFrames = 60;
+      const callerWantsHold = Boolean(options && options.holdForPreRaceIntel);
+      const startOpts = { ...(options || {}), holdForPreRaceIntel: true };
+      dismissWelcomeAndStartRace(modeId, startOpts);
+      // Grant a 90-frame race-entry grace window so initial frames never trigger DPR downgrade
+      raceEntryGraceFrames = 90;
       watchdogSamples = 0;
       watchdogAccumMs = 0;
-      // Reset clock delta right after race setup so frame 1 clamps dt cleanly and GAS/BRAKE respond immediately
       clock.getDelta();
-      // Wait for real rival supercar GLBs (up to 4.2s) behind MatchLoadingScreen so ZERO box placeholders appear!
-      const signalMatchReady = () => {
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              try {
-                window.dispatchEvent(
-                  new CustomEvent('cm-match-load-phase', { detail: { progress: 100, phase: 'GRID READY' } })
-                );
-                window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
-              } catch (_err) {
-                // ignore
-              }
-            });
-          });
-        }
-      };
-      if (currentModeConfig.hasRivals && rivalsController?.attachCosmoRivalModels) {
+
+      const waitJobs = [];
+      const worldMapRef = activeWorldMap;
+      const emitPhase = (progress, phase) => {
         try {
-          window.dispatchEvent(
-            new CustomEvent('cm-match-load-phase', { detail: { progress: 92, phase: 'LOADING RIVALS' } })
-          );
+          window.dispatchEvent(new CustomEvent('cm-match-load-phase', { detail: { progress, phase } }));
         } catch (_err) {
           // ignore
         }
-        Promise.race([
-          rivalsController.attachCosmoRivalModels({
-            playerCarId: currentPlayerCarId,
-            playerPaintHex: currentPlayerPaintHex,
-          }),
-          new Promise((resolve) => setTimeout(resolve, 4200)),
-        ])
-          .catch(() => {})
-          .finally(() => signalMatchReady());
+      };
+
+      let progressPollTimer = null;
+      if (worldMapRef && worldMapRef.whenReady && typeof worldMapRef.whenReady.then === 'function') {
+        emitPhase(46, 'LOADING WORLD ASSETS');
+        progressPollTimer = window.setInterval(() => {
+          const frac = typeof worldMapRef.getLoadProgress === 'function' ? worldMapRef.getLoadProgress() : 0.5;
+          emitPhase(Math.round(46 + Math.min(1, frac) * 32), 'LOADING WORLD ASSETS');
+        }, 120);
+        waitJobs.push(
+          Promise.race([
+            worldMapRef.whenReady.catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 14000)),
+          ])
+        );
+      }
+
+      if (currentModeConfig.hasRivals && rivalsController?.attachCosmoRivalModels) {
+        waitJobs.push(
+          Promise.race([
+            rivalsController
+              .attachCosmoRivalModels({
+                playerCarId: currentPlayerCarId,
+                playerPaintHex: currentPlayerPaintHex,
+              })
+              .catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 10000)),
+          ])
+        );
+      }
+
+      const finishMatchLoadAndStart = () => {
+        if (progressPollTimer !== null) {
+          window.clearInterval(progressPollTimer);
+          progressPollTimer = null;
+        }
+        emitPhase(86, 'COMPILING SHADERS');
+        try {
+          if (activeWorldMap && activeWorldMap.update) {
+            activeWorldMap.update(performance.now() * 0.001, physics.state.position, physics.state, audioSynth);
+          }
+          // Pre-compile ALL scene & GLB WebGL2 programs behind MatchLoadingScreen (eliminates 10-15s blackout!)
+          renderer.compile(scene, camera);
+          if (
+            !isSoftwareGl &&
+            !gpuLowPowerTier &&
+            activeWorldMap?.managesSkyAndFog &&
+            currentGraphicsQuality !== 'low'
+          ) {
+            const warmComposer = ensurePostComposer();
+            if (alpineLutPass && alpineLutController && activeWorldMap.getLutPreset) {
+              const desiredLut = activeWorldMap.getLutPreset() || 'alpine_mist';
+              alpineLutController.setPreset(desiredLut, 0);
+              alpineLutController.setIntensity(0.42, true);
+              lastAlpineLutComposerPreset = desiredLut;
+              alpineLutPass.enabled = alpineLutController.enabled;
+            }
+            warmComposer.render();
+          } else {
+            renderer.setRenderTarget(null);
+            renderer.autoClear = true;
+            renderer.render(scene, camera);
+          }
+        } catch (_compileErr) {
+          // Safe fallback handled by normal render loop
+        }
+        emitPhase(96, 'PREPARING GRID');
+        const finalizeStart = () => {
+          clock.getDelta();
+          if (!callerWantsHold && currentAppScreen === 'RACE') {
+            holdingForPreRaceIntel = false;
+            startF1StartCountdown();
+            snapChaseCameraToStartGrid();
+          }
+          emitPhase(100, 'GRID READY');
+          try {
+            window.dispatchEvent(new CustomEvent('cm-match-load-ready'));
+          } catch (_err) {
+            // ignore
+          }
+        };
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => requestAnimationFrame(finalizeStart));
+        } else {
+          finalizeStart();
+        }
+      };
+
+      if (waitJobs.length > 0) {
+        Promise.all(waitJobs).finally(finishMatchLoadAndStart);
       } else {
-        signalMatchReady();
+        finishMatchLoadAndStart();
       }
     },
     beginRaceCountdown() {
@@ -9328,7 +9386,7 @@ async function initApp() {
             const desiredLut = activeWorldMap.getLutPreset() || 'alpine_mist';
             if (desiredLut !== lastAlpineLutComposerPreset) {
               alpineLutController.setPreset(desiredLut, lastAlpineLutComposerPreset ? 1.1 : 0);
-              alpineLutController.setIntensity(0.68, !lastAlpineLutComposerPreset);
+              alpineLutController.setIntensity(0.42, !lastAlpineLutComposerPreset);
               lastAlpineLutComposerPreset = desiredLut;
             }
             alpineLutController.update(dt);
