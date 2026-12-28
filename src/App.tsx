@@ -2785,11 +2785,11 @@ export default function App() {
       if (matchLoadTimerRef.current !== null) {
         window.clearTimeout(matchLoadTimerRef.current);
       }
-      // Hard safety fallback so the loading screen can never get stuck
+      // Hard safety fallback so the loading screen can never get stuck (real load emits cm-match-load-ready immediately once ready!)
       matchLoadTimerRef.current = window.setTimeout(() => {
         setMatchLoadingInfo((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         matchLoadTimerRef.current = null;
-      }, 4500);
+      }, 18000);
 
       setGameState('RACE');
       window.requestAnimationFrame(() => {
@@ -2960,7 +2960,7 @@ export default function App() {
       matchLoadTimerRef.current = window.setTimeout(() => {
         setMatchLoadingInfo((prev) => (prev.visible ? { ...prev, visible: false } : prev));
         matchLoadTimerRef.current = null;
-      }, 4500);
+      }, 18000);
 
       setGameState('RACE');
       window.requestAnimationFrame(() => {

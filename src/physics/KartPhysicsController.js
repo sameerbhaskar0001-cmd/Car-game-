@@ -285,6 +285,7 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     out.signedCurvature = signedCurvature;
     out.geomCurvature = geomCurvature;
     out.slope = out.tangent.y;
+    out.isAlpinePass = Boolean(s0.is_alpine_pass);
     out.hasDirtShoulder =
       !isCustomDriftGlbTrack &&
       !s0.isTunnel &&
@@ -2233,15 +2234,22 @@ export async function createKartPhysicsController(splineData, _manifest, _roadGe
     // Keep a genuine ~1.1m drivable red-and-white apex kerb zone strictly inside the physical guardrail
     // on EVERY track section (including bridges, viaducts, and kerbed corners without dirt shoulders)
     // so riding apex kerbs delivers tactile rumble & corner grip with ZERO -40 KMH speed slash!
+    const isAlpinePassNow = Boolean(frame.isAlpinePass);
     const railInset = isCustomDriftGlbTrack
       ? 0.0046 + driftClearance * 0.55
-      : 0.0020 + driftClearance * 0.45 - dirtShoulderAllow;
+      : isAlpinePassNow
+        ? 0.0031 + driftClearance * 0.35
+        : 0.0020 + driftClearance * 0.45 - dirtShoulderAllow;
     const curbInset = isCustomDriftGlbTrack
       ? 0.0064 + driftClearance * 0.55
-      : 0.0062 + driftClearance * 0.45;
+      : isAlpinePassNow
+        ? 0.0042 + driftClearance * 0.35
+        : 0.0062 + driftClearance * 0.45;
     const railLimitLat = isCustomDriftGlbTrack
       ? Math.max(0.0065, rawSideLimit - railInset)
-      : Math.max(Math.max(0.0040, rawSideLimit - curbInset) + 0.0032, rawSideLimit - railInset);
+      : isAlpinePassNow
+        ? Math.max(0.012, rawSideLimit - railInset)
+        : Math.max(Math.max(0.0040, rawSideLimit - curbInset) + 0.0032, rawSideLimit - railInset);
     const curbStartLat = isCustomDriftGlbTrack
       ? Math.max(0.0042, Math.min(railLimitLat - 0.0014, rawSideLimit - curbInset))
       : Math.max(0.0040, rawSideLimit - curbInset);
