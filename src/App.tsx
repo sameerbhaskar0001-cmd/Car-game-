@@ -602,7 +602,7 @@ export default function App() {
 
   // Persistent Unlocked Kits — only the starter car (APEX GT / scion_gt) is unlocked initially
   const [unlockedKits, setUnlockedKits] = useState<BodyKitId[]>(() => {
-    const starterKits: BodyKitId[] = ['scion_gt'];
+    const starterKits: BodyKitId[] = ['scion_gt', 'strada_corsa_6s', 'strada_strale_82'];
     try {
       const saved = window.localStorage.getItem(STORAGE_UNLOCKED_KEY);
       if (saved) {

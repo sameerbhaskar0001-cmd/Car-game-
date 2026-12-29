@@ -2427,6 +2427,8 @@ async function initApp() {
   let garageUpgradeFx = new GarageUpgradeFX({ renderOrder: 900 });
   const _fxCamOffsetDir = new THREE.Vector3();
 
+  const lobbyLineup = createLobbyLineupManager(showroomGroup);
+
   function setLobbyPreset(preset, instant = false) {
     const valid = preset === 'day' || preset === 'sunset' || preset === 'night' ? preset : 'sunset';
     lobbyPreset = valid;
@@ -2436,6 +2438,7 @@ async function initApp() {
       // ignore
     }
     alpineLobbyDeck.setPreset(valid, instant);
+    lobbyLineup.setPreset(valid);
     lobbyShadowDirty = true;
     showroomAtmosphereDirty = true;
     return lobbyPreset;
@@ -2483,6 +2486,9 @@ async function initApp() {
       } catch {}
       try {
         bayformGarageRoom.dispose();
+      } catch {}
+      try {
+        lobbyLineup.dispose();
       } catch {}
       try {
         bloomPass?.dispose?.();
@@ -6406,6 +6412,7 @@ async function initApp() {
         showroomGroup.visible = false;
         alpineLobbyDeck.setVisible(false);
         bayformGarageRoom.setVisible(false);
+        lobbyLineup.setVisible(false);
         pitGarage.rootGroup.visible = false;
         ensureActiveWorldMapBuilt(true);
         if (vfxManager) vfxManager.setVisible(true);
@@ -7483,6 +7490,19 @@ async function initApp() {
       microKart.chassisGroup.visible = true;
       alpineLobbyDeck.setVisible(!isGarageMode);
       bayformGarageRoom.setVisible(isGarageMode);
+      lobbyLineup.setVisible(!isGarageMode);
+      if (!isGarageMode) {
+        lobbyLineup.setFloorY(alpineLobbyDeck.getDeckSurfaceLocalY?.() || 0.0);
+        lobbyLineup.setPreset(lobbyPreset);
+        let ownedIds = [];
+        try {
+          const rawOwned = window.localStorage?.getItem?.('the_race_3d_unlocked_kits_v2');
+          if (rawOwned) ownedIds = JSON.parse(rawOwned);
+        } catch {
+          // ignore
+        }
+        lobbyLineup.sync(currentPlayerCarId, ownedIds, stageChanged);
+      }
       showroomStudio.setVisible(false);
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
