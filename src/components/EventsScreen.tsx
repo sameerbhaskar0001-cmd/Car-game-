@@ -349,11 +349,11 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                   src={track.previewUrl}
                   alt=""
                   aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover opacity-38 group-hover:opacity-50 transition-opacity"
+                  className="absolute inset-0 w-full h-full object-cover opacity-62 group-hover:opacity-75 transition-opacity"
                 />
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#07090f]/95 via-[#07090f]/58 to-[#07090f]/40"
+                  className="absolute inset-0 bg-gradient-to-t from-[#07090f]/92 via-[#07090f]/35 to-[#07090f]/25"
                 />
                 {isSelected && (
                   <span
