@@ -396,6 +396,9 @@ export type BodyKitId =
   | 'silver_arrow'
   | 'lemans_proto'
   | 'scion_gt'
+  | 'strada_strale_82'
+  | 'strada_corsa_6s'
+  | 'strada_falco_r'
   | 'street_hatchback'
   | 'street_sedan'
   | 'street_suv'
@@ -1054,6 +1057,90 @@ export const BODY_KITS: BodyKitSpec[] = [
       handlingMultiplier: 1.21,
     },
     unlockCost: 650000,
+  },
+  {
+    id: 'strada_strale_82',
+    name: 'STRALE 82',
+    subtitle: '1982 Turbo V6 Classic',
+    fullLabel: 'STRALE 82',
+    tag: 'CLASSIC TURBO',
+    category: 'SUPERCAR',
+    tier: 'C',
+    description: '1982 turbocharged V6 touring icon weighing just 1,150 kg — playful balance, sharp retro lines, and 278 km/h top speed.',
+    modelFile: '/models/2.car',
+    primaryColor: '#0e5148',
+    accentColor: '#e2e8f0',
+    badgeColor: '#06b6d4',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 48,
+      acceleration: 47,
+      handling: 50,
+      drift: 52,
+    },
+    physics: {
+      topSpeedMultiplier: 1.03,
+      accelMultiplier: 1.02,
+      handlingMultiplier: 1.04,
+    },
+    unlockCost: 0,
+  },
+  {
+    id: 'strada_corsa_6s',
+    name: 'CORSA 6S',
+    subtitle: 'Twin-Turbo Flat-6 GT',
+    fullLabel: 'CORSA 6S',
+    tag: 'TOURING GT',
+    category: 'SUPERCAR',
+    tier: 'B',
+    description: '2025 twin-turbo flat-six grand tourer (518 HP · 1,510 kg) delivering razor-sharp front turn-in and 305 km/h pace.',
+    modelFile: '/models/0.car',
+    primaryColor: '#626a76',
+    accentColor: '#f97316',
+    badgeColor: '#3b82f6',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 62,
+      acceleration: 61,
+      handling: 63,
+      drift: 58,
+    },
+    physics: {
+      topSpeedMultiplier: 1.08,
+      accelMultiplier: 1.07,
+      handlingMultiplier: 1.09,
+    },
+    unlockCost: 0,
+  },
+  {
+    id: 'strada_falco_r',
+    name: 'FALCO R',
+    subtitle: 'Naturally Aspirated V10',
+    fullLabel: 'FALCO R',
+    tag: 'TRACK V10',
+    category: 'HYPERCAR',
+    tier: 'S',
+    description: '2026 screaming V10 track special (702 HP · 1,430 kg) tuned for 335 km/h alpine runs and immense cornering grip.',
+    modelFile: '/models/1.car',
+    primaryColor: '#ab1e0a',
+    accentColor: '#fbbf24',
+    badgeColor: '#eab308',
+    defaultRimId: 'rim0',
+    defaultSpoilerId: 'spoiler0',
+    stats: {
+      speed: 82,
+      acceleration: 80,
+      handling: 81,
+      drift: 75,
+    },
+    physics: {
+      topSpeedMultiplier: 1.15,
+      accelMultiplier: 1.14,
+      handlingMultiplier: 1.16,
+    },
+    unlockCost: 180000,
   },
 ];
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createStradaCarInstance, isStradaCarId } from './StradaCarMeshLoader.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getSharedGltfLoader, getMaxPbrAnisotropy } from './PbrAssetManager.js';
 import { createRearLicensePlateMesh } from './CarCosmetics3D.js';
@@ -1502,6 +1503,9 @@ export function applyStandardCarMaterials(car) {
 export async function createSupercarInstance(carId, customPaintHex = null, options = null) {
   const isRival = Boolean(options && options.isRival);
   const key = String(carId || 'v12_goblin').trim().toLowerCase();
+  if (isStradaCarId(key)) {
+    return createStradaCarInstance(key, customPaintHex, options);
+  }
   const cfg = SUPERCAR_CATALOG[key] || SUPERCAR_CATALOG.v12_goblin;
   if (cfg.packVehicleId) {
     const inst = await createTrafficVehicleClone(cfg.packVehicleId, {
