@@ -1748,21 +1748,24 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.taillightMaterialMatchers)) {
-        // Flush HDR taillight & brake-light lens (crisp ruby glass depth steady; brightens cleanly on brake!)
+        // Flush glossy ruby taillight lens (deep automotive glass depth while cruising; bright crimson flare on brake!)
+        const srcMap = srcMat.map || null;
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
-          color: new THREE.Color(0x520309),
-          emissive: new THREE.Color(0xe60918),
-          emissiveIntensity: 1.15,
-          roughness: 0.12,
-          metalness: 0.10,
+          map: srcMap,
+          color: new THREE.Color(srcMap ? 0x6e0810 : 0x380207),
+          emissive: new THREE.Color(0xd90b18),
+          emissiveMap: srcMap,
+          emissiveIntensity: 0.68,
+          roughness: 0.08,
+          metalness: 0.16,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.05,
-          envMapIntensity: 0.92,
+          clearcoatRoughness: 0.04,
+          envMapIntensity: 1.18,
           toneMapped: true,
         });
-        upgraded.userData.dayEmissiveHex = 0xe60918;
-        upgraded.userData.dayEmissiveIntensity = 1.15;
+        upgraded.userData.dayEmissiveHex = 0xd90b18;
+        upgraded.userData.dayEmissiveIntensity = 0.68;
         rearBrakeMaterials.push(upgraded);
       } else if (
         (key === 'lemans_proto' && mName.toLowerCase() === 'headlamp') ||
@@ -3800,13 +3803,13 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
 
   function setBraking(isBraking, nightFactor = 0.0) {
     const nf = THREE.MathUtils.clamp(Number(nightFactor) || 0.0, 0.0, 1.0);
-    // Rich HDR crimson running light & SHUTO directional optical lens scatter flare (rear-only!)
-    const cruiseEmissive = 2.2;
-    const targetEmissive = isBraking ? 4.9 : cruiseEmissive;
+    // Rich glossy ruby tail lens while cruising; unmistakable bright crimson flare when braking!
+    const cruiseEmissive = 0.72 + nf * 0.58;
+    const targetEmissive = isBraking ? 3.2 + nf * 1.15 : cruiseEmissive;
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       rearBrakeMaterials[i].emissiveIntensity = targetEmissive;
     }
-    const scatterPower = (0.38 + nf * 0.48) * (isBraking ? 2.15 : 1.0);
+    const scatterPower = (0.14 + nf * 0.34) * (isBraking ? 2.4 : 1.0);
     lensScatterMat.uniforms.uPower.value = scatterPower;
     tailHaloMat.opacity = 0.0;
     for (let i = 0; i < tailHaloSprites.length; i++) {
@@ -3913,13 +3916,13 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
     for (let i = 0; i < rearBrakeMaterials.length; i++) {
       const tm = rearBrakeMaterials[i];
       if (!tm || !tm.emissive) continue;
-      const dayHex = tm.userData?.dayEmissiveHex ?? 0xff0b1c;
-      const dayInt = tm.userData?.dayEmissiveIntensity ?? 2.2;
+      const dayHex = tm.userData?.dayEmissiveHex ?? 0xd90b18;
+      const dayInt = tm.userData?.dayEmissiveIntensity ?? 0.68;
       _nightDayColor.setHex(dayHex);
       tm.emissive.copy(_nightDayColor).lerp(_nightTailTargetColor, t);
-      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, allowHeadlightFloorPools ? 3.4 : 2.6, t);
+      tm.emissiveIntensity = THREE.MathUtils.lerp(dayInt, allowHeadlightFloorPools ? 2.15 : 1.65, t);
     }
-    const scatterPower = THREE.MathUtils.lerp(0.20, allowHeadlightFloorPools ? 0.88 : 0.62, t);
+    const scatterPower = THREE.MathUtils.lerp(0.10, allowHeadlightFloorPools ? 0.58 : 0.42, t);
     lensScatterMat.uniforms.uPower.value = scatterPower;
     tailHaloMat.opacity = 0.0;
     for (let i = 0; i < tailHaloSprites.length; i++) {

@@ -687,6 +687,29 @@ async function initApp() {
 
   let cachedAlpineEnvKey = '';
   let cachedAlpineEnvRT = null;
+  function withSavedRendererState(fn) {
+    const prevRT = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    const prevToneMapping = renderer.toneMapping;
+    const prevExposure = renderer.toneMappingExposure;
+    const prevShadowAuto = renderer.shadowMap.autoUpdate;
+    const prevScissorTest = renderer.getScissorTest();
+    const prevViewport = renderer.getViewport(new THREE.Vector4());
+    const prevScissor = renderer.getScissor(new THREE.Vector4());
+    try {
+      return fn();
+    } finally {
+      renderer.setRenderTarget(prevRT);
+      renderer.autoClear = prevAutoClear;
+      renderer.toneMapping = prevToneMapping;
+      renderer.toneMappingExposure = prevExposure;
+      renderer.shadowMap.autoUpdate = prevShadowAuto;
+      renderer.setViewport(prevViewport.x, prevViewport.y, prevViewport.z, prevViewport.w);
+      renderer.setScissor(prevScissor.x, prevScissor.y, prevScissor.z, prevScissor.w);
+      renderer.setScissorTest(prevScissorTest);
+    }
+  }
+
   function getAlpineFallbackEnvTex(worldMap) {
     if (!worldMap || !worldMap.createEnvScene) return null;
     const presetKey = worldMap.getPresetKey ? worldMap.getPresetKey() : 'default';
@@ -697,9 +720,11 @@ async function initApp() {
     let tmpScene = null;
     let gen = null;
     try {
-      gen = new THREE.PMREMGenerator(renderer);
-      tmpScene = worldMap.createEnvScene();
-      const nextRT = gen.fromScene(tmpScene, 0.045);
+      const nextRT = withSavedRendererState(() => {
+        gen = new THREE.PMREMGenerator(renderer);
+        tmpScene = worldMap.createEnvScene();
+        return gen.fromScene(tmpScene, 0.045);
+      });
       const prevRT = cachedAlpineEnvRT;
       cachedAlpineEnvRT = nextRT;
       cachedAlpineEnvKey = cacheKey;
@@ -740,11 +765,13 @@ async function initApp() {
           alpinePanoLoading.delete(url);
           let gen = null;
           try {
-            equirectTex.colorSpace = THREE.SRGBColorSpace;
-            equirectTex.mapping = THREE.EquirectangularReflectionMapping;
-            gen = new THREE.PMREMGenerator(renderer);
-            gen.compileEquirectangularShader();
-            const pmremRT = gen.fromEquirectangular(equirectTex);
+            const pmremRT = withSavedRendererState(() => {
+              equirectTex.colorSpace = THREE.SRGBColorSpace;
+              equirectTex.mapping = THREE.EquirectangularReflectionMapping;
+              gen = new THREE.PMREMGenerator(renderer);
+              gen.compileEquirectangularShader();
+              return gen.fromEquirectangular(equirectTex);
+            });
             alpinePanoEnvCache.set(url, pmremRT);
             if (
               activeWorldMap?.managesSkyAndFog &&
@@ -793,12 +820,34 @@ async function initApp() {
   };
   let pendingBokehRenderPatch = null;
 
+  let postComposerFailed = false;
+  let postComposerGlCheckFrames = 0;
+  let postFxFallbackBanner = null;
+  function showPostFxFallbackBanner(reason) {
+    if (postFxFallbackBanner || typeof document === 'undefined') return;
+    postFxFallbackBanner = document.createElement('div');
+    postFxFallbackBanner.textContent = `POSTFX FALLBACK: ${reason}`;
+    postFxFallbackBanner.style.cssText =
+      'position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:99998;padding:4px 10px;border-radius:999px;background:rgba(180,83,9,0.88);color:#fff;font:700 10px/1.2 system-ui,sans-serif;letter-spacing:0.04em;pointer-events:none;';
+    document.body.appendChild(postFxFallbackBanner);
+  }
+
+  function ensureComposerDepthTexture() {
+    if (!composer || composer.renderTarget1.depthTexture) return;
+    const rtSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+    if (rtSize.x > 0 && rtSize.y > 0) {
+      composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.UnsignedIntType);
+      composer.renderTarget1.dispose();
+    }
+  }
+
   function syncPostSize(w = window.innerWidth, h = window.innerHeight) {
     if (composer) {
       if (typeof composer.setPixelRatio === 'function') {
         composer.setPixelRatio(currentPixelRatio);
       }
       composer.setSize(w, h);
+      postComposerGlCheckFrames = 2;
     }
     if (alpinePostFx) {
       alpinePostFx.resize(w, h, currentPixelRatio);
@@ -812,16 +861,23 @@ async function initApp() {
   }
 
   function ensurePostComposer() {
-    if (composer) return composer;
+    if (composer) {
+      if (postPassState.bokehEnabled) ensureComposerDepthTexture();
+      return composer;
+    }
 
     composer = new EffectComposer(renderer);
-    const rtSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-    // Permanently samples = 0 on Android WebGL2 (avoids MSAA+DepthTexture blackout hazard);
-    // FXAAShader handles crisp edges across every mobile GPU. Only RT1 needs depthTexture.
-    composer.renderTarget1.depthTexture = new THREE.DepthTexture(rtSize.x, rtSize.y, THREE.UnsignedIntType);
+    // Permanently samples = 0 on Android WebGL2 (avoids MSAA blackout hazard).
+    // Only allocate DepthTexture lazily when BokehPass is actually enabled so normal HalfFloat bloom/LUT
+    // never risks an incomplete UnsignedIntType depth attachment on mobile Adreno/Mali GPUs.
+    composer.renderTarget1.depthTexture = null;
     composer.renderTarget2.depthTexture = null;
     composer.renderTarget1.samples = 0;
     composer.renderTarget2.samples = 0;
+    if (postPassState.bokehEnabled) {
+      ensureComposerDepthTexture();
+    }
+    postComposerGlCheckFrames = 3;
 
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
@@ -6438,6 +6494,9 @@ async function initApp() {
           if (activeWorldMap && activeWorldMap.update) {
             activeWorldMap.update(performance.now() * 0.001, physics.state.position, physics.state, audioSynth);
           }
+          if (activeWorldMap?.managesSkyAndFog) {
+            getAlpinePanoramaEnvTex(activeWorldMap);
+          }
           // Pre-compile ALL scene & GLB WebGL2 programs behind MatchLoadingScreen (eliminates 10-15s blackout!)
           renderer.compile(scene, camera);
           if (
@@ -8998,8 +9057,9 @@ async function initApp() {
       const isRoomCam = activeCameraMode === 5 || activeCameraMode === 7 || activeCameraMode === 8;
       const activeDofScale = dofScale > 0.01 && !isRoomCam ? dofScale : 0.0;
       postPassState.bokehEnabled = activeDofScale > 0.01;
-      if (postPassState.bokehEnabled && !composer) {
-        ensurePostComposer();
+      if (postPassState.bokehEnabled) {
+        if (!composer) ensurePostComposer();
+        else ensureComposerDepthTexture();
       }
       if (bokehPass) {
         bokehPass.enabled = postPassState.bokehEnabled;
@@ -9466,6 +9526,7 @@ async function initApp() {
     );
     const usePostComposer =
       !useAlpinePostFx &&
+      !postComposerFailed &&
       !isSoftwareGl &&
       !isGarageMode &&
       !isHomeOutdoorMode &&
@@ -9544,11 +9605,32 @@ async function initApp() {
             }
           }
         }
+        let glCheck = null;
+        if (postComposerGlCheckFrames > 0) {
+          glCheck = renderer.getContext();
+          while (glCheck.getError() !== glCheck.NO_ERROR) {
+            // drain pre-existing errors before measuring composer render
+          }
+        }
         activeComposer.render();
+        if (glCheck) {
+          postComposerGlCheckFrames -= 1;
+          const glErr = glCheck.getError();
+          if (glErr !== glCheck.NO_ERROR) {
+            postComposerFailed = true;
+            showPostFxFallbackBanner(`GL 0x${glErr.toString(16).toUpperCase()}`);
+            console.warn('[Render] PostComposer GL error — locking to direct WebGL:', glErr);
+            renderer.setRenderTarget(null);
+            renderer.autoClear = true;
+            renderer.render(scene, camera);
+          }
+        }
       } catch (composerErr) {
         console.warn('[Render] PostComposer fallback to direct WebGL render:', composerErr);
+        postComposerFailed = true;
         postPassState.bloomEnabled = false;
         postPassState.bokehEnabled = false;
+        showPostFxFallbackBanner('EXCEPTION');
         renderer.setRenderTarget(null);
         renderer.autoClear = true;
         renderer.render(scene, camera);

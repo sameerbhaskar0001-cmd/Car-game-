@@ -645,30 +645,30 @@ export function getHdrGlowConfig(
   // thresholds 1.16–1.26 guarantee ONLY true emissive taillights, brake lights, nitro exhaust flames,
   // streetlamps, and gantry beacons bloom onto wet tarmac while paint & sky stay sharp.
   const baseStrength = isMidnight
-    ? (isRainy ? 0.26 : 0.22)
+    ? (isRainy ? 0.19 : 0.16)
     : isTwilight
-      ? (isRainy ? 0.22 : 0.18)
+      ? (isRainy ? 0.16 : 0.13)
       : safeTod === 'sunset'
-        ? 0.16
+        ? 0.11
         : safeWeather === 'heavy_storm'
-          ? 0.17
-          : 0.13;
-  const qualityMult = isHigh ? 1.0 : 0.80;
+          ? 0.12
+          : 0.09;
+  const qualityMult = isHigh ? 1.0 : 0.78;
   const bloomThreshold = isMidnight
-    ? 1.16
+    ? 1.28
     : isTwilight
-      ? 1.20
+      ? 1.34
       : safeTod === 'sunset'
-        ? 1.24
-        : 1.25;
+        ? 1.42
+        : 1.45;
 
   return {
     bloomEnabled: true,
     bloomThreshold,
     bloomStrength: Number(
-      Math.min(baseStrength * qualityMult, isHigh ? 0.145 : 0.085).toFixed(3)
+      Math.min(baseStrength * qualityMult, isHigh ? 0.115 : 0.068).toFixed(3)
     ),
-    bloomRadius: isHigh ? 0.34 : 0.24,
+    bloomRadius: isHigh ? 0.28 : 0.22,
     streetLampStreakIntensity,
     streetLampColorHex,
   };

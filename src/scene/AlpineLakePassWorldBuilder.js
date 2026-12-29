@@ -575,28 +575,28 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       } else {
         // Asymmetric carving: +right is outer mountain, -right is inner emerald lake!
         const signedLat = (xM - sample.x) * sample.rx + (zM - sample.z) * sample.rz;
-        const roadShoulderY = sample.y - 0.40;
+        const roadShoulderY = sample.y - 0.85;
         if (signedLat < -0.5) {
-          // Natural sloped mossy lakeside shore (22m slope instead of harsh vertical dam!)
-          const dropK = smoothstep(HALF_W_M + 1.2, HALF_W_M + 22.0, distM);
+          // Natural sloped mossy lakeside shore (starts outside road corridor so no cell chord cuts lane!)
+          const dropK = smoothstep(HALF_W_M + 4.5, HALF_W_M + 24.0, distM);
           const lakeTargetY = Math.min(h, LAKE_Y_M - 3.8);
           h = lerp(roadShoulderY, lakeTargetY, dropK);
         } else {
-          // Outer mountain side rises into mossy forest & hills
-          const shoulderK = smoothstep(HALF_W_M + 1.2, HALF_W_M + 16.0, distM);
+          // Outer mountain side rises cleanly past one full 7.57m terrain cell outside the road edge
+          const shoulderK = smoothstep(HALF_W_M + 6.5, HALF_W_M + 20.0, distM);
           h = lerp(roadShoulderY, h, shoulderK);
         }
-        // Never allow terrain to stick up through the paved road anywhere
-        if (distM < HALF_W_M + 2.8) {
-          h = Math.min(h, sample.y - 0.42);
+        // Strictly clear 4.2° banked curves + BOTH 7.57m terrain triangle diagonals
+        if (distM < HALF_W_M + 7.2) {
+          h = Math.min(h, sample.y - 1.15);
         }
       }
     }
 
-    // Tuck outer square perimeter cleanly DOWN inside mountainRingObj (r=444..626m) so NO flat edge seam ever shows!
+    // Tuck outer perimeter strictly INSIDE mountainRingObj (inner r=457.6m at scale 2.08) so terrain never slices ring skirt!
     const radM = Math.hypot(xM, zM);
-    if (radM > 455) {
-      const tuck = smoothstep(455, 535, radM);
+    if (radM > 390) {
+      const tuck = smoothstep(390, 446, radM);
       h = lerp(h, -18.0, tuck);
     }
 
@@ -702,7 +702,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   // -------------------------------------------------------------------------
   // 2. ALPINE LAKE WATER MODULE (lakeWater.ts) + SMOOTH 512x512 SHOREMAP
   // -------------------------------------------------------------------------
-  const LAKE_SPAN_M = 1360;
+  const LAKE_SPAN_M = 1400;
   const LAKE_CENTER_Z_M = 0;
   const SHORE_SIZE = 512;
   const SHORE_RANGE_M = 42.0;
@@ -802,14 +802,14 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     roadWidthMeters: ROAD_WIDTH_M,
     aggregateTileMeters: 1.7,
     puddleScaleMeters: 11.5,
-    tintHex: 0x4b525c,
+    tintHex: 0x262b33,
     maps: sharedAsphaltMaps,
     quality: currentDetail === 'high' ? 'high' : currentDetail === 'low' ? 'low' : 'medium',
     preset: PRESET_MAP[activePresetKey].asphalt,
     tunnelFactor: 0,
     ripples: currentDetail !== 'low',
   });
-  ribbonAsphalt.material.envMapIntensity = 1.35;
+  ribbonAsphalt.material.envMapIntensity = 0.72;
   asphaltControllers.push(ribbonAsphalt);
 
   // Build ONE continuous seamless 14.0m road ribbon around the entire 2052m loop
@@ -1087,56 +1087,67 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     bridgeGroup.name = 'AlpineBridgeAbutmentsAndBeacons';
     const concreteMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x6b737c,
+        color: 0x464f59,
         roughness: 0.90,
         metalness: 0.04,
-        envMapIntensity: 0.55,
+        envMapIntensity: 0.42,
       })
     );
     const wetCollarMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x3b434b,
-        roughness: 0.52,
+        color: 0x262e36,
+        roughness: 0.48,
         metalness: 0.08,
-        envMapIntensity: 0.72,
+        envMapIntensity: 0.58,
       })
     );
 
-    // 2 heavy tapered concrete abutment piers anchoring both bridge ends firmly into the lakebed
-    const abutTopY = meta.bridge.y - 0.8;
+    // 2 sculpted twin-column tapered abutment piers with cap beams anchoring both bridge ends
+    const abutTopY = meta.bridge.y - 1.2;
     const abutBotY = -2.5;
     const abutH = abutTopY - abutBotY;
     const abutMidY = (abutTopY + abutBotY) * 0.5;
-    const abutGeo = trackGeo(new THREE.BoxGeometry(6.8 * WS, abutH * WS, 19.2 * WS));
+    const colGeo = trackGeo(new THREE.CylinderGeometry(1.15 * WS, 1.55 * WS, abutH * WS, 8));
+    const capGeo = trackGeo(new THREE.BoxGeometry(3.8 * WS, 1.45 * WS, 16.4 * WS));
+    const baseFootGeo = trackGeo(new THREE.BoxGeometry(4.4 * WS, 2.0 * WS, 17.2 * WS));
     for (const sideX of [-1, 1]) {
-      const pier = new THREE.Mesh(abutGeo, concreteMat);
-      pier.position.set(sideX * 60.5 * WS, BASE_GROUND_Y + abutMidY * WS, meta.bridge.z * WS);
-      pier.castShadow = false;
-      pier.receiveShadow = true;
-      bridgeGroup.add(pier);
-
-      // Wet waterline concrete collar right at lake level
-      const collarGeo = trackGeo(new THREE.BoxGeometry(7.6 * WS, 2.2 * WS, 20.0 * WS));
-      const collar = new THREE.Mesh(collarGeo, wetCollarMat);
-      collar.position.set(sideX * 60.5 * WS, BASE_GROUND_Y + (LAKE_Y_M + 0.1) * WS, meta.bridge.z * WS);
+      const cap = new THREE.Mesh(capGeo, concreteMat);
+      cap.position.set(sideX * 60.5 * WS, BASE_GROUND_Y + (abutTopY - 0.55) * WS, meta.bridge.z * WS);
+      cap.receiveShadow = true;
+      bridgeGroup.add(cap);
+      for (const colZ of [-5.4, 5.4]) {
+        const col = new THREE.Mesh(colGeo, concreteMat);
+        col.position.set(sideX * 60.5 * WS, BASE_GROUND_Y + abutMidY * WS, (meta.bridge.z + colZ) * WS);
+        col.receiveShadow = true;
+        bridgeGroup.add(col);
+      }
+      // Wet waterline concrete footing collar right at lake level
+      const collar = new THREE.Mesh(baseFootGeo, wetCollarMat);
+      collar.position.set(sideX * 60.5 * WS, BASE_GROUND_Y + (LAKE_Y_M + 0.05) * WS, meta.bridge.z * WS);
       collar.receiveShadow = true;
       bridgeGroup.add(collar);
     }
 
-    // 2 intermediate waterline caisson footing piers flanking the main cable-stayed span
-    const midTopY = meta.bridge.y - 2.3;
+    // 2 slim intermediate waterline twin-column caisson piers flanking the cable-stayed span
+    const midTopY = meta.bridge.y - 2.2;
     const midH = midTopY - abutBotY;
     const midY = (midTopY + abutBotY) * 0.5;
-    const caissonGeo = trackGeo(new THREE.BoxGeometry(2.9 * WS, midH * WS, 17.6 * WS));
-    const midCollarGeo = trackGeo(new THREE.BoxGeometry(3.5 * WS, 2.0 * WS, 18.4 * WS));
+    const cColGeo = trackGeo(new THREE.CylinderGeometry(0.85 * WS, 1.15 * WS, midH * WS, 8));
+    const cCapGeo = trackGeo(new THREE.BoxGeometry(2.3 * WS, 1.1 * WS, 15.2 * WS));
+    const midCollarGeo = trackGeo(new THREE.BoxGeometry(2.9 * WS, 1.7 * WS, 16.0 * WS));
     for (const sideX of [-1, 1]) {
-      const cPier = new THREE.Mesh(caissonGeo, concreteMat);
-      cPier.position.set(sideX * 36.0 * WS, BASE_GROUND_Y + midY * WS, meta.bridge.z * WS);
-      cPier.receiveShadow = true;
-      bridgeGroup.add(cPier);
-
+      const cCap = new THREE.Mesh(cCapGeo, concreteMat);
+      cCap.position.set(sideX * 36.0 * WS, BASE_GROUND_Y + (midTopY - 0.4) * WS, meta.bridge.z * WS);
+      cCap.receiveShadow = true;
+      bridgeGroup.add(cCap);
+      for (const colZ of [-5.0, 5.0]) {
+        const cCol = new THREE.Mesh(cColGeo, concreteMat);
+        cCol.position.set(sideX * 36.0 * WS, BASE_GROUND_Y + midY * WS, (meta.bridge.z + colZ) * WS);
+        cCol.receiveShadow = true;
+        bridgeGroup.add(cCol);
+      }
       const cCollar = new THREE.Mesh(midCollarGeo, wetCollarMat);
-      cCollar.position.set(sideX * 36.0 * WS, BASE_GROUND_Y + (LAKE_Y_M + 0.1) * WS, meta.bridge.z * WS);
+      cCollar.position.set(sideX * 36.0 * WS, BASE_GROUND_Y + (LAKE_Y_M + 0.05) * WS, meta.bridge.z * WS);
       cCollar.receiveShadow = true;
       bridgeGroup.add(cCollar);
     }
@@ -1694,20 +1705,21 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       const prims = extractGltfPrimitives(assets.cliffWall);
       // New alpine_cliff_wall.glb bounds: x=[-14..14], y=[-4..26], z=[-8..6] (COLOR_0 moss/damp/AO!)
       // New tunnel_segment outer roof: y = 22 + 8.0 = 30.0m, portal top: y = 22 + 9.5 = 31.5m
-      // Roof offset +14.5 at scaleY=1.15 -> minY = 22 + 14.5 - 4*1.15 = 31.9m (strictly ABOVE portal!)
-      // Back wall at z = -320 - 25 = -345, scaleZ=1.15 -> maxZ = -345 + 6*1.15 = -338.1m (< -328.35m!)
+      // Use wider, LOW, gently recessed/angled rock ledges (scaleY 0.50–0.64 -> height 15–19m) so NO flat vertical cut tower juts into the sky!
       const cliffMats = [
-        makeFlatYMatrix(42, meta.tunnel.y + 14.5, meta.tunnel.z - 8, 0.04, 1.45, 1.15, 1.15),
-        makeFlatYMatrix(0, meta.tunnel.y + 14.8, meta.tunnel.z - 8, 0.0, 1.65, 1.2, 1.2),
-        makeFlatYMatrix(-42, meta.tunnel.y + 14.5, meta.tunnel.z - 8, -0.04, 1.45, 1.15, 1.15),
-        makeFlatYMatrix(48, meta.tunnel.y - 3.0, meta.tunnel.z - 25, 0.06, 1.55, 1.25, 1.15),
-        makeFlatYMatrix(0, meta.tunnel.y - 3.0, meta.tunnel.z - 25, 0.0, 1.75, 1.35, 1.2),
-        makeFlatYMatrix(-48, meta.tunnel.y - 3.0, meta.tunnel.z - 25, -0.06, 1.55, 1.25, 1.15),
-        // Portal cheek buttresses outside roadway mouth (buried deeply into terrain)
-        makeFlatYMatrix(88, meta.tunnel.y - 4.0, meta.tunnel.z - 22, 0.35, 1.1, 1.0, 1.0),
-        makeFlatYMatrix(88, meta.tunnel.y - 4.0, meta.tunnel.z + 22, 2.75, 0.95, 0.85, 0.95),
-        makeFlatYMatrix(-88, meta.tunnel.y - 4.0, meta.tunnel.z - 22, -0.35, 1.1, 1.0, 1.0),
-        makeFlatYMatrix(-88, meta.tunnel.y - 4.0, meta.tunnel.z + 22, -2.75, 0.95, 0.85, 0.95),
+        // Low wide rock brow tucked recessed behind portal top (minY = 22 + 12.2 - 4*0.56 = 31.96m > 31.5m)
+        makeFlatYMatrix(38, meta.tunnel.y + 12.2, meta.tunnel.z - 16, 0.14, 1.65, 0.54, 1.25),
+        makeFlatYMatrix(0, meta.tunnel.y + 12.6, meta.tunnel.z - 18, -0.05, 1.95, 0.62, 1.35),
+        makeFlatYMatrix(-38, meta.tunnel.y + 12.2, meta.tunnel.z - 16, -0.14, 1.65, 0.54, 1.25),
+        // Broad layered mountain backing behind tunnel shell (z=-320-26=-346, maxZ < -338m)
+        makeFlatYMatrix(52, meta.tunnel.y - 2.0, meta.tunnel.z - 28, 0.18, 1.85, 0.88, 1.25),
+        makeFlatYMatrix(0, meta.tunnel.y - 1.5, meta.tunnel.z - 30, 0.02, 2.15, 0.96, 1.30),
+        makeFlatYMatrix(-52, meta.tunnel.y - 2.0, meta.tunnel.z - 28, -0.18, 1.85, 0.88, 1.25),
+        // Portal cheek shoulders tapering naturally into the flanking hillside
+        makeFlatYMatrix(86, meta.tunnel.y - 5.5, meta.tunnel.z - 20, 0.42, 1.25, 0.72, 1.05),
+        makeFlatYMatrix(92, meta.tunnel.y - 6.0, meta.tunnel.z + 22, 2.65, 1.15, 0.64, 1.0),
+        makeFlatYMatrix(-86, meta.tunnel.y - 5.5, meta.tunnel.z - 20, -0.42, 1.25, 0.72, 1.05),
+        makeFlatYMatrix(-92, meta.tunnel.y - 6.0, meta.tunnel.z + 22, -2.65, 1.15, 0.64, 1.0),
       ];
       // Grounded mossy slate rock escarpments deeply embedded into outer hillside
       const cliffSamples = sampleEveryMeters(64.0, (s) => !s.isBridge && !s.isTunnel && s.z < -110);
@@ -1968,9 +1980,9 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     if (assets.mountainRing) {
       mountainRingObj = assets.mountainRing.clone(true);
       mountainRingObj.name = 'AlpineHorizonMountainRing';
-      // Scale 2.04× -> inner r=448.8m, outer r=663.0m; pos.y=-32m -> bottom skirt at -83.0m!
-      // Lake plane extends to +-680m cleanly underneath the ring skirt (zero edge slit).
-      mountainRingObj.scale.setScalar(2.04 * WS);
+      // Scale 2.08× -> inner r=457.6m (> terrain tuck end 446m!), outer r=676.0m; pos.y=-32m -> bottom skirt at -84.0m!
+      // Lake plane extends to +-700m cleanly underneath the ring skirt (zero edge slit or mid-slope intersection).
+      mountainRingObj.scale.setScalar(2.08 * WS);
       mountainRingObj.position.set(0, BASE_GROUND_Y - 32 * WS, 0);
       mountainRingObj.traverse((o) => {
         if (!o.isMesh) return;
@@ -2131,7 +2143,10 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       });
     }
     if (lakeWater) lakeWater.updateWater(dt);
-    for (const ac of asphaltControllers) ac.updateAsphaltWeather(dt);
+    for (const ac of asphaltControllers) {
+      if (ac.setTunnelFactor) ac.setTunnelFactor(currentTunnelFactor);
+      ac.updateAsphaltWeather(dt);
+    }
     if (chevronsApi && chevronsApi.update) chevronsApi.update(nowSec);
 
     // Subtle aviation beacon pulse on bridge pylon top
