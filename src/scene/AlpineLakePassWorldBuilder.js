@@ -67,7 +67,7 @@ const PRESET_MAP = {
     postFx: 'coastal_day',
     lut: 'tropical_coast',
     fogColor: 0xc2e1fa, // matched closely to skyHorizon (0xcbe9ff)
-    fogDensity: 0.62,
+    fogDensity: 0.26,
     lampOn: 0.0,
     beaconOn: 0.15,
     deckBeaconOn: 0.45,
@@ -96,7 +96,7 @@ const PRESET_MAP = {
     postFx: 'alpine_mist',
     lut: 'alpine_mist',
     fogColor: 0xc7d6e3, // matched closely to skyHorizon (0xd3e0ec)
-    fogDensity: 0.82,
+    fogDensity: 0.34,
     lampOn: 0.28,
     beaconOn: 0.42,
     deckBeaconOn: 1.35,
@@ -125,7 +125,7 @@ const PRESET_MAP = {
     postFx: 'golden_sunset',
     lut: 'golden_sunset',
     fogColor: 0xd8a57a, // derived from skyHorizon (0xf0ab72), slightly darker for depth
-    fogDensity: 0.58,
+    fogDensity: 0.28,
     lampOn: 0.56,
     beaconOn: 0.78,
     deckBeaconOn: 2.35,
@@ -154,7 +154,7 @@ const PRESET_MAP = {
     postFx: 'midnight_wet',
     lut: 'neon_city_night',
     fogColor: 0x1f3454, // derived from skyHorizon (0x28436b)
-    fogDensity: 0.78,
+    fogDensity: 0.34,
     lampOn: 1.0,
     beaconOn: 1.0,
     deckBeaconOn: 3.15,
@@ -183,7 +183,7 @@ const PRESET_MAP = {
     postFx: 'heavy_storm',
     lut: 'heavy_storm',
     fogColor: 0x54687b, // derived from skyHorizon (0x5f7489)
-    fogDensity: 0.92,
+    fogDensity: 0.38,
     lampOn: 1.0,
     beaconOn: 1.0,
     deckBeaconOn: 3.25,
@@ -212,7 +212,7 @@ const PRESET_MAP = {
     postFx: 'alpine_mist',
     lut: 'winter_blue',
     fogColor: 0xd1dce7, // derived from skyHorizon (0xe0e8f0)
-    fogDensity: 0.85,
+    fogDensity: 0.36,
     lampOn: 0.35,
     beaconOn: 0.55,
     deckBeaconOn: 1.65,
@@ -802,14 +802,14 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     roadWidthMeters: ROAD_WIDTH_M,
     aggregateTileMeters: 1.7,
     puddleScaleMeters: 11.5,
-    tintHex: 0x262b33,
+    tintHex: 0x454c58,
     maps: sharedAsphaltMaps,
     quality: currentDetail === 'high' ? 'high' : currentDetail === 'low' ? 'low' : 'medium',
     preset: PRESET_MAP[activePresetKey].asphalt,
     tunnelFactor: 0,
     ripples: currentDetail !== 'low',
   });
-  ribbonAsphalt.material.envMapIntensity = 0.72;
+  ribbonAsphalt.material.envMapIntensity = 1.05;
   asphaltControllers.push(ribbonAsphalt);
 
   // Build ONE continuous seamless 14.0m road ribbon around the entire 2052m loop
@@ -1393,12 +1393,32 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         if (m) {
           const on = (o.name || '').toLowerCase();
           const mn = (m.name || '').toLowerCase();
+          if (o.geometry && o.geometry.attributes?.position && mn !== 'grating' && !on.includes('beacon')) {
+            const gClone = o.geometry.clone();
+            const posA = gClone.attributes.position;
+            const prevCol = gClone.attributes.color;
+            const aoArr = new Float32Array(posA.count * 3);
+            for (let i = 0; i < posA.count; i++) {
+              const ly = posA.getY(i);
+              // Darker damp base near waterline/deck (y <= 4m -> 0.56), warm sunlit apex (y >= 32m -> 1.0)
+              const k = smoothstep(-8, 30, ly);
+              const ao = lerp(0.56, 1.0, k);
+              const br = prevCol ? prevCol.getX(i) : 1.0;
+              const bg = prevCol ? prevCol.getY(i) : 1.0;
+              const bb = prevCol ? prevCol.getZ(i) : 1.0;
+              aoArr[i * 3] = br * ao;
+              aoArr[i * 3 + 1] = bg * ao;
+              aoArr[i * 3 + 2] = bb * ao;
+            }
+            gClone.setAttribute('color', new THREE.BufferAttribute(aoArr, 3));
+            o.geometry = trackGeo(gClone);
+          }
           m.vertexColors = Boolean(o.geometry?.attributes?.color);
           if (mn === 'grating') {
             m.alphaTest = 0.45;
             m.side = THREE.DoubleSide;
           }
-          tuneGlbMat(m, mn === 'steel' ? 0.92 : 0.72);
+          tuneGlbMat(m, mn === 'steel' ? 0.78 : 0.56);
           if (on.includes('beacon') && (mn === 'red' || !mn.includes('steel'))) {
             m.emissive = new THREE.Color(0xff1e2d);
             m.emissiveIntensity = PRESET_MAP[activePresetKey].beaconOn * 3.0;
@@ -1689,11 +1709,16 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       buildInstancedFromPrims(prims, signMats, 'AlpineRoadSign', {
         receiveShadow: true,
         onMaterial: (m, prim) => {
-          if ((prim.matName || '').toLowerCase() === 'sign_plate' && m.map) {
-            m.emissiveMap = m.map;
-            m.emissive = new THREE.Color(0xffffff);
-            m.emissiveIntensity = 0.28;
-            m.roughness = 0.28;
+          if ((prim.matName || '').toLowerCase() === 'sign_plate') {
+            m.side = THREE.DoubleSide;
+            if (m.map) {
+              m.emissiveMap = m.map;
+              m.emissive = new THREE.Color(0xffffff);
+              m.emissiveIntensity = 0.48;
+              m.roughness = 0.28;
+            } else {
+              console.warn('[AlpineSign] sign_plate material has no baseColor map');
+            }
           }
           return tuneGlbMat(m, 0.80);
         },
@@ -2007,22 +2032,255 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   });
 
   // -------------------------------------------------------------------------
-  // 7. SKY / STORM DOME + COORDINATION HELPERS
+  // 7. PANORAMA SKY DOME (?pano=0), VALLEY MIST BAND (?mist=0) & STORM RAIN
   // -------------------------------------------------------------------------
+  const _urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const USE_PANO_SKY = _urlParams?.get('pano') !== '0';
+  const USE_VALLEY_MIST = _urlParams?.get('mist') !== '0';
+
+  const panoTexCache = new Map();
+  const panoHorizonCache = new Map();
+  const panoLoading = new Set();
+  const panoLoader = new THREE.TextureLoader();
+  let panoDomeMesh = null;
+  let panoDomeMat = null;
+  let activePanoUrl = '';
+  let activeHorizonHex = PRESET_MAP[activePresetKey].fogColor;
+
+  let valleyMistMesh = null;
+  let valleyMistMat = null;
+
+  function samplePanoramaHorizonHex(img, fallbackHex) {
+    try {
+      if (!img || typeof document === 'undefined') return fallbackHex;
+      const cw = 32;
+      const ch = 16;
+      const c = document.createElement('canvas');
+      c.width = cw;
+      c.height = ch;
+      const ctx = c.getContext('2d');
+      if (!ctx) return fallbackHex;
+      ctx.drawImage(img, 0, 0, cw, ch);
+      const rowY = Math.floor(ch * 0.48);
+      let r = 0, g = 0, b = 0;
+      const xs = [4, 12, 20, 28];
+      for (const x of xs) {
+        const px = ctx.getImageData(x, rowY, 1, 1).data;
+        r += px[0];
+        g += px[1];
+        b += px[2];
+      }
+      r = Math.round(r / xs.length);
+      g = Math.round(g / xs.length);
+      b = Math.round(b / xs.length);
+      return (r << 16) | (g << 8) | b;
+    } catch {
+      return fallbackHex;
+    }
+  }
+
+  function applySyncedFogColor(hex, density) {
+    activeHorizonHex = hex;
+    if (lakeWater && lakeWater.setFog) lakeWater.setFog(hex, density);
+    if (valleyMistMat) valleyMistMat.uniforms.uMistColor.value.setHex(hex);
+    if (scene && scene.fog && scene.fog.isFogExp2) {
+      scene.fog.color.setHex(hex);
+      scene.fog.density = density;
+    } else if (scene) {
+      scene.fog = new THREE.FogExp2(hex, density);
+    }
+  }
+
+  function ensurePanoSkyDome(cam) {
+    if (!USE_PANO_SKY || !cam || panoDomeMesh || isDisposed) return;
+    const far = (cam.far || 12.0) * 0.90;
+    const geo = trackGeo(new THREE.SphereGeometry(far, 40, 20));
+    panoDomeMat = trackMat(
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        toneMapped: true,
+        uniforms: {
+          uMap: { value: null },
+          uGain: { value: 1.25 },
+          uSunDir: { value: new THREE.Vector3(0.35, 0.25, -0.9).normalize() },
+          uSunColor: { value: new THREE.Color(0xfff0d0) },
+          uSunStrength: { value: 0.55 },
+          uHorizonColor: { value: new THREE.Color(activeHorizonHex) },
+          uHorizonBlend: { value: 0.28 },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying vec3 vDir;
+          void main() {
+            vUv = uv;
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uMap;
+          uniform float uGain;
+          uniform vec3 uSunDir;
+          uniform vec3 uSunColor;
+          uniform float uSunStrength;
+          uniform vec3 uHorizonColor;
+          uniform float uHorizonBlend;
+          varying vec2 vUv;
+          varying vec3 vDir;
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 sky = texture2D(uMap, vUv).rgb * uGain;
+            float mu = max(dot(d, normalize(uSunDir)), 0.0);
+            float halo = pow(mu, 18.0) * 0.42 + pow(mu, 220.0) * 1.15;
+            sky += uSunColor * halo * uSunStrength;
+            // Subtle bottom horizon blend matching scene.fog.color so mountains never show a hard sky cut
+            float hBand = smoothstep(0.08, -0.06, d.y);
+            sky = mix(sky, uHorizonColor, hBand * uHorizonBlend);
+            gl_FragColor = vec4(sky, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
+      })
+    );
+    panoDomeMesh = new THREE.Mesh(geo, panoDomeMat);
+    panoDomeMesh.name = 'AlpinePanoSkyDome';
+    panoDomeMesh.renderOrder = -2;
+    panoDomeMesh.frustumCulled = false;
+    panoDomeMesh.visible = false;
+    rootGroup.add(panoDomeMesh);
+  }
+
+  function ensureValleyMistBand() {
+    if (!USE_VALLEY_MIST || valleyMistMesh || isDisposed) return;
+    // Open cylinder hugging the lake & lower slopes (-10m..+58m above lake) so peaks pierce sharp above mist!
+    const mistRadiusWu = 405 * WS;
+    const mistHeightWu = 68 * WS;
+    const geo = trackGeo(new THREE.CylinderGeometry(mistRadiusWu, mistRadiusWu, mistHeightWu, 48, 1, true));
+    valleyMistMat = trackMat(
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          uMistColor: { value: new THREE.Color(activeHorizonHex) },
+          uOpacity: { value: 0.42 },
+          uTime: { value: 0.0 },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uMistColor;
+          uniform float uOpacity;
+          uniform float uTime;
+          varying vec2 vUv;
+          void main() {
+            // Peak gently near lower valley (v ~ 0.25), vanish cleanly above treeline (v -> 1.0)
+            float bottomFade = smoothstep(0.0, 0.22, vUv.y);
+            float topFade = 1.0 - smoothstep(0.32, 0.96, vUv.y);
+            float wisp = 0.78 + 0.22 * sin(vUv.x * 25.1327 + uTime * 0.06) * cos(vUv.x * 12.566 - uTime * 0.04);
+            float alpha = bottomFade * topFade * wisp * uOpacity;
+            if (alpha < 0.004) discard;
+            gl_FragColor = vec4(uMistColor, alpha);
+          }
+        `,
+      })
+    );
+    valleyMistMesh = new THREE.Mesh(geo, valleyMistMat);
+    valleyMistMesh.name = 'AlpineValleyMistBand';
+    valleyMistMesh.position.set(0, BASE_GROUND_Y + (LAKE_Y_M + 24) * WS, 0);
+    valleyMistMesh.renderOrder = 2;
+    valleyMistMesh.frustumCulled = false;
+    rootGroup.add(valleyMistMesh);
+  }
+
+  function syncPanoramaForPreset(p) {
+    if (!USE_PANO_SKY) {
+      if (panoDomeMesh) panoDomeMesh.visible = false;
+      if (skyController?.dome) skyController.dome.visible = true;
+      return;
+    }
+    const url = p.skyPano;
+    if (!url) return;
+    activePanoUrl = url;
+    const applyTex = (tex) => {
+      if (!panoDomeMat || !panoDomeMesh || activePanoUrl !== url || isDisposed) return;
+      panoDomeMat.uniforms.uMap.value = tex;
+      const gain = p.night > 0.5 ? 0.92 : p.rain > 0.5 ? 1.18 : p.sky === 'golden_sunset' ? 1.32 : 1.38;
+      panoDomeMat.uniforms.uGain.value = gain;
+      panoDomeMat.uniforms.uSunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
+      panoDomeMat.uniforms.uSunColor.value.setHex(p.sunColor);
+      panoDomeMat.uniforms.uSunStrength.value = p.rain > 0.5 ? 0.14 : p.night > 0.5 ? 0.28 : 0.62;
+      const sampledHex = panoHorizonCache.get(url) ?? p.fogColor;
+      panoDomeMat.uniforms.uHorizonColor.value.setHex(sampledHex);
+      panoDomeMat.uniforms.uHorizonBlend.value = p.rain > 0.5 ? 0.36 : 0.22;
+      panoDomeMesh.visible = true;
+      if (skyController?.dome) skyController.dome.visible = false;
+      applySyncedFogColor(sampledHex, p.fogDensity);
+    };
+    const cached = panoTexCache.get(url);
+    if (cached) {
+      applyTex(cached);
+      return;
+    }
+    if (!panoLoading.has(url)) {
+      panoLoading.add(url);
+      panoLoader.load(
+        url,
+        (tex) => {
+          panoLoading.delete(url);
+          if (isDisposed) {
+            tex.dispose();
+            return;
+          }
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = false;
+          tex.needsUpdate = true;
+          trackTex(tex);
+          panoTexCache.set(url, tex);
+          const hex = samplePanoramaHorizonHex(tex.image, p.fogColor);
+          panoHorizonCache.set(url, hex);
+          if (activePanoUrl === url) applyTex(tex);
+        },
+        undefined,
+        () => {
+          panoLoading.delete(url);
+        }
+      );
+    }
+  }
+
   function ensureSkyDome(cam) {
-    if (!cam || skyController || isDisposed) return;
+    if (!cam || isDisposed) return;
     activeCamera = cam;
-    skyController = createSkyStormDome({
-      scene: rootGroup,
-      camera: cam,
-      worldScale: WS,
-      cameraFar: cam.far || 12.0,
-      quality: currentDetail === 'high' ? 'high' : currentDetail === 'low' ? 'low' : 'medium',
-      preset: PRESET_MAP[activePresetKey].sky,
-      onLightning: (flash) => {
-        alpineSun.intensity = baseSunIntensity + flash * 3.0;
-      },
-    });
+    if (!skyController) {
+      skyController = createSkyStormDome({
+        scene: rootGroup,
+        camera: cam,
+        worldScale: WS,
+        cameraFar: cam.far || 12.0,
+        quality: currentDetail === 'high' ? 'high' : currentDetail === 'low' ? 'low' : 'medium',
+        preset: PRESET_MAP[activePresetKey].sky,
+        onLightning: (flash) => {
+          alpineSun.intensity = baseSunIntensity + flash * 3.0;
+        },
+      });
+    }
+    ensurePanoSkyDome(cam);
+    ensureValleyMistBand();
+    syncPanoramaForPreset(PRESET_MAP[activePresetKey]);
   }
 
   function applyAtmospherePreset(key, immediate = false) {
@@ -2037,13 +2295,16 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     alpineHemi.intensity = p.hemiIntensity;
 
     if (skyController) skyController.applySkyPreset(p.sky, immediate);
+    const fogHex = USE_PANO_SKY && p.skyPano && panoHorizonCache.has(p.skyPano)
+      ? panoHorizonCache.get(p.skyPano)
+      : p.fogColor;
     if (lakeWater) {
       lakeWater.applyWaterPreset(p.water, immediate ? 0 : 1.1);
       if (lakeWater.setAtmosphere) {
         lakeWater.setAtmosphere(
           {
             zenith: p.skyZenith,
-            horizon: p.skyHorizon,
+            horizon: fogHex,
             sunGlow: p.sunColor,
             cloudRim: p.cloudRim,
             cloudShadow: p.cloudShadow,
@@ -2055,7 +2316,6 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
           immediate
         );
       }
-      if (lakeWater.setFog) lakeWater.setFog(p.fogColor, p.fogDensity);
     }
     for (const ac of asphaltControllers) ac.applyAsphaltPreset(p.asphalt, immediate);
 
@@ -2065,16 +2325,16 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     for (const m of deckBeaconMats) m.emissiveIntensity = p.deckBeaconOn;
     if (lampPoolMat) lampPoolMat.opacity = p.lampOn * 0.16;
     if (lampPoolMesh) lampPoolMesh.visible = p.lampOn > 0.08;
+    if (valleyMistMat) {
+      valleyMistMat.uniforms.uOpacity.value =
+        p.rain > 0.5 ? 0.52 : p.night > 0.5 ? 0.28 : p.sky === 'alpine_mist' ? 0.48 : 0.36;
+    }
     if (chevronsApi && chevronsApi.setTimeOfDay) {
       chevronsApi.setTimeOfDay(p.lampOn > 0.6 ? 'night' : p.lampOn > 0.3 ? 'sunset' : 'day');
     }
 
-    if (scene && scene.fog && scene.fog.isFogExp2) {
-      scene.fog.color.setHex(p.fogColor);
-      scene.fog.density = p.fogDensity;
-    } else if (scene) {
-      scene.fog = new THREE.FogExp2(p.fogColor, p.fogDensity);
-    }
+    applySyncedFogColor(fogHex, p.fogDensity);
+    syncPanoramaForPreset(p);
   }
 
   let currentWeatherMode = 'clear';
@@ -2131,7 +2391,19 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       currentTunnelFactor = lerp(currentTunnelFactor, targetTunnel, Math.min(1, dt * 8));
     }
 
-    if (activeCamera && !skyController) ensureSkyDome(activeCamera);
+    if (activeCamera && (!skyController || !panoDomeMesh)) ensureSkyDome(activeCamera);
+    if (panoDomeMesh && activeCamera) {
+      panoDomeMesh.position.copy(activeCamera.position);
+      if (panoDomeMesh.visible) {
+        panoDomeMesh.visible = currentTunnelFactor < 0.96;
+      }
+    }
+    if (valleyMistMesh && activeCamera && valleyMistMat) {
+      valleyMistMesh.position.x = activeCamera.position.x;
+      valleyMistMesh.position.z = activeCamera.position.z;
+      valleyMistMesh.visible = currentTunnelFactor < 0.85;
+      valleyMistMat.uniforms.uTime.value = nowSec;
+    }
     if (skyController) {
       const speedWu = Math.abs(physState?.speed || 0);
       const speedKmh = (speedWu / WS) * 3.6;
@@ -2141,6 +2413,9 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         forwardDir: _tmpFwd,
         tunnelFactor: currentTunnelFactor,
       });
+      if (panoDomeMesh?.visible && skyController.dome) {
+        skyController.dome.visible = false;
+      }
     }
     if (lakeWater) lakeWater.updateWater(dt);
     for (const ac of asphaltControllers) {
@@ -2187,6 +2462,13 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
   function dispose() {
     if (isDisposed) return;
     isDisposed = true;
+    panoTexCache.clear();
+    panoHorizonCache.clear();
+    panoLoading.clear();
+    panoDomeMesh = null;
+    panoDomeMat = null;
+    valleyMistMesh = null;
+    valleyMistMat = null;
     if (skyController) {
       skyController.dispose();
       skyController = null;
@@ -2305,7 +2587,8 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     getSkyPanoUrl: () => PRESET_MAP[activePresetKey].skyPano || null,
     getPostFxPreset: () => PRESET_MAP[activePresetKey].postFx,
     getLutPreset: () => PRESET_MAP[activePresetKey].lut,
-    getFogConfig: () => ({ color: PRESET_MAP[activePresetKey].fogColor, density: PRESET_MAP[activePresetKey].fogDensity }),
+    getFogConfig: () => ({ color: activeHorizonHex, density: PRESET_MAP[activePresetKey].fogDensity }),
+    isPanoSkyActive: () => Boolean(panoDomeMesh?.visible),
     getLightConfig: () => {
       const p = PRESET_MAP[activePresetKey];
       const flashDelta = Math.max(0, alpineSun.intensity - baseSunIntensity);

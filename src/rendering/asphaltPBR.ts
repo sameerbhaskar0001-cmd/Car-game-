@@ -138,17 +138,17 @@ float apEdge=abs(apMeters.x)*2./max(apWidth,1e-4);
 float apTrack=1.-smoothstep(.04,.22,abs(abs(apEdge-.5)-.20));
 // Gentle isotropic multi-scale dampness (no zebra-striped diagonal ovals!).
 float apHeight=apTerrain(apMeters/max(apBasin*1.45,1e-4))+.018*apGrain-.08*apTrack;
-float apWaterline=mix(.12,.52,uWetness);
+float apWaterline=mix(.14,.56,uWetness);
 float apAA=.04+min(fwidth(apHeight),.10);
-float apWater=(1.-smoothstep(apWaterline-apAA,apWaterline+apAA,apHeight))*smoothstep(.08,.45,uWetness)*.52*mix(1.,.32,apTunnel);
+float apWater=(1.-smoothstep(apWaterline-apAA,apWaterline+apAA,apHeight))*smoothstep(.08,.45,uWetness)*.66*mix(1.,.28,apTunnel);
 float apFrost=apSnow*smoothstep(.78,.99,apEdge+.13*(apHeight-.5)+.05*apGrain);
 apWater*=1.-apFrost;
-float apDamp=uWetness*(.42+.18*apTrack);
-diffuseColor.rgb*=mix(1.,.84,apTrack)*(1.+apGrain*.24*(1.-.45*apWater));
-diffuseColor.rgb*=mix(1.,apAbsorb,mix(apDamp*0.62,0.92,apWater));
+float apDamp=uWetness*(.38+.18*apTrack);
+diffuseColor.rgb*=mix(1.,.85,apTrack)*(1.+apGrain*.22*(1.-.45*apWater));
+diffuseColor.rgb*=mix(1.,apAbsorb,mix(apDamp*0.58,0.88,apWater));
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.37,.41)*(1.+.24*apGrain),apFrost);
-float apMatte=clamp(apDry-.06*apTrack+.08*apGrain+.16*(roughnessFactor-1.),.34,.86);
-roughnessFactor=mix(mix(apMatte-.14*apDamp,apPool,apWater),.84,apFrost);
+float apMatte=clamp(apDry-.06*apTrack+.08*apGrain+.16*(roughnessFactor-1.),.30,.82);
+roughnessFactor=mix(mix(apMatte-.15*apDamp,apPool,apWater),.84,apFrost);
 `;
 const normals=`
 // Differential road frame in view space. Normalize safely for tiny world units & mediump mobile GPUs.
@@ -189,12 +189,12 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
   if(![scale,width,tile,basin,radius].every(x=>Number.isFinite(x)&&x>0)) throw new RangeError('Asphalt lengths and worldScale must be positive');
   let quality=options.quality??'medium', enabled=options.ripples??true;
   const own=!options.maps, maps=options.maps??createProceduralAsphaltMaps(quality==='high'?1024:512);
-  const material=new T.MeshStandardMaterial({color:options.tintHex??0x262b33});
+  const material=new T.MeshStandardMaterial({color:options.tintHex??0x454c58});
   const source=options.source;
   if(source && options.useExistingMaps!==false){
     material.copy(source); // Standard fields only; never inherit Physical clearcoat or custom callbacks.
     if(options.tintHex!==undefined) material.color.setHex(options.tintHex);
-    else if(!source.map && source.color.getHex()===0xffffff) material.color.setHex(0x262b33);
+    else if(!source.map && source.color.getHex()===0xffffff) material.color.setHex(0x454c58);
     material.emissive.set(0); material.emissiveMap=null;
   }
   material.name='Asphalt PBR'; material.metalness=0; material.metalnessMap=null;
@@ -218,7 +218,7 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
     apSnow:{value:0},apRain:{value:0},apDry:{value:0},apPool:{value:0},apAbsorb:{value:0},apLimit:{value:1}
   };
   if(supported){
-    material.customProgramCacheKey=()=>`apbr-4-${quality}-${options.coordinates??'world'}`;
+    material.customProgramCacheKey=()=>`apbr-5-${quality}-${options.coordinates??'world'}`;
     material.onBeforeCompile=(s,renderer)=>{
       try {
         if(!renderer.capabilities.isWebGL2 || !compatible(s.vertexShader,s.fragmentShader)) {
@@ -240,15 +240,15 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
         s.fragmentShader=`#define AP_LEVEL ${level}\nuniform float apInvScale;\n${declarations}\n`+s.fragmentShader
           .replace(rough,rough+'\n'+surface)
           .replace(norm,'vec3 apFlat=normal;\n'+norm+'\n'+normals)
-          .replace(spec,`// SHUTO-calibrated wet-tarmac reflection: grazing Fresnel + strict overhead tunnel cover suppression.
+          .replace(spec,`// Balanced wet-tarmac reflection: dark charcoal grain + crisp grazing puddle sheen, suppressed in tunnel.
             float apNdotV=clamp(abs(dot(normal,apViewDir)),0.,1.);
             float apFres=1.-apNdotV;
-            float apFresnel=mix(.20,1.,apFres*apFres*apFres);
+            float apFresnel=mix(.24,1.,apFres*apFres*apFres);
             float apCover=mix(1.,.14,apTunnel);
-            float apBudget=apLimit*mix(.28,.72,apWater)*mix(1.,.55,apTunnel)*(1.+.10*apGrain);
+            float apBudget=apLimit*mix(.34,.82,apWater)*mix(1.,.55,apTunnel)*(1.+.10*apGrain);
             vec3 apDirect=apShoulder(reflectedLight.directSpecular,apBudget);
-            vec3 apInd=reflectedLight.indirectSpecular*mix(.16,.58,apWater)*apFresnel*apCover;
-            vec3 totalSpecular=min(apShoulder(apDirect+apInd,apLimit*.95),vec3(4.5));`);
+            vec3 apInd=reflectedLight.indirectSpecular*mix(.24,.88,apWater)*apFresnel*apCover;
+            vec3 totalSpecular=min(apShoulder(apDirect+apInd,apLimit*1.12),vec3(5.2));`);
       } catch (err) {
         console.warn('[AsphaltPBR] Shader patch skipped:', err);
       }
