@@ -204,9 +204,20 @@ async function initApp() {
       (('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
         Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
   const rawDevicePixelRatio = window.devicePixelRatio || 1;
-  // Cap mobile WebGL pixel ratio at 1.35 for silky lag-free Android rendering
+  // Width-based resolution policy (Round 6 §0B/§4): target sharp 1280-1360px buffers on phones,
+  // never crushing 800-915px CSS phones down to ~700px wide.
+  function computeTargetPixelRatio(targetWidthPx, floorWidthPx = 960, ceilWidthPx = 1600) {
+    const cssW = Math.max(320, window.innerWidth || container?.clientWidth || 1280);
+    const desiredW = Math.min(ceilWidthPx, Math.max(floorWidthPx, targetWidthPx));
+    const maxSafeDpr = Math.min(rawDevicePixelRatio, isMobileDevice ? 2.0 : 1.75);
+    return Number(Math.max(0.85, Math.min(maxSafeDpr, desiredW / cssW)).toFixed(3));
+  }
+  const minReadableDpr = () => {
+    const cssW = Math.max(320, window.innerWidth || container?.clientWidth || 1280);
+    return Math.min(rawDevicePixelRatio, Math.max(1.0, 960 / cssW));
+  };
   const maxDefaultDpr = isMobileDevice
-    ? Math.min(rawDevicePixelRatio, 1.35)
+    ? computeTargetPixelRatio(1280, 960, 1560)
     : Math.min(rawDevicePixelRatio, 1.75);
   const garageHdPixelRatio = isSoftwareGl || isScreenshotUrl ? 1.0 : maxDefaultDpr;
   let currentPixelRatio = garageHdPixelRatio;
@@ -6066,9 +6077,11 @@ async function initApp() {
     hasInitializedQuality = true;
     currentGraphicsQuality = normalized;
     const rawDpr = window.devicePixelRatio || 1;
+    const forceFxaa = urlParams.get('fxaa') === '1';
+    const cssW = Math.max(320, window.innerWidth || container?.clientWidth || 1280);
     if (normalized === 'low') {
       renderer.shadowMap.enabled = false;
-      qualityMaxDpr = 1.0;
+      qualityMaxDpr = isSoftwareGl || isScreenshotUrl ? 1.0 : computeTargetPixelRatio(1024, 960, 1152);
       postPassState.fxaaEnabled = false;
       postPassState.bloomEnabled = false;
       postPassState.bloomStrength = 0.0;
@@ -6082,13 +6095,15 @@ async function initApp() {
       renderer.shadowMap.enabled = !isSoftwareGl;
       qualityMaxDpr = isSoftwareGl || isScreenshotUrl
         ? 1.0
-        : Math.min(rawDpr, isMobileDevice ? 1.25 : 1.35);
-      postPassState.fxaaEnabled = true;
+        : isMobileDevice
+          ? computeTargetPixelRatio(1240, 960, 1360)
+          : Math.min(rawDpr, 1.35);
+      postPassState.fxaaEnabled = forceFxaa || cssW * qualityMaxDpr < 1150;
       postPassState.bloomEnabled = true;
-      postPassState.bloomStrength = 0.085;
+      postPassState.bloomStrength = 0.068;
       postPassState.bokehEnabled = false;
       settings.visualQuality = 'performance';
-      settings.bloomStrength = 0.085;
+      settings.bloomStrength = 0.068;
       settings.dofStrength = 0.0;
       qualityEnvScale = 0.85;
       if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(normalized);
@@ -6096,13 +6111,15 @@ async function initApp() {
       renderer.shadowMap.enabled = !isSoftwareGl;
       qualityMaxDpr = isSoftwareGl || isScreenshotUrl
         ? 1.0
-        : Math.min(rawDpr, isMobileDevice ? 1.35 : 1.75);
-      postPassState.fxaaEnabled = true;
+        : isMobileDevice
+          ? computeTargetPixelRatio(1360, 960, 1600)
+          : Math.min(rawDpr, 1.75);
+      postPassState.fxaaEnabled = forceFxaa || cssW * qualityMaxDpr < 1150;
       postPassState.bloomEnabled = true;
-      postPassState.bloomStrength = 0.145;
+      postPassState.bloomStrength = 0.115;
       postPassState.bokehEnabled = false;
       settings.visualQuality = 'ultra';
-      settings.bloomStrength = 0.145;
+      settings.bloomStrength = 0.115;
       settings.dofStrength = 0.0;
       qualityEnvScale = 1.0;
       if (activeWorldMap && activeWorldMap.setDetailLevel) activeWorldMap.setDetailLevel(normalized);
@@ -9688,7 +9705,7 @@ async function initApp() {
     }
 
     // Adaptive FPS Watchdog: reacts within 30 steady-state frames when FPS dips below 42 (< 23.8ms),
-    // stepping DPR cleanly down to 0.85x floor and activating low-power shadow/detail tier on mobile.
+    // stepping DPR down safely to the 960px width floor (Round 6 §0B/§4) and keeping composer synced.
     if (!isSoftwareGl && !isScreenshotMode && !isGarageMode && raceEntryGraceFrames <= 0) {
       const renderMs = performance.now() - frameStartMs;
       // Ignore one-off asset decode spikes (> 120ms) so switching cars/tracks never triggers a false downgrade
@@ -9698,10 +9715,12 @@ async function initApp() {
       }
       if (watchdogSamples >= 30) {
         const avgMs = watchdogAccumMs / watchdogSamples;
-        if (avgMs > 23.8 && currentPixelRatio > 0.85) {
-          currentPixelRatio = Math.max(0.85, Number((currentPixelRatio - 0.15).toFixed(2)));
+        const dprFloor = minReadableDpr();
+        if (avgMs > 23.8 && currentPixelRatio > dprFloor + 0.01) {
+          currentPixelRatio = Math.max(dprFloor, Number((currentPixelRatio - 0.15).toFixed(3)));
           renderer.setPixelRatio(currentPixelRatio);
-          if (currentPixelRatio <= 1.0 && !gpuLowPowerTier) {
+          syncPostSize();
+          if (currentPixelRatio <= dprFloor + 0.05 && !gpuLowPowerTier) {
             gpuLowPowerTier = true;
             disposeAlpinePostFx();
             if (activeWorldMap && activeWorldMap.setDetailLevel) {
@@ -9726,6 +9745,23 @@ async function initApp() {
         watchdogSamples = 0;
         watchdogAccumMs = 0;
       }
+    }
+
+    if (urlParams.get('huddbg') === '1' && typeof document !== 'undefined') {
+      let dbgEl = document.getElementById('alpine-debug-pill');
+      if (!dbgEl) {
+        dbgEl = document.createElement('div');
+        dbgEl.id = 'alpine-debug-pill';
+        dbgEl.style.cssText =
+          'position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:99997;padding:3px 9px;border-radius:999px;background:rgba(10,14,22,0.82);color:#bae6fd;font:600 10px/1.25 monospace;letter-spacing:0.02em;pointer-events:none;white-space:nowrap;';
+        document.body.appendChild(dbgEl);
+      }
+      const dbW = renderer.domElement.width;
+      const dbH = renderer.domElement.height;
+      const fogHexStr = scene.fog?.color ? `#${scene.fog.color.getHexString()}` : 'none';
+      const fogDenStr = scene.fog?.density !== undefined ? scene.fog.density.toFixed(2) : '0';
+      const panoOn = activeWorldMap?.isPanoSkyActive?.() ? 'P1' : 'P0';
+      dbgEl.textContent = `${dbW}x${dbH} dpr:${currentPixelRatio.toFixed(2)} fxaa:${fxaaPass?.enabled ? 1 : 0} ${panoOn} fog:${fogDenStr}(${fogHexStr}) dc:${renderer.info.render.calls} tx:${renderer.info.memory.textures}`;
     }
 
     window.__deskRacerStats = {
