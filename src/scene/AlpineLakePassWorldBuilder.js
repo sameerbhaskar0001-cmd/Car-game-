@@ -77,7 +77,7 @@ const PRESET_MAP = {
     hemiSky: 0x8bbef2,
     hemiGround: 0x2c3b30,
     hemiIntensity: 0.88,
-    envIntensity: 1.15,
+    envIntensity: 1.08,
     exposure: 1.04,
     skyZenith: 0x0c49a3,
     skyHorizon: 0xcbe9ff,
@@ -105,9 +105,9 @@ const PRESET_MAP = {
     sunDir: [0.398, 0.208, -0.894],
     hemiSky: 0x99b4ca,
     hemiGround: 0x26322a,
-    hemiIntensity: 0.90,
-    envIntensity: 1.12,
-    exposure: 1.06,
+    hemiIntensity: 0.82,
+    envIntensity: 0.94,
+    exposure: 1.02,
     skyZenith: 0x2c5687,
     skyHorizon: 0xd3e0ec,
     cloudRim: 0xf2f4f7,
@@ -134,9 +134,9 @@ const PRESET_MAP = {
     sunDir: [0.430, 0.191, -0.882],
     hemiSky: 0x7c97c2,
     hemiGround: 0x222628,
-    hemiIntensity: 0.86,
-    envIntensity: 1.15,
-    exposure: 1.06,
+    hemiIntensity: 0.74,
+    envIntensity: 0.92,
+    exposure: 1.00,
     skyZenith: 0x1b3460,
     skyHorizon: 0xf0ab72,
     cloudRim: 0xffd7a3,
@@ -158,14 +158,14 @@ const PRESET_MAP = {
     lampOn: 1.0,
     beaconOn: 1.0,
     deckBeaconOn: 3.15,
-    sunIntensity: 1.35,
+    sunIntensity: 0.68,
     sunColor: 0xa6c7f7,
     sunDir: [0.327, 0.292, -0.899],
-    hemiSky: 0x46689b,
-    hemiGround: 0x161d2b,
-    hemiIntensity: 0.90,
-    envIntensity: 1.24,
-    exposure: 1.12,
+    hemiSky: 0x3b5885,
+    hemiGround: 0x0f1622,
+    hemiIntensity: 0.46,
+    envIntensity: 0.48,
+    exposure: 0.92,
     skyZenith: 0x030b24,
     skyHorizon: 0x28436b,
     cloudRim: 0x486494,
@@ -187,14 +187,14 @@ const PRESET_MAP = {
     lampOn: 1.0,
     beaconOn: 1.0,
     deckBeaconOn: 3.25,
-    sunIntensity: 1.30,
+    sunIntensity: 1.05,
     sunColor: 0xa8c3de,
     sunDir: [0.354, 0.156, -0.922],
-    hemiSky: 0x627c96,
-    hemiGround: 0x1e2830,
-    hemiIntensity: 0.90,
-    envIntensity: 1.22,
-    exposure: 1.10,
+    hemiSky: 0x5a738c,
+    hemiGround: 0x182129,
+    hemiIntensity: 0.64,
+    envIntensity: 0.66,
+    exposure: 0.96,
     skyZenith: 0x182536,
     skyHorizon: 0x5f7489,
     cloudRim: 0x8299b0,
@@ -216,14 +216,14 @@ const PRESET_MAP = {
     lampOn: 0.35,
     beaconOn: 0.55,
     deckBeaconOn: 1.65,
-    sunIntensity: 1.95,
+    sunIntensity: 1.85,
     sunColor: 0xf2f7ff,
     sunDir: [0.233, 0.276, -0.932],
     hemiSky: 0xb6c7d9,
     hemiGround: 0x424e5b,
-    hemiIntensity: 0.95,
-    envIntensity: 1.12,
-    exposure: 1.04,
+    hemiIntensity: 0.84,
+    envIntensity: 0.96,
+    exposure: 1.00,
     skyZenith: 0x526b85,
     skyHorizon: 0xe0e8f0,
     cloudRim: 0xf2f6fa,
@@ -2418,6 +2418,35 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       }
     }
     if (lakeWater) lakeWater.updateWater(dt);
+    // Feed nearest 6 streetlamps (or tunnel LED overhead strips while inside tunnel!) into asphaltPBR streak shader
+    const activeP = PRESET_MAP[activePresetKey];
+    const lampBaseStrength = currentTunnelFactor > 0.35
+      ? 0.52 + 0.45 * currentTunnelFactor
+      : Math.max(0.0, activeP.lampOn * 0.72 + (activeP.rain > 0.5 ? 0.24 : 0.0));
+    if (ribbonAsphalt.setLampStreaks) {
+      if (lampBaseStrength > 0.05) {
+        const tmpLampBuf = _tunnelOrStreetLamps;
+        let lampCnt = 0;
+        let lampHex = 0xffe2b8;
+        if (currentTunnelFactor > 0.35) {
+          lampHex = 0xcfe8ff;
+          const pXm = lastPlayerPos.x / WS;
+          const stepX = 18.0;
+          const baseIdx = Math.round(pXm / stepX);
+          for (let k = -2; k <= 3 && lampCnt < 6; k++) {
+            const lxM = (baseIdx + k) * stepX;
+            if (Math.abs(lxM) <= 72) {
+              tmpLampBuf[lampCnt++].set(lxM * WS, BASE_GROUND_Y + (meta.tunnel.y + 6.8) * WS, meta.tunnel.z * WS);
+            }
+          }
+        } else {
+          lampCnt = getActiveStreetLampPositions(tmpLampBuf, 6);
+        }
+        ribbonAsphalt.setLampStreaks(tmpLampBuf, lampCnt, lampHex, lampBaseStrength);
+      } else {
+        ribbonAsphalt.setLampStreaks(_tunnelOrStreetLamps, 0, 0xffe2b8, 0.0);
+      }
+    }
     for (const ac of asphaltControllers) {
       if (ac.setTunnelFactor) ac.setTunnelFactor(currentTunnelFactor);
       ac.updateAsphaltWeather(dt);
@@ -2431,6 +2460,58 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         m.emissiveIntensity = PRESET_MAP[activePresetKey].beaconOn * (1.2 + 2.6 * pulse);
       }
     }
+  }
+
+  const _tunnelOrStreetLamps = Array.from({ length: 6 }, () => new THREE.Vector3());
+  const _mirrorSamplePts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const _mirrorE1 = new THREE.Vector3();
+  const _mirrorE2 = new THREE.Vector3();
+
+  function getMirrorPlaneAt(posWu, fwdWu, outPoint, outNormal) {
+    if (!posWu || N < 4) return false;
+    const baseXM = posWu.x / WS;
+    const baseZM = posWu.z / WS;
+    const fx = fwdWu ? fwdWu.x : 0;
+    const fz = fwdWu ? fwdWu.z : -1;
+    const fl = Math.hypot(fx, fz) || 1;
+    const ufx = fx / fl;
+    const ufz = fz / fl;
+    const dists = [8.0, 24.0, 42.0];
+    let sumY = 0;
+    for (let k = 0; k < 3; k++) {
+      const sx = baseXM + ufx * dists[k];
+      const sz = baseZM + ufz * dists[k];
+      const { sample } = nearestRoadSample(sx, sz);
+      _mirrorSamplePts[k].set(sx * WS, BASE_GROUND_Y + sample.y * WS, sz * WS);
+      sumY += _mirrorSamplePts[k].y;
+    }
+    if (outPoint) {
+      outPoint.set(posWu.x, sumY / 3.0, posWu.z);
+    }
+    if (outNormal) {
+      _mirrorE1.subVectors(_mirrorSamplePts[1], _mirrorSamplePts[0]);
+      _mirrorE2.subVectors(_mirrorSamplePts[2], _mirrorSamplePts[0]);
+      // Gentle grade-aware normal (clamped close to +Y so mirror never flips wildly on curves)
+      outNormal.set(0, 1, 0);
+      const slopeLen = Math.hypot(_mirrorE1.x, _mirrorE1.z);
+      if (slopeLen > 1e-4) {
+        const slope = THREE.MathUtils.clamp(_mirrorE1.y / slopeLen, -0.14, 0.14);
+        outNormal.set(-(ufx * slope), 1.0, -(ufz * slope)).normalize();
+      }
+      if (_mirrorE2.lengthSq() > 0 && outNormal.y < 0.85) outNormal.set(0, 1, 0);
+    }
+    return true;
+  }
+
+  function setMirrorHidden(hidden) {
+    const v = !hidden;
+    if (roadRibbonMesh) roadRibbonMesh.visible = v;
+    if (skirtMesh) skirtMesh.visible = v;
+    if (decalSet && decalSet.group) decalSet.group.visible = v;
+    if (lakeWater && lakeWater.mesh) lakeWater.mesh.visible = v;
+    if (valleyMistMesh) valleyMistMesh.visible = v && currentTunnelFactor < 0.85;
+    if (skyController && skyController.rainSystem) skyController.rainSystem.visible = v;
+    if (lampPoolMesh) lampPoolMesh.visible = v && PRESET_MAP[activePresetKey].lampOn > 0.08;
   }
 
   function getActiveStreetLampPositions(outBuffer, maxCount = 8) {
@@ -2589,6 +2670,19 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     getLutPreset: () => PRESET_MAP[activePresetKey].lut,
     getFogConfig: () => ({ color: activeHorizonHex, density: PRESET_MAP[activePresetKey].fogDensity }),
     isPanoSkyActive: () => Boolean(panoDomeMesh?.visible),
+    getWetness: () => ribbonAsphalt?.current?.wetness ?? currentWetness,
+    getMirrorPlaneAt,
+    setMirrorHidden,
+    setCarGrounding: (pos, fwdX, fwdZ, halfW, halfL, brake, nightFactor) => {
+      if (ribbonAsphalt.setCarGrounding) {
+        ribbonAsphalt.setCarGrounding(pos, fwdX, fwdZ, halfW, halfL, brake, nightFactor);
+      }
+    },
+    setPlanarMirror: (tex, projMatrix, planeY, strength) => {
+      if (ribbonAsphalt.setPlanarMirror) {
+        ribbonAsphalt.setPlanarMirror(tex, projMatrix, planeY, strength);
+      }
+    },
     getLightConfig: () => {
       const p = PRESET_MAP[activePresetKey];
       const flashDelta = Math.max(0, alpineSun.intensity - baseSunIntensity);
@@ -2601,6 +2695,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         hemiIntensity: p.hemiIntensity,
         envIntensity: p.envIntensity,
         exposure: p.exposure ?? 1.02,
+        night: p.night ?? 0.0,
       };
     },
     getTunnelFactor: () => currentTunnelFactor,

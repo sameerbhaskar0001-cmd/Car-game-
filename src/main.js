@@ -721,6 +721,156 @@ async function initApp() {
     }
   }
 
+  // Round 6 Wave 2: Local road-fitted planar mirror RT for wet Alpine puddles (?mirror=0 toggle).
+  const ENABLE_ALPINE_MIRROR = urlParams.get('mirror') !== '0';
+  let alpineMirrorRT = null;
+  let alpineMirrorFailed = false;
+  let alpineMirrorFrame = 0;
+  let alpineMirrorGlChecks = 2;
+  let alpineMirrorActiveNow = false;
+  const _mirrorCam = new THREE.PerspectiveCamera();
+  const _mirrorProjMat = new THREE.Matrix4();
+  const _mirrorPlanePt = new THREE.Vector3();
+  const _mirrorPlaneN = new THREE.Vector3(0, 1, 0);
+  const _mirrorSmoothPt = new THREE.Vector3();
+  const _mirrorSmoothN = new THREE.Vector3(0, 1, 0);
+  let _mirrorPlaneReady = false;
+  const _mirrorCamDir = new THREE.Vector3();
+  const _mirrorLook = new THREE.Vector3();
+  const _mirrorReflTmp = new THREE.Vector3();
+
+  function ensureAlpineMirrorRT() {
+    const dbW = Math.max(2, renderer.domElement.width || 1024);
+    const dbH = Math.max(2, renderer.domElement.height || 512);
+    const targetW = Math.min(640, Math.max(256, Math.round(dbW * 0.38)));
+    const targetH = Math.max(144, Math.round(targetW * (dbH / dbW)));
+    if (alpineMirrorRT && alpineMirrorRT.width === targetW && alpineMirrorRT.height === targetH) {
+      return alpineMirrorRT;
+    }
+    if (alpineMirrorRT) {
+      alpineMirrorRT.dispose();
+      alpineMirrorRT = null;
+    }
+    const glCtx = renderer.getContext();
+    const canHalfFloat = Boolean(
+      glCtx &&
+      (glCtx.getExtension?.('EXT_color_buffer_half_float') ||
+        glCtx.getExtension?.('EXT_color_buffer_float'))
+    );
+    alpineMirrorRT = new THREE.WebGLRenderTarget(targetW, targetH, {
+      type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+      stencilBuffer: false,
+      samples: 0,
+    });
+    alpineMirrorGlChecks = 2;
+    return alpineMirrorRT;
+  }
+
+  function updateAlpinePlanarMirror(worldMap, playerPos, playerFwd, dt) {
+    alpineMirrorActiveNow = false;
+    if (
+      !ENABLE_ALPINE_MIRROR ||
+      alpineMirrorFailed ||
+      isSoftwareGl ||
+      gpuLowPowerTier ||
+      currentGraphicsQuality === 'low' ||
+      !worldMap?.managesSkyAndFog ||
+      !worldMap.getMirrorPlaneAt ||
+      !worldMap.setMirrorHidden ||
+      !worldMap.setPlanarMirror
+    ) {
+      worldMap?.setPlanarMirror?.(null, null, 0, 0);
+      return;
+    }
+    const tunnelF = worldMap.getTunnelFactor ? worldMap.getTunnelFactor() : 0;
+    const wetF = worldMap.getWetness ? worldMap.getWetness() : 0;
+    if (tunnelF > 0.55 || wetF < 0.25) {
+      worldMap.setPlanarMirror(null, null, 0, 0);
+      return;
+    }
+    const ok = worldMap.getMirrorPlaneAt(playerPos, playerFwd, _mirrorPlanePt, _mirrorPlaneN);
+    if (!ok) {
+      worldMap.setPlanarMirror(null, null, 0, 0);
+      return;
+    }
+    if (!_mirrorPlaneReady) {
+      _mirrorSmoothPt.copy(_mirrorPlanePt);
+      _mirrorSmoothN.copy(_mirrorPlaneN);
+      _mirrorPlaneReady = true;
+    } else {
+      const k = Math.min(1, Math.max(0.05, dt * 4.0));
+      _mirrorSmoothPt.lerp(_mirrorPlanePt, k);
+      _mirrorSmoothN.lerp(_mirrorPlaneN, k).normalize();
+    }
+    const rt = ensureAlpineMirrorRT();
+    alpineMirrorActiveNow = true;
+    alpineMirrorFrame += 1;
+    const stride = currentGraphicsQuality === 'high' ? 2 : 3;
+    if (alpineMirrorFrame % stride !== 0 && alpineMirrorGlChecks <= 0) {
+      worldMap.setPlanarMirror(rt.texture, _mirrorProjMat, _mirrorSmoothPt.y, 1.0 - tunnelF);
+      return;
+    }
+    // Mirror main camera across fitted road plane (P = _mirrorSmoothPt, N = _mirrorSmoothN)
+    const camToP = _mirrorReflTmp.subVectors(camera.position, _mirrorSmoothPt);
+    const distP = camToP.dot(_mirrorSmoothN);
+    if (distP <= 0.0005) {
+      worldMap.setPlanarMirror(null, null, 0, 0);
+      return;
+    }
+    _mirrorCam.fov = camera.fov;
+    _mirrorCam.aspect = camera.aspect;
+    _mirrorCam.near = camera.near;
+    _mirrorCam.far = camera.far;
+    _mirrorCam.position.copy(camera.position).addScaledVector(_mirrorSmoothN, -2.0 * distP);
+    camera.getWorldDirection(_mirrorCamDir);
+    const dirDot = _mirrorCamDir.dot(_mirrorSmoothN);
+    _mirrorCamDir.addScaledVector(_mirrorSmoothN, -2.0 * dirDot).normalize();
+    _mirrorLook.copy(_mirrorCam.position).add(_mirrorCamDir);
+    _mirrorCam.up.set(0, 1, 0);
+    _mirrorCam.lookAt(_mirrorLook);
+    _mirrorCam.updateProjectionMatrix();
+    _mirrorCam.updateMatrixWorld();
+    _mirrorProjMat.multiplyMatrices(_mirrorCam.projectionMatrix, _mirrorCam.matrixWorldInverse);
+
+    try {
+      withSavedRendererState(() => {
+        renderer.shadowMap.autoUpdate = false;
+        worldMap.setMirrorHidden(true);
+        const glCtx = alpineMirrorGlChecks > 0 ? renderer.getContext() : null;
+        if (glCtx) {
+          while (glCtx.getError() !== glCtx.NO_ERROR) {}
+        }
+        renderer.setRenderTarget(rt);
+        renderer.autoClear = true;
+        renderer.clear();
+        renderer.render(scene, _mirrorCam);
+        worldMap.setMirrorHidden(false);
+        if (glCtx) {
+          alpineMirrorGlChecks -= 1;
+          const err = glCtx.getError();
+          if (err !== glCtx.NO_ERROR) {
+            alpineMirrorFailed = true;
+            console.warn('[Mirror] Disabled after GL error:', err);
+          }
+        }
+      });
+      if (!alpineMirrorFailed) {
+        worldMap.setPlanarMirror(rt.texture, _mirrorProjMat, _mirrorSmoothPt.y, 1.0 - tunnelF);
+      } else {
+        worldMap.setPlanarMirror(null, null, 0, 0);
+      }
+    } catch (mirErr) {
+      worldMap.setMirrorHidden(false);
+      alpineMirrorFailed = true;
+      worldMap.setPlanarMirror(null, null, 0, 0);
+      console.warn('[Mirror] Disabled after exception:', mirErr);
+    }
+  }
+
   function getAlpineFallbackEnvTex(worldMap) {
     if (!worldMap || !worldMap.createEnvScene) return null;
     const presetKey = worldMap.getPresetKey ? worldMap.getPresetKey() : 'default';
@@ -8628,6 +8778,7 @@ async function initApp() {
       if (alpineManagesSky && activeWorldMap.setCamera) {
         activeWorldMap.setCamera(camera);
       }
+      const enableAlpineCarShadow = urlParams.get('shadow') !== '0';
       if (alpineManagesSky && activeWorldMap.getLightConfig) {
         const lc = activeWorldMap.getLightConfig();
         if (lc) {
@@ -8635,10 +8786,19 @@ async function initApp() {
             atmosphere.sunLight.visible = true;
             atmosphere.sunLight.color.setHex(lc.sunColor);
             atmosphere.sunLight.intensity = lc.sunIntensity;
+            atmosphere.sunLight.castShadow = enableAlpineCarShadow && !isSoftwareGl && currentGraphicsQuality !== 'low';
             if (Array.isArray(lc.sunDir) && lc.sunDir.length === 3) {
               atmosphere.sunLight.position.set(lc.sunDir[0], lc.sunDir[1], lc.sunDir[2]);
+              if (atmosphere.syncSunDirection) {
+                atmosphere.syncSunDirection(lc.sunDir[0], lc.sunDir[1], lc.sunDir[2]);
+              }
             } else {
               atmosphere.sunLight.position.set(0.45, 0.72, -0.55);
+              if (atmosphere.syncSunDirection) atmosphere.syncSunDirection(0.45, 0.72, -0.55);
+            }
+            if (atmosphere.setSunShadowExtent) {
+              // Tight car-only ortho frustum (~22m) with scale-correct bias/normalBias (~4.1cm, Round 6 §3!)
+              atmosphere.setSunShadowExtent(0.038, -0.0004, 0.00014, 0.55, 1.25, 1.8);
             }
           }
           if (atmosphere.hemiLight) {
@@ -8657,6 +8817,18 @@ async function initApp() {
           }
           if (Number.isFinite(lc.exposure)) {
             renderer.toneMappingExposure = lc.exposure;
+          }
+          if (activeWorldMap.setCarGrounding) {
+            const brakeNow = st.isBraking ? 1.0 : 0.0;
+            activeWorldMap.setCarGrounding(
+              st.position,
+              st.tangent ? st.tangent.x : 0,
+              st.tangent ? st.tangent.z : -1,
+              0.0036,
+              0.0082,
+              brakeNow,
+              lc.night ?? 0.0
+            );
           }
         }
       } else if (!alpineManagesSky && atmosphere.applyMapAtmospherePreset) {
@@ -9541,6 +9713,9 @@ async function initApp() {
     const isAlpineLutActive = Boolean(
       activeWorldMap && activeWorldMap.managesSkyAndFog && activeWorldMap.getLutPreset
     );
+    if (!isGarageMode && !isHomeOutdoorMode && activeWorldMap?.managesSkyAndFog) {
+      updateAlpinePlanarMirror(activeWorldMap, physics.state.position, physics.state.tangent, dt);
+    }
     const usePostComposer =
       !useAlpinePostFx &&
       !postComposerFailed &&
@@ -9761,7 +9936,10 @@ async function initApp() {
       const fogHexStr = scene.fog?.color ? `#${scene.fog.color.getHexString()}` : 'none';
       const fogDenStr = scene.fog?.density !== undefined ? scene.fog.density.toFixed(2) : '0';
       const panoOn = activeWorldMap?.isPanoSkyActive?.() ? 'P1' : 'P0';
-      dbgEl.textContent = `${dbW}x${dbH} dpr:${currentPixelRatio.toFixed(2)} fxaa:${fxaaPass?.enabled ? 1 : 0} ${panoOn} fog:${fogDenStr}(${fogHexStr}) dc:${renderer.info.render.calls} tx:${renderer.info.memory.textures}`;
+      const mirOn = alpineMirrorActiveNow ? `${alpineMirrorRT?.width || 0}x${alpineMirrorRT?.height || 0}` : alpineMirrorFailed ? 'ERR' : '0';
+      const shOn = atmosphere?.sunLight?.castShadow ? 1 : 0;
+      const envStr = Number(scene.environmentIntensity ?? 0).toFixed(2);
+      dbgEl.textContent = `${dbW}x${dbH} dpr:${currentPixelRatio.toFixed(2)} ${panoOn} mir:${mirOn} sh:${shOn} env:${envStr} fog:${fogDenStr}(${fogHexStr}) dc:${renderer.info.render.calls} tx:${renderer.info.memory.textures}`;
     }
 
     window.__deskRacerStats = {
