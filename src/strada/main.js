@@ -1,4 +1,4 @@
-import {profiles,pixelBudget} from './fidelity.js'
+import {profiles,pixelBudget,nextPressureLevel} from './fidelity.js'
 import {warmDevice,loaderProgress} from './warmup.js'
 import {Journey} from './journey.js'
 import {FramePacer,frameRates} from './pacing.js'
@@ -77,7 +77,7 @@ export class Strada {
     this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)')
     this.still=true;this.samples=0;this.saving=false
     this.step=0
-    this.last=0;this.lastDraw=0;this.autoScale=.88;this.cooldown=0
+    this.last=0;this.lastDraw=0;this.autoScale=.88;this.cooldown=0;this.pressure=0;this.recoveryStreak=0
     this.resetStats()
     this.frame=this.frame.bind(this)
     this.dirty=true
@@ -229,18 +229,21 @@ export class Strada {
   }
   quality(){
     const g=this.game,q=this.prefs.quality
+    const tier=g.deviceTier||'flagship'
     const rate=frameRates[this.prefs.frameLimit]||60
-    if(!this.plan||q!==this.plan.profile||rate!==this.plan.rate){
+    if(!this.plan||q!==this.plan.profile||rate!==this.plan.rate||tier!==this.plan.tier){
       g.images?.select(q)
-      this.plan=resolutionPlan(profiles[q],g.canvas.clientWidth,g.canvas.clientHeight,devicePixelRatio,rate)
-      Object.assign(this.plan,{profile:q,rate})
+      this.plan=resolutionPlan(profiles[q],g.canvas.clientWidth,g.canvas.clientHeight,devicePixelRatio,rate,tier)
+      Object.assign(this.plan,{profile:q,rate,tier})
       this.autoScale=this.plan.initial
+      this.pressure=0
+      this.recoveryStreak=0
       this.cooldown=0
     }
-    const {view,scale,mirrorScale,driving}=pixelBudget(q,this.autoScale,this.still,this.prefs.dynamic)
-    if(g.view!==view||g.scale!==scale||g.mirrorScale!==mirrorScale||g.adaptive!==driving){
+    const {view,scale,mirrorScale,driving}=pixelBudget(q,this.autoScale,this.still,this.prefs.dynamic,tier,this.pressure)
+    if(g.view!==view||g.scale!==scale||g.mirrorScale!==mirrorScale||g.adaptive!==driving||g.pressure!==this.pressure){
       this.workTimer?.reset()
-      g.setFidelity(view,scale,mirrorScale,driving)
+      g.setFidelity(view,scale,mirrorScale,driving,this.pressure)
     }
   }
   applyPrefs(){
@@ -402,8 +405,13 @@ export class Strada {
     this.fps=1000*f.count/elapsed
     if(this.prefs.dynamic&&now>this.cooldown&&f.seconds>.59){
       const next=nextScale(this.autoScale,this.plan,f,target,this.workTimer.cost())
-      if(next!==this.autoScale){
-        this.cooldown=now+(next>this.autoScale?3390:1060)
+      const floorHit=next<=this.plan.floor+.005
+      const pState=nextPressureLevel(this.pressure,this.fps,floorHit,target,this.recoveryStreak)
+      const pressureChanged=pState.level!==this.pressure
+      this.pressure=pState.level
+      this.recoveryStreak=pState.streak
+      if(next!==this.autoScale||pressureChanged){
+        this.cooldown=now+(next>this.autoScale&&!pressureChanged?3390:1060)
         this.autoScale=next
         this.quality()
       }
