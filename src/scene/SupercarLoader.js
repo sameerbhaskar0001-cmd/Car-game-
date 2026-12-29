@@ -1733,6 +1733,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
         upgraded.userData.preserveStockLivery = Boolean(cfg.preserveTextureWhenDefaultPaint);
         upgraded.userData.stockClearcoat = paintClearcoat;
         upgraded.userData.stockClearcoatRoughness = paintClearcoatRoughness;
+        upgraded.userData.needsBodyVertexAO = true;
         upgraded.userData.stockEnvMapIntensity = calibratedEnvInt;
         bodyMaterials.push(upgraded);
       } else if (matchesAny(mName, cfg.redAccentMaterialMatchers)) {
@@ -2200,14 +2201,69 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const unitGeos = getSharedAccessoryGeos();
 
   // ---------------------------------------------------------------------------
+  // SHUTO-STYLE BAKED BODY VERTEX AO (wheel arches, sill returns & undertray)
+  // Applied strictly to paint/body materials only — never glass, tyres, lights, or custom wings!
+  // ---------------------------------------------------------------------------
+  assemblyRoot.updateMatrixWorld(true);
+  const invAssemblyMat = new THREE.Matrix4().copy(assemblyRoot.matrixWorld).invert();
+  const _scanVtx = new THREE.Vector3();
+  const _aoBox = new THREE.Box3().setFromObject(assemblyRoot);
+  const _aoSize = new THREE.Vector3();
+  _aoBox.getSize(_aoSize);
+  const _aoHeight = Math.max(1e-4, _aoSize.y);
+  const _aoHalfW = Math.max(1e-4, _aoSize.x * 0.5);
+  const _aoHalfL = Math.max(1e-4, _aoSize.z * 0.5);
+  assemblyRoot.traverse((aoObj) => {
+    if (!aoObj.isMesh || !aoObj.geometry || !aoObj.geometry.attributes?.position) return;
+    const mats = Array.isArray(aoObj.material) ? aoObj.material : [aoObj.material];
+    const hasBodyAO = mats.some((m) => m?.userData?.needsBodyVertexAO);
+    if (!hasBodyAO) return;
+    const g = aoObj.geometry;
+    // Clone geometry once if shared so we never mutate cached GLB vertices unexpectedly
+    const bakedGeo = g.userData?.bodyVertexAOBaked ? g : g.clone();
+    if (!bakedGeo.userData?.bodyVertexAOBaked) {
+      const posAttr = bakedGeo.attributes.position;
+      const prevCol = bakedGeo.attributes.color;
+      const outCol = new Float32Array(posAttr.count * 3);
+      for (let i = 0; i < posAttr.count; i++) {
+        _scanVtx.fromBufferAttribute(posAttr, i).applyMatrix4(aoObj.matrixWorld).applyMatrix4(invAssemblyMat);
+        const yNorm = THREE.MathUtils.clamp((_scanVtx.y - _aoBox.min.y) / _aoHeight, 0, 1);
+        const xNorm = Math.abs(_scanVtx.x) / _aoHalfW;
+        const zNorm = Math.abs(_scanVtx.z) / _aoHalfL;
+        // Soft vertical sill/ground occlusion + undertray darkening + subtle wheel-well crease
+        let ao = Math.min(1.0, 0.44 + yNorm * 1.12);
+        if (yNorm < 0.28 && zNorm < 0.86 && xNorm < 0.84) {
+          ao *= 0.58;
+        } else if (yNorm < 0.46 && zNorm > 0.34 && zNorm < 0.88 && xNorm > 0.68) {
+          ao *= 0.78;
+        }
+        ao = THREE.MathUtils.clamp(ao, 0.34, 1.0);
+        const br = prevCol ? prevCol.getX(i) : 1.0;
+        const bg = prevCol ? prevCol.getY(i) : 1.0;
+        const bb = prevCol ? prevCol.getZ(i) : 1.0;
+        outCol[i * 3] = br * ao;
+        outCol[i * 3 + 1] = bg * ao;
+        outCol[i * 3 + 2] = bb * ao;
+      }
+      bakedGeo.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
+      bakedGeo.userData.bodyVertexAOBaked = true;
+      aoObj.geometry = bakedGeo;
+      ownedGeometries.push(bakedGeo);
+    }
+    for (let mi = 0; mi < mats.length; mi++) {
+      if (mats[mi]?.userData?.needsBodyVertexAO) {
+        mats[mi].vertexColors = true;
+        mats[mi].needsUpdate = true;
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // HERO 'KAIJU' EDITION SIGNATURE DETAILS (Reference 1:1 Match):
   //  - Thin Crimson-Red Outer Rim Pinstripe Rings dynamically centered on the
   //    exact 4 wheel rim quadrants of rim.002 so there is zero offset!
   // ---------------------------------------------------------------------------
   const kaijuRedRimRings = [];
-  assemblyRoot.updateMatrixWorld(true);
-  const invAssemblyMat = new THREE.Matrix4().copy(assemblyRoot.matrixWorld).invert();
-  const _scanVtx = new THREE.Vector3();
 
   if (isKaiju) {
     const rimQuadrants = [

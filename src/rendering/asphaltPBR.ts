@@ -58,6 +58,9 @@ export interface AsphaltController {
   setTunnelFactor(value:number):void;
   setRipples(enabled:boolean):void;
   setQuality(value:AsphaltQuality):void;
+  setCarGrounding?(pos:T.Vector3, fwdX:number, fwdZ:number, halfW:number, halfL:number, brake:number, nightFactor:number):void;
+  setLampStreaks?(positions:ReadonlyArray<T.Vector3>, count:number, colorHex:number, strength:number):void;
+  setPlanarMirror?(tex:T.Texture|null, projMatrix:T.Matrix4|null, planeY:number, strength:number):void;
   dispose(): void;
 }
 
@@ -88,9 +91,19 @@ export function createProceduralAsphaltMaps(size:512|1024=512, seed=9321):Asphal
 
 const declarations=`
 varying vec2 apMeters;
+varying vec3 apWorldPos;
 uniform sampler2D apPacked;
+uniform sampler2D apMirrorTex;
+uniform mat4 apMirrorProj;
+uniform float apHasMirror,apMirrorPlaneY,apMirrorStrength;
 uniform float apWidth,apTile,apSlope,apBasin,apRadius,apTunnel,uTime,uWetness;
 uniform float apSnow,apRain,apDry,apPool,apAbsorb,apLimit;
+uniform vec3 apCarPos;
+uniform vec2 apCarFwd,apCarHalf;
+uniform float apCarBrake,apNight,apHasCar;
+uniform vec3 apLampPos[6];
+uniform vec3 apLampCol;
+uniform float apLampCount,apLampStrength;
 float apNoise(vec2 p){return texture2D(apPacked,p).a;}
 float apTerrain(vec2 p){
   mat2 rot=mat2(.8,.6,-.6,.8);
@@ -210,15 +223,96 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
   const unit=(n:number)=>T.MathUtils.clamp(n,0,1);
   const u={
     apPacked:{value:maps.packed as T.Texture|null},apInvScale:{value:1/scale},
+    apMirrorTex:{value:null as T.Texture|null},
+    apMirrorProj:{value:new T.Matrix4()},
+    apHasMirror:{value:0},apMirrorPlaneY:{value:0},apMirrorStrength:{value:1},
     apUV:{value:new T.Vector2(...(options.uvScaleMeters??[width,10]))},
     apOffset:{value:new T.Vector2(...(options.offsetMeters??[0,0]))},
     apWidth:{value:width},apTile:{value:tile},apBasin:{value:basin},apRadius:{value:radius},
     apSlope:{value:(options.reliefMeters??.00085)*maps.packed.image.width/tile},
     apTunnel:{value:unit(options.tunnelFactor??0)},uTime:{value:0},uWetness:{value:0},
-    apSnow:{value:0},apRain:{value:0},apDry:{value:0},apPool:{value:0},apAbsorb:{value:0},apLimit:{value:1}
+    apSnow:{value:0},apRain:{value:0},apDry:{value:0},apPool:{value:0},apAbsorb:{value:0},apLimit:{value:1},
+    apCarPos:{value:new T.Vector3(0,-999,0)},
+    apCarFwd:{value:new T.Vector2(0,-1)},
+    apCarHalf:{value:new T.Vector2(0.0033,0.0075)},
+    apCarBrake:{value:0},apNight:{value:0},apHasCar:{value:0},
+    apLampPos:{value:Array.from({length:6},()=>new T.Vector3(0,-999,0))},
+    apLampCol:{value:new T.Color(0xdbeafe)},
+    apLampCount:{value:0},apLampStrength:{value:0}
   };
+  const opaqueAnchor='#include <opaque_fragment>';
+  const postEffects=`
+{
+  vec3 apToCam=cameraPosition-apWorldPos;
+  float apDist=max(length(apToCam),1e-5);
+  vec3 apV=apToCam/apDist;
+  float apNoH=clamp(apV.y,.01,1.);
+  float apSmooth=clamp(apWater*.88+uWetness*.18,0.,1.);
+  // 1. Local road-fitted planar mirror reflection (car, pylon, cables, sky!)
+  if(apHasMirror>.5 && apTunnel<.85 && apSmooth>.04){
+    vec4 mp=apMirrorProj*vec4(apWorldPos,1.);
+    if(mp.w>1e-4){
+      vec2 muv=mp.xy/mp.w*.5+.5;
+      vec2 mw=(apDetail.rg-vec2(127./255.))*(.04+.12*(1.-apSmooth))*vec2(.09,.28)*(.35+apNoH);
+      vec2 mSamp=clamp(muv+mw,.002,.998);
+      float mEdge=1.-smoothstep(.42,.5,max(abs(muv.x-.5),abs(muv.y-.5)));
+      float mElev=1.-smoothstep(.004,.013,abs(apWorldPos.y-apMirrorPlaneY));
+      float mDist=1.-smoothstep(.16,.38,apDist);
+      float mMask=mEdge*mElev*mDist*(1.-apTunnel);
+      if(mMask>.005){
+        float mLod=clamp((1.-apSmooth)*3.2+apDist*6.5,0.,4.2);
+        vec3 mCol=textureLod(apMirrorTex,mSamp,mLod).rgb;
+        mCol=clamp(mCol,vec3(0.),vec3(4.5));
+        float mFres=.04+.96*pow(1.-apNoH,5.);
+        float mRefl=(.04+uWetness*.70)*(.28+.72*apSmooth)*(.30+.70*mFres)*mMask*apMirrorStrength;
+        outgoingLight=mix(outgoingLight,mCol,clamp(mRefl,0.,.72));
+      }
+    }
+  }
+  // 2. Analytic wet-road lamp / tunnel LED reflection streaks (zero extra draw calls!)
+  if(apLampStrength>.005 && apLampCount>.5){
+    vec2 apCamXZ=normalize(apV.xz+vec2(1e-5,0.));
+    vec2 apCamSide=vec2(-apCamXZ.y,apCamXZ.x);
+    float streakMask=mix(.24,1.,apSmooth)*apLampStrength;
+    vec3 lampSum=vec3(0.);
+    for(int i=0;i<6;i++){
+      if(float(i)>=apLampCount)break;
+      vec2 dL=apWorldPos.xz-apLampPos[i].xz;
+      float along=dot(dL,apCamXZ);
+      float side=dot(dL,apCamSide);
+      float lH=max(apLampPos[i].y-apWorldPos.y,.004);
+      float latSigma=.0045+lH*.22;
+      float pool=exp(-dot(dL,dL)/max(lH*lH*5.5,1e-6))*.16;
+      float streak=exp(-(side*side)/max(latSigma*latSigma,1e-6))*smoothstep(-lH*1.2,lH*.6,along)*exp(-max(0.,along)/max(lH*4.8,1e-5))*streakMask;
+      lampSum+=apLampCol*(pool+streak*.58);
+    }
+    outgoingLight+=min(lampSum,vec3(1.6));
+  }
+  // 3. SHUTO-style road-space super-ellipse car AO + red taillight ground bounce
+  if(apHasCar>.5){
+    vec2 dCar=(apWorldPos.xz-apCarPos.xz);
+    vec2 carRight=vec2(-apCarFwd.y,apCarFwd.x);
+    float cx=dot(dCar,carRight);
+    float cz=dot(dCar,apCarFwd);
+    float sx=max(apCarHalf.x*1.12,1e-4);
+    float sz=max(apCarHalf.y*1.04,1e-4);
+    float ax=cx/sx, az=cz/sz;
+    float core=exp(-(ax*ax*ax*ax)-(az*az*az*az*az*az));
+    float halo=exp(-(ax*ax)/3.2-(az*az)/2.0)*.24;
+    float yClear=1.-smoothstep(.002,.008,abs(apWorldPos.y-apCarPos.y));
+    float aoStr=mix(.64,.86,apNight)*yClear;
+    outgoingLight*=1.-clamp(core*aoStr+halo*aoStr*.75,0.,.92);
+    // Additive crimson taillight bounce onto wet tarmac behind rear bumper
+    float rearOff=-cz-(apCarHalf.y+.0018);
+    float tailMask=smoothstep(-.002,.002,rearOff)*exp(-max(0.,rearOff)/.009)*yClear;
+    float tailLat=exp(-pow((abs(cx)-apCarHalf.x*.68)/max(apCarHalf.x*.56,1e-4),2.));
+    float tailPow=tailMask*tailLat*mix(.28,1.,apNight)*(.30+.70*uWetness)*(1.+2.6*apCarBrake);
+    outgoingLight+=vec3(.095,.003,.002)*tailPow*3.0;
+  }
+}
+`;
   if(supported){
-    material.customProgramCacheKey=()=>`apbr-5-${quality}-${options.coordinates??'world'}`;
+    material.customProgramCacheKey=()=>`apbr-6-${quality}-${options.coordinates??'world'}`;
     material.onBeforeCompile=(s,renderer)=>{
       try {
         if(!renderer.capabilities.isWebGL2 || !compatible(s.vertexShader,s.fragmentShader)) {
@@ -235,7 +329,16 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
             apPos=instanceMatrix*apPos;
           #endif
           apMeters=(modelMatrix*apPos).xz*apInvScale+apOffset;`;
-        s.vertexShader='varying vec2 apMeters; uniform vec2 apUV,apOffset; uniform float apInvScale;\n'+s.vertexShader.replace(project,project+'\n'+position+'\n');
+        const worldPosStmt=`
+          vec4 apWp=vec4(transformed,1.);
+          #ifdef USE_BATCHING
+            apWp=batchingMatrix*apWp;
+          #endif
+          #ifdef USE_INSTANCING
+            apWp=instanceMatrix*apWp;
+          #endif
+          apWorldPos=(modelMatrix*apWp).xyz;`;
+        s.vertexShader='varying vec2 apMeters; varying vec3 apWorldPos; uniform vec2 apUV,apOffset; uniform float apInvScale;\n'+s.vertexShader.replace(project,project+'\n'+position+'\n'+worldPosStmt+'\n');
         const level={low:0,medium:1,high:2}[quality];
         s.fragmentShader=`#define AP_LEVEL ${level}\nuniform float apInvScale;\n${declarations}\n`+s.fragmentShader
           .replace(rough,rough+'\n'+surface)
@@ -248,7 +351,8 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
             float apBudget=apLimit*mix(.34,.82,apWater)*mix(1.,.55,apTunnel)*(1.+.10*apGrain);
             vec3 apDirect=apShoulder(reflectedLight.directSpecular,apBudget);
             vec3 apInd=reflectedLight.indirectSpecular*mix(.24,.88,apWater)*apFresnel*apCover;
-            vec3 totalSpecular=min(apShoulder(apDirect+apInd,apLimit*1.12),vec3(5.2));`);
+            vec3 totalSpecular=min(apShoulder(apDirect+apInd,apLimit*1.12),vec3(5.2));`)
+          .replace(opaqueAnchor,postEffects+'\n'+opaqueAnchor);
       } catch (err) {
         console.warn('[AsphaltPBR] Shader patch skipped:', err);
       }
@@ -278,9 +382,37 @@ export function createAsphaltPBR(options:AsphaltOptions={}):AsphaltController {
     setTunnelFactor(value){u.apTunnel.value=unit(value);},
     setRipples(value){enabled=value;sync();},
     setQuality(value){if(value!==quality){quality=value;material.needsUpdate=true;}},
+    setCarGrounding(pos,fwdX,fwdZ,halfW,halfL,brake,nightFactor){
+      u.apHasCar.value=1;
+      u.apCarPos.value.copy(pos);
+      const fl=Math.hypot(fwdX,fwdZ)||1;
+      u.apCarFwd.value.set(fwdX/fl,fwdZ/fl);
+      u.apCarHalf.value.set(Math.max(0.001,halfW),Math.max(0.002,halfL));
+      u.apCarBrake.value=unit(brake);
+      u.apNight.value=unit(nightFactor);
+    },
+    setLampStreaks(positions,count,colorHex,strength){
+      const n=Math.min(6,Math.max(0,count|0));
+      u.apLampCount.value=n;
+      u.apLampCol.value.setHex(colorHex);
+      u.apLampStrength.value=Math.max(0,strength);
+      const arr=u.apLampPos.value;
+      for(let i=0;i<n;i++) if(positions[i]) arr[i].copy(positions[i]);
+    },
+    setPlanarMirror(tex,projMatrix,planeY,strength){
+      if(tex && projMatrix && strength>0.01){
+        u.apMirrorTex.value=tex;
+        u.apMirrorProj.value.copy(projMatrix);
+        u.apMirrorPlaneY.value=planeY;
+        u.apMirrorStrength.value=T.MathUtils.clamp(strength,0,1.25);
+        u.apHasMirror.value=1;
+      } else {
+        u.apHasMirror.value=0;
+      }
+    },
     dispose(){
       if(disposed)return; disposed=true;
-      material.dispose();u.apPacked.value=null;
+      material.dispose();u.apPacked.value=null;u.apMirrorTex.value=null;
       material.onBeforeCompile=T.Material.prototype.onBeforeCompile;
       material.customProgramCacheKey=T.Material.prototype.customProgramCacheKey;
       if(own)maps.dispose();

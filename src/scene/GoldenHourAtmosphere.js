@@ -128,6 +128,14 @@ export function buildGoldenHourAtmosphere(scene) {
     sunLight.shadow.radius = radius;
     sunLight.shadow.needsUpdate = true;
   }
+  function syncSunDirection(dx, dy, dz) {
+    if (Number.isFinite(dx) && Number.isFinite(dy) && Number.isFinite(dz)) {
+      _sunDirection.set(dx, dy, dz);
+      if (_sunDirection.lengthSq() > 1e-6) {
+        _sunDirection.normalize();
+      }
+    }
+  }
   atmosphereGroup.add(sunLight);
   atmosphereGroup.add(sunLight.target);
 
@@ -1003,6 +1011,7 @@ export function buildGoldenHourAtmosphere(scene) {
     dustPoints,
     requestShadowMapUpdate,
     setShadowQuality,
+    syncSunDirection,
     updateSunShadowFocus,
     getSunDirection,
     updateAtmosphere,
