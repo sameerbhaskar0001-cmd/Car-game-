@@ -2,28 +2,16 @@ import * as THREE from 'three';
 import { createSupercarInstance } from './SupercarLoader.js';
 
 /**
- * Option A Dynamic Pit-Bay Lobby Lineup (3 real 3D cars max = smooth Android 60 FPS):
- *  - Center Hero Bay (managed by microKart): Current EQUIPPED car (rotatable)
- *  - Left & Right Side Bays: 2 dynamically rotating showcase cars that refresh
- *    whenever the user visits Lobby or equips a different car (never static!).
+ * Static 3-Car Pit-Bay Lobby Lineup (Option A — smooth Android 60 FPS):
+ *  - Center Hero Bay (managed by microKart): Current equipped car (static, poised)
+ *  - Left & Right Side Bays: 2 fixed showcase cars flanking the center hero car
+ *    (only swaps a slot if it matches the equipped center car so there are zero duplicates).
  *
- * Also mounts sleek overhead white LED light bars matching motorsport pit-bay reflections.
+ * Includes lightweight overhead white LED strip bars for crisp clearcoat reflections.
  */
-const SHOWCASE_POOL = [
-  'strada_corsa_6s',
-  'strada_falco_r',
-  'strada_strale_82',
-  'gtr_18',
-  'velocity_v12',
-  'hyper_01',
-  'valkyr_aero',
-  'ferrari',
-  'silver_arrow',
-  'razor_f82',
-  'apex_g82',
-  'solstice_ie',
-  'v12_goblin',
-];
+const FIXED_LEFT_CAR = 'strada_corsa_6s';
+const FIXED_RIGHT_CAR = 'gtr_18';
+const FALLBACK_SIDE_CAR = 'strada_falco_r';
 
 export function createLobbyLineupManager(parentGroup) {
   const rootGroup = new THREE.Group();
@@ -43,7 +31,7 @@ export function createLobbyLineupManager(parentGroup) {
   rightSlot.rotation.y = -0.36;
   rootGroup.add(rightSlot);
 
-  // Subtle overhead motorsport LED strip bars for sharp clearcoat reflections (zero extra shadows)
+  // Subtle overhead motorsport LED strip bars for crisp clearcoat reflections (zero extra shadows)
   const ledGroup = new THREE.Group();
   ledGroup.name = 'LobbyPitBayLedStrips';
   const ledGeo = new THREE.BoxGeometry(0.018, 0.00028, 0.0014);
@@ -68,7 +56,8 @@ export function createLobbyLineupManager(parentGroup) {
   let activeLeft = null;
   let activeRight = null;
   let activeHeroId = '';
-  let rotationCounter = 0;
+  let activeLeftId = '';
+  let activeRightId = '';
   let loadSeq = 0;
 
   function disposeInstance(inst) {
@@ -81,62 +70,60 @@ export function createLobbyLineupManager(parentGroup) {
     }
   }
 
-  function pickTwoSideCars(heroId, ownedIds = []) {
-    const heroKey = String(heroId || '').toLowerCase();
-    const preferredOwned = (Array.isArray(ownedIds) ? ownedIds : [])
-      .map((id) => String(id).toLowerCase())
-      .filter((id) => id && id !== heroKey && SHOWCASE_POOL.includes(id));
-    const pool = SHOWCASE_POOL.filter((id) => id !== heroKey && !preferredOwned.includes(id));
-    const combined = [...preferredOwned, ...pool];
-    if (combined.length < 2) return ['strada_corsa_6s', 'gtr_18'];
-    const offset = (rotationCounter * 2) % combined.length;
-    const first = combined[offset];
-    const second = combined[(offset + 1 + Math.floor(rotationCounter / 2) % Math.max(1, combined.length - 1)) % combined.length];
-    return first === second ? [first, combined[(offset + 1) % combined.length]] : [first, second];
+  function resolveStaticSideCars(heroId) {
+    const key = String(heroId || '').toLowerCase();
+    const leftId = key === FIXED_LEFT_CAR ? FALLBACK_SIDE_CAR : FIXED_LEFT_CAR;
+    const rightId = key === FIXED_RIGHT_CAR ? FALLBACK_SIDE_CAR : FIXED_RIGHT_CAR;
+    return [leftId, rightId === leftId ? 'strada_strale_82' : rightId];
   }
 
   async function mountSlot(slot, carId, scale = 0.90) {
-    const inst = await createSupercarInstance(carId, null, { lite: true, isRival: false });
-    inst.assemblyRoot.scale.setScalar(scale);
-    inst.assemblyRoot.visible = true;
-    // Keep wheels straight & poised in the pit bay
-    if (inst.steerFrontWheels) inst.steerFrontWheels(0.08);
-    // Align lowest vertex flush to floor Y = 0 in slot space
-    inst.assemblyRoot.position.set(0, 0, 0);
-    inst.assemblyRoot.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(inst.modelContainer || inst.assemblyRoot);
-    if (Number.isFinite(box.min.y)) {
-      inst.assemblyRoot.position.y -= box.min.y;
+    try {
+      const inst = await createSupercarInstance(carId, null, { lite: true, isRival: false });
+      inst.assemblyRoot.scale.setScalar(scale);
+      inst.assemblyRoot.visible = true;
+      if (inst.steerFrontWheels) inst.steerFrontWheels(0.0);
+      inst.assemblyRoot.position.set(0, 0, 0);
+      inst.assemblyRoot.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(inst.modelContainer || inst.assemblyRoot);
+      if (Number.isFinite(box.min.y)) {
+        inst.assemblyRoot.position.y -= box.min.y;
+      }
+      slot.add(inst.assemblyRoot);
+      return inst;
+    } catch (err) {
+      console.warn(`[LobbyLineup] Side car ${carId} skipped:`, err);
+      return null;
     }
-    slot.add(inst.assemblyRoot);
-    return inst;
   }
 
-  async function sync(heroCarId, ownedIds = [], forceRotate = false) {
+  async function sync(heroCarId) {
     const key = String(heroCarId || '').toLowerCase();
-    if (!forceRotate && key === activeHeroId && activeLeft && activeRight) return;
-    if (forceRotate) rotationCounter += 1;
+    const [nextLeftId, nextRightId] = resolveStaticSideCars(key);
+    if (key === activeHeroId && nextLeftId === activeLeftId && nextRightId === activeRightId && (activeLeft || activeRight)) {
+      return;
+    }
     activeHeroId = key;
+    activeLeftId = nextLeftId;
+    activeRightId = nextRightId;
 
     const mySeq = ++loadSeq;
-    const [leftId, rightId] = pickTwoSideCars(key, ownedIds);
-
-    try {
-      const [nextLeft, nextRight] = await Promise.all([
-        mountSlot(leftSlot, leftId, 0.90),
-        mountSlot(rightSlot, rightId, 0.90),
-      ]);
-      if (mySeq !== loadSeq) {
-        disposeInstance(nextLeft);
-        disposeInstance(nextRight);
-        return;
-      }
+    const [nextLeft, nextRight] = await Promise.all([
+      mountSlot(leftSlot, nextLeftId, 0.90),
+      mountSlot(rightSlot, nextRightId, 0.90),
+    ]);
+    if (mySeq !== loadSeq) {
+      disposeInstance(nextLeft);
+      disposeInstance(nextRight);
+      return;
+    }
+    if (nextLeft) {
       disposeInstance(activeLeft);
-      disposeInstance(activeRight);
       activeLeft = nextLeft;
+    }
+    if (nextRight) {
+      disposeInstance(activeRight);
       activeRight = nextRight;
-    } catch (err) {
-      console.warn('[LobbyLineup] Could not refresh side showcase cars:', err);
     }
   }
 
