@@ -3511,7 +3511,7 @@ export default function App() {
             const engine = getEngine();
             engine?.clearCarPersonalizationCache?.();
             engine?.setUnderbodyGlow?.(driverProfile.equippedUnderbodyId || 'none');
-            handleStartRace();
+            setGameState('EVENTS');
           }}
           isNightMode={showroomNightMode}
           onToggleNightMode={handleToggleShowroomNightMode}

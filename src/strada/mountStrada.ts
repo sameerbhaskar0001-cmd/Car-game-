@@ -2,6 +2,39 @@
  * Mounts 100% genuine, unmodified Leonxlnx/Strada (MIT) directly into the document
  * without any React/Tailwind CSS interference or double WebGL context overhead.
  */
+function showBootError(err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err || 'Unknown startup error');
+  const box = document.getElementById('load');
+  if (box) {
+    box.hidden = false;
+    box.className = 'error';
+  }
+  const el = document.getElementById('loadMessage');
+  if (el) {
+    el.textContent = `Could not start Passo Sera: ${msg}`;
+  }
+  if (!document.getElementById('cm-back-lobby-err')) {
+    const btn = document.createElement('button');
+    btn.id = 'cm-back-lobby-err';
+    btn.type = 'button';
+    btn.textContent = '← Back to Lobby';
+    btn.style.cssText =
+      'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 20px;border-radius:10px;background:#f97316;color:#111;font-weight:800;font-family:sans-serif;border:0;cursor:pointer;pointer-events:auto;';
+    btn.onclick = () => {
+      try {
+        sessionStorage.removeItem('cm_launch_strada');
+        sessionStorage.removeItem('cm_strada_launch');
+      } catch {
+        // ignore
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('mode');
+      window.location.replace(url.toString());
+    };
+    document.body.appendChild(btn);
+  }
+}
+
 export async function mountStradaStandalone(): Promise<void> {
   document.title = 'CHASE MASTER — Passo Sera';
   document.body.innerHTML = `
@@ -35,9 +68,14 @@ export async function mountStradaStandalone(): Promise<void> {
       </div>
     </div>
   `;
-  await import('./style.css');
-  const mod = await import('./main.js');
-  mod.launch();
+  try {
+    await import('./style.css');
+    const mod = await import('./main.js');
+    await mod.launch();
+  } catch (err) {
+    console.error('[Strada Boot Error]', err);
+    showBootError(err);
+  }
 }
 
 export function launchStradaMode(config: {

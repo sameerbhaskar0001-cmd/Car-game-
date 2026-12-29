@@ -192,7 +192,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
       }}
       aria-label="Chase Master Splash Screen - Tap to Ignite"
       className={`fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden select-none cursor-pointer font-['Plus_Jakarta_Sans'] transition-opacity duration-200 bg-[#050507] ${
-        fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        fadingOut ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
       }`}
     >
       <style>{`
