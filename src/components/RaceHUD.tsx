@@ -14,7 +14,6 @@ import {
   requestMotionSensorPermissions,
   subscribeTiltSteering,
 } from '../utils/motionSensor';
-import { BossBadgeIcon } from './BossBadgeIcon';
 
 interface RaceHUDProps {
   telemetry: RaceTelemetry;
@@ -529,16 +528,12 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
                 borderColor: `${equippedTitleSpec.accentHex}66`,
               }}
             >
-              {equippedBossBadgeId ? (
-                <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={12} />
-              ) : (
-                <span
-                  className="w-1.5 h-1.5 rounded-full shrink-0 opacity-90"
-                  style={{
-                    backgroundColor: equippedTitleSpec.accentHex,
-                  }}
-                />
-              )}
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0 opacity-90"
+                style={{
+                  backgroundColor: equippedTitleSpec.accentHex,
+                }}
+              />
               <span
                 className="font-['Orbitron'] font-extrabold text-[7.5px] sm:text-[8.5px] tracking-[0.13em] uppercase whitespace-nowrap leading-none"
                 style={{
@@ -1079,9 +1074,6 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
           <div className="fixed right-3 sm:right-5 top-[40%] -translate-y-1/2 z-40 pointer-events-none flex flex-col items-end">
             <div className="flex flex-col items-end px-3.5 py-2 rounded-xl bg-gradient-to-l from-amber-500/30 via-yellow-500/20 to-slate-950/90 border-r-4 border-y border-l border-amber-300/90 shadow-[0_0_28px_rgba(250,204,21,0.55)] -skew-x-12">
               <div className="flex items-center gap-1.5 skew-x-12 mb-0.5 leading-none">
-                {equippedBossBadgeId && (
-                  <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={16} glow />
-                )}
                 <span
                   className="px-1.5 py-[2px] rounded-full bg-slate-950/80 border font-['Orbitron'] font-extrabold text-[7px] sm:text-[8px] tracking-[0.12em] uppercase"
                   style={{
@@ -1228,17 +1220,13 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               borderColor: `${equippedTitleSpec.accentHex}75`,
             }}
           >
-            {equippedBossBadgeId ? (
-              <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={16} glow />
-            ) : (
-              <span
-                className="w-1.5 h-1.5 rounded-full"
-                style={{
-                  backgroundColor: equippedTitleSpec.accentHex,
-                  boxShadow: `0 0 8px ${equippedTitleSpec.accentHex}`,
-                }}
-              />
-            )}
+            <span
+              className="w-1.5 h-1.5 rounded-full"
+              style={{
+                backgroundColor: equippedTitleSpec.accentHex,
+                boxShadow: `0 0 8px ${equippedTitleSpec.accentHex}`,
+              }}
+            />
             <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.12em] uppercase text-white">
               {driverProfile.driverName || 'RACER'}
             </span>
@@ -1295,10 +1283,8 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
         <div className="fixed inset-0 pointer-events-none z-40 flex flex-col justify-between">
           <div className="w-full h-[8vh] bg-gradient-to-b from-black/85 to-transparent" />
           <div className="flex flex-col items-center justify-center -mt-12 px-4 text-center">
-            {equippedBossBadgeId && (
-              <div className="mb-2">
-                <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={44} glow />
-              </div>
+            {false && equippedBossBadgeId && (
+              <div className="mb-2" />
             )}
             <div
               className={`font-['Orbitron'] italic font-black text-4xl sm:text-6xl tracking-[0.12em] uppercase leading-none ${
