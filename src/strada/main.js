@@ -1,5 +1,4 @@
 import {profiles,pixelBudget} from './fidelity.js'
-import {showPlates} from './plates.js'
 import {warmDevice,loaderProgress} from './warmup.js'
 import {Journey} from './journey.js'
 import {FramePacer,frameRates} from './pacing.js'
@@ -27,7 +26,7 @@ const loader=document.getElementById('load')
 const saveKey='strada-passo-sera-1'
 function settings(){
   const p={
-    sky:0,weather:0,layout:0,difficulty:0,camera:0,car:0,assist:0,gearbox:0,quality:0,dynamic:true,frameLimit:0,traffic:true,hands:true,imperial:true,vibration:false,cinematic:!matchMedia('(prefers-reduced-motion: reduce)').matches,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,
+    sky:0,weather:0,layout:0,difficulty:0,camera:0,car:0,assist:0,gearbox:0,quality:0,dynamic:true,frameLimit:0,traffic:true,hands:true,imperial:false,vibration:false,cinematic:!matchMedia('(prefers-reduced-motion: reduce)').matches,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,
     steering:0,reach:1,controlSize:1,contrast:1,leftPedals:false,
     muted:false,track:0,rival:0,sfx:.8,music:.38,fps:false,best:0,paints:lineup.map(c=>c.tint),designs:lineup.map(()=>designFor())
   }
@@ -115,7 +114,7 @@ export class Strada {
     this.journey.begin(this.state)
     report(.55,'Preparing the light')
     await Promise.all([sample,warmDevice(game,(v,stage)=>report(.55+.4*v,stage),this.prefs.camera===4)])
-    const readyName=sections[Math.min(5,this.state.sector||0)]?.name||'Lago di Sera'
+    const readyName=sections[Math.min(5,this.state.sector||0)]?.name||'Sera Lake'
     report(.97,'Ready at '+readyName)
     game.draw(this.state,0,null,true)
     this.samples=1;this.dirty=false
@@ -300,7 +299,7 @@ export class Strada {
       if(!blob)throw new Error('Empty image')
       const a=document.createElement('a')
       a.href=URL.createObjectURL(blob)
-      a.download='Strada - '+name+' - '+Date.now()+'.png'
+      a.download='Chase Master - '+name+' - '+Date.now()+'.png'
       a.click()
       setTimeout(()=>URL.revokeObjectURL(a.href),3000)
     }catch(error){
@@ -475,7 +474,7 @@ export class Strada {
 }
 
 async function start(){
-  const release=showPlates(loader)
-  try{const app=new Strada();await app.prepare()}finally{release()}
+  const app=new Strada()
+  await app.prepare()
 }
 export function launch(){return start().catch(fatal)}
