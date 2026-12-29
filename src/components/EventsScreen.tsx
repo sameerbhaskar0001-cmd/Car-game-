@@ -1,5 +1,26 @@
 import React, { useState } from 'react';
-import { ChevronLeft, Play, Flag, Timer, Compass } from 'lucide-react';
+import {
+  ChevronLeft,
+  Play,
+  Flag,
+  Timer,
+  Compass,
+  Waves,
+  Trees,
+  Building2,
+  Mountain,
+  Snowflake,
+  Sunset,
+  Sun,
+  CloudRain,
+  Droplets,
+  Sparkles,
+  Clock,
+  Flame,
+  Shield,
+  Zap,
+  Car,
+} from 'lucide-react';
 import {
   MapId,
   RaceModeId,
@@ -21,22 +42,23 @@ export interface SlowRoadsTrackVariant {
   accentHex: string;
   secondaryHex: string;
   badgeLabel: string;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'PRO';
   terrainSummary: string;
   previewUrl: string;
   sectionIndex: number;
   startDistanceM: number;
+  biomeIcon: 'lake' | 'forest' | 'town' | 'valley' | 'snow' | 'coast';
 }
 
 export type TrackTestEntry = SlowRoadsTrackVariant;
 
 /**
- * 6 genuine Strada (MIT) 4 km sections across the 24 km Passo Sera mountain pass
- * with real scenic plate screenshots from `/plates/*.webp`.
+ * 6 Chase Master alpine highway stages (24 km total continuous circuit).
  */
 export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
   {
-    id: 'strada-lago',
-    name: 'LAGO DI SERA',
+    id: 'cm-sera-lake',
+    name: 'SERA LAKE',
     regionLabel: '0–4 KM',
     season: 'spring',
     timeOfDay: 'golden_hour',
@@ -44,14 +66,16 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
     accentHex: '#38bdf8',
     secondaryHex: '#f59e0b',
     badgeLabel: 'LAKESIDE',
-    terrainSummary: 'Lake viaducts, rock tunnel & village',
+    difficulty: 'EASY',
+    terrainSummary: 'Lake viaducts, rock tunnel & cliff village',
     previewUrl: '/plates/2.webp',
     sectionIndex: 0,
     startDistanceM: 0,
+    biomeIcon: 'lake',
   },
   {
-    id: 'strada-bosco',
-    name: 'BOSCO VERDE',
+    id: 'cm-emerald-forest',
+    name: 'EMERALD FOREST',
     regionLabel: '4–8 KM',
     season: 'spring',
     timeOfDay: 'noon',
@@ -59,29 +83,33 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
     accentHex: '#22c55e',
     secondaryHex: '#10b981',
     badgeLabel: 'FOREST',
-    terrainSummary: 'Old conifer canopy, creeks & twin tunnels',
+    difficulty: 'EASY',
+    terrainSummary: 'Conifer canopy, creeks & twin tunnels',
     previewUrl: '/plates/5.webp',
     sectionIndex: 1,
     startDistanceM: 4000,
+    biomeIcon: 'forest',
   },
   {
-    id: 'strada-san-luca',
-    name: 'SAN LUCA',
+    id: 'cm-luca-ridge',
+    name: 'LUCA RIDGE',
     regionLabel: '8–12 KM',
     season: 'summer',
     timeOfDay: 'noon',
     mapId: 'coast',
     accentHex: '#f97316',
     secondaryHex: '#fbbf24',
-    badgeLabel: 'VILLAGES',
+    badgeLabel: 'RIDGE',
+    difficulty: 'MEDIUM',
     terrainSummary: 'Three hillside towns & stone bridges',
     previewUrl: '/plates/3.webp',
     sectionIndex: 2,
     startDistanceM: 8000,
+    biomeIcon: 'town',
   },
   {
-    id: 'strada-rocca',
-    name: 'VAL DI ROCCA',
+    id: 'cm-rocca-valley',
+    name: 'ROCCA VALLEY',
     regionLabel: '12–16 KM',
     season: 'autumn',
     timeOfDay: 'golden_hour',
@@ -89,14 +117,16 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
     accentHex: '#f59e0b',
     secondaryHex: '#ef4444',
     badgeLabel: 'VALLEY',
+    difficulty: 'HARD',
     terrainSummary: 'Climbing switchbacks & wet cliff tunnels',
     previewUrl: '/plates/1.webp',
     sectionIndex: 3,
     startDistanceM: 12000,
+    biomeIcon: 'valley',
   },
   {
-    id: 'strada-aquile',
-    name: 'PASSO DELLE AQUILE',
+    id: 'cm-eagle-pass',
+    name: 'EAGLE PASS',
     regionLabel: '16–20 KM',
     season: 'winter',
     timeOfDay: 'noon',
@@ -104,36 +134,69 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
     accentHex: '#93c5fd',
     secondaryHex: '#e2e8f0',
     badgeLabel: 'SUMMIT',
-    terrainSummary: 'Snow pass, 408m tunnel & high spans',
+    difficulty: 'PRO',
+    terrainSummary: 'Snow pass, 408 m tunnel & high spans',
     previewUrl: '/plates/8.webp',
     sectionIndex: 4,
     startDistanceM: 16000,
+    biomeIcon: 'snow',
   },
   {
-    id: 'strada-stella',
-    name: "COSTA D'ORO",
+    id: 'cm-golden-coast',
+    name: 'GOLDEN COAST',
     regionLabel: '20–24 KM',
     season: 'summer',
     timeOfDay: 'sunset',
     mapId: 'coast',
     accentHex: '#fb7185',
-    secondaryHex: '#f59e0b',
+    secondaryHex: '#f97316',
     badgeLabel: 'COAST',
-    terrainSummary: 'Sunset descent to Punta Stella lighthouse',
+    difficulty: 'HARD',
+    terrainSummary: 'Sunset descent to Stella Point lighthouse',
     previewUrl: '/plates/7.webp',
     sectionIndex: 5,
     startDistanceM: 20000,
+    biomeIcon: 'coast',
   },
 ];
 
-const STRADA_CARS = [
+const RACE_CARS = [
   { id: 0, name: 'CORSA 6S', spec: '518 HP · Flat-6' },
   { id: 1, name: 'FALCO R', spec: '702 HP · V10' },
   { id: 2, name: 'STRALE 82', spec: '362 HP · V6T' },
 ];
 
-const SKY_OPTIONS = ['Journey', 'Day', 'Sunset'];
-const WEATHER_OPTIONS = ['Auto', 'Wet', 'Rain', 'Dry'];
+const SKY_OPTIONS = [
+  { label: 'Auto', Icon: Clock },
+  { label: 'Day', Icon: Sun },
+  { label: 'Sunset', Icon: Sunset },
+];
+
+const WEATHER_OPTIONS = [
+  { label: 'Auto', Icon: Sparkles },
+  { label: 'Wet', Icon: Droplets },
+  { label: 'Rain', Icon: CloudRain },
+  { label: 'Dry', Icon: Sun },
+];
+
+const DIFFICULTY_META: Record<
+  SlowRoadsTrackVariant['difficulty'],
+  { color: string; bg: string; Icon: React.FC<{ className?: string }> }
+> = {
+  EASY: { color: '#4ade80', bg: 'rgba(34,197,94,0.16)', Icon: Shield },
+  MEDIUM: { color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', Icon: Zap },
+  HARD: { color: '#fb923c', bg: 'rgba(249,115,22,0.2)', Icon: Flame },
+  PRO: { color: '#f87171', bg: 'rgba(239,68,68,0.2)', Icon: Flame },
+};
+
+const BIOME_ICONS: Record<SlowRoadsTrackVariant['biomeIcon'], React.FC<{ className?: string }>> = {
+  lake: Waves,
+  forest: Trees,
+  town: Building2,
+  valley: Mountain,
+  snow: Snowflake,
+  coast: Sunset,
+};
 
 export interface EventsScreenProps {
   selectedMap?: MapId;
@@ -183,16 +246,19 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
 
   return (
     <section
-      aria-label="Passo Sera Track Selector"
-      className="fixed inset-0 z-30 pointer-events-auto flex flex-col justify-between bg-[#070a0f]/96 backdrop-blur-md text-white font-['Plus_Jakarta_Sans'] select-none overflow-hidden"
+      aria-label="Chase Master Events"
+      className="fixed inset-0 z-30 pointer-events-auto flex flex-col justify-between text-white font-['Plus_Jakarta_Sans'] select-none overflow-hidden"
       style={{
+        backgroundColor: '#07090f',
+        backgroundImage:
+          'radial-gradient(ellipse 68% 48% at 88% 0%, rgba(249,115,22,0.16), transparent 62%), repeating-linear-gradient(-45deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 10px)',
         paddingTop: 'max(0.45rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
         paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
         paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
       }}
     >
-      {/* Compact Single-Line Header */}
+      {/* Clean Single-Line Header */}
       <header className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -202,23 +268,24 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               window.__theRaceEngine?.playUiClick?.('click');
               onBack();
             }}
-            className="h-8 px-2.5 rounded-lg bg-white/8 hover:bg-white/18 border border-white/15 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.06em] cursor-pointer shrink-0 active:scale-95"
+            className="h-8 px-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.15] border border-white/14 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.06em] cursor-pointer shrink-0 active:scale-95"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span>Lobby</span>
           </button>
-          <div className="min-w-0 flex items-baseline gap-2">
-            <h1 className="font-['Orbitron'] italic font-black text-xs sm:text-sm uppercase tracking-[0.04em] whitespace-nowrap truncate leading-none">
-              PASSO SERA <span className="text-[#f97316]">· 24 KM</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1 h-4 bg-[#f97316] -skew-x-[18deg] rounded-[1px] shrink-0" aria-hidden="true" />
+            <h1 className="font-['Orbitron'] italic font-black text-xs sm:text-sm uppercase tracking-[0.05em] whitespace-nowrap leading-none">
+              EVENTS <span className="text-[#f97316]">· 24 KM</span>
             </h1>
-            <span className="hidden md:inline text-[9px] text-white/45 uppercase tracking-[0.1em] whitespace-nowrap">
-              Strada (MIT) · 10 Tunnels · 11 Bridges
+            <span className="hidden md:inline text-[9px] font-semibold text-white/45 uppercase tracking-[0.12em] whitespace-nowrap">
+              Alpine Circuit · 6 Stages
             </span>
           </div>
         </div>
 
-        {/* Mode Selector */}
-        <div className="flex items-center gap-0.5 bg-black/55 p-0.5 rounded-lg border border-white/12 shrink-0">
+        {/* Mode Tabs */}
+        <div className="flex items-center gap-0.5 bg-[#0e121a] p-0.5 rounded-lg border border-white/12 shrink-0">
           {[
             { id: 'race' as const, label: 'Race', Icon: Flag },
             { id: 'trial' as const, label: 'Trial', Icon: Timer },
@@ -235,7 +302,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
               }}
               className={`h-7 px-2.5 sm:px-3 rounded-md inline-flex items-center gap-1 text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.05em] cursor-pointer whitespace-nowrap transition-all ${
                 mode === id
-                  ? 'bg-[#f97316] text-black shadow'
+                  ? 'bg-[#f97316] text-black shadow-[0_0_12px_rgba(249,115,22,0.4)]'
                   : 'text-white/65 hover:text-white hover:bg-white/10'
               }`}
             >
@@ -246,15 +313,19 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
         </div>
       </header>
 
-      {/* Center: 3x2 Scenic Sector Cards (NO justify-center clipping!) + Visible Car/Sky/Wx Bar */}
+      {/* Main Content: 3x2 Stage Grid + Compact Setup Strip */}
       <div
         className="flex-1 min-h-0 flex flex-col justify-start gap-1.5 py-1.5 overflow-y-auto"
         style={{ touchAction: 'pan-y' }}
       >
         <div className="grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-0">
           {EIGHTEEN_TRACKS.map((track, idx) => {
-            const active = idx === sectionIdx && (mode === 'drive' || idx === 0);
-            const fullRunMode = mode !== 'drive' && idx !== 0;
+            const isSelected = idx === sectionIdx && (mode === 'drive' || idx === 0);
+            const isFreeDrivePick = mode !== 'drive' && idx !== 0;
+            const diff = DIFFICULTY_META[track.difficulty];
+            const DiffIcon = diff.Icon;
+            const BiomeIcon = BIOME_ICONS[track.biomeIcon];
+
             return (
               <button
                 key={track.id}
@@ -266,44 +337,68 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                   if (mode !== 'drive' && idx !== 0) setMode('drive');
                   onSelectTrack?.(track);
                 }}
-                className={`relative overflow-hidden text-left p-2 rounded-xl border transition-all cursor-pointer flex flex-col justify-between min-h-[68px] ${
-                  active
-                    ? 'border-[#f97316] shadow-[0_0_16px_rgba(249,115,22,0.3)]'
-                    : fullRunMode
-                      ? 'border-white/12 opacity-75 hover:opacity-100 hover:border-white/35'
-                      : 'border-white/15 hover:border-white/40'
+                className={`group relative overflow-hidden text-left p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between min-h-[72px] bg-[#0e121a] ${
+                  isSelected
+                    ? 'border-[#f97316] shadow-[0_0_0_1px_rgba(249,115,22,0.45),0_8px_22px_rgba(249,115,22,0.22)]'
+                    : isFreeDrivePick
+                      ? 'border-white/10 opacity-85 hover:opacity-100 hover:border-white/30'
+                      : 'border-white/14 hover:border-white/35'
                 }`}
               >
                 <img
                   src={track.previewUrl}
                   alt=""
                   aria-hidden="true"
-                  className="absolute inset-0 w-full h-full object-cover opacity-55"
+                  className="absolute inset-0 w-full h-full object-cover opacity-38 group-hover:opacity-50 transition-opacity"
                 />
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/48 to-black/32"
+                  className="absolute inset-0 bg-gradient-to-t from-[#07090f]/95 via-[#07090f]/58 to-[#07090f]/40"
                 />
-                <div className="relative z-10 flex items-center justify-between gap-1">
+                {isSelected && (
                   <span
-                    className="text-[7.5px] sm:text-[8px] font-['Orbitron'] font-black uppercase tracking-[0.1em] px-1.5 py-[2px] rounded"
-                    style={{
-                      backgroundColor: `${track.accentHex}38`,
-                      color: track.accentHex,
-                    }}
-                  >
-                    {track.badgeLabel}
-                  </span>
-                  <span className="text-[8px] sm:text-[8.5px] font-mono text-white/75 tabular-nums">
+                    aria-hidden="true"
+                    className="absolute top-0 left-0 right-0 h-[2px] bg-[#f97316]"
+                  />
+                )}
+
+                {/* Top row: Biome icon + Difficulty badge + KM */}
+                <div className="relative z-10 flex items-center justify-between gap-1">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <span
+                      className="w-4 h-4 sm:w-5 sm:h-5 rounded-md flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: `${track.accentHex}2a`,
+                        color: track.accentHex,
+                      }}
+                    >
+                      <BiomeIcon className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-0.5 text-[7px] sm:text-[7.5px] font-['Orbitron'] font-black uppercase tracking-[0.08em] px-1.5 py-[2px] rounded"
+                      style={{ backgroundColor: diff.bg, color: diff.color }}
+                    >
+                      <DiffIcon className="w-2.5 h-2.5 shrink-0" />
+                      {track.difficulty}
+                    </span>
+                  </div>
+                  <span className="text-[8px] sm:text-[8.5px] font-mono font-semibold text-white/80 tabular-nums shrink-0">
                     {track.regionLabel}
                   </span>
                 </div>
+
+                {/* Bottom row: Stage Name + Terrain */}
                 <div className="relative z-10 mt-auto pt-1">
-                  <div className="font-['Orbitron'] italic font-black text-[10px] sm:text-xs uppercase text-white leading-none truncate drop-shadow">
-                    {track.name}
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="font-['Orbitron'] italic font-black text-[10px] sm:text-xs uppercase text-white leading-none truncate drop-shadow">
+                      {track.name}
+                    </div>
+                    {isSelected && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#f97316] shadow-[0_0_8px_#f97316] shrink-0" />
+                    )}
                   </div>
-                  <div className="text-[8px] sm:text-[8.5px] text-white/70 leading-tight truncate mt-0.5">
-                    {fullRunMode ? 'Tap to Drive from here' : track.terrainSummary}
+                  <div className="text-[8px] sm:text-[8.5px] text-white/68 leading-tight truncate mt-0.5">
+                    {track.terrainSummary}
                   </div>
                 </div>
               </button>
@@ -311,14 +406,12 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
           })}
         </div>
 
-        {/* Always-Visible Compact Car + Sky + Weather Strip */}
+        {/* Compact Setup Bar: Car · Time · Weather */}
         <div className="grid grid-cols-12 gap-1.5 shrink-0">
-          <div className="col-span-5 flex items-center gap-1 bg-white/[0.05] border border-white/12 rounded-lg p-1 min-w-0">
-            <span className="text-[7.5px] font-bold uppercase text-white/50 px-1 shrink-0">
-              Car
-            </span>
+          <div className="col-span-5 flex items-center gap-1 bg-[#0e121a] border border-white/12 rounded-lg p-1 min-w-0">
+            <Car className="w-3 h-3 text-[#f97316] ml-0.5 shrink-0" aria-hidden="true" />
             <div className="flex items-center gap-0.5 flex-1 min-w-0">
-              {STRADA_CARS.map((c) => (
+              {RACE_CARS.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -328,8 +421,10 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                     window.__theRaceEngine?.playUiClick?.('click');
                     setCarId(c.id);
                   }}
-                  className={`flex-1 py-1 px-1 rounded text-[8px] sm:text-[8.5px] font-['Orbitron'] font-bold uppercase truncate cursor-pointer ${
-                    carId === c.id ? 'bg-white text-black' : 'text-white/70 hover:bg-white/10'
+                  className={`flex-1 py-1 px-1 rounded text-[8px] sm:text-[8.5px] font-['Orbitron'] font-bold uppercase truncate cursor-pointer transition-colors ${
+                    carId === c.id
+                      ? 'bg-[#f97316] text-black'
+                      : 'text-white/70 hover:text-white hover:bg-white/10'
                   }`}
                 >
                   {c.name.replace(' ', '\u00a0')}
@@ -338,49 +433,51 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
             </div>
           </div>
 
-          <div className="col-span-3 flex items-center gap-1 bg-white/[0.05] border border-white/12 rounded-lg p-1 min-w-0">
-            <span className="text-[7.5px] font-bold uppercase text-white/50 px-0.5 shrink-0">
-              Sky
-            </span>
+          <div className="col-span-3 flex items-center gap-1 bg-[#0e121a] border border-white/12 rounded-lg p-1 min-w-0">
             <div className="flex items-center gap-0.5 flex-1 min-w-0">
-              {SKY_OPTIONS.map((label, idx) => (
+              {SKY_OPTIONS.map(({ label, Icon }, idx) => (
                 <button
                   key={label}
                   type="button"
+                  title={label}
                   style={{ touchAction: 'manipulation' }}
                   onClick={() => {
                     window.__theRaceEngine?.playUiClick?.('click');
                     setSky(idx);
                   }}
-                  className={`flex-1 py-1 rounded text-[7.5px] sm:text-[8px] font-bold uppercase truncate cursor-pointer ${
-                    sky === idx ? 'bg-[#38bdf8] text-black' : 'text-white/70 hover:bg-white/10'
+                  className={`flex-1 py-1 px-1 rounded inline-flex items-center justify-center gap-0.5 text-[7.5px] sm:text-[8px] font-bold uppercase truncate cursor-pointer transition-colors ${
+                    sky === idx
+                      ? 'bg-white text-black'
+                      : 'text-white/70 hover:text-white hover:bg-white/10'
                   }`}
                 >
-                  {label}
+                  <Icon className="w-2.5 h-2.5 shrink-0 hidden sm:block" />
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="col-span-4 flex items-center gap-1 bg-white/[0.05] border border-white/12 rounded-lg p-1 min-w-0">
-            <span className="text-[7.5px] font-bold uppercase text-white/50 px-0.5 shrink-0">
-              Wx
-            </span>
+          <div className="col-span-4 flex items-center gap-1 bg-[#0e121a] border border-white/12 rounded-lg p-1 min-w-0">
             <div className="flex items-center gap-0.5 flex-1 min-w-0">
-              {WEATHER_OPTIONS.map((label, idx) => (
+              {WEATHER_OPTIONS.map(({ label, Icon }, idx) => (
                 <button
                   key={label}
                   type="button"
+                  title={label}
                   style={{ touchAction: 'manipulation' }}
                   onClick={() => {
                     window.__theRaceEngine?.playUiClick?.('click');
                     setWeather(idx);
                   }}
-                  className={`flex-1 py-1 rounded text-[7.5px] sm:text-[8px] font-bold uppercase truncate cursor-pointer ${
-                    weather === idx ? 'bg-emerald-400 text-black' : 'text-white/70 hover:bg-white/10'
+                  className={`flex-1 py-1 px-1 rounded inline-flex items-center justify-center gap-0.5 text-[7.5px] sm:text-[8px] font-bold uppercase truncate cursor-pointer transition-colors ${
+                    weather === idx
+                      ? 'bg-[#38bdf8] text-black'
+                      : 'text-white/70 hover:text-white hover:bg-white/10'
                   }`}
                 >
-                  {label}
+                  <Icon className="w-2.5 h-2.5 shrink-0 hidden sm:block" />
+                  <span>{label}</span>
                 </button>
               ))}
             </div>
@@ -388,18 +485,19 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
         </div>
       </div>
 
-      {/* Compact Launch Footer */}
+      {/* Launch Footer */}
       <footer className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10 shrink-0">
         <div className="min-w-0">
-          <div className="text-[9.5px] font-bold uppercase tracking-[0.08em] text-[#f97316] truncate leading-tight">
+          <div className="text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-[#fb923c] truncate leading-tight">
             {mode === 'race'
-              ? 'Full 24 km Road Race · 5 AI Rivals (Starts at Lago di Sera)'
+              ? 'Road Race · 24 km · 5 AI Rivals'
               : mode === 'trial'
-                ? 'Full 24 km Time Trial · Best Ghost'
-                : `Free Drive · Start at ${selectedTrack.name} (${selectedTrack.regionLabel})`}
+                ? 'Time Trial · 24 km · Ghost Run'
+                : `Free Drive · ${selectedTrack.name} (${selectedTrack.regionLabel})`}
           </div>
-          <div className="text-[8.5px] text-white/55 truncate leading-tight">
-            {STRADA_CARS[carId].name} ({STRADA_CARS[carId].spec}) · Full Strada crash damage, cockpit &amp; audio
+          <div className="text-[8.5px] text-white/55 truncate leading-tight mt-0.5">
+            {RACE_CARS[carId].name} ({RACE_CARS[carId].spec}) · {SKY_OPTIONS[sky].label} ·{' '}
+            {WEATHER_OPTIONS[weather].label}
           </div>
         </div>
 
@@ -407,11 +505,11 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
           type="button"
           style={{ touchAction: 'manipulation' }}
           onClick={handleLaunch}
-          className="h-9 px-5 sm:px-7 rounded-xl -skew-x-[10deg] bg-[#fb781e] hover:bg-[#ff8a36] text-[#100f0e] border border-[#ffbb85]/70 shadow-[0_6px_20px_rgba(249,115,22,0.38)] cursor-pointer shrink-0 active:scale-95 transition-all"
+          className="h-9 px-5 sm:px-7 rounded-xl -skew-x-[10deg] bg-[#f97316] hover:bg-[#fb923c] text-[#0b0d12] border border-[#fdba74]/70 shadow-[0_6px_22px_rgba(249,115,22,0.42)] cursor-pointer shrink-0 active:scale-95 transition-all"
         >
           <span className="skew-x-[10deg] inline-flex items-center gap-1.5 font-['Orbitron'] italic font-black text-[11px] sm:text-xs uppercase tracking-[0.06em]">
             <Play className="w-3.5 h-3.5 fill-current" />
-            Launch
+            {mode === 'race' ? 'Start Race' : mode === 'trial' ? 'Start Trial' : 'Drive'}
           </span>
         </button>
       </footer>

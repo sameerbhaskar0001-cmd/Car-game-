@@ -1,7 +1,50 @@
 /**
- * Mounts 100% genuine, unmodified Leonxlnx/Strada (MIT) directly into the document
- * without any React/Tailwind CSS interference or double WebGL context overhead.
+ * Mounts the standalone Chase Master driving engine directly into the document
+ * without React/Tailwind CSS interference or double WebGL context overhead.
  */
+const STAGE_LABELS = [
+  'Sera Lake · 0–4 km',
+  'Emerald Forest · 4–8 km',
+  'Luca Ridge · 8–12 km',
+  'Rocca Valley · 12–16 km',
+  'Eagle Pass · 16–20 km',
+  'Golden Coast · 20–24 km',
+];
+
+function ensureChaseMasterFonts(): void {
+  if (document.getElementById('cm-race-fonts')) return;
+  const link = document.createElement('link');
+  link.id = 'cm-race-fonts';
+  link.rel = 'stylesheet';
+  link.href =
+    'https://fonts.googleapis.com/css2?family=Orbitron:ital,wght@0,700;0,800;0,900;1,800;1,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap';
+  document.head.appendChild(link);
+}
+
+function getLaunchBadge(): { modeLabel: string; stageLabel: string } {
+  try {
+    const raw = sessionStorage.getItem('cm_strada_launch');
+    if (raw) {
+      const cfg = JSON.parse(raw);
+      const modeLabel =
+        cfg?.mode === 'race'
+          ? 'ROAD RACE · 24 KM'
+          : cfg?.mode === 'trial'
+            ? 'TIME TRIAL · 24 KM'
+            : 'FREE DRIVE';
+      const dist = Number.isFinite(cfg?.distance) ? Math.max(0, cfg.distance) : 0;
+      const stageIdx = Math.min(5, Math.floor(dist / 4000));
+      return {
+        modeLabel,
+        stageLabel: cfg?.mode === 'drive' ? STAGE_LABELS[stageIdx] : 'Alpine Circuit · Start Grid',
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { modeLabel: 'ROAD RACE · 24 KM', stageLabel: 'Alpine Circuit · Start Grid' };
+}
+
 function showBootError(err: unknown): void {
   const msg = err instanceof Error ? err.message : String(err || 'Unknown startup error');
   const box = document.getElementById('load');
@@ -11,7 +54,7 @@ function showBootError(err: unknown): void {
   }
   const el = document.getElementById('loadMessage');
   if (el) {
-    el.textContent = `Could not start Passo Sera: ${msg}`;
+    el.textContent = `Could not launch race: ${msg}`;
   }
   if (!document.getElementById('cm-back-lobby-err')) {
     const btn = document.createElement('button');
@@ -19,7 +62,7 @@ function showBootError(err: unknown): void {
     btn.type = 'button';
     btn.textContent = '← Back to Lobby';
     btn.style.cssText =
-      'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 20px;border-radius:10px;background:#f97316;color:#111;font-weight:800;font-family:sans-serif;border:0;cursor:pointer;pointer-events:auto;';
+      'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 22px;border-radius:10px;background:#f97316;color:#0b0d12;font-weight:900;font-family:Orbitron,sans-serif;text-transform:uppercase;letter-spacing:0.06em;border:0;cursor:pointer;pointer-events:auto;';
     btn.onclick = () => {
       try {
         sessionStorage.removeItem('cm_launch_strada');
@@ -36,32 +79,33 @@ function showBootError(err: unknown): void {
 }
 
 export async function mountStradaStandalone(): Promise<void> {
-  document.title = 'CHASE MASTER — Passo Sera';
+  ensureChaseMasterFonts();
+  const { modeLabel, stageLabel } = getLaunchBadge();
+  document.title = 'CHASE MASTER';
   document.body.innerHTML = `
-    <canvas id="world" aria-label="Chase Master Passo Sera driving game"></canvas>
+    <canvas id="world" aria-label="Chase Master driving game"></canvas>
     <main id="hud" hidden></main>
     <div id="overlay" hidden></div>
     <div id="load">
-      <div id="plates" aria-hidden="true">
-        <img class="plate visible" alt="" fetchpriority="high" src="/plates/2.webp">
-        <img class="plate" alt="">
-      </div>
+      <div class="cm-carbon-bg" aria-hidden="true"></div>
+      <div class="cm-glow-orb" aria-hidden="true"></div>
       <div class="bootBlock">
-        <div class="brand" style="font-family:Bahnschrift,'Arial Narrow',Arial,sans-serif;font-weight:900;font-style:italic;letter-spacing:0.06em;font-size:clamp(28px,4.5vw,56px);line-height:1;">
-          CHASE <span style="color:#f97316;margin-left:0.18em;">MASTER</span>
+        <div class="cm-logo-row">
+          <span class="cm-slashes" aria-hidden="true"><i></i><i></i><i></i></span>
+          <div class="cm-wordmark">CHASE <span>MASTER</span></div>
         </div>
-        <p class="routeName">Passo Sera · Powered by Strada (MIT)</p>
+        <p class="routeName">A GAME BY <b>SAMEER BHASKAR</b></p>
       </div>
       <div class="photoNote">
-        <span id="plateName">Starting grid</span>
-        <span id="platePlace">Lago di Sera</span>
+        <span id="plateName">${modeLabel}</span>
+        <span id="platePlace">${stageLabel}</span>
       </div>
       <div class="loadFooter">
         <aside class="boarding" aria-label="Driving controls">
-          <span><kbd>W</kbd> Drive</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>S</kbd> Brake</span><span><kbd>C</kbd> Camera</span><span><kbd>Esc</kbd> Menu</span>
+          <span><kbd>W</kbd> Drive</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>S</kbd> Brake</span><span><kbd>C</kbd> Camera</span><span><kbd>Esc</kbd> Pause</span>
         </aside>
         <div class="loadMeter">
-          <p id="loadMessage" role="status">Opening the route</p>
+          <p id="loadMessage" role="status">Initializing engine</p>
           <span class="loadNumber" aria-hidden="true"></span>
           <div id="bar"></div>
         </div>
@@ -70,10 +114,11 @@ export async function mountStradaStandalone(): Promise<void> {
   `;
   try {
     await import('./style.css');
+    await import('./chase-master-theme.css');
     const mod = await import('./main.js');
     await mod.launch();
   } catch (err) {
-    console.error('[Strada Boot Error]', err);
+    console.error('[Chase Master Boot Error]', err);
     showBootError(err);
   }
 }

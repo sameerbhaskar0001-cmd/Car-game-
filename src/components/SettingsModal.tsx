@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Volume2, VolumeX, Check, RotateCcw } from 'lucide-react';
 import { AppSettings } from '../types/game';
+import { CREDIT_SECTIONS } from '../data/credits.js';
 
 const STRADA_SAVE_KEY = 'strada-passo-sera-1';
 
@@ -207,16 +208,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onChange,
   onClose,
+  initialTab,
 }) => {
-  const [tab, setTab] = useState<SettingsTab>('video');
+  const validTab = (value?: string): SettingsTab =>
+    TAB_LABELS.some((t) => t.id === value) ? (value as SettingsTab) : 'video';
+  const [tab, setTab] = useState<SettingsTab>(() => validTab(initialTab));
   const [prefs, setPrefs] = useState<StradaPrefs>(() => readStradaPrefs());
   const [savedPing, setSavedPing] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPrefs(readStradaPrefs());
+      if (initialTab) setTab(validTab(initialTab));
     }
-  }, [isOpen]);
+  }, [isOpen, initialTab]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -258,7 +263,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center bg-black/78 backdrop-blur-sm select-none font-['Plus_Jakarta_Sans']"
+      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center bg-black/80 backdrop-blur-sm select-none font-['Plus_Jakarta_Sans']"
       style={{
         paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
@@ -267,7 +272,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }}
       role="dialog"
       aria-modal="true"
-      aria-label="Settings"
+      aria-label="Chase Master Settings"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -276,12 +281,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Compact Header */}
         <header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/10 bg-[#07090e] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
+            <span className="w-1 h-4 bg-[#f97316] -skew-x-[18deg] rounded-[1px] shrink-0" aria-hidden="true" />
             <h2 className="font-['Orbitron'] italic font-black text-xs sm:text-sm uppercase tracking-[0.06em] text-white whitespace-nowrap">
-              Settings
+              Chase <span className="text-[#f97316]">Master</span> · Settings
             </h2>
-            <span className="hidden sm:inline text-[8.5px] font-bold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-white/60 whitespace-nowrap">
-              Synced · Passo Sera
-            </span>
             {savedPing && (
               <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase text-emerald-400 whitespace-nowrap">
                 <Check className="w-3 h-3" /> Saved
@@ -542,29 +545,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {tab === 'credits' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 py-1 text-[10.5px] leading-relaxed text-white/75">
-              <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10">
-                <div className="font-['Orbitron'] font-bold text-[10.5px] text-white uppercase tracking-[0.06em] mb-1">
-                  Strada — Passo Sera (MIT License)
+            <div className="flex flex-col gap-2 py-1 text-[10px] leading-relaxed text-white/75">
+              <div className="p-2.5 rounded-xl bg-gradient-to-r from-[#f97316]/18 via-[#12161f] to-[#12161f] border border-[#f97316]/40 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-['Orbitron'] italic font-black text-xs sm:text-sm uppercase tracking-[0.08em] text-white">
+                    CHASE <span className="text-[#f97316]">MASTER</span>
+                  </div>
+                  <div className="font-['Orbitron'] font-bold text-[9px] sm:text-[9.5px] uppercase tracking-[0.18em] text-[#fdba74] mt-0.5">
+                    A Game by Sameer Bhaskar
+                  </div>
                 </div>
-                <p className="text-[10px]">
-                  24 km driving engine, bridges, tunnels, villages, weather, crash deformation,
-                  procedural audio, cars &amp; textures from{' '}
-                  <span className="text-[#f97316] font-semibold">github.com/Leonxlnx/Strada</span>.
-                </p>
-                <p className="mt-1 text-[9px] font-mono text-white/50">
-                  Copyright (c) 2026 Leonxlnx &amp; Strada contributors — MIT License.
-                </p>
+                <span className="text-[8.5px] font-bold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full bg-black/45 border border-white/15 text-white/70">
+                  Creator · Lead Developer
+                </span>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10">
-                <div className="font-['Orbitron'] font-bold text-[10.5px] text-white uppercase tracking-[0.06em] mb-1">
-                  Three.js (MIT License)
+
+              {CREDIT_SECTIONS.map((section) => (
+                <div
+                  key={section.heading}
+                  className="p-2 rounded-xl bg-[#12161f] border border-white/10"
+                >
+                  <div className="font-['Orbitron'] font-bold text-[9px] uppercase tracking-[0.1em] text-[#fb923c] mb-1.5">
+                    {section.heading}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {section.items.map((item) => (
+                      <div
+                        key={item.title}
+                        className="p-1.5 rounded-lg bg-black/30 border border-white/[0.06]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-semibold text-[9.5px] text-white leading-tight">
+                            {item.title}
+                          </span>
+                          <span className="text-[8px] font-mono text-white/50 shrink-0">
+                            {item.license}
+                          </span>
+                        </div>
+                        <div className="text-[8.5px] text-white/60 leading-tight mt-0.5">
+                          {item.author}
+                        </div>
+                        {'note' in item && item.note && (
+                          <div className="text-[8px] text-white/45 leading-snug mt-0.5">
+                            {item.note}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <p className="text-[10px]">WebGL 2 rendering framework powering Lobby, Garage &amp; Passo Sera.</p>
-                <p className="mt-1 text-[9px] font-mono text-white/50">
-                  Copyright © 2010–2026 Three.js authors — MIT License.
-                </p>
-              </div>
+              ))}
             </div>
           )}
         </div>

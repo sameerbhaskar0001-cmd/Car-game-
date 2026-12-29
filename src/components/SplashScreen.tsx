@@ -273,9 +273,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         }}
       >
         <div className="flex items-center gap-2">
-          <span className="w-[3px] h-3.5 sm:h-4 rounded-full bg-gradient-to-b from-cyan-400 via-white to-amber-400 shadow-[0_0_10px_rgba(56,189,248,0.65)] shrink-0" />
-          <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.24em] uppercase text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-            A GAME BY SAMEER
+          <span className="w-[3px] h-3.5 sm:h-4 rounded-full bg-gradient-to-b from-[#f97316] via-[#fb923c] to-[#fdba74] shadow-[0_0_10px_rgba(249,115,22,0.75)] shrink-0" />
+          <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.22em] uppercase text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+            A GAME BY <span className="text-[#fb923c]">SAMEER BHASKAR</span>
           </span>
         </div>
       </div>

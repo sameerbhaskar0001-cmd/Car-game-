@@ -1,5 +1,6 @@
 import {icon} from './icons.js'
 import {clamp} from './route.js'
+import {CREDIT_SECTIONS} from '../data/credits.js'
 
 export const touchLabels={
   steering:['Slider','Buttons'],
@@ -30,7 +31,7 @@ export const groups=[
     ['sky','Lighting','Journey changes the sun as you drive the route.'],
     ['weather','Weather','Rain changes visibility, track temperature and tyre grip.'],
     ['layout','Instruments','Minimal removes the route map and tachometer.'],
-    ['imperial','Speed & distance','Use miles and mph or kilometres and km/h.']
+    ['imperial','Speed & distance','Use kilometres and km/h (default) or miles and mph.']
   ]],
   ['Audio',[
     ['muted','Sound','Mute or restore the entire mix.'],
@@ -44,7 +45,8 @@ export const groups=[
     ['leftPedals','Pedal side','Swap steering and pedals for left-handed driving.'],
     ['controlSize','Control size','Choose touch targets that fit your hands.'],
     ['contrast','Visibility','Set the contrast of the controls over the road.']
-  ]]
+  ]],
+  ['Credits',[]]
 ]
 export function lockReason(app,key){
   const s=app.state,event=s.racing||s.competing
@@ -56,10 +58,25 @@ export function lockReason(app,key){
   if(key==='fullscreen'&&document.fullscreenEnabled===false)return 'Unavailable'
   return ''
 }
+function escapeHtml(str){
+  return String(str).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
+}
+function renderCreditsPanel(){
+  const hero='<div class="cm-credit-hero"><div><strong>CHASE <span>MASTER</span></strong><small>A Game by Sameer Bhaskar</small></div><span class="cm-credit-tag">Creator · Lead Developer</span></div>'
+  const blocks=CREDIT_SECTIONS.map(sec=>
+    '<div class="cm-credit-section"><h3>'+escapeHtml(sec.heading)+'</h3><div class="cm-credit-grid">'+
+    sec.items.map(it=>
+      '<div class="cm-credit-card"><div class="cm-credit-top"><b>'+escapeHtml(it.title)+'</b><span>'+escapeHtml(it.license)+'</span></div>'+
+      '<p>'+escapeHtml(it.author)+'</p>'+(it.note?'<em>'+escapeHtml(it.note)+'</em>':'')+'</div>'
+    ).join('')+'</div></div>'
+  ).join('')
+  return '<div class="stack cm-credits-scroll">'+hero+blocks+'</div>'
+}
 export function preferenceRows(app,labels,group){
   const p=app.prefs
   const tabs='<div class="settingTabs" role="group" aria-label="Settings categories">'+
     groups.map(([title],i)=>'<button data-action="tab-'+i+'" aria-pressed="'+(i===group)+'">'+title+'</button>').join('')+'</div>'
+  if(groups[group][0]==='Credits')return tabs+renderCreditsPanel()
   const items=groups[group][1].map(([key,title,help])=>{
     const action='set-'+key
     const blocked=lockReason(app,key)

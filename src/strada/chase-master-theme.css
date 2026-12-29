@@ -1,0 +1,449 @@
+/* =========================================================================
+   CHASE MASTER — Unified Dark Carbon + Orange (#f97316) Theme Overlay
+   Unifies Loading Screen, HUD, Pause, and Settings with the Lobby UI.
+   ========================================================================= */
+
+:root {
+  --amber: #f97316;
+  --gold: #fb923c;
+  --cm-orange: #f97316;
+  --cm-orange-bright: #fb923c;
+  --cm-bg: #07090f;
+  --cm-panel: #090c12;
+  --cm-card: #12161f;
+  --cm-font-display: 'Orbitron', Bahnschrift, 'Arial Narrow', 'Segoe UI', Arial, sans-serif;
+  --cm-font-body: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif;
+  font-family: var(--cm-font-body);
+  background: var(--cm-bg);
+}
+
+/* ---- Brand Wordmark (Triple-Slash + CHASE MASTER) ---- */
+.cm-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  user-select: none;
+}
+
+.cm-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.cm-slashes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cm-slashes i {
+  display: block;
+  width: 4px;
+  height: 1.05em;
+  background: #f97316;
+  transform: skewX(-22deg);
+  border-radius: 1px;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.55);
+}
+
+.cm-wordmark {
+  font-family: var(--cm-font-display);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cm-wordmark span {
+  color: #f97316;
+}
+
+/* ---- Brand-New Chase Master Dark Carbon Loading Screen ---- */
+#load {
+  background: #06080e;
+  font-family: var(--cm-font-body);
+}
+
+.cm-carbon-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background-color: #06080e;
+  background-image:
+    linear-gradient(180deg, rgba(6, 8, 14, 0.72) 0%, rgba(6, 8, 14, 0.35) 50%, rgba(6, 8, 14, 0.88) 100%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.028) 0px,
+      rgba(255, 255, 255, 0.028) 1px,
+      transparent 1px,
+      transparent 9px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(249, 115, 22, 0.018) 0px,
+      rgba(249, 115, 22, 0.018) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+}
+
+.cm-glow-orb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 58% 48% at 78% 18%, rgba(249, 115, 22, 0.22) 0%, transparent 65%),
+    radial-gradient(ellipse 46% 42% at 14% 88%, rgba(249, 115, 22, 0.14) 0%, transparent 62%);
+}
+
+#load .cm-logo-row {
+  font-size: clamp(26px, min(4.6vw, 7.6vh), 60px);
+}
+
+#load .cm-slashes i {
+  width: clamp(3px, 0.1em, 6px);
+  height: 0.9em;
+}
+
+#load .routeName {
+  font-family: var(--cm-font-display);
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  font-size: clamp(9px, min(0.9vw, 1.55vh), 14px);
+  font-weight: 700;
+  margin: 0.9em 0 0 0.2em;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.2;
+}
+
+#load .routeName b {
+  color: #fb923c;
+  font-weight: 900;
+}
+
+#load #plateName {
+  display: inline-block;
+  padding: 0.35em 0.8em;
+  border-radius: 6px;
+  background: rgba(249, 115, 22, 0.16);
+  border: 1px solid rgba(249, 115, 22, 0.48);
+  color: #fb923c;
+  font-family: var(--cm-font-display);
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(11px, min(1.15vw, 2vh), 18px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+#load #platePlace {
+  display: block;
+  color: rgba(255, 255, 255, 0.82);
+  font-family: var(--cm-font-body);
+  font-weight: 600;
+  font-size: clamp(11px, min(0.95vw, 1.75vh), 16px);
+  margin-top: 0.45em;
+  letter-spacing: 0.02em;
+}
+
+#load #loadMessage {
+  font-family: var(--cm-font-display);
+  font-size: 0.76em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+#load .loadNumber {
+  font-family: var(--cm-font-display);
+  font-style: italic;
+  font-weight: 900;
+  color: #fb923c;
+}
+
+#load #bar {
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transform: skewX(-18deg);
+  overflow: hidden;
+}
+
+#load #bar:after {
+  background: linear-gradient(90deg, #f97316, #fb923c, #fdba74);
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.65);
+}
+
+/* ---- In-Race HUD Palette Alignment ---- */
+#hud {
+  --accent: #f97316;
+  font-family: var(--cm-font-body);
+}
+
+#hud #place,
+#hud #standing strong,
+#hud #discipline,
+#hud #chrono,
+#hud #gear,
+#hud #units,
+#hud #driveMode {
+  font-family: var(--cm-font-display);
+}
+
+#hud #progress {
+  background: #f97316;
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.55);
+}
+
+#hud #now,
+#hud #penalty,
+#hud #signal {
+  color: #fdba74;
+}
+
+#hud #abs,
+#hud #tcs {
+  color: #fb923c;
+}
+
+@media (pointer: coarse) {
+  #touch button.pressed,
+  #touch button:active {
+    box-shadow: inset 0 0 0 1.6px #f97316, 0 2px 10px rgba(249, 115, 22, 0.28);
+  }
+  #touch .pressed .slideGrip {
+    background: #f97316;
+    color: #0b0d12;
+  }
+  #touch button[data-hold="throttle"] {
+    color: #fb923c;
+    box-shadow: inset 0 0 0 1.5px rgba(249, 115, 22, 0.72), 0 3px 14px rgba(12, 18, 25, 0.5);
+  }
+  .pedal[data-hold="throttle"]:before {
+    background: #f97316;
+  }
+  .handSlide .meter i {
+    background: #f97316;
+  }
+}
+
+/* ---- Unified Pause & Settings Overlay (Matches Lobby SettingsModal.tsx) ---- */
+#overlay:is(.pause, .settings, .controls, .lobby, .duoFinish, .exitPair):not(.photo):before {
+  background: linear-gradient(
+    90deg,
+    rgba(7, 9, 15, 0.98) 0%,
+    rgba(9, 12, 18, 0.95) calc(100% - 25vw),
+    rgba(9, 12, 18, 0.82) calc(100% - 18vw),
+    transparent
+  );
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+#overlay .panel h1 {
+  font-family: var(--cm-font-display);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.04em;
+}
+
+#overlay .kicker {
+  font-family: var(--cm-font-display);
+  color: #f97316;
+  font-weight: 700;
+}
+
+#overlay:is(.pause, .lobby, .duoFinish, .exitPair) .row.selected {
+  background: #f97316;
+  color: #0b0d12;
+  border-left-color: #f97316;
+  font-weight: 800;
+}
+
+#overlay.settings .settingTabs {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  gap: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#overlay.settings .settingTabs button {
+  font-family: var(--cm-font-display);
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.45em 0.72em;
+  min-height: clamp(32px, 5.2vh, 46px);
+  border-radius: 7px 7px 0 0;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+}
+
+#overlay.settings .settingTabs button[aria-pressed='true'] {
+  color: #0b0d12;
+  background: #f97316;
+}
+
+#overlay.settings .settingTabs button[aria-pressed='true']:after {
+  background: #fdba74;
+  height: 2px;
+}
+
+#overlay.settings .row .end.options {
+  color: #fb923c;
+}
+
+#overlay.settings .row[aria-checked='true'] .switch {
+  background: #f97316;
+}
+
+#overlay.settings .soundLevel input {
+  background: linear-gradient(90deg, #f97316 var(--volume), rgba(255, 255, 255, 0.22) var(--volume))
+    center/100% 4px no-repeat;
+}
+
+#overlay.settings .soundLevel output {
+  color: #fb923c;
+  font-family: var(--cm-font-display);
+  font-size: 0.86em;
+}
+
+#overlay.settings .row:is(.selected, :focus-visible) {
+  border-left-color: #f97316;
+  background: linear-gradient(90deg, rgba(249, 115, 22, 0.16), rgba(255, 255, 255, 0.04));
+}
+
+#overlay.settings .panel .setList .row {
+  background-color: rgba(18, 22, 31, 0.72);
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+
+/* ---- In-Race Credits Tab Cards (Unified with Lobby Settings > Credits) ---- */
+.cm-credits-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.6rem 0.25rem 1.2rem 0 !important;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.cm-credit-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(249, 115, 22, 0.2), #12161f);
+  border: 1px solid rgba(249, 115, 22, 0.45);
+}
+
+.cm-credit-hero strong {
+  display: block;
+  font-family: var(--cm-font-display);
+  font-style: italic;
+  font-weight: 900;
+  font-size: 1.05em;
+  letter-spacing: 0.06em;
+  color: #fff;
+}
+
+.cm-credit-hero strong span {
+  color: #f97316;
+}
+
+.cm-credit-hero small {
+  display: block;
+  font-family: var(--cm-font-display);
+  font-size: 0.65em;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #fdba74;
+  margin-top: 2px;
+}
+
+.cm-credit-tag {
+  font-size: 0.6em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.3em 0.65em;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.cm-credit-section {
+  padding: 0.6rem;
+  border-radius: 10px;
+  background: #12161f;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.cm-credit-section h3 {
+  margin: 0 0 0.45rem;
+  font-family: var(--cm-font-display);
+  font-size: 0.64em;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fb923c;
+}
+
+.cm-credit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.38rem;
+}
+
+.cm-credit-card {
+  padding: 0.45rem 0.55rem;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cm-credit-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.cm-credit-top b {
+  font-size: 0.72em;
+  color: #fff;
+  line-height: 1.25;
+}
+
+.cm-credit-top span {
+  font-size: 0.58em;
+  font-family: monospace;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+}
+
+.cm-credit-card p {
+  margin: 2px 0 0;
+  font-size: 0.64em;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.cm-credit-card em {
+  display: block;
+  font-style: normal;
+  margin-top: 2px;
+  font-size: 0.58em;
+  color: rgba(255, 255, 255, 0.46);
+  line-height: 1.3;
+}
