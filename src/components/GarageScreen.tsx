@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { GarageOwnedOverlay } from './GarageOwnedOverlay';
+import { GarageOwnedStageOverlay, GarageOwnedBottomStrip } from './GarageOwnedOverlay';
 import { CarRankBadge } from './CarRankBadge';
 import {
   BODY_KITS,
@@ -2040,6 +2040,21 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
 
 
+        {/* OWNED STUDIO SHOWCASE — Watermark + Right Spec Card inside flex-1 middle stage (ZERO overlap!) */}
+        {!isFocusMode && (
+          <GarageOwnedStageOverlay
+            activeKit={activeKit}
+            activePr={displayedPr}
+            activeStats={perf.stats}
+            isUnlocked={isUnlocked}
+            isEquipped={isEquipped}
+            isMaxUpgraded={perf.isMaxUpgraded}
+            onEquipCar={handleUnlockOrEquip}
+            onUnlockCar={handleUnlockOrEquip}
+            canAfford={canAfford}
+          />
+        )}
+
         {/* TOAST FEEDBACK — pinned neatly under header (never over center of the car!) */}
         {toastMsg && (
           <div
@@ -3163,22 +3178,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </section>
         )}
 
-        {/* OWNED STUDIO SHOWCASE — Giant watermark + Right Spec Card + 16-Car Filter/Sort Strip */}
+        {/* OWNED STUDIO SHOWCASE — Bottom 16-Car Filter/Sort Strip (Default LOW -> HIGH) */}
         {!isFocusMode && (
-          <GarageOwnedOverlay
+          <GarageOwnedBottomStrip
             activeKit={activeKit}
-            activePr={displayedPr}
-            activeStats={perf.stats}
-            isUnlocked={isUnlocked}
-            isEquipped={isEquipped}
-            isMaxUpgraded={perf.isMaxUpgraded}
             unlockedKits={unlockedKits}
             equippedKitId={normalizeCarId(equippedKitId)}
             carUpgradesMap={carUpgradesMap}
             onSelectCar={(kit) => handleCarSelect(kit)}
-            onEquipCar={handleUnlockOrEquip}
-            onUnlockCar={handleUnlockOrEquip}
-            canAfford={canAfford}
           />
         )}
 
