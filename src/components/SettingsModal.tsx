@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Volume2, VolumeX, Check } from 'lucide-react';
+import { X, Volume2, VolumeX, Check, RotateCcw } from 'lucide-react';
 import { AppSettings } from '../types/game';
 
 const STRADA_SAVE_KEY = 'strada-passo-sera-1';
@@ -86,7 +86,7 @@ function writeStradaPrefs(next: StradaPrefs): void {
       JSON.stringify({ ...(existing && typeof existing === 'object' ? existing : {}), ...next })
     );
   } catch {
-    // ignore quota errors
+    // ignore storage errors
   }
 }
 
@@ -109,27 +109,30 @@ export interface SettingsModalProps {
   initialTab?: string;
 }
 
-const SegmentedRow: React.FC<{
+const SegmentedCard: React.FC<{
   label: string;
   desc: string;
   value: number;
   options: string[];
   onSelect: (v: number) => void;
 }> = ({ label, desc, value, options, onSelect }) => (
-  <div className="flex items-center justify-between gap-3 py-2.5 border-b border-white/[0.07] last:border-b-0">
-    <div className="min-w-0">
-      <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-white">{label}</div>
-      <div className="text-[10px] text-white/55 leading-snug">{desc}</div>
+  <div className="p-1.5 sm:p-2 rounded-xl bg-[#12161f] border border-white/10 flex flex-col justify-between gap-1 min-w-0">
+    <div className="flex items-baseline justify-between gap-2 min-w-0">
+      <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.07em] text-white leading-tight whitespace-nowrap shrink-0">
+        {label}
+      </div>
+      <div className="text-[8.5px] text-white/45 leading-tight truncate">{desc}</div>
     </div>
-    <div className="flex items-center gap-1 shrink-0 bg-black/45 p-0.5 rounded-lg border border-white/10">
+    <div className="flex items-center gap-0.5 bg-black/50 p-0.5 rounded-lg border border-white/10">
       {options.map((opt, idx) => {
         const active = value === idx;
         return (
           <button
             key={opt}
             type="button"
+            style={{ touchAction: 'manipulation' }}
             onClick={() => onSelect(idx)}
-            className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-[0.04em] transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex-1 py-1 px-1 rounded-md text-[9px] font-bold uppercase tracking-[0.03em] transition-all cursor-pointer whitespace-nowrap truncate ${
               active
                 ? 'bg-[#f97316] text-black shadow-sm'
                 : 'text-white/70 hover:text-white hover:bg-white/10'
@@ -143,7 +146,7 @@ const SegmentedRow: React.FC<{
   </div>
 );
 
-const ToggleRow: React.FC<{
+const ToggleCard: React.FC<{
   label: string;
   desc: string;
   checked: boolean;
@@ -151,35 +154,39 @@ const ToggleRow: React.FC<{
 }> = ({ label, desc, checked, onToggle }) => (
   <button
     type="button"
+    style={{ touchAction: 'manipulation' }}
     onClick={onToggle}
-    className="w-full flex items-center justify-between gap-3 py-2.5 border-b border-white/[0.07] last:border-b-0 text-left cursor-pointer group"
+    className="p-1.5 sm:p-2 rounded-xl bg-[#12161f] hover:bg-[#171c28] border border-white/10 flex items-center justify-between gap-2 text-left cursor-pointer min-w-0 min-h-[52px]"
   >
     <div className="min-w-0">
-      <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-white">{label}</div>
-      <div className="text-[10px] text-white/55 leading-snug">{desc}</div>
+      <div className="text-[9.5px] sm:text-[10px] font-bold uppercase tracking-[0.07em] text-white leading-tight truncate">
+        {label}
+      </div>
+      <div className="text-[8.5px] text-white/45 leading-tight truncate mt-0.5">{desc}</div>
     </div>
     <span
-      className={`w-10 h-5.5 rounded-full border transition-all flex items-center px-0.5 shrink-0 ${
+      className={`w-9 h-5 rounded-full border transition-all flex items-center px-0.5 shrink-0 ${
         checked
           ? 'bg-[#f97316] border-[#fdba74]/70 justify-end'
-          : 'bg-white/10 border-white/20 justify-start'
+          : 'bg-white/12 border-white/20 justify-start'
       }`}
     >
-      <span className="w-4 h-4 rounded-full bg-white shadow" />
+      <span className="w-3.5 h-3.5 rounded-full bg-white shadow" />
     </span>
   </button>
 );
 
-const SliderRow: React.FC<{
+const SliderCard: React.FC<{
   label: string;
   value: number;
+  disabled?: boolean;
   onChange: (v: number) => void;
-}> = ({ label, value, onChange }) => (
-  <div className="py-2.5 border-b border-white/[0.07] last:border-b-0">
-    <div className="flex items-center justify-between mb-1.5">
-      <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-white">{label}</span>
-      <span className="text-[10px] font-mono font-bold text-[#f97316] tabular-nums">
-        {Math.round(value * 100)}%
+}> = ({ label, value, disabled = false, onChange }) => (
+  <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex flex-col gap-1.5 min-w-0">
+    <div className="flex items-center justify-between">
+      <span className="text-[10px] font-bold uppercase tracking-[0.07em] text-white">{label}</span>
+      <span className="text-[10px] font-mono font-bold text-[#fb923c] tabular-nums">
+        {disabled ? 'MUTED' : `${Math.round(value * 100)}%`}
       </span>
     </div>
     <input
@@ -187,9 +194,10 @@ const SliderRow: React.FC<{
       min={0}
       max={1}
       step={0.02}
+      disabled={disabled}
       value={value}
       onChange={(e) => onChange(parseFloat(e.target.value))}
-      className="w-full accent-[#f97316] cursor-pointer"
+      className="w-full accent-[#f97316] cursor-pointer disabled:opacity-40"
     />
   </div>
 );
@@ -210,68 +218,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
   void settings;
 
   const updatePref = <K extends keyof StradaPrefs>(key: K, value: StradaPrefs[K]) => {
+    window.__theRaceEngine?.playUiClick?.('click');
     setPrefs((prev) => {
       const next = { ...prev, [key]: value };
       writeStradaPrefs(next);
       return next;
     });
-    // Keep Lobby showroom audio mirrored softly using verified AppSettings keys
     if (key === 'muted') {
       onChange({ muteAll: Boolean(value) });
     } else if (key === 'sfx') {
       onChange({ engineRaceSfxVolume: Math.round((value as number) * 100) });
     }
     setSavedPing(true);
-    window.setTimeout(() => setSavedPing(false), 900);
+    window.setTimeout(() => setSavedPing(false), 850);
+  };
+
+  const handleReset = () => {
+    window.__theRaceEngine?.playUiClick?.('click');
+    const reset = { ...DEFAULT_STRADA_PREFS };
+    setPrefs(reset);
+    writeStradaPrefs(reset);
+    onChange({ muteAll: false, engineRaceSfxVolume: 80 });
+    setSavedPing(true);
+    window.setTimeout(() => setSavedPing(false), 850);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-sm p-3 sm:p-5 select-none font-['Plus_Jakarta_Sans']"
+      className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center bg-black/78 backdrop-blur-sm select-none font-['Plus_Jakarta_Sans']"
+      style={{
+        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+        paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+      }}
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-[760px] max-h-[90vh] bg-[#0b0e13]/95 border border-white/15 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        {/* Header */}
-        <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <h2 className="font-['Orbitron'] italic font-black text-sm sm:text-base uppercase tracking-[0.06em] text-white">
+      <div className="w-full max-w-[780px] max-h-full bg-[#090c12] border border-white/15 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+        {/* Compact Header */}
+        <header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-white/10 bg-[#07090e] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="font-['Orbitron'] italic font-black text-xs sm:text-sm uppercase tracking-[0.06em] text-white whitespace-nowrap">
               Settings
             </h2>
-            <span className="text-[9px] font-bold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full bg-white/8 border border-white/12 text-white/60">
-              Synced to Passo Sera
+            <span className="hidden sm:inline text-[8.5px] font-bold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-white/60 whitespace-nowrap">
+              Synced · Passo Sera
             </span>
             {savedPing && (
-              <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-emerald-400">
+              <span className="inline-flex items-center gap-0.5 text-[9px] font-bold uppercase text-emerald-400 whitespace-nowrap">
                 <Check className="w-3 h-3" /> Saved
               </span>
             )}
           </div>
           <button
             type="button"
-            onClick={onClose}
+            style={{ touchAction: 'manipulation' }}
+            onClick={() => {
+              window.__theRaceEngine?.playUiClick?.('click');
+              onClose();
+            }}
             aria-label="Close settings"
-            className="w-8 h-8 rounded-full bg-white/8 hover:bg-white/16 border border-white/15 flex items-center justify-center text-white cursor-pointer"
+            className="w-7 h-7 rounded-full bg-white/8 hover:bg-white/18 border border-white/15 flex items-center justify-center text-white cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </header>
 
-        {/* Strada 5-group tab bar + MIT Credits */}
-        <nav className="flex items-center gap-1 px-4 py-2 border-b border-white/10 overflow-x-auto shrink-0">
+        {/* Strada 5-group tab bar + Credits */}
+        <nav className="flex items-center gap-1 px-3 py-1.5 border-b border-white/10 bg-[#0b0e15] overflow-x-auto shrink-0">
           {TAB_LABELS.map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-[10px] font-['Orbitron'] font-bold uppercase tracking-[0.08em] transition-all cursor-pointer whitespace-nowrap ${
+              style={{ touchAction: 'manipulation' }}
+              onClick={() => {
+                window.__theRaceEngine?.playUiClick?.('click');
+                setTab(item.id);
+              }}
+              className={`px-3 py-1 rounded-lg text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.08em] transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === item.id
-                  ? 'bg-[#f97316] text-black'
+                  ? 'bg-[#f97316] text-black shadow-sm'
                   : 'bg-white/[0.04] text-white/65 hover:text-white hover:bg-white/10'
               }`}
             >
@@ -280,39 +324,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ))}
         </nav>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-2.5">
+        {/* Compact 2-Column Content (fits 800x360 cleanly!) */}
+        <div
+          className="flex-1 min-h-0 overflow-y-auto px-3 py-2"
+          style={{ touchAction: 'pan-y' }}
+        >
           {tab === 'video' && (
-            <div>
-              <SegmentedRow
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <SegmentedCard
                 label="Graphics"
-                desc="Higher detail draws more distant trees, rocks and road furniture."
+                desc="Detail for trees, rocks & props"
                 value={prefs.quality}
                 options={['Auto', 'Low', 'Balanced', 'High']}
                 onSelect={(v) => updatePref('quality', v)}
               />
-              <ToggleRow
-                label="Adaptive resolution"
-                desc="Adjust resolution while driving to keep the picture moving smoothly."
-                checked={prefs.dynamic}
-                onToggle={() => updatePref('dynamic', !prefs.dynamic)}
-              />
-              <SegmentedRow
-                label="Frame limit"
-                desc="Display follows your screen refresh rate."
+              <SegmentedCard
+                label="Frame Limit"
+                desc="Match target refresh rate"
                 value={prefs.frameLimit}
                 options={['60 FPS', '30 FPS', 'Display']}
                 onSelect={(v) => updatePref('frameLimit', v)}
               />
-              <ToggleRow
-                label="Motion blur"
-                desc="Soften the road and scenery at speed."
+              <ToggleCard
+                label="Adaptive Resolution"
+                desc="Auto-scales smoothly while driving"
+                checked={prefs.dynamic}
+                onToggle={() => updatePref('dynamic', !prefs.dynamic)}
+              />
+              <ToggleCard
+                label="Motion Blur"
+                desc="Softens road & scenery at speed"
                 checked={prefs.motion}
                 onToggle={() => updatePref('motion', !prefs.motion)}
               />
-              <ToggleRow
+              <ToggleCard
                 label="Show FPS"
-                desc="Display the average frame rate in the corner."
+                desc="Average frame rate in corner"
                 checked={prefs.fps}
                 onToggle={() => updatePref('fps', !prefs.fps)}
               />
@@ -320,44 +367,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {tab === 'driving' && (
-            <div>
-              <SegmentedRow
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <SegmentedCard
                 label="Handling"
-                desc="Tour helps you hold a line. Sport gives the rear wheels more freedom to slide."
+                desc="Tour = grip · Sport = looser tail"
                 value={prefs.assist}
                 options={['Tour', 'Sport']}
                 onSelect={(v) => updatePref('assist', v)}
               />
-              <SegmentedRow
+              <SegmentedCard
                 label="Transmission"
-                desc="Shift manually with paddles or let the gearbox choose."
+                desc="Auto or manual shift paddles"
                 value={prefs.gearbox}
                 options={['Auto', 'Paddles']}
                 onSelect={(v) => updatePref('gearbox', v)}
               />
-              <SegmentedRow
-                label="Rival difficulty"
-                desc="Pace of the 5 AI cars in Road Race."
+              <SegmentedCard
+                label="Rival Difficulty"
+                desc="Pace of 5 AI cars in Road Race"
                 value={prefs.difficulty}
                 options={['Club', 'Pro']}
                 onSelect={(v) => updatePref('difficulty', v)}
               />
-              <ToggleRow
-                label="Road traffic"
-                desc="Add passing cars and oncoming traffic in free drive."
-                checked={prefs.traffic}
-                onToggle={() => updatePref('traffic', !prefs.traffic)}
-              />
-              <SegmentedRow
-                label="Time trial rival"
-                desc="Follow your best run or the reference pace car."
+              <SegmentedCard
+                label="Time Trial Rival"
+                desc="Best run or reference pace car"
                 value={prefs.rival}
                 options={['Auto', 'Pace', 'Off']}
                 onSelect={(v) => updatePref('rival', v)}
               />
-              <ToggleRow
-                label="Crash camera"
-                desc="Briefly slow down the view after a major collision."
+              <ToggleCard
+                label="Road Traffic"
+                desc="Passing & oncoming traffic"
+                checked={prefs.traffic}
+                onToggle={() => updatePref('traffic', !prefs.traffic)}
+              />
+              <ToggleCard
+                label="Crash Camera"
+                desc="Slow-mo on major collision"
                 checked={prefs.cinematic}
                 onToggle={() => updatePref('cinematic', !prefs.cinematic)}
               />
@@ -365,162 +412,185 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {tab === 'view' && (
-            <div>
-              <SegmentedRow
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <SegmentedCard
                 label="Camera"
-                desc="Choose where to sit. Cycle cameras while driving with C."
+                desc="Cycle in race with C"
                 value={prefs.camera}
-                options={['Chase', 'Wide', 'Hood', 'Bumper', 'Cockpit']}
+                options={['Chase', 'Wide', 'Hood', 'Bumper', 'Cabin']}
                 onSelect={(v) => updatePref('camera', v)}
               />
-              <ToggleRow
-                label="Driver gloves"
-                desc="Show the driver's hands in the cockpit."
-                checked={prefs.hands}
-                onToggle={() => updatePref('hands', !prefs.hands)}
-              />
-              <SegmentedRow
+              <SegmentedCard
                 label="Lighting"
-                desc="Journey changes the sun as you drive the 24 km route."
+                desc="Journey moves sun across 24 km"
                 value={prefs.sky}
                 options={['Journey', 'Day', 'Sunset']}
                 onSelect={(v) => updatePref('sky', v)}
               />
-              <SegmentedRow
+              <SegmentedCard
                 label="Weather"
-                desc="Rain changes visibility, wet reflections and tyre grip."
+                desc="Visibility, puddles & grip"
                 value={prefs.weather}
                 options={['Auto', 'After', 'Rain', 'Dry']}
                 onSelect={(v) => updatePref('weather', v)}
               />
-              <SegmentedRow
+              <SegmentedCard
                 label="Instruments"
-                desc="Minimal removes the route map and tachometer."
+                desc="Minimal hides map & tach"
                 value={prefs.layout}
                 options={['Full', 'Minimal']}
                 onSelect={(v) => updatePref('layout', v)}
               />
-              <SegmentedRow
+              <SegmentedCard
                 label="Units"
-                desc="Use kilometres and km/h or miles and mph."
+                desc="Speed & distance readout"
                 value={prefs.imperial ? 1 : 0}
                 options={['km/h', 'mph']}
                 onSelect={(v) => updatePref('imperial', v === 1)}
+              />
+              <ToggleCard
+                label="Driver Gloves"
+                desc="Show hands in cockpit view"
+                checked={prefs.hands}
+                onToggle={() => updatePref('hands', !prefs.hands)}
               />
             </div>
           )}
 
           {tab === 'audio' && (
-            <div>
-              <div className="flex items-center justify-between py-2.5 border-b border-white/[0.07]">
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-[0.06em] text-white">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.07em] text-white">
                     Master Sound
                   </div>
-                  <div className="text-[10px] text-white/55">Mute or restore the entire mix.</div>
+                  <div className="text-[9px] text-white/50">Mute or restore entire mix</div>
                 </div>
                 <button
                   type="button"
+                  style={{ touchAction: 'manipulation' }}
                   onClick={() => updatePref('muted', !prefs.muted)}
-                  className={`px-3 py-1.5 rounded-lg border text-[10px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg border text-[9.5px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer shrink-0 ${
                     prefs.muted
                       ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
                       : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
                   }`}
                 >
-                  {prefs.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  {prefs.muted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
                   {prefs.muted ? 'Muted' : 'Active'}
                 </button>
               </div>
-              <SliderRow
-                label="Engine & Road"
-                value={prefs.sfx}
-                onChange={(v) => updatePref('sfx', v)}
-              />
-              <SliderRow
-                label="Music"
-                value={prefs.music}
-                onChange={(v) => updatePref('music', v)}
-              />
-              <SegmentedRow
+              <SegmentedCard
                 label="Soundtrack"
-                desc="Press N while driving to switch tracks."
+                desc="Press N while driving to switch"
                 value={prefs.track}
                 options={['Afterglow', 'Highline']}
                 onSelect={(v) => updatePref('track', v)}
+              />
+              <SliderCard
+                label="Engine & Road"
+                value={prefs.sfx}
+                disabled={prefs.muted}
+                onChange={(v) => updatePref('sfx', v)}
+              />
+              <SliderCard
+                label="Music"
+                value={prefs.music}
+                disabled={prefs.muted}
+                onChange={(v) => updatePref('music', v)}
               />
             </div>
           )}
 
           {tab === 'touch' && (
-            <div>
-              <SegmentedRow
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <SegmentedCard
                 label="Steering"
-                desc="Slide to steer precisely, or hold left and right buttons."
+                desc="Slider or Left/Right buttons"
                 value={prefs.steering}
                 options={['Slider', 'Buttons']}
                 onSelect={(v) => updatePref('steering', v)}
               />
-              <SegmentedRow
-                label="Steering travel"
-                desc="Short needs less thumb movement to reach full lock."
+              <SegmentedCard
+                label="Steering Travel"
+                desc="Thumb movement for full lock"
                 value={prefs.reach}
                 options={['Short', 'Standard', 'Long']}
                 onSelect={(v) => updatePref('reach', v)}
               />
-              <ToggleRow
-                label="Swap pedal side"
-                desc="Swap steering and pedals for left-handed driving."
-                checked={prefs.leftPedals}
-                onToggle={() => updatePref('leftPedals', !prefs.leftPedals)}
-              />
-              <SegmentedRow
-                label="Control size"
-                desc="Choose touch targets that fit your hands."
+              <SegmentedCard
+                label="Control Size"
+                desc="Touch button hit size"
                 value={prefs.controlSize}
                 options={['Small', 'Medium', 'Large']}
                 onSelect={(v) => updatePref('controlSize', v)}
               />
-              <SegmentedRow
+              <SegmentedCard
                 label="Visibility"
-                desc="Set the contrast of controls over the road."
+                desc="Control contrast over road"
                 value={prefs.contrast}
                 options={['Subtle', 'Standard', 'Strong']}
                 onSelect={(v) => updatePref('contrast', v)}
+              />
+              <ToggleCard
+                label="Swap Pedal Side"
+                desc="Left-handed steering & pedals"
+                checked={prefs.leftPedals}
+                onToggle={() => updatePref('leftPedals', !prefs.leftPedals)}
               />
             </div>
           )}
 
           {tab === 'credits' && (
-            <div className="space-y-3 py-2 text-[11px] leading-relaxed text-white/75">
-              <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
-                <div className="font-['Orbitron'] font-bold text-xs text-white uppercase tracking-[0.06em] mb-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 py-1 text-[10.5px] leading-relaxed text-white/75">
+              <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10">
+                <div className="font-['Orbitron'] font-bold text-[10.5px] text-white uppercase tracking-[0.06em] mb-1">
                   Strada — Passo Sera (MIT License)
                 </div>
-                <p>
-                  Driving engine, 24 km mountain pass, bridges, tunnels, villages, weather,
-                  crash/damage system, procedural audio, vehicles and baked surface textures are
-                  incorporated from{' '}
-                  <span className="text-[#f97316] font-semibold">
-                    github.com/Leonxlnx/Strada
-                  </span>
-                  .
+                <p className="text-[10px]">
+                  24 km driving engine, bridges, tunnels, villages, weather, crash deformation,
+                  procedural audio, cars &amp; textures from{' '}
+                  <span className="text-[#f97316] font-semibold">github.com/Leonxlnx/Strada</span>.
                 </p>
-                <p className="mt-1.5 text-[10px] font-mono text-white/55">
-                  Copyright (c) 2026 Leonxlnx and Strada contributors — MIT License.
+                <p className="mt-1 text-[9px] font-mono text-white/50">
+                  Copyright (c) 2026 Leonxlnx &amp; Strada contributors — MIT License.
                 </p>
               </div>
-              <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10">
-                <div className="font-['Orbitron'] font-bold text-xs text-white uppercase tracking-[0.06em] mb-1">
+              <div className="p-2.5 rounded-xl bg-[#12161f] border border-white/10">
+                <div className="font-['Orbitron'] font-bold text-[10.5px] text-white uppercase tracking-[0.06em] mb-1">
                   Three.js (MIT License)
                 </div>
-                <p className="text-[10px] font-mono text-white/55">
+                <p className="text-[10px]">WebGL 2 rendering framework powering Lobby, Garage &amp; Passo Sera.</p>
+                <p className="mt-1 text-[9px] font-mono text-white/50">
                   Copyright © 2010–2026 Three.js authors — MIT License.
                 </p>
               </div>
             </div>
           )}
         </div>
+
+        {/* Clean Footer */}
+        <footer className="px-3.5 py-2 border-t border-white/10 bg-[#07090e] flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            style={{ touchAction: 'manipulation' }}
+            onClick={handleReset}
+            className="h-7 px-3 rounded-lg bg-[#12161f] hover:bg-white/12 border border-white/14 text-zinc-300 hover:text-white text-[10px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" /> Reset
+          </button>
+          <button
+            type="button"
+            style={{ touchAction: 'manipulation' }}
+            onClick={() => {
+              window.__theRaceEngine?.playUiClick?.('equip');
+              onClose();
+            }}
+            className="h-7 px-5 rounded-lg bg-[#f97316] hover:bg-[#fb923c] border border-[#fdba74]/60 text-[#0b0d12] font-['Orbitron'] italic font-black text-[10px] uppercase tracking-wider cursor-pointer"
+          >
+            Done
+          </button>
+        </footer>
       </div>
     </div>
   );
