@@ -6,8 +6,14 @@ const shapes={
   C:[66,'M65 27 L48 31 Q47 15 34 15 Q19 15 19 36 V64 Q19 85 34 85 Q46 85 48 69 L65 73 Q62 101 34 101 Q1 101 1 64 V36 Q1 -1 34 -1 Q61 -1 65 27 Z'],
   D:[67,'M2 0 H31 Q66 0 66 38 V62 Q66 100 31 100 H2 Z M20 16 V84 H30 Q48 84 48 62 V38 Q48 16 30 16 Z'],
   E:[60,'M2 0 H59 V16 H20 V40 H54 V56 H20 V84 H60 V100 H2 Z'],
+  F:[56,'M2 0 H56 V16 H20 V42 H50 V58 H20 V100 H2 Z'],
+  G:[70,'M66 27 L49 31 Q47 15 34 15 Q19 15 19 36 V64 Q19 85 35 85 Q48 85 50 72 V62 H34 V46 H67 V100 H53 L51 89 Q45 101 32 101 Q1 101 1 64 V36 Q1 -1 34 -1 Q61 -1 66 27 Z'],
+  H:[68,'M2 0 H20 V41 H48 V0 H66 V100 H48 V57 H20 V100 H2 Z'],
   I:[22,'M2 0 H20 V100 H2 Z'],
+  J:[52,'M32 0 H50 V68 Q50 101 24 101 Q4 101 0 78 L17 72 Q19 85 26 85 Q32 85 32 69 Z'],
+  K:[68,'M2 0 H20 V42 L48 0 H68 L39 45 L70 100 H49 L27 59 L20 69 V100 H2 Z'],
   L:[57,'M2 0 H20 V84 H57 V100 H2 Z'],
+  M:[84,'M2 0 H22 L42 64 L62 0 H82 V100 H64 V34 L48 86 H36 L20 34 V100 H2 Z'],
   N:[70,'M2 0 H20 L51 64 V0 H68 V100 H50 L19 36 V100 H2 Z'],
   O:[69,'M1 36 Q1 -1 34.5 -1 Q68 -1 68 36 V64 Q68 101 34.5 101 Q1 101 1 64 Z M19 36 V64 Q19 85 34.5 85 Q50 85 50 64 V36 Q50 15 34.5 15 Q19 15 19 36 Z'],
   P:[65,'M2 0 H33 Q64 0 64 31 Q64 62 33 62 H20 V100 H2 Z M20 16 V46 H32 Q46 46 46 31 Q46 16 32 16 Z'],
@@ -17,7 +23,12 @@ const shapes={
   T:[64,'M0 0 H64 V17 H41 V100 H23 V17 H0 Z'],
   U:[68,'M2 0 H20 V67 Q20 85 34 85 Q48 85 48 67 V0 H66 V67 Q66 101 34 101 Q2 101 2 67 Z'],
   V:[71,'M0 0 H19 L36 75 L52 0 H71 L45 100 H26 Z'],
+  W:[94,'M0 0 H18 L27 70 L39 14 H55 L67 70 L76 0 H94 L77 100 H59 L47 42 L35 100 H17 Z'],
+  X:[68,'M2 0 H23 L34 34 L45 0 H66 L44 49 L68 100 H46 L34 65 L22 100 H0 L24 49 Z'],
+  Y:[68,'M0 0 H20 L34 42 L48 0 H68 L43 60 V100 H25 V60 Z'],
+  Z:[60,'M2 0 H58 V16 L24 84 H58 V100 H2 V84 L36 16 H2 Z'],
   '’':[19,'M0 0 H19 V17 L9 36 H0 L5 17 H0 Z'],
+  "'":[19,'M0 0 H19 V17 L9 36 H0 L5 17 H0 Z'],
   ' ':[27,''],
   0:[65,'M1 34 Q1 -1 32.5 -1 Q64 -1 64 34 V66 Q64 101 32.5 101 Q1 101 1 66 Z M19 34 V66 Q19 85 32.5 85 Q46 85 46 66 V34 Q46 15 32.5 15 Q19 15 19 34 Z'],
   1:[43,'M0 17 L25 0 H41 V100 H23 V21 L0 36 Z'],
@@ -34,8 +45,9 @@ const shapes={
 }
 
 export function roadType(c,text,x,y,height,width,colour,spacing=12){
-  const letters=Array.from(text,key=>shapes[key])
-  const run=letters.reduce((sum,[w])=>sum+w+spacing,-spacing)
+  const letters=Array.from(String(text??''),key=>shapes[key]??shapes[String(key).toUpperCase()]??shapes[' '])
+  if(!letters.length)return
+  const run=Math.max(1,letters.reduce((sum,[w])=>sum+w+spacing,-spacing))
   const scale=Math.min(height/100,width/run)
   c.save()
   c.translate(x-.5*scale*run,y-.5*height)
