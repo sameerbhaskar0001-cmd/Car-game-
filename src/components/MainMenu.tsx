@@ -138,36 +138,28 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* CLEAN TOP BAR */}
       <header className="relative z-10 pointer-events-none w-full flex items-center justify-between gap-2 shrink-0">
         <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="flex flex-col items-start select-none shrink-0">
-            <div
-              className="flex items-center gap-1"
-              style={{
-                filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88)) drop-shadow(0 0 2px rgba(0,0,0,0.95))',
-              }}
-            >
-              <div className="flex items-center gap-[3px] mr-1" aria-hidden="true">
-                <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
-                <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
-                <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
-              </div>
-              <span
-                className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none"
-                style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
-              >
-                Chase
-              </span>
-              <span
-                className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none"
-                style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.45)' }}
-              >
-                Master
-              </span>
+          <div
+            className="flex items-center gap-1 select-none shrink-0"
+            style={{
+              filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88)) drop-shadow(0 0 2px rgba(0,0,0,0.95))',
+            }}
+          >
+            <div className="flex items-center gap-[3px] mr-1" aria-hidden="true">
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
             </div>
             <span
-              className="mt-1 pl-[18px] font-['Orbitron'] font-bold text-[7.5px] sm:text-[8.5px] tracking-[0.2em] uppercase text-white/90 leading-none whitespace-nowrap"
-              style={{ textShadow: '0 1px 5px rgba(0,0,0,0.95)' }}
+              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
             >
-              A Game by <span className="text-[#fb923c]">Sameer Bhaskar</span>
+              Chase
+            </span>
+            <span
+              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.45)' }}
+            >
+              Master
             </span>
           </div>
 

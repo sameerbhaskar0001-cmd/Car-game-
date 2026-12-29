@@ -96,6 +96,7 @@ import { HeadlightCones } from './rendering/headlightCones';
 import { TyreSpray } from './rendering/tyreSpray';
 import { createAlpineLobbyDeckRig } from './rendering/alpineLobbyDeck';
 import { createBayformGarageRoomRig } from './rendering/bayformGarageRoom';
+import { createLobbyLineupManager } from './scene/LobbyLineupManager.js';
 import { GarageUpgradeFX } from './rendering/garageUpgradeFX';
 import {
   createCarPersonalization,
@@ -7494,14 +7495,7 @@ async function initApp() {
       if (!isGarageMode) {
         lobbyLineup.setFloorY(alpineLobbyDeck.getDeckSurfaceLocalY?.() || 0.0);
         lobbyLineup.setPreset(lobbyPreset);
-        let ownedIds = [];
-        try {
-          const rawOwned = window.localStorage?.getItem?.('the_race_3d_unlocked_kits_v2');
-          if (rawOwned) ownedIds = JSON.parse(rawOwned);
-        } catch {
-          // ignore
-        }
-        lobbyLineup.sync(currentPlayerCarId, ownedIds, stageChanged);
+        lobbyLineup.sync(currentPlayerCarId);
       }
       showroomStudio.setVisible(false);
       pitGarage.rootGroup.visible = false;
@@ -7604,7 +7598,7 @@ async function initApp() {
         showroomPreviewBounce = Math.max(0.0, showroomPreviewBounce - dt * 3.2);
       }
       // Smooth subtle yaw settle glide on Lobby car switch; zero sideways pop-in in Garage!
-      const settleYawOffset = isGarageMode ? 0.0 : Math.sin(showroomPreviewBounce * Math.PI * 0.5) * 0.085;
+      const settleYawOffset = 0.0;
       const bounceOffset = 0.0;
 
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(true, true);
