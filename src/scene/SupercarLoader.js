@@ -1317,7 +1317,7 @@ export function applyStandardCarMaterials(car) {
         }
       }
       const stockCc = cfg.paintClearcoat ?? 1.0;
-      const stockCcR = cfg.paintClearcoatRoughness ?? 0.045;
+      const stockCcR = Math.max(cfg.paintClearcoatRoughness ?? 0.085, 0.08);
       const stockEnv = cfg.paintEnvMapIntensity ?? 1.1;
       if (mat.isMeshPhysicalMaterial) {
         mat.clearcoat = stockCc;
@@ -1749,24 +1749,24 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           side: srcMat.side ?? THREE.FrontSide,
         });
       } else if (matchesAny(mName, cfg.taillightMaterialMatchers)) {
-        // Flush glossy ruby taillight lens (deep automotive glass depth while cruising; bright crimson flare on brake!)
+        // Flush glossy smoked-ruby taillight lens (deep glass contrast while cruising; bright crimson flare on brake!)
         const srcMap = srcMat.map || null;
         upgraded = new THREE.MeshPhysicalMaterial({
           name: mName,
           map: srcMap,
-          color: new THREE.Color(srcMap ? 0x6e0810 : 0x380207),
-          emissive: new THREE.Color(0xd90b18),
+          color: new THREE.Color(srcMap ? 0x48050b : 0x240104),
+          emissive: new THREE.Color(0xc80a16),
           emissiveMap: srcMap,
-          emissiveIntensity: 0.68,
-          roughness: 0.08,
-          metalness: 0.16,
+          emissiveIntensity: 0.36,
+          roughness: 0.06,
+          metalness: 0.22,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-          envMapIntensity: 1.18,
+          clearcoatRoughness: 0.06,
+          envMapIntensity: 1.25,
           toneMapped: true,
         });
-        upgraded.userData.dayEmissiveHex = 0xd90b18;
-        upgraded.userData.dayEmissiveIntensity = 0.68;
+        upgraded.userData.dayEmissiveHex = 0xc80a16;
+        upgraded.userData.dayEmissiveIntensity = 0.36;
         rearBrakeMaterials.push(upgraded);
       } else if (
         (key === 'lemans_proto' && mName.toLowerCase() === 'headlamp') ||

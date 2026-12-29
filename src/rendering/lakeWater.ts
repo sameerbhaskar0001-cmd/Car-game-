@@ -89,8 +89,8 @@ export const waterPresets: Record<WaterPreset, Weather> = {
     visibility: 0.72,
   },
   coastal_day: {
-    shallowColor: 0x22c8b8,
-    deepColor: 0x044d6e,
+    shallowColor: 0x166d78,
+    deepColor: 0x05344f,
     sky: 0x7cc4ff,
     zenith: 0x0c49a3,
     horizon: 0xcbe9ff,
@@ -108,8 +108,8 @@ export const waterPresets: Record<WaterPreset, Weather> = {
     visibility: 1.0,
   },
   golden_sunset: {
-    shallowColor: 0x1d7a7c,
-    deepColor: 0x06293d,
+    shallowColor: 0x185a62,
+    deepColor: 0x062538,
     sky: 0x8da6c2,
     zenith: 0x1b3460,
     horizon: 0xf0ab72,
@@ -127,7 +127,7 @@ export const waterPresets: Record<WaterPreset, Weather> = {
     visibility: 0.82,
   },
   midnight_wet: {
-    shallowColor: 0x10445a,
+    shallowColor: 0x0d3345,
     deepColor: 0x031122,
     sky: 0x2a456e,
     zenith: 0x030b24,
@@ -146,7 +146,7 @@ export const waterPresets: Record<WaterPreset, Weather> = {
     visibility: 0.60,
   },
   heavy_storm: {
-    shallowColor: 0x204752,
+    shallowColor: 0x1a3b45,
     deepColor: 0x061b28,
     sky: 0x526778,
     zenith: 0x182536,
@@ -165,8 +165,8 @@ export const waterPresets: Record<WaterPreset, Weather> = {
     visibility: 0.42,
   },
   winter_overcast: {
-    shallowColor: 0x418896,
-    deepColor: 0x123a4c,
+    shallowColor: 0x2b5e6d,
+    deepColor: 0x123242,
     sky: 0xbccad6,
     zenith: 0x526b85,
     horizon: 0xe0e8f0,
@@ -289,7 +289,7 @@ void main(){
     float bank=min(edge.x,edge.y);
   #endif
   float depth=smoothstep(0.0,shelf,bank);
-  float shallowGlow=(1.0-depth)*(.18+.22*(1.0-night));
+  float shallowGlow=(1.0-depth)*(.03+.05*(1.0-night));
   vec3 body=mix(shallowColor*(1.0+shallowGlow),deepColor,depth);
   // Subtle damp rocky bed tint right along the wet waterline
   body=mix(body*vec3(.52,.58,.56),body,smoothstep(0.0,max(shelf*.09,.0001),bank));

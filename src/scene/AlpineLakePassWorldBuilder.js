@@ -802,14 +802,14 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     roadWidthMeters: ROAD_WIDTH_M,
     aggregateTileMeters: 1.7,
     puddleScaleMeters: 11.5,
-    tintHex: 0x454c58,
+    tintHex: 0x22262e,
     maps: sharedAsphaltMaps,
     quality: currentDetail === 'high' ? 'high' : currentDetail === 'low' ? 'low' : 'medium',
     preset: PRESET_MAP[activePresetKey].asphalt,
     tunnelFactor: 0,
     ripples: currentDetail !== 'low',
   });
-  ribbonAsphalt.material.envMapIntensity = 1.05;
+  ribbonAsphalt.material.envMapIntensity = 0.85;
   asphaltControllers.push(ribbonAsphalt);
 
   // Build ONE continuous seamless 14.0m road ribbon around the entire 2052m loop
@@ -905,7 +905,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     chunkMeters: 300,
     envMapIntensity: 0.8,
     enable: {
-      crack: currentDetail !== 'low',
+      crack: false, // Removed thick cartoon spiderweb crack decals; SHUTO tar seams live in asphaltPBR.ts
       patch: currentDetail !== 'low',
       oil: currentDetail !== 'low',
       grime: currentDetail !== 'low',
@@ -918,10 +918,10 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       curb: false, // Authentic mountain pass stone curbs (no red/white F1 candy stripes!)
     },
     density: {
-      crack: currentDetail === 'high' ? 42 : 22,
-      patch: currentDetail === 'high' ? 9 : 5,
-      oil: currentDetail === 'high' ? 12 : 6,
-      grime: currentDetail === 'high' ? 10 : 5,
+      crack: 0,
+      patch: currentDetail === 'high' ? 7 : 4,
+      oil: currentDetail === 'high' ? 10 : 5,
+      grime: currentDetail === 'high' ? 8 : 4,
     },
     snap: () => {},
   });
@@ -1373,7 +1373,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
             m.toneMapped = false;
             deckBeaconMats.push(m);
           }
-          return tuneGlbMat(m, 0.78);
+          return tuneGlbMat(m, 0.62);
         },
       });
       buildContinuousBridgeStayCables();
@@ -1400,9 +1400,9 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
             const aoArr = new Float32Array(posA.count * 3);
             for (let i = 0; i < posA.count; i++) {
               const ly = posA.getY(i);
-              // Darker damp base near waterline/deck (y <= 4m -> 0.56), warm sunlit apex (y >= 32m -> 1.0)
+              // Darker damp base near waterline/deck (y <= 4m -> 0.50), sunlit apex (y >= 32m -> 1.0)
               const k = smoothstep(-8, 30, ly);
-              const ao = lerp(0.56, 1.0, k);
+              const ao = lerp(0.50, 1.0, k);
               const br = prevCol ? prevCol.getX(i) : 1.0;
               const bg = prevCol ? prevCol.getY(i) : 1.0;
               const bb = prevCol ? prevCol.getZ(i) : 1.0;
@@ -1418,7 +1418,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
             m.alphaTest = 0.45;
             m.side = THREE.DoubleSide;
           }
-          tuneGlbMat(m, mn === 'steel' ? 0.78 : 0.56);
+          tuneGlbMat(m, mn === 'steel' ? 0.72 : 0.48);
           if (on.includes('beacon') && (mn === 'red' || !mn.includes('steel'))) {
             m.emissive = new THREE.Color(0xff1e2d);
             m.emissiveIntensity = PRESET_MAP[activePresetKey].beaconOn * 3.0;
@@ -1456,11 +1456,12 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
             m.toneMapped = false;
             deckBeaconMats.push(m);
           } else if (mn === 'ceramic_tile') {
-            m.roughness = 0.24;
+            m.roughness = 0.28;
             m.metalness = 0.08;
-            return tuneGlbMat(m, 1.15);
+            if (m.color) m.color.setHex(0x6e7b88);
+            return tuneGlbMat(m, 0.44);
           }
-          return tuneGlbMat(m, 0.72);
+          return tuneGlbMat(m, 0.48);
         },
       });
     }
@@ -1482,15 +1483,15 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
           if (prim.name.toLowerCase().includes('led') || mn === 'led') {
             m.color = new THREE.Color(0xeefaff);
             m.emissive = new THREE.Color(0x9eeaff);
-            m.emissiveIntensity = 2.8;
+            m.emissiveIntensity = 2.6;
             m.toneMapped = false;
             tunnelLedMats.push(m);
           } else if (mn === 'lane_sign' || mn === 'plaque') {
             if (m.map) m.emissiveMap = m.map;
             m.emissive = new THREE.Color(mn === 'lane_sign' ? 0xdfffea : 0xfff5e0);
-            m.emissiveIntensity = mn === 'lane_sign' ? 1.35 : 0.45;
+            m.emissiveIntensity = mn === 'lane_sign' ? 1.25 : 0.42;
           }
-          return tuneGlbMat(m, 0.72);
+          return tuneGlbMat(m, 0.54);
         },
       });
     }
@@ -2016,11 +2017,11 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
         if (o.material) {
           const m = o.material.clone();
           m.side = THREE.DoubleSide;
-          m.roughness = 0.96;
+          m.roughness = 0.92;
           m.metalness = 0.0;
           m.fog = true;
           m.vertexColors = Boolean(o.geometry?.attributes?.color);
-          tuneGlbMat(m, 0.28);
+          tuneGlbMat(m, 0.42);
           trackMat(m);
           o.material = m;
         }
@@ -2366,7 +2367,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
       ac.setRipples(q !== 'low');
     }
     if (decalSet) {
-      decalSet.setKindVisible('crack', q !== 'low');
+      decalSet.setKindVisible('crack', false);
       decalSet.setKindVisible('oil', q !== 'low');
       decalSet.setKindVisible('grime', q !== 'low');
     }
@@ -2394,9 +2395,7 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     if (activeCamera && (!skyController || !panoDomeMesh)) ensureSkyDome(activeCamera);
     if (panoDomeMesh && activeCamera) {
       panoDomeMesh.position.copy(activeCamera.position);
-      if (panoDomeMesh.visible) {
-        panoDomeMesh.visible = currentTunnelFactor < 0.96;
-      }
+      panoDomeMesh.visible = currentTunnelFactor < 0.96;
     }
     if (valleyMistMesh && activeCamera && valleyMistMat) {
       valleyMistMesh.position.x = activeCamera.position.x;
@@ -2420,8 +2419,14 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     if (lakeWater) lakeWater.updateWater(dt);
     // Feed nearest 6 streetlamps (or tunnel LED overhead strips while inside tunnel!) into asphaltPBR streak shader
     const activeP = PRESET_MAP[activePresetKey];
+    // Strada (MIT): dim open-sky ambient/sun cleanly inside the tunnel bore (0.452 ambient factor)
+    alpineHemi.intensity = activeP.hemiIntensity * lerp(1.0, 0.452, currentTunnelFactor);
+    const baseSunLive = activeP.sunIntensity * lerp(1.0, 0.14, currentTunnelFactor);
+    if (alpineSun.intensity <= activeP.sunIntensity + 0.05) {
+      alpineSun.intensity = baseSunLive;
+    }
     const lampBaseStrength = currentTunnelFactor > 0.35
-      ? 0.52 + 0.45 * currentTunnelFactor
+      ? 0.56 + 0.48 * currentTunnelFactor
       : Math.max(0.0, activeP.lampOn * 0.72 + (activeP.rain > 0.5 ? 0.24 : 0.0));
     if (ribbonAsphalt.setLampStreaks) {
       if (lampBaseStrength > 0.05) {
@@ -2449,6 +2454,9 @@ export function buildAlpineLakePassWorld(splineData, scene, initialEnv = null) {
     }
     for (const ac of asphaltControllers) {
       if (ac.setTunnelFactor) ac.setTunnelFactor(currentTunnelFactor);
+      if (ac.setSunDirection && activeP.sunDir) {
+        ac.setSunDirection(activeP.sunDir[0], activeP.sunDir[1], activeP.sunDir[2]);
+      }
       ac.updateAsphaltWeather(dt);
     }
     if (chevronsApi && chevronsApi.update) chevronsApi.update(nowSec);

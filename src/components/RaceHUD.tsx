@@ -518,7 +518,8 @@ const RaceHUDInner: React.FC<RaceHUDProps> = ({
               top: 0,
               visibility: 'hidden',
               willChange: 'transform',
-              opacity: telemetry.speedKmh > 135 ? 0.58 : 0.74,
+              opacity: telemetry.speedKmh > 22 ? 0 : 0.56,
+              transformOrigin: 'center bottom',
             }}
             className="absolute flex flex-col items-center transition-opacity duration-300 ease-out"
           >

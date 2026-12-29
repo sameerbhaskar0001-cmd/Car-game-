@@ -704,6 +704,7 @@ async function initApp() {
     const prevToneMapping = renderer.toneMapping;
     const prevExposure = renderer.toneMappingExposure;
     const prevShadowAuto = renderer.shadowMap.autoUpdate;
+    const prevShadowNeeds = renderer.shadowMap.needsUpdate;
     const prevScissorTest = renderer.getScissorTest();
     const prevViewport = renderer.getViewport(new THREE.Vector4());
     const prevScissor = renderer.getScissor(new THREE.Vector4());
@@ -715,6 +716,7 @@ async function initApp() {
       renderer.toneMapping = prevToneMapping;
       renderer.toneMappingExposure = prevExposure;
       renderer.shadowMap.autoUpdate = prevShadowAuto;
+      renderer.shadowMap.needsUpdate = prevShadowNeeds;
       renderer.setViewport(prevViewport.x, prevViewport.y, prevViewport.z, prevViewport.w);
       renderer.setScissor(prevScissor.x, prevScissor.y, prevScissor.z, prevScissor.w);
       renderer.setScissorTest(prevScissorTest);
@@ -752,10 +754,13 @@ async function initApp() {
       alpineMirrorRT = null;
     }
     const glCtx = renderer.getContext();
+    const wantHdrMirror = urlParams.get('mirrorhdr') === '1';
     const canHalfFloat = Boolean(
+      wantHdrMirror &&
       glCtx &&
       (glCtx.getExtension?.('EXT_color_buffer_half_float') ||
-        glCtx.getExtension?.('EXT_color_buffer_float'))
+        glCtx.getExtension?.('EXT_color_buffer_float')) &&
+      glCtx.getExtension?.('OES_texture_half_float_linear')
     );
     alpineMirrorRT = new THREE.WebGLRenderTarget(targetW, targetH, {
       type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
@@ -836,26 +841,78 @@ async function initApp() {
     _mirrorCam.updateMatrixWorld();
     _mirrorProjMat.multiplyMatrices(_mirrorCam.projectionMatrix, _mirrorCam.matrixWorldInverse);
 
+    const glCtxAlive = renderer.getContext();
+    if (!glCtxAlive || glCtxAlive.isContextLost?.()) {
+      worldMap.setPlanarMirror(null, null, 0, 0);
+      return;
+    }
+
+    // Strada (MIT) reflectionBand optimization: project forward road plane samples into reflected camera
+    // to scissor out upper sky/ground rows the wet road can never sample.
+    let scissorH = rt.height;
+    const pm = _mirrorProjMat.elements;
+    let upper = -1;
+    let cap = Infinity;
+    const sideX = playerFwd?.z || 0;
+    const sideZ = -(playerFwd?.x || 0);
+    const fwdLen = Math.hypot(playerFwd?.x || 0, playerFwd?.z || 0) || 1;
+    const fx = (playerFwd?.x || 0) / fwdLen;
+    const fz = (playerFwd?.z || -1) / fwdLen;
+    const sx = sideX / fwdLen;
+    const sz = sideZ / fwdLen;
+    const halfSpan = 0.025; // ~7.4m half width covering 14m road + shoulder
+    for (let k = 0; k < 5; k++) {
+      const dist = (k * 28.0) * 0.003388;
+      const py = _mirrorSmoothPt.y;
+      for (const sgn of [-1, 1]) {
+        const px = _mirrorSmoothPt.x + fx * dist + sx * (sgn * halfSpan);
+        const pz = _mirrorSmoothPt.z + fz * dist + sz * (sgn * halfSpan);
+        const w = pm[3] * px + pm[7] * py + pm[11] * pz + pm[15];
+        const v = pm[1] * px + pm[5] * py + pm[9] * pz + pm[13];
+        if (w > 0) {
+          const r = v / w;
+          if (r > upper) upper = r;
+        } else if (w < 0) {
+          const r = v / w;
+          if (r < cap) cap = r;
+        } else if (v > 0) {
+          upper = 1;
+        }
+      }
+    }
+    if (upper <= 0.868 && cap >= upper) {
+      scissorH = Math.min(rt.height, Math.max(16, Math.ceil((upper * 0.5 + 0.58) * rt.height) + 18));
+    }
+
     try {
       withSavedRendererState(() => {
         renderer.shadowMap.autoUpdate = false;
         worldMap.setMirrorHidden(true);
-        const glCtx = alpineMirrorGlChecks > 0 ? renderer.getContext() : null;
-        if (glCtx) {
-          while (glCtx.getError() !== glCtx.NO_ERROR) {}
-        }
-        renderer.setRenderTarget(rt);
-        renderer.autoClear = true;
-        renderer.clear();
-        renderer.render(scene, _mirrorCam);
-        worldMap.setMirrorHidden(false);
-        if (glCtx) {
-          alpineMirrorGlChecks -= 1;
-          const err = glCtx.getError();
-          if (err !== glCtx.NO_ERROR) {
-            alpineMirrorFailed = true;
-            console.warn('[Mirror] Disabled after GL error:', err);
+        try {
+          const glCtx = alpineMirrorGlChecks > 0 ? glCtxAlive : null;
+          if (glCtx) {
+            while (glCtx.getError() !== glCtx.NO_ERROR) {}
           }
+          renderer.setRenderTarget(rt);
+          renderer.setViewport(0, 0, rt.width, rt.height);
+          renderer.setScissorTest(false);
+          renderer.autoClear = true;
+          renderer.clear();
+          if (scissorH < rt.height) {
+            renderer.setScissor(0, 0, rt.width, scissorH);
+            renderer.setScissorTest(true);
+          }
+          renderer.render(scene, _mirrorCam);
+          if (glCtx) {
+            alpineMirrorGlChecks -= 1;
+            const err = glCtx.getError();
+            if (err !== glCtx.NO_ERROR) {
+              alpineMirrorFailed = true;
+              console.warn('[Mirror] Disabled after GL error:', err);
+            }
+          }
+        } finally {
+          worldMap.setMirrorHidden(false);
         }
       });
       if (!alpineMirrorFailed) {
