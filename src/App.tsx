@@ -80,12 +80,9 @@ import { MatchLoadingScreen } from './components/MatchLoadingScreen';
 import { MainMenu } from './components/MainMenu';
 import { EventsScreen, EIGHTEEN_TRACKS, TrackTestEntry } from './components/EventsScreen';
 import { GarageScreen } from './components/GarageScreen';
-import { MissionsScreen } from './components/MissionsScreen';
 import { RaceHUD } from './components/RaceHUD';
 import { GameOverScreen } from './components/GameOverScreen';
 import { SettingsModal } from './components/SettingsModal';
-import { DriverProfileModal } from './components/DriverProfileModal';
-import { RivalInboxModal } from './components/RivalInboxModal';
 import { MenuSkin } from './components/MenuScreensUI';
 import {
   normalizePaintFinish,
@@ -3476,6 +3473,13 @@ export default function App() {
           onEquipUnderbody={handleEquipUnderbody}
           carUpgradesMap={carUpgradesMap}
           driverPlateText={driverProfile.plateText || 'SAM'}
+          onUpdatePlateText={(nextText) =>
+            setDriverProfile((prev) => ({
+              ...prev,
+              plateText: nextText,
+              plateTextCustom: true,
+            }))
+          }
           carPersonalizationMap={carPersonalizationMap}
           initialCustomizeTab={garageInitialCustomizeTab}
           onSaveCarPersonalization={handleSaveCarPersonalization}
@@ -3514,19 +3518,7 @@ export default function App() {
         />
       )}
 
-      {/* STATE 5: DRIVER MISSIONS & CAREER PROGRESSION */}
-      {gameState === 'MISSIONS' && (
-        <MissionsScreen
-          coins={coins}
-          driverLevel={driverLevel}
-          career={career}
-          unlockedCount={unlockedKits.length}
-          onClaimMission={handleClaimMission}
-          onBackToMenu={() => setGameState('MENU')}
-          onOpenEvents={handleOpenEvents}
-          onOpenGarage={handleOpenGarage}
-        />
-      )}
+      {/* Missions/Achievements temporarily removed; will return with rebuilt Profile */}
 
       {/* STATE 6: ACTIVE 3D RACE & LANDSCAPE HUD */}
       {gameState === 'RACE' && (
@@ -3634,78 +3626,13 @@ export default function App() {
         />
       )}
 
-      {/* GLOBAL FULL-SCREEN SHOWROOM SETTINGS VIEW */}
-      {settingsOpen && (
-        <SettingsModal
-          settings={appSettings}
-          openedFrom={gameState === 'RACE' ? 'race' : 'lobby'}
-          onUpdateSettings={handleUpdateSettings}
-          onResetDefaults={handleResetSettings}
-          onBackToMenu={() => {
-            setSettingsOpen(false);
-            if (activeDuelRef.current) {
-              const refundWager = activeDuelRef.current.wager;
-              activeDuelRef.current = null;
-              setActiveDuel(null);
-              if (refundWager > 0) {
-                setCoins((prev) => prev + refundWager);
-              }
-            }
-            const engine = getEngine();
-            if (engine) {
-              const activeLvls = carUpgradesMap[equippedKit.id] || DEFAULT_CAR_UPGRADES;
-              engine.clearTouchControls();
-              engine.setGarageDrawerOpen?.(false);
-              engine.setBodyKit(equippedKit.id, equippedPerformance.physics, {
-                rimId: equippedRimId,
-                spoilerId: equippedSpoilerId,
-                paintHex: equippedPaintHex,
-                paintFinish: findPaintSpec(equippedPaintId || equippedPaintHex),
-                upgradeLevels: activeLvls,
-              });
-            }
-            setGameState('MENU');
-          }}
-          onClose={handleCloseSettingsModal}
-        />
-      )}
-
-      {/* GLOBAL FULL-SCREEN DRIVER PROFILE & 16 TIERED ACHIEVEMENTS */}
-      {profileOpen && (
-        <DriverProfileModal
-          profile={driverProfile}
-          career={career}
-          coins={coins}
-          ownedCarsCount={unlockedKits.length}
-          maxedCarsCount={maxedCarsCount}
-          onUpdateProfile={setDriverProfile}
-          onClaimMasterTier={handleClaimMasterTier}
-          onOpenGaragePlate={() => {
-            setProfileOpen(false);
-            setGarageInitialCustomizeTab('plate');
-            setGameState('GARAGE');
-          }}
-          onClose={() => setProfileOpen(false)}
-          onPlayClick={(variant) => getEngine()?.playUiClick(variant || 'click')}
-        />
-      )}
-
-      {/* FLOATING LIGHT-THEMED RIVAL INBOX MESSENGER MODAL */}
-      {inboxOpen && (
-        <RivalInboxModal
-          threads={rivalThreads}
-          coins={coins}
-          equippedTitleId={driverProfile.equippedTitleId}
-          unlockedTitleIds={driverProfile.unlockedTitleIds}
-          rivalBossBadges={driverProfile.rivalBossBadges}
-          initialSelectedRivalId={inboxFocusRivalId}
-          onMarkThreadRead={handleMarkThreadRead}
-          onSelectWager={handleSelectWager}
-          onAcceptDuel={handleAcceptDuel}
-          onDeclineDuel={handleDeclineDuel}
-          onClose={() => setInboxOpen(false)}
-        />
-      )}
+      {/* GLOBAL STRADA 5-GROUP SETTINGS + MIT CREDITS */}
+      <SettingsModal
+        isOpen={settingsOpen}
+        settings={appSettings}
+        onChange={handleUpdateSettings}
+        onClose={handleCloseSettingsModal}
+      />
       {/* DEDICATED PRE-MATCH TELEMETRY LOADING SCREEN (Distinct from SplashScreen) */}
       <MatchLoadingScreen
         visible={matchLoadingInfo.visible}

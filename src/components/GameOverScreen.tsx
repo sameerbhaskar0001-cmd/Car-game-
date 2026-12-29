@@ -8,7 +8,6 @@ import {
   RaceFinishResult,
   formatRaceTime,
 } from '../types/game';
-import { BossBadgeIcon } from './BossBadgeIcon';
 
 interface GameOverScreenProps {
   result: RaceFinishResult;
@@ -382,9 +381,6 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
               {placeHeading}
             </h1>
             <div className="mt-2 flex items-center gap-1.5 flex-wrap">
-              {equippedBossBadgeId && (
-                <BossBadgeIcon rivalId={equippedBossBadgeId} state="unlocked" size={18} glow />
-              )}
               <span className="font-['Orbitron'] font-extrabold text-[11px] text-white tracking-wider uppercase">
                 {playerName}
               </span>
@@ -409,10 +405,9 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
 
         {claimedBossRivalId && duelOutcome && (
           <div className="rounded-xl bg-white/8 border border-white/30 px-3 py-2.5 flex items-center gap-3">
-            <BossBadgeIcon rivalId={claimedBossRivalId} state="unlocked" size={30} glow />
             <div className="min-w-0">
               <div className="font-['Orbitron'] font-black text-[11px] tracking-[0.09em] uppercase text-white">
-                BOSS BADGE CLAIMED!
+                DUEL WON!
               </div>
               <div className="text-xs font-semibold text-zinc-300 truncate">
                 {duelOutcome.bossBadgeName || duelOutcome.badgeUnlockedName}
@@ -423,7 +418,6 @@ export const GameOverScreen: React.FC<GameOverScreenProps> = ({
 
         {revokedBossRivalId && duelOutcome && (
           <div className="rounded-xl bg-zinc-900/90 border border-white/20 px-3 py-2.5 flex items-center gap-3">
-            <BossBadgeIcon rivalId={revokedBossRivalId} state="reclaimed" size={30} />
             <div className="min-w-0">
               <div className="font-['Orbitron'] font-black text-[11px] tracking-[0.09em] uppercase text-zinc-200">
                 RECLAIMED BY {duelOutcome.rivalName}

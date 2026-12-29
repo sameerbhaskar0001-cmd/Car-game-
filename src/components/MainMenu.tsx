@@ -1,16 +1,12 @@
 import React, { useRef } from 'react';
 import {
-  AVATAR_EMBLEMS,
   BodyKitSpec,
   DailyStreakState,
   DriverProfileState,
   MapId,
   RaceModeId,
-  RivalId,
   calculateCarPR,
 } from '../types/game';
-import { DriverAvatarIcon } from './DriverAvatarIcon';
-import { BossBadgeIcon } from './BossBadgeIcon';
 
 interface MainMenuProps {
   coins: number;
@@ -54,30 +50,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   equippedKit,
   equippedStats,
   equippedPr,
-  driverLevel,
-  driverProfile,
-  claimableAchievementsCount,
-  unreadInboxCount,
   onOpenEvents,
   onOpenGarage,
-  onOpenInbox,
   onOpenSettings,
-  onOpenProfile,
   onToggleNightMode,
   lobbyPreset = 'sunset',
   onCycleLobbyPreset,
 }) => {
-  const avatarSpec =
-    AVATAR_EMBLEMS.find((e) => e.id === driverProfile.avatarId) ?? AVATAR_EMBLEMS[0];
-
-  const bossBadgesMap = driverProfile.rivalBossBadges;
-  const equippedBossBadgeId: RivalId | null =
-    driverProfile.equippedBossBadgeId &&
-    bossBadgesMap &&
-    bossBadgesMap[driverProfile.equippedBossBadgeId] === 'unlocked'
-      ? driverProfile.equippedBossBadgeId
-      : null;
-
   const displayPr =
     typeof equippedPr === 'number' && Number.isFinite(equippedPr)
       ? Math.round(equippedPr)
@@ -177,44 +156,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              window.__theRaceEngine?.playUiClick?.('click');
-              onOpenProfile();
-            }}
-            aria-label="Open Driver Profile"
-            title="Driver Profile"
-            style={{ touchAction: 'manipulation' }}
-            className="h-8 pl-1 pr-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-white/45 inline-flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer min-w-0 shadow-lg"
-          >
-            <span
-              className="w-5 h-5 rounded-full flex items-center justify-center border border-white/30 shrink-0"
-              style={{ backgroundColor: avatarSpec.bgHex }}
-            >
-              <DriverAvatarIcon avatarId={driverProfile.avatarId} size={11} />
-            </span>
-            <span className="hidden sm:inline font-['Orbitron'] font-bold text-[10px] uppercase tracking-[0.06em] text-white truncate max-w-[96px] leading-none">
-              {driverProfile.driverName || 'SAM'}
-            </span>
-            <span className="font-['Orbitron'] font-black text-[9.5px] text-[#f97316] tabular-nums leading-none shrink-0">
-              LV.{driverLevel}
-            </span>
-            {equippedBossBadgeId && (
-              <BossBadgeIcon
-                rivalId={equippedBossBadgeId}
-                state="unlocked"
-                size={13}
-                className="shrink-0"
-              />
-            )}
-            {claimableAchievementsCount > 0 && (
-              <span className="px-1 py-0.5 rounded-full bg-emerald-400 text-black font-['Orbitron'] font-black text-[8px] tabular-nums leading-none shrink-0">
-                {claimableAchievementsCount}
-              </span>
-            )}
-          </button>
-
           <div
             className="h-8 px-2.5 sm:px-3 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 flex items-center gap-1.5 shadow-lg shrink-0"
             title="Coins Balance"
@@ -270,28 +211,6 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <span className="hidden sm:inline font-['Orbitron'] font-bold text-[8.5px] tracking-[0.08em] uppercase text-white leading-none">
               {lobbyPreset}
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              window.__theRaceEngine?.playUiClick?.('click');
-              onOpenInbox();
-            }}
-            style={{ touchAction: 'manipulation' }}
-            aria-label="Open Rival Message Box"
-            title="Message Box"
-            className="relative w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-              <polyline points="22,6 12,13 2,6" />
-            </svg>
-            {unreadInboxCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full bg-rose-500 border border-black text-white font-['Orbitron'] font-black text-[8px] tabular-nums flex items-center justify-center leading-none">
-                {unreadInboxCount}
-              </span>
-            )}
           </button>
 
           <button

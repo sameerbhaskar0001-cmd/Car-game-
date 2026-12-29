@@ -68,6 +68,7 @@ interface GarageScreenProps {
   onEquipUnderbody?: (glowId: UnderbodyNeonId) => void;
   carUpgradesMap: Partial<Record<BodyKitId, CarUpgradeLevels>>;
   driverPlateText?: string;
+  onUpdatePlateText?: (nextText: string) => void;
   carPersonalizationMap?: Partial<Record<BodyKitId, CarPersonalizationConfig>>;
   initialCustomizeTab?: 'plate' | null;
   onSaveCarPersonalization?: (kitId: BodyKitId, cfg: CarPersonalizationConfig) => void;
@@ -265,6 +266,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   onEquipUnderbody,
   carUpgradesMap,
   driverPlateText = 'SAM',
+  onUpdatePlateText,
   carPersonalizationMap = {},
   initialCustomizeTab = null,
   onSaveCarPersonalization,
@@ -2880,12 +2882,19 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     <span className="text-[8.5px] font-bold uppercase text-white/55 tracking-wider">
                       Plate
                     </span>
-                    <span
-                      className="px-2 py-1 rounded-md bg-white/12 border border-white/25 font-mono font-black text-[10px] tracking-[0.16em] text-white uppercase whitespace-nowrap"
-                      title="Synced from Driver Profile"
-                    >
-                      {driverPlateText}
-                    </span>
+                    <input
+                      type="text"
+                      maxLength={8}
+                      value={driverPlateText}
+                      aria-label="License plate text"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const clean = e.target.value.toUpperCase().replace(/[^A-Z0-9 -]/g, '').slice(0, 8);
+                        onUpdatePlateText?.(clean || 'SAM');
+                      }}
+                      className="w-[82px] px-2 py-1 rounded-md bg-white/12 border border-white/30 focus:border-[#f97316] outline-none font-mono font-black text-[10px] tracking-[0.14em] text-white uppercase text-center"
+                      placeholder="SAM"
+                    />
                   </div>
                   {PLATE_STYLE_OPTIONS.map((ps) => {
                     const owned = isOwnedCustomOption('plate', ps.id);
