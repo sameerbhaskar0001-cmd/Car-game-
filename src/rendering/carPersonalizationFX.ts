@@ -686,10 +686,10 @@ interface GlassPreset {
 }
 
 export const WINDOW_TINT_PRESETS: Readonly<Record<WindowTint, GlassPreset>> = {
-  stock: { color: '#111419', opacity: 0.72, metalness: 0.55, roughness: 0.04, envMapIntensity: 1.45 },
-  smoke: { color: '#14171c', opacity: 0.68, metalness: 0.20, roughness: 0.04, envMapIntensity: 1.25 },
-  limo: { color: '#030405', opacity: 0.94, metalness: 0.16, roughness: 0.03, envMapIntensity: 1.15 },
-  mirror: { color: '#c4ceda', opacity: 0.94, metalness: 1.0, roughness: 0.025, envMapIntensity: 2.65 },
+  stock: { color: '#1b222c', opacity: 0.48, metalness: 0.35, roughness: 0.05, envMapIntensity: 1.15 },
+  smoke: { color: '#10141a', opacity: 0.72, metalness: 0.42, roughness: 0.04, envMapIntensity: 1.65 },
+  limo: { color: '#020304', opacity: 0.96, metalness: 0.30, roughness: 0.03, envMapIntensity: 1.35 },
+  mirror: { color: '#d8e2ee', opacity: 0.96, metalness: 1.0, roughness: 0.02, envMapIntensity: 3.10 },
 };
 
 /** Cheap tinted glass (alpha blend; deliberately avoids `transmission` on mobile). */

@@ -274,7 +274,7 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
     if (c.flip) orient.rotation.y = Math.PI;
     if (wMetalGeo) {
       const m = new THREE.Mesh(wMetalGeo, metalMat);
-      m.userData.carZone = 'ignore';
+      m.userData.carZone = 'rim';
       m.castShadow = !useLite;
       m.receiveShadow = true;
       orient.add(m);
