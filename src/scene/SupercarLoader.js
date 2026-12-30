@@ -928,7 +928,7 @@ const isMobileGlbRuntime =
     (typeof window !== 'undefined' &&
       ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0) &&
       Math.min(window.innerWidth || 1024, window.innerHeight || 1024) <= 920));
-const MAX_RAW_SUPERCAR_CACHE = isMobileGlbRuntime ? 4 : 6;
+const MAX_RAW_SUPERCAR_CACHE = isMobileGlbRuntime ? 8 : 10;
 const activeGlbRequests = new Map();
 
 function touchRawSupercarLru(key, gltf) {
@@ -946,7 +946,8 @@ function evictExcessRawSupercarGlbs(protectedKeys = []) {
   for (const [evictKey] of rawSupercarCache.entries()) {
     if (rawSupercarCache.size <= MAX_RAW_SUPERCAR_CACHE) break;
     if (protectedSet.has(evictKey) || loadPromises.has(evictKey)) continue;
-    evictSupercarGlbCache(evictKey);
+    // Drop cache reference ONLY — never dispose textures/images that live player/rival cars may still bind!
+    evictSupercarGlbCache(evictKey, false);
   }
 }
 
@@ -1124,11 +1125,12 @@ const SUPERCAR_TEX_PROPS = [
   'bumpMap',
 ];
 
-export function evictSupercarGlbCache(carId) {
+export function evictSupercarGlbCache(carId, disposeResources = true) {
   const key = String(carId || '').trim().toLowerCase();
   const cached = rawSupercarCache.get(key);
   if (!cached) return;
   rawSupercarCache.delete(key);
+  if (!disposeResources) return;
   const disposedTex = new Set();
   const disposedGeo = new Set();
   const disposedMat = new Set();

@@ -522,9 +522,17 @@ export class Menu {
     }
     if(name==='cm-lobby'){
       try{sessionStorage.removeItem('cm_launch_strada');sessionStorage.removeItem('cm_strada_launch')}catch{}
+      try{
+        const veil=document.createElement('div')
+        veil.style.cssText='position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#070a10;color:#fff;font-family:Orbitron,system-ui,sans-serif;font-size:13px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;'
+        veil.textContent='Returning to Lobby...'
+        document.body.appendChild(veil)
+      }catch{}
+      try{app.audio?.sleep?.(true)}catch{}
+      try{app.game?.r?.forceContextLoss?.();app.game?.r?.dispose?.()}catch{}
       const url=new URL(window.location.href)
       url.searchParams.delete('mode')
-      window.location.replace(url.toString())
+      requestAnimationFrame(()=>window.location.replace(url.toString()))
       return
     }
     if(name==='travelNow'){app.restart(this.choice*STAGE,'drive');return}

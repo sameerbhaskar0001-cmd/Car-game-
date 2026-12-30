@@ -62,6 +62,8 @@ function makeDummyColorTex() {
   return t;
 }
 
+let activeGlacierCleanup = null;
+
 function backToLobby() {
   try {
     sessionStorage.removeItem('cm_launch_glacier');
@@ -70,9 +72,24 @@ function backToLobby() {
   } catch {
     // ignore
   }
+  try {
+    const veil = document.createElement('div');
+    veil.style.cssText =
+      'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#070a10;color:#fff;font-family:Orbitron,system-ui,sans-serif;font-size:13px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;';
+    veil.textContent = 'Returning to Lobby...';
+    document.body.appendChild(veil);
+  } catch {
+    // ignore
+  }
+  try {
+    activeGlacierCleanup?.();
+    activeGlacierCleanup = null;
+  } catch {
+    // ignore
+  }
   const url = new URL(window.location.href);
   url.searchParams.delete('mode');
-  window.location.replace(url.toString());
+  requestAnimationFrame(() => window.location.replace(url.toString()));
 }
 
 function buildGlacierHud() {
@@ -297,12 +314,16 @@ export async function mountGlacierStandalone() {
     mirrorCam.layers.enable(5);
     u.mirrorMap.value = mirrorTex.texture;
 
-    // Cube probe fallback for native Strada `.car` models
+    // Real CubeCamera reflection probe for native Strada `.car` models (prevents pure black dull reflections!)
     const cubeTarget = new T.WebGLCubeRenderTarget(128, {
       generateMipmaps: true,
       minFilter: T.LinearMipmapLinearFilter,
     });
+    const cubeCam = new T.CubeCamera(0.25, 1800, cubeTarget);
+    cubeCam.layers.enable(0);
+    cubeCam.layers.enable(3);
     u.probe.value = cubeTarget.texture;
+    let probeMark = -Infinity;
 
     // Light rig & PMREM reflections for GLB supercars AND real alpine GLB world assets
     const glbLightRig = createGlbLightRig(scene);
@@ -588,6 +609,15 @@ export async function mountGlacierStandalone() {
 
     let lastT = performance.now();
     let frame = 0;
+    let alive = true;
+    let rafId = 0;
+    activeGlacierCleanup = () => {
+      alive = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      try { audio?.sleep?.(true); } catch { /* ignore */ }
+      window.removeEventListener('resize', resize);
+      try { renderer.forceContextLoss?.(); renderer.dispose(); } catch { /* ignore */ }
+    };
 
     const tickPhysics = (dt) => {
       const steerIn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -662,6 +692,7 @@ export async function mountGlacierStandalone() {
     };
 
     const renderLoop = (now) => {
+      if (!alive) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
       lastT = now;
       tickPhysics(dt);
@@ -673,6 +704,7 @@ export async function mountGlacierStandalone() {
       rig.update(d, now * 0.001);
       u.under.value = tunnelShade(d);
       u.snowMode.value = 1;
+      u.damp.value = Math.max(u.damp.value, 0.92);
       u.sight.value = 1480;
       u.forest.value = 0.08;
       u.rain.value *= 1 - u.under.value;
@@ -775,6 +807,19 @@ export async function mountGlacierStandalone() {
       // Real SunCache shadow update (amortized by travel distance!)
       renderSunShadow(d, carPos, now * 0.001, false);
 
+      // Update CubeCamera reflection probe so Strada cars reflect real bright sky, mountains & tunnel LEDs!
+      if (Math.abs(d - probeMark) > 30) {
+        const prevVis = playerCarObj.visible;
+        const prevRoad = roadMesh ? roadMesh.visible : false;
+        playerCarObj.visible = false;
+        if (roadMesh) roadMesh.visible = false;
+        cubeCam.position.set(carPos.x, carPos.y + 1.35, carPos.z);
+        cubeCam.update(renderer, scene);
+        playerCarObj.visible = prevVis;
+        if (roadMesh) roadMesh.visible = prevRoad;
+        probeMark = d;
+      }
+
       // Chase camera (3 clean modes: Chase / Far / Bumper)
       const camDists = [6.0, 8.6, 1.4];
       const camHeights = [2.25, 3.35, 1.12];
@@ -838,10 +883,10 @@ export async function mountGlacierStandalone() {
       }
 
       frame++;
-      requestAnimationFrame(renderLoop);
+      if (alive) rafId = requestAnimationFrame(renderLoop);
     };
 
-    requestAnimationFrame(renderLoop);
+    rafId = requestAnimationFrame(renderLoop);
   } catch (err) {
     console.error('[GLACIER PASS BOOT ERROR]', err);
     if (loadMsg) loadMsg.textContent = `Error: ${err?.message || err}`;

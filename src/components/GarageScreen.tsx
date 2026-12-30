@@ -389,9 +389,15 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     }
   }, [isUnlocked, activeTab]);
 
-  // Strada `.car` models have no detachable wing geometry — switch away from WING tab cleanly
+  // Strada `.car` models keep only PAINT, GLASS, PLATE & NITRO — switch away cleanly from unsupported tabs
   useEffect(() => {
-    if (isStradaSelected && customizeSubTab === 'spoiler') {
+    if (
+      isStradaSelected &&
+      (customizeSubTab === 'livery' ||
+        customizeSubTab === 'rims' ||
+        customizeSubTab === 'spoiler' ||
+        customizeSubTab === 'glow')
+    ) {
       setCustomizeSubTab('paint');
     }
   }, [isStradaSelected, customizeSubTab]);
@@ -1599,7 +1605,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     { id: 'glow', label: 'GLOW' },
                   ] as const
                 )
-                  .filter((sub) => !(isStradaSelected && sub.id === 'spoiler'))
+                  .filter(
+                    (sub) =>
+                      !(
+                        isStradaSelected &&
+                        (sub.id === 'livery' ||
+                          sub.id === 'rims' ||
+                          sub.id === 'spoiler' ||
+                          sub.id === 'glow')
+                      )
+                  )
                   .map((sub) => (
                   <button
                     key={sub.id}
