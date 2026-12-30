@@ -1,20 +1,21 @@
 /**
- * CHASE MASTER — Standalone AAA Snow World Builder for GLACIER PASS
+ * CHASE MASTER — Standalone AAA Snow World Builder for GLACIER PASS (12m Wide)
  *
- * Reuses Strada's real PBR surfaceMaterials (roadFrag + groundFrag + alpineSurface firn snow)
- * while building 100% NEW 12m-wide geometry strictly locked to `glacierRoute.js`:
- *  - 12.0 m crowned wet/icy tarmac road with snow-drifted shoulders
- *  - Towering snow-capped flanking mountains & canyon ravine terrain
- *  - Frozen glacier ice lake (valley basin 160–1340 m)
- *  - 2 concrete avalanche snow-gallery tunnels with glowing sodium lamps
- *  - 1 steel arch ravine viaduct bridge with concrete piers
- *  - Continuous W-beam guardrails + posts at l = ±6.45 m
- *  - Instanced snow-capped alpine spruce pine forest (1,800+ trees, 2 draw calls)
- *  - Instanced snow-dusted granite boulders (320+ rocks, 1 draw call)
- *  - Orange alpine depth poles & hairpin chevron warning boards
- *  - Illuminated CHASE MASTER start & finish truss gantries
+ * Uses 100% real uploaded alpine GLB assets (`/models/glacier/*.glb`) instanced cleanly
+ * along `glacierRoute.js` on top of Strada's real PBR `surfaceMaterials` (`road`, `hill`):
+ *  - 12.0 m crowned icy/wet asphalt road with Strada snow shoulders, mirror puddles & car AO
+ *  - Sweeping alpine mountain corridor & frozen glacier ice lake (valley basin 160–1340 m)
+ *  - Tunnel #1 (1820–2080 m): `snow_gallery_shed.glb` avalanche gallery + warm sodium lighting
+ *  - Tunnel #2 (3240–3500 m): `tunnel_portal.glb` + `tunnel_segment.glb` with glowing white LEDs
+ *  - Viaduct Bridge (2420–2720 m): `bridge_span_deck.glb` + `bridge_pylon_aframe.glb` twin towers
+ *  - Forest & cliffs: `snow_pine_heavy.glb`, `alpine_pine_tall.glb`, `alpine_pine_cluster.glb`,
+ *    `alpine_canopy_overhang.glb`, `snow_bank_cliff.glb`, `alpine_road_sign.glb`
+ *  - Continuous galvanized W-beam guardrails & CHASE MASTER start/finish gantries
+ *
+ * Zero procedural cone trees, zero slab tunnels, zero stick bridges.
  */
 import * as T from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   LENGTH,
   PAVE,
@@ -24,15 +25,31 @@ import {
   lakes,
   roadPoint,
   heading,
+  grade,
+  bank,
   curve,
-  altitude,
   ranges,
   tunnelShade,
   bridgeExtent,
   glacierBankHeight,
   random,
-  smooth,
 } from './glacierRoute.js';
+
+const GLB_BASE = '/models/glacier';
+
+const GLB_FILES = {
+  tunnelSegment: 'tunnel_segment.glb',
+  tunnelPortal: 'tunnel_portal.glb',
+  snowGallery: 'snow_gallery_shed.glb',
+  bridgeDeck: 'bridge_span_deck.glb',
+  bridgePylon: 'bridge_pylon_aframe.glb',
+  pineHeavy: 'snow_pine_heavy.glb',
+  pineTall: 'alpine_pine_tall.glb',
+  pineCluster: 'alpine_pine_cluster.glb',
+  canopy: 'alpine_canopy_overhang.glb',
+  cliff: 'snow_bank_cliff.glb',
+  sign: 'alpine_road_sign.glb',
+};
 
 function createGantryBannerTexture(title, subtitle, accentHex = '#ff6b00') {
   const canvas = document.createElement('canvas');
@@ -43,7 +60,6 @@ function createGantryBannerTexture(title, subtitle, accentHex = '#ff6b00') {
   ctx.fillStyle = '#0c1018';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle carbon stripe
   ctx.fillStyle = 'rgba(255,255,255,0.035)';
   for (let x = -200; x < 1200; x += 28) {
     ctx.beginPath();
@@ -55,13 +71,10 @@ function createGantryBannerTexture(title, subtitle, accentHex = '#ff6b00') {
     ctx.fill();
   }
 
-  // Top & bottom electric orange trim bars
   ctx.fillStyle = accentHex;
   ctx.fillRect(0, 0, canvas.width, 10);
   ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
 
-  // Slashes + brand wordmark
-  ctx.fillStyle = accentHex;
   for (let i = 0; i < 3; i++) {
     ctx.beginPath();
     ctx.moveTo(46 + i * 18, 126);
@@ -88,52 +101,25 @@ function createGantryBannerTexture(title, subtitle, accentHex = '#ff6b00') {
   return tex;
 }
 
-function createChevronTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 192;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#11161d';
-  ctx.fillRect(0, 0, 256, 192);
-  ctx.strokeStyle = '#facc15';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(6, 6, 244, 180);
-  ctx.fillStyle = '#facc15';
-  ctx.beginPath();
-  ctx.moveTo(46, 20);
-  ctx.lineTo(138, 20);
-  ctx.lineTo(206, 96);
-  ctx.lineTo(138, 172);
-  ctx.lineTo(46, 172);
-  ctx.lineTo(114, 96);
-  ctx.closePath();
-  ctx.fill();
-  const tex = new T.CanvasTexture(c);
-  tex.colorSpace = T.SRGBColorSpace;
-  return tex;
-}
-
 function createFrozenLakeTexture() {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, 512, 512);
-  g.addColorStop(0, '#9cc4e4');
-  g.addColorStop(0.5, '#7ba9cf');
-  g.addColorStop(1, '#b5d6ee');
+  g.addColorStop(0, '#96c0e2');
+  g.addColorStop(0.5, '#72a3cb');
+  g.addColorStop(1, '#b3d4ee');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle frost drifts
   const rnd = random(90210);
-  for (let i = 0; i < 65; i++) {
+  for (let i = 0; i < 70; i++) {
     ctx.fillStyle = `rgba(235,246,255,${0.08 + rnd() * 0.14})`;
     ctx.beginPath();
     ctx.ellipse(rnd() * 512, rnd() * 512, 24 + rnd() * 75, 10 + rnd() * 28, rnd() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Fine ice fracture lines
   ctx.strokeStyle = 'rgba(245,252,255,0.45)';
   ctx.lineWidth = 1.4;
   for (let i = 0; i < 28; i++) {
@@ -160,7 +146,7 @@ function buildRoadRibbon(materials) {
   const startD = -180;
   const endD = LENGTH + 220;
   const rows = Math.floor((endD - startD) / step) + 1;
-  // Lateral cross-section offsets across 12.0 m pavement + slight shoulders
+  // Lateral cross-section offsets across 12.0 m pavement + shoulders
   const latOffsets = [-6.85, -6.0, -3.5, 0.0, 3.5, 6.0, 6.85];
   const cols = latOffsets.length;
 
@@ -190,8 +176,7 @@ function buildRoadRibbon(materials) {
 
     for (let c = 0; c < cols; c++) {
       const l = latOffsets[c];
-      // Slight drainage crown matching Strada feel
-      const crown = -0.00075 * l * l + (Math.abs(l) > PAVE ? -0.10 : 0.0);
+      const crown = -0.00075 * l * l + (Math.abs(l) > PAVE ? -0.08 : 0.0);
       roadPoint(d, l, crown, p);
       const vi = r * cols + c;
       pos[vi * 3] = p.x;
@@ -200,14 +185,12 @@ function buildRoadRibbon(materials) {
       norm[vi * 3] = up.x;
       norm[vi * 3 + 1] = up.y;
       norm[vi * 3 + 2] = up.z;
-      // Scale lateral coordinate so Strada roadFrag's lane markings & snow shoulders align to 12.0 m!
       uv[vi * 2] = (l / PAVE) * 4.25;
       uv[vi * 2 + 1] = d;
-      // Warm sodium glow inside snow-gallery tunnels, subtle cool slate tint on bridge deck
       if (inTun > 0.01) {
-        tone[vi * 3] = 0.96 * inTun;
-        tone[vi * 3 + 1] = 0.68 * inTun;
-        tone[vi * 3 + 2] = 0.36 * inTun;
+        tone[vi * 3] = 0.92 * inTun;
+        tone[vi * 3 + 1] = 0.72 * inTun;
+        tone[vi * 3 + 2] = 0.44 * inTun;
       } else if (onBr > 0.5 && Math.abs(l) > 5.7) {
         tone[vi * 3] = -0.75;
         tone[vi * 3 + 1] = 0.0;
@@ -248,13 +231,12 @@ function buildTerrainCorridor(materials) {
   const startD = -220;
   const endD = LENGTH + 280;
   const rows = Math.floor((endD - startD) / step) + 1;
-  // Asymmetric fine near-road samples -> vast sweeping alpine peak shoulders (±340 m)
   const latOffsets = [
-    -340, -230, -145, -85, -42, -18, -9.2, -6.5,
-    6.5, 9.2, 18, 42, 85, 145, 230, 340,
+    -360, -240, -150, -88, -44, -19, -9.4, -6.55,
+    6.55, 9.4, 19, 44, 88, 150, 240, 360,
   ];
   const cols = latOffsets.length;
-  const halfGapIdx = 7; // Skip the road-deck quad between -6.5 and +6.5
+  const halfGapIdx = 7;
 
   const pos = new Float32Array(rows * cols * 3);
   const uv = new Float32Array(rows * cols * 2);
@@ -274,16 +256,15 @@ function buildTerrainCorridor(materials) {
       pos[vi * 3 + 2] = p.z;
       uv[vi * 2] = l * 0.04;
       uv[vi * 2 + 1] = d * 0.04;
-      // Neutral snow-capable tone for groundFrag
-      tone[vi * 3] = 0.52;
-      tone[vi * 3 + 1] = 0.56;
-      tone[vi * 3 + 2] = 0.62;
+      tone[vi * 3] = 0.56;
+      tone[vi * 3 + 1] = 0.60;
+      tone[vi * 3 + 2] = 0.66;
     }
   }
 
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {
-      if (c === halfGapIdx) continue; // Keep road slot open!
+      if (c === halfGapIdx) continue;
       const i0 = r * cols + c;
       const i1 = i0 + 1;
       const i2 = i0 + cols;
@@ -303,6 +284,7 @@ function buildTerrainCorridor(materials) {
   const mesh = new T.Mesh(geo, materials.hill);
   mesh.name = 'GlacierMountains';
   mesh.layers.set(0);
+  mesh.receiveShadow = true;
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrixWorld();
   return mesh;
@@ -314,16 +296,16 @@ function buildFrozenLakes() {
   const tex = createFrozenLakeTexture();
   const mat = new T.MeshStandardMaterial({
     map: tex,
-    color: 0xd0e8fa,
+    color: 0xcbe6fb,
     roughness: 0.14,
-    metalness: 0.25,
-    envMapIntensity: 1.35,
+    metalness: 0.22,
+    envMapIntensity: 1.05,
   });
 
   for (const lk of lakes) {
     const mid = (lk.start + lk.end) * 0.5;
     const center = roadPoint(mid, lk.offsetL, 0);
-    const geo = new T.PlaneGeometry(lk.width, lk.end - lk.start + 160, 1, 1);
+    const geo = new T.PlaneGeometry(lk.width, lk.end - lk.start + 180, 1, 1);
     const m = new T.Mesh(geo, mat);
     m.rotation.x = -Math.PI / 2;
     m.rotation.z = -heading(mid);
@@ -334,20 +316,20 @@ function buildFrozenLakes() {
   return group;
 }
 
-function buildGuardrailsAndMarkers() {
+function buildGuardrails() {
   const group = new T.Group();
   group.name = 'GlacierGuardrails';
 
-  // Brushed galvanized steel W-beam rails
   const railMat = new T.MeshStandardMaterial({
-    color: 0xbac4cf,
-    metalness: 0.65,
-    roughness: 0.36,
+    color: 0xc4cdd8,
+    metalness: 0.62,
+    roughness: 0.38,
+    envMapIntensity: 0.85,
   });
   const postMat = new T.MeshStandardMaterial({
     color: 0x3b444f,
-    metalness: 0.55,
-    roughness: 0.58,
+    metalness: 0.45,
+    roughness: 0.62,
   });
 
   const step = 6;
@@ -360,7 +342,7 @@ function buildGuardrailsAndMarkers() {
   for (const side of [-1, 1]) {
     const lRail = side * RAIL;
     for (let d = -60; d < LENGTH + 80; d += step) {
-      if (ranges(d, tunnels, 2)) continue;
+      if (ranges(d, tunnels, 6) || ranges(d, bridges, 4)) continue;
       const p0 = roadPoint(d, lRail, 0.56);
       const p1 = roadPoint(d + step, lRail, 0.56);
       const b0 = roadPoint(d, lRail, 0.86);
@@ -373,7 +355,6 @@ function buildGuardrailsAndMarkers() {
       for (let k = 0; k < 4; k++) railNormals.push(nx, 0.15, nz);
       railIndices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx + 1, baseIdx + 3, baseIdx + 2);
 
-      // Post every 12 m
       if (d % 12 === 0) {
         const base = roadPoint(d, lRail + side * 0.12, 0.35);
         postDummy.position.copy(base);
@@ -384,331 +365,393 @@ function buildGuardrailsAndMarkers() {
     }
   }
 
-  const rGeo = new T.BufferGeometry();
-  rGeo.setAttribute('position', new T.Float32BufferAttribute(railPositions, 3));
-  rGeo.setAttribute('normal', new T.Float32BufferAttribute(railNormals, 3));
-  rGeo.setIndex(railIndices);
-  const railMesh = new T.Mesh(rGeo, railMat);
-  railMesh.layers.set(0);
+  const railGeo = new T.BufferGeometry();
+  railGeo.setAttribute('position', new T.Float32BufferAttribute(railPositions, 3));
+  railGeo.setAttribute('normal', new T.Float32BufferAttribute(railNormals, 3));
+  railGeo.setIndex(railIndices);
+  railGeo.computeBoundingSphere();
+  const railMesh = new T.Mesh(railGeo, railMat);
+  railMesh.material.side = T.DoubleSide;
+  railMesh.castShadow = false;
+  railMesh.receiveShadow = true;
   group.add(railMesh);
 
-  const pGeo = new T.BoxGeometry(0.11, 0.96, 0.11);
-  const posts = new T.InstancedMesh(pGeo, postMat, postMatrices.length);
-  postMatrices.forEach((m, i) => posts.setMatrixAt(i, m));
-  posts.instanceMatrix.needsUpdate = true;
-  posts.layers.set(0);
-  group.add(posts);
-
-  // Orange alpine winter snow-depth poles
-  const poleMatrices = [];
-  const poleTipMatrices = [];
-  for (let d = 120; d < LENGTH - 40; d += 38) {
-    if (ranges(d, tunnels, 6) || ranges(d, bridges, 8)) continue;
-    for (const side of [-1, 1]) {
-      const p = roadPoint(d, side * (RAIL + 0.36), 0.98);
-      postDummy.position.copy(p);
-      postDummy.rotation.set(0, -heading(d), 0);
-      postDummy.updateMatrix();
-      poleMatrices.push(postDummy.matrix.clone());
-
-      postDummy.position.set(p.x, p.y + 0.85, p.z);
-      postDummy.updateMatrix();
-      poleTipMatrices.push(postDummy.matrix.clone());
-    }
+  if (postMatrices.length) {
+    const postGeo = new T.BoxGeometry(0.11, 0.92, 0.11);
+    const posts = new T.InstancedMesh(postGeo, postMat, postMatrices.length);
+    postMatrices.forEach((m, i) => posts.setMatrixAt(i, m));
+    posts.instanceMatrix.needsUpdate = true;
+    group.add(posts);
   }
-  const depthPoleMat = new T.MeshStandardMaterial({ color: 0xf97316, roughness: 0.42, emissive: 0x5c2200, emissiveIntensity: 0.45 });
-  const depthTipMat = new T.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, emissive: 0x7799bb, emissiveIntensity: 0.45 });
-  const depthGeo = new T.CylinderGeometry(0.045, 0.055, 1.9, 6);
-  const depthTipGeo = new T.CylinderGeometry(0.048, 0.048, 0.34, 6);
-  const depthPoles = new T.InstancedMesh(depthGeo, depthPoleMat, poleMatrices.length);
-  const depthTips = new T.InstancedMesh(depthTipGeo, depthTipMat, poleTipMatrices.length);
-  poleMatrices.forEach((m, i) => depthPoles.setMatrixAt(i, m));
-  poleTipMatrices.forEach((m, i) => depthTips.setMatrixAt(i, m));
-  depthPoles.instanceMatrix.needsUpdate = true;
-  depthTips.instanceMatrix.needsUpdate = true;
-  group.add(depthPoles, depthTips);
-
-  // Automatic yellow/black hairpin chevron warning boards on tight curves
-  const chevronTex = createChevronTexture();
-  const chevronMat = new T.MeshStandardMaterial({
-    map: chevronTex,
-    roughness: 0.3,
-    emissive: 0xffc800,
-    emissiveMap: chevronTex,
-    emissiveIntensity: 0.55,
-    side: T.DoubleSide,
-  });
-  const signGeo = new T.PlaneGeometry(1.15, 0.86);
-  for (let d = 140; d < LENGTH - 80; d += 28) {
-    if (ranges(d, tunnels, 6)) continue;
-    const k = curve(d);
-    if (Math.abs(k) < 0.0055) continue;
-    // Place on the outside of the turn facing oncoming drivers
-    const side = k > 0 ? -1 : 1;
-    const p = roadPoint(d, side * (RAIL + 0.52), 1.48);
-    const sign = new T.Mesh(signGeo, chevronMat);
-    sign.position.copy(p);
-    sign.rotation.y = -heading(d) + (side > 0 ? -0.35 : 0.35);
-    if (k < 0) sign.scale.x = -1;
-    group.add(sign);
-  }
-
   return group;
 }
 
-function buildTunnelsAndBridge() {
-  const group = new T.Group();
-  group.name = 'GlacierStructures';
+function buildGantry(d, title, subtitle, accentHex) {
+  const g = new T.Group();
+  const p = roadPoint(d, 0, 0);
+  g.position.copy(p);
+  g.rotation.set(Math.atan(grade(d)), -heading(d), 0, 'YXZ');
 
-  const concreteMat = new T.MeshStandardMaterial({
-    color: 0x5d646d,
-    roughness: 0.88,
-    metalness: 0.04,
-  });
-  const darkConcreteMat = new T.MeshStandardMaterial({
-    color: 0x3b4149,
-    roughness: 0.92,
-  });
   const steelMat = new T.MeshStandardMaterial({
-    color: 0x8d99a6,
+    color: 0x262e38,
     metalness: 0.72,
-    roughness: 0.32,
+    roughness: 0.34,
   });
-  const sodiumMat = new T.MeshBasicMaterial({ color: 0xffd28a });
-
-  // 2 wide 12 m Concrete Snow-Gallery Tunnels
-  for (const [tStart, tEnd] of tunnels) {
-    const step = 8;
-    const roofGeo = new T.BoxGeometry(15.2, 1.35, step + 0.6);
-    const wallGeo = new T.BoxGeometry(1.15, 6.8, step + 0.6);
-    const pillarGeo = new T.BoxGeometry(0.95, 6.8, 1.15);
-    const lampGeo = new T.BoxGeometry(1.3, 0.14, 2.2);
-
-    for (let d = tStart; d < tEnd; d += step) {
-      const mid = d + step * 0.5;
-      const a = heading(mid);
-      const center = roadPoint(mid, 0, 0);
-
-      // Thick snow-bearing concrete roof slab
-      const roof = new T.Mesh(roofGeo, concreteMat);
-      roof.position.set(center.x, center.y + 6.95, center.z);
-      roof.rotation.y = -a;
-      group.add(roof);
-
-      // Right mountain retaining wall (solid concrete)
-      const rightP = roadPoint(mid, 7.05, 3.4);
-      const rWall = new T.Mesh(wallGeo, darkConcreteMat);
-      rWall.position.copy(rightP);
-      rWall.rotation.y = -a;
-      group.add(rWall);
-
-      // Left open alpine gallery pillars (letting snowy daylight stream in!)
-      const leftP = roadPoint(mid, -6.95, 3.4);
-      const lPillar = new T.Mesh(pillarGeo, concreteMat);
-      lPillar.position.copy(leftP);
-      lPillar.rotation.y = -a;
-      group.add(lPillar);
-
-      // Warm sodium ceiling strip light
-      if (((d - tStart) / step) % 2 === 0) {
-        for (const sx of [-3.2, 3.2]) {
-          const lp = roadPoint(mid, sx, 6.22);
-          const lamp = new T.Mesh(lampGeo, sodiumMat);
-          lamp.position.copy(lp);
-          lamp.rotation.y = -a;
-          group.add(lamp);
-        }
-      }
-    }
-  }
-
-  // Steel Arch Canyon Viaduct Bridge (2420–2720 m)
-  for (const [bStart, bEnd] of bridges) {
-    const mid = (bStart + bEnd) * 0.5;
-    const len = bEnd - bStart;
-    const center = roadPoint(mid, 0, 0);
-    const a = heading(mid);
-
-    // Concrete deck underside girder
-    const deck = new T.Mesh(new T.BoxGeometry(14.4, 1.8, len), darkConcreteMat);
-    deck.position.set(center.x, center.y - 1.0, center.z);
-    deck.rotation.y = -a;
-    group.add(deck);
-
-    // Concrete canyon piers seated deep into ravine
-    const pierGeo = new T.BoxGeometry(2.6, 48, 3.2);
-    for (let d = bStart + 42; d < bEnd - 25; d += 54) {
-      for (const sx of [-4.8, 4.8]) {
-        const pp = roadPoint(d, sx, -24.5);
-        const pier = new T.Mesh(pierGeo, concreteMat);
-        pier.position.copy(pp);
-        pier.rotation.y = -heading(d);
-        group.add(pier);
-      }
-    }
-
-    // Twin sweeping steel side trusses above deck
-    const beamGeo = new T.BoxGeometry(0.45, 0.55, 16);
-    for (let d = bStart; d < bEnd; d += 14) {
-      const m = d + 7;
-      const t = (m - bStart) / len;
-      const archH = Math.sin(t * Math.PI) * 14.5 + 1.8;
-      for (const sx of [-6.95, 6.95]) {
-        const bp = roadPoint(m, sx, archH);
-        const beam = new T.Mesh(beamGeo, steelMat);
-        beam.position.copy(bp);
-        beam.rotation.y = -heading(m);
-        group.add(beam);
-
-        const col = new T.Mesh(new T.BoxGeometry(0.28, archH, 0.28), steelMat);
-        const cp = roadPoint(m, sx, archH * 0.5);
-        col.position.copy(cp);
-        col.rotation.y = -heading(m);
-        group.add(col);
-      }
-    }
-  }
-
-  return group;
+  const bannerMat = new T.MeshStandardMaterial({
+    map: createGantryBannerTexture(title, subtitle, accentHex),
+    emissive: 0xffffff,
+    emissiveMap: createGantryBannerTexture(title, subtitle, accentHex),
+    emissiveIntensity: 0.52,
+    roughness: 0.45,
+    metalness: 0.1,
+  });
+  const colGeo = new T.BoxGeometry(0.55, 8.2, 0.55);
+  const leftCol = new T.Mesh(colGeo, steelMat);
+  leftCol.position.set(-7.4, 4.1, 0);
+  const rightCol = new T.Mesh(colGeo, steelMat);
+  rightCol.position.set(7.4, 4.1, 0);
+  const beam = new T.Mesh(new T.BoxGeometry(15.6, 0.55, 0.7), steelMat);
+  beam.position.set(0, 7.6, 0);
+  const sign = new T.Mesh(new T.BoxGeometry(12.8, 2.1, 0.25), bannerMat);
+  sign.position.set(0, 6.8, 0);
+  g.add(leftCol, rightCol, beam, sign);
+  return g;
 }
 
-function buildAlpineForestAndRocks() {
-  const group = new T.Group();
-  group.name = 'GlacierNature';
+/**
+ * Extracts all drawable mesh parts from a loaded GLTF scene, baking each mesh's
+ * local hierarchy transform into its geometry so `InstancedMesh` aligns accurately.
+ */
+function extractGlbParts(root, options = {}) {
+  const {
+    hideRoadMeshes = false,
+    envTex = null,
+    isFoliage = false,
+    castShadow = true,
+    receiveShadow = true,
+  } = options;
 
-  const rnd = random(20261230);
-  const pineGreenMat = new T.MeshStandardMaterial({ color: 0x1e3828, roughness: 0.92 });
-  const pineSnowMat = new T.MeshStandardMaterial({ color: 0xe6eff8, roughness: 0.72 });
-  const rockMat = new T.MeshStandardMaterial({ color: 0x626b76, roughness: 0.9 });
-
-  const treeMatrices = [];
-  const capMatrices = [];
-  const rockMatrices = [];
-  const dummy = new T.Object3D();
-
-  const p = new T.Vector3();
-  for (let d = -80; d < LENGTH + 120; d += 11) {
-    if (ranges(d, tunnels, 10) || ranges(d, bridges, 12)) continue;
-    // Higher density near valley & timber climb; sparser above 420 m treeline
-    const alt = altitude(d);
-    const density = alt > 430 ? 0.35 : 0.85;
-    for (const side of [-1, 1]) {
-      const count = rnd() < density ? (alt > 430 ? 1 : 2) : 0;
-      for (let i = 0; i < count; i++) {
-        const l = side * (9.5 + rnd() * rnd() * 98);
-        roadPoint(d + (rnd() - 0.5) * 9, l, 0, p);
-        const y = glacierBankHeight(d, l, p.x, p.z);
-        // Skip trees below frozen lake level
-        if (d > 140 && d < 1360 && l < -12 && y < 17.5) continue;
-
-        const scale = 0.75 + rnd() * 1.15;
-        dummy.position.set(p.x, y + 3.8 * scale, p.z);
-        dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
-        dummy.scale.set(scale, scale, scale);
-        dummy.updateMatrix();
-        treeMatrices.push(dummy.matrix.clone());
-
-        dummy.position.set(p.x, y + 6.4 * scale, p.z);
-        dummy.scale.set(scale * 0.92, scale * 0.82, scale * 0.92);
-        dummy.updateMatrix();
-        capMatrices.push(dummy.matrix.clone());
-      }
-
-      // Scattered snow-dusted alpine boulders hugging rocky cuts
-      if (rnd() < 0.32) {
-        const l = side * (8.4 + rnd() * 24);
-        roadPoint(d + (rnd() - 0.5) * 8, l, 0, p);
-        const y = glacierBankHeight(d, l, p.x, p.z);
-        if (!(d > 140 && d < 1360 && l < -12 && y < 17.2)) {
-          const rs = 0.9 + rnd() * 2.2;
-          dummy.position.set(p.x, y + rs * 0.35, p.z);
-          dummy.rotation.set(rnd() * 0.6, rnd() * Math.PI * 2, rnd() * 0.6);
-          dummy.scale.set(rs * (0.9 + rnd() * 0.5), rs * (0.55 + rnd() * 0.35), rs);
-          dummy.updateMatrix();
-          rockMatrices.push(dummy.matrix.clone());
-        }
-      }
-    }
-  }
-
-  // Multi-tiered crisp pine silhouette + white snow cap (2 draw calls total!)
-  const pineGeo = new T.ConeGeometry(2.65, 9.2, 7);
-  const capGeo = new T.ConeGeometry(2.2, 5.1, 7);
-  const pineMesh = new T.InstancedMesh(pineGeo, pineGreenMat, treeMatrices.length);
-  const capMesh = new T.InstancedMesh(capGeo, pineSnowMat, capMatrices.length);
-  treeMatrices.forEach((m, i) => pineMesh.setMatrixAt(i, m));
-  capMatrices.forEach((m, i) => capMesh.setMatrixAt(i, m));
-  pineMesh.instanceMatrix.needsUpdate = true;
-  capMesh.instanceMatrix.needsUpdate = true;
-  group.add(pineMesh, capMesh);
-
-  const rockGeo = new T.DodecahedronGeometry(1.15, 0);
-  const rockMesh = new T.InstancedMesh(rockGeo, rockMat, rockMatrices.length);
-  rockMatrices.forEach((m, i) => rockMesh.setMatrixAt(i, m));
-  rockMesh.instanceMatrix.needsUpdate = true;
-  group.add(rockMesh);
-
-  return group;
-}
-
-function buildChaseMasterGantries() {
-  const group = new T.Group();
-  group.name = 'GlacierGantries';
-  const trussMat = new T.MeshStandardMaterial({ color: 0x1e2530, metalness: 0.72, roughness: 0.34 });
-
-  const defs = [
-    { d: 0, title: 'CHASE MASTER', sub: 'GLACIER PASS · 12M WIDE', accent: '#ff6b00' },
-    { d: LENGTH, title: 'FINISH', sub: 'GLACIER SUMMIT · 6.0 KM', accent: '#38bdf8' },
-  ];
-
-  for (const def of defs) {
-    const a = heading(def.d);
-    const center = roadPoint(def.d, 0, 0);
-    const g = new T.Group();
-    g.position.copy(center);
-    g.rotation.y = -a;
-
-    // Twin steel legs outside 12 m pavement
-    for (const sx of [-7.3, 7.3]) {
-      const leg = new T.Mesh(new T.BoxGeometry(0.65, 8.6, 0.65), trussMat);
-      leg.position.set(sx, 4.3, 0);
-      g.add(leg);
-    }
-
-    // Overhead bridge box
-    const beam = new T.Mesh(new T.BoxGeometry(15.6, 2.05, 0.9), trussMat);
-    beam.position.set(0, 7.8, 0);
-    g.add(beam);
-
-    // Double-sided high-contrast Chase Master banner
-    const tex = createGantryBannerTexture(def.title, def.sub, def.accent);
-    const bannerMat = new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide });
-    const banner = new T.Mesh(new T.PlaneGeometry(14.8, 1.85), bannerMat);
-    banner.position.set(0, 7.8, 0.48);
-    g.add(banner);
-    const bannerBack = banner.clone();
-    bannerBack.position.z = -0.48;
-    bannerBack.rotation.y = Math.PI;
-    g.add(bannerBack);
-
-    group.add(g);
-  }
-  return group;
-}
-
-export function buildGlacierWorld(materials) {
-  const root = new T.Group();
-  root.name = 'GlacierPassWorld';
-
-  root.add(buildRoadRibbon(materials));
-  root.add(buildTerrainCorridor(materials));
-  root.add(buildFrozenLakes());
-  root.add(buildGuardrailsAndMarkers());
-  root.add(buildTunnelsAndBridge());
-  root.add(buildAlpineForestAndRocks());
-  root.add(buildChaseMasterGantries());
-
-  // Set static transforms once for crisp performance
+  const parts = [];
   root.updateMatrixWorld(true);
-  return root;
+  const rootInv = new T.Matrix4().copy(root.matrixWorld).invert();
+  const rel = new T.Matrix4();
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    const mat = mats[0];
+    if (!mat) return;
+    const mName = String(mat.name || '').toLowerCase();
+    const oName = String(obj.name || '').toLowerCase();
+
+    // Hide baked road/lane stripes on tunnels & bridges so Strada's 12 m mirror road renders with ZERO z-fighting
+    if (hideRoadMeshes && (mName === 'road' || mName === 'paint' || /^(road|lane|asphalt|marking)/.test(oName))) {
+      return;
+    }
+
+    const geo = obj.geometry.clone();
+    rel.multiplyMatrices(rootInv, obj.matrixWorld);
+    geo.applyMatrix4(rel);
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+
+    const clonedMat = mat.clone();
+    if (envTex && (clonedMat.isMeshStandardMaterial || clonedMat.isMeshPhysicalMaterial)) {
+      clonedMat.envMap = envTex;
+      clonedMat.envMapIntensity = isFoliage ? 0.45 : mName === 'steel' || mName === 'zinc' || mName === 'alloy' ? 0.92 : 0.72;
+    }
+    if (isFoliage || /foliage|bough|leaf|needle/.test(mName)) {
+      clonedMat.alphaTest = 0.42;
+      clonedMat.transparent = false;
+      clonedMat.depthWrite = true;
+      clonedMat.side = T.DoubleSide;
+      if ('roughness' in clonedMat) clonedMat.roughness = Math.max(clonedMat.roughness || 0.7, 0.78);
+    }
+    if (mName === 'led') {
+      clonedMat.emissive = new T.Color(0xf4f8ff);
+      clonedMat.emissiveIntensity = 2.4;
+      clonedMat.color = new T.Color(0xffffff);
+    } else if (mName === 'amber' || mName === 'reflector') {
+      clonedMat.emissive = new T.Color(0xff9f2e);
+      clonedMat.emissiveIntensity = 1.4;
+    } else if (mName === 'red') {
+      clonedMat.emissive = new T.Color(0xff2e2e);
+      clonedMat.emissiveIntensity = 1.8;
+    }
+    if (clonedMat.map) {
+      clonedMat.map.anisotropy = 4;
+    }
+
+    parts.push({ geo, mat: clonedMat, castShadow, receiveShadow });
+  });
+  return parts;
+}
+
+function addInstancedParts(parent, parts, matrices, layer = 0) {
+  if (!parts.length || !matrices.length) return;
+  for (const part of parts) {
+    const inst = new T.InstancedMesh(part.geo, part.mat, matrices.length);
+    for (let i = 0; i < matrices.length; i++) {
+      inst.setMatrixAt(i, matrices[i]);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.castShadow = part.castShadow;
+    inst.receiveShadow = part.receiveShadow;
+    inst.frustumCulled = false;
+    inst.layers.set(layer);
+    parent.add(inst);
+  }
+}
+
+export async function buildGlacierWorld(materials, envTex = null, onProgress = null) {
+  const world = new T.Group();
+  world.name = 'GlacierPassWorld';
+
+  // Core Strada-shader terrain, 12m road, frozen lake, guardrails & gantries render immediately
+  world.add(buildRoadRibbon(materials));
+  world.add(buildTerrainCorridor(materials));
+  world.add(buildFrozenLakes());
+  world.add(buildGuardrails());
+  world.add(buildGantry(0, 'GLACIER PASS', '12M WIDE · SNOW SUMMIT START', '#38bdf8'));
+  world.add(buildGantry(LENGTH, 'FINISH LINE', 'CHASE MASTER · 6.0 KM COMPLETE', '#ff6b00'));
+
+  const loader = new GLTFLoader();
+  const loadGlb = (file) =>
+    new Promise((resolve) => {
+      loader.load(
+        `${GLB_BASE}/${file}`,
+        (gltf) => resolve(gltf?.scene || null),
+        undefined,
+        (err) => {
+          console.warn(`[GlacierWorld] Skipped ${file}:`, err?.message || err);
+          resolve(null);
+        }
+      );
+    });
+
+  const keys = Object.keys(GLB_FILES);
+  const loaded = {};
+  let doneCount = 0;
+  // Load in gentle batches of 3 so mobile Android never stalls on decode
+  for (let i = 0; i < keys.length; i += 3) {
+    const batch = keys.slice(i, i + 3);
+    const results = await Promise.all(batch.map((k) => loadGlb(GLB_FILES[k])));
+    batch.forEach((k, idx) => {
+      loaded[k] = results[idx];
+      doneCount++;
+      onProgress?.(doneCount / keys.length, GLB_FILES[k]);
+    });
+  }
+
+  const dummy = new T.Object3D();
+  const rnd = random(424242);
+  const p = new T.Vector3();
+
+  // ── 1. TUNNEL #1 (1820–2080 m): Real Avalanche Snow Gallery Shed (`snow_gallery_shed.glb`, 24m)
+  if (loaded.snowGallery) {
+    const parts = extractGlbParts(loaded.snowGallery, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    const mats = [];
+    const [tStart, tEnd] = tunnels[0];
+    for (let d = tStart + 12; d <= tEnd; d += 24) {
+      roadPoint(d, 0, -0.15, p);
+      dummy.position.copy(p);
+      dummy.rotation.set(Math.atan(grade(d)), -heading(d), Math.atan(bank(d)), 'YXZ');
+      // 19.2 m wide GLB fits our 12 m road + snow shoulders cleanly at 0.88x X
+      dummy.scale.set(0.88, 1.0, 1.04);
+      dummy.updateMatrix();
+      mats.push(dummy.matrix.clone());
+    }
+    addInstancedParts(world, parts, mats, 0);
+  }
+
+  // ── 2. TUNNEL #2 (3240–3500 m): Real Concrete Highway Tunnel (`tunnel_portal.glb` + `tunnel_segment.glb`)
+  if (loaded.tunnelSegment) {
+    const parts = extractGlbParts(loaded.tunnelSegment, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    const mats = [];
+    const [tStart, tEnd] = tunnels[1];
+    for (let d = tStart + 12; d <= tEnd; d += 24) {
+      roadPoint(d, 0, -0.12, p);
+      dummy.position.copy(p);
+      dummy.rotation.set(Math.atan(grade(d)), -heading(d), Math.atan(bank(d)), 'YXZ');
+      dummy.scale.set(0.92, 1.02, 1.03);
+      dummy.updateMatrix();
+      mats.push(dummy.matrix.clone());
+    }
+    addInstancedParts(world, parts, mats, 0);
+  }
+  if (loaded.tunnelPortal) {
+    const parts = extractGlbParts(loaded.tunnelPortal, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    const mats = [];
+    const [tStart, tEnd] = tunnels[1];
+    // Entrance portal facing player (-Z), exit portal rotated PI
+    roadPoint(tStart + 2, 0, -0.12, p);
+    dummy.position.copy(p);
+    dummy.rotation.set(Math.atan(grade(tStart)), -heading(tStart), 0, 'YXZ');
+    dummy.scale.set(0.92, 1.02, 1.0);
+    dummy.updateMatrix();
+    mats.push(dummy.matrix.clone());
+
+    roadPoint(tEnd - 2, 0, -0.12, p);
+    dummy.position.copy(p);
+    dummy.rotation.set(-Math.atan(grade(tEnd)), -heading(tEnd) + Math.PI, 0, 'YXZ');
+    dummy.scale.set(0.92, 1.02, 1.0);
+    dummy.updateMatrix();
+    mats.push(dummy.matrix.clone());
+    addInstancedParts(world, parts, mats, 0);
+  }
+
+  // ── 3. HIGH STEEL VIADUCT BRIDGE (2420–2720 m): `bridge_span_deck.glb` + `bridge_pylon_aframe.glb`
+  if (loaded.bridgeDeck) {
+    const parts = extractGlbParts(loaded.bridgeDeck, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    const mats = [];
+    const [bStart, bEnd] = bridges[0];
+    for (let d = bStart + 12; d <= bEnd; d += 24) {
+      roadPoint(d, 0, -0.10, p);
+      dummy.position.copy(p);
+      dummy.rotation.set(Math.atan(grade(d)), -heading(d), 0, 'YXZ');
+      dummy.scale.set(0.92, 1.0, 1.03);
+      dummy.updateMatrix();
+      mats.push(dummy.matrix.clone());
+    }
+    addInstancedParts(world, parts, mats, 0);
+  }
+  if (loaded.bridgePylon) {
+    const parts = extractGlbParts(loaded.bridgePylon, { envTex, hideRoadMeshes: false, castShadow: true, receiveShadow: true });
+    const mats = [];
+    for (const d of [2492, 2648]) {
+      roadPoint(d, 0, -0.25, p);
+      dummy.position.copy(p);
+      dummy.rotation.set(0, -heading(d), 0, 'YXZ');
+      dummy.scale.set(0.96, 1.05, 1.0);
+      dummy.updateMatrix();
+      mats.push(dummy.matrix.clone());
+    }
+    addInstancedParts(world, parts, mats, 0);
+  }
+
+  // ── 4. REAL SNOW-COVERED GNEISS CLIFFS (`snow_bank_cliff.glb`)
+  if (loaded.cliff) {
+    const parts = extractGlbParts(loaded.cliff, { envTex, castShadow: true, receiveShadow: true });
+    const mats = [];
+    for (let d = 60; d < LENGTH - 40; d += 52) {
+      if (ranges(d, bridges, 28)) continue;
+      for (const side of [-1, 1]) {
+        // Keep lake side open near Glacier Basin!
+        if (side === -1 && d > 170 && d < 1300) continue;
+        if (rnd() > 0.62 && !ranges(d, tunnels, 24)) continue;
+        const l = side * (16.5 + rnd() * 26.0);
+        roadPoint(d, l, 0, p);
+        const y = glacierBankHeight(d, l, p.x, p.z) - 2.4;
+        dummy.position.set(p.x, y, p.z);
+        dummy.rotation.set((rnd() - 0.5) * 0.08, -heading(d) + (side < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.06);
+        const s = 0.85 + rnd() * 0.95;
+        dummy.scale.set(s * (0.9 + rnd() * 0.4), s * (0.85 + rnd() * 0.6), s);
+        dummy.updateMatrix();
+        mats.push(dummy.matrix.clone());
+      }
+    }
+    addInstancedParts(world, parts, mats, 0);
+  }
+
+  // ── 5. REAL ALPINE & FROSTED SNOW PINE FOREST (`InstancedMesh`, zero cone shortcuts!)
+  const heavyMats = [];
+  const tallMats = [];
+  const clusterMats = [];
+  const canopyMats = [];
+
+  for (let d = -80; d < LENGTH + 120; d += 14) {
+    if (ranges(d, tunnels, 10) || ranges(d, bridges, 14)) continue;
+    for (const side of [-1, 1]) {
+      const count = d > 1400 && d < 4600 ? 2 : 1;
+      for (let k = 0; k < count; k++) {
+        // Keep lake shoreline scenic & open
+        const isLakeView = side === -1 && d > 160 && d < 1340;
+        if (isLakeView && rnd() > 0.25) continue;
+        const l = side * (isLakeView ? 12.5 + rnd() * 14 : 10.5 + rnd() * 68);
+        const dd = d + (rnd() - 0.5) * 12;
+        roadPoint(dd, l, 0, p);
+        const y = glacierBankHeight(dd, l, p.x, p.z) - 0.45;
+        if (y < 16.9) continue; // Never plant trees underwater in frozen lake!
+        dummy.position.set(p.x, y, p.z);
+        dummy.rotation.set((rnd() - 0.5) * 0.04, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.04);
+        const s = 0.78 + rnd() * 0.72;
+        dummy.scale.set(s, s * (0.88 + rnd() * 0.34), s);
+        dummy.updateMatrix();
+
+        const pick = rnd();
+        if (pick < 0.40) heavyMats.push(dummy.matrix.clone());
+        else if (pick < 0.74) tallMats.push(dummy.matrix.clone());
+        else clusterMats.push(dummy.matrix.clone());
+      }
+    }
+    // Scenic overhanging canopy trees along lower valley approach
+    if (d > 40 && d < 1450 && d % 56 === 0) {
+      const side = rnd() > 0.5 ? 1 : -1;
+      const l = side * 9.8;
+      roadPoint(d, l, 0, p);
+      const y = glacierBankHeight(d, l, p.x, p.z) - 0.35;
+      dummy.position.set(p.x, y, p.z);
+      dummy.rotation.set(0, -heading(d) + (side > 0 ? 0 : Math.PI), 0);
+      const s = 0.85 + rnd() * 0.3;
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      canopyMats.push(dummy.matrix.clone());
+    }
+  }
+
+  if (loaded.pineHeavy) {
+    addInstancedParts(
+      world,
+      extractGlbParts(loaded.pineHeavy, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
+      heavyMats,
+      3
+    );
+  }
+  if (loaded.pineTall) {
+    addInstancedParts(
+      world,
+      extractGlbParts(loaded.pineTall, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
+      tallMats,
+      3
+    );
+  }
+  if (loaded.pineCluster) {
+    addInstancedParts(
+      world,
+      extractGlbParts(loaded.pineCluster, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
+      clusterMats,
+      3
+    );
+  }
+  if (loaded.canopy) {
+    addInstancedParts(
+      world,
+      extractGlbParts(loaded.canopy, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
+      canopyMats,
+      3
+    );
+  }
+
+  // ── 6. REAL ALPINE ROAD SIGNS (`alpine_road_sign.glb`)
+  if (loaded.sign) {
+    const signMats = [];
+    for (let d = 220; d < LENGTH - 180; d += 210) {
+      if (ranges(d, tunnels, 16) || ranges(d, bridges, 16)) continue;
+      const side = Math.abs(curve(d)) > 0.002 ? (curve(d) > 0 ? -1 : 1) : 1;
+      const l = side * (RAIL + 1.35);
+      roadPoint(d, l, 0.0, p);
+      dummy.position.set(p.x, p.y - 0.15, p.z);
+      dummy.rotation.set(0, -heading(d), 0);
+      dummy.scale.setScalar(1.0);
+      dummy.updateMatrix();
+      signMats.push(dummy.matrix.clone());
+    }
+    addInstancedParts(
+      world,
+      extractGlbParts(loaded.sign, { envTex, castShadow: true, receiveShadow: true }),
+      signMats,
+      0
+    );
+  }
+
+  return world;
 }

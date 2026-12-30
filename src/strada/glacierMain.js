@@ -1,16 +1,19 @@
 /**
- * CHASE MASTER — Standalone Engine for GLACIER PASS (12m-Wide Snow Summit Track)
+ * CHASE MASTER — Standalone AAA Engine for GLACIER PASS (12 m Wide Snow Summit)
  *
- * Uses Strada's EXACT AAA rendering pipeline (LightRig, makeSky, fetchMaps,
- * surfaceMaterials roadFrag/groundFrag/alpineSurface, Optics, Rainfall 3D snowflakes,
- * live planar mirrorTex reflections) on a 100% original 6.0 km, 12.0 m wide alpine
- * glacier route with ZERO Passo Sera `.bin` downloads!
+ * Uses Strada's FULL rendering pipeline (LightRig, makeSky, SunCache real WebGL2
+ * `sampler2DShadow` shadows, surfaceMaterials road/hill PBR + snow shoulders,
+ * live planar mirrorTex reflections, Rainfall 3D snowflakes, Optics bloom/AA/tone-map)
+ * on a 100% original 6.0 km, 12.0 m wide alpine route built from ALL 11 uploaded
+ * alpine GLB assets (`/models/glacier/*.glb`).
  */
 import * as T from 'three';
-import { LightRig, makeSky, common, surfaceFiles, fetchMaps } from './light.js';
+import { LightRig, makeSky, common, surfaceFiles, fetchMaps, snapShadow } from './light.js';
 import { surfaceMaterials } from './surface.js';
+import { SunCache } from './sun-cache.js';
 import { Rainfall } from './weather.js';
 import { Optics } from './optics.js';
+import { AudioDirector } from './audio.js';
 import { boscoData } from './bosco.js';
 import { ondaData } from './onda.js';
 import { handheld, SurfaceImages } from './surface-images.js';
@@ -52,7 +55,7 @@ function createRenderTarget(w, h, depth = false, mips = false) {
   });
 }
 
-function makeDummyShadowTex() {
+function makeDummyColorTex() {
   const data = new Uint8Array([255, 255, 255, 255]);
   const t = new T.DataTexture(data, 1, 1);
   t.needsUpdate = true;
@@ -160,7 +163,6 @@ function drawMinimap(ctx, playerD, playerL, rivals) {
     return [(dx * ca - dz * sa) * scale, (dx * sa + dz * ca) * scale];
   };
 
-  // Draw upcoming spline ribbon
   ctx.beginPath();
   ctx.strokeStyle = 'rgba(148,163,184,0.85)';
   ctx.lineWidth = 4;
@@ -173,7 +175,6 @@ function drawMinimap(ctx, playerD, playerL, rivals) {
   }
   ctx.stroke();
 
-  // Rivals dots
   for (const r of rivals) {
     if (Math.abs(r.d - playerD) > 350) continue;
     const rp = roadPoint(r.d, r.l, 0);
@@ -184,7 +185,6 @@ function drawMinimap(ctx, playerD, playerL, rivals) {
     ctx.fill();
   }
 
-  // Player arrow
   const pp = roadPoint(playerD, playerL, 0);
   const [px, py] = toMap(pp.x, pp.z);
   ctx.fillStyle = '#ff6b00';
@@ -218,7 +218,7 @@ export async function mountGlacierStandalone() {
       <div style="font-style:italic;font-weight:900;font-size:clamp(28px,6vw,48px);margin-top:6px;">GLACIER <span style="color:#ff6b00;">PASS</span></div>
       <div style="font-size:11px;color:rgba(255,255,255,0.65);margin-top:6px;letter-spacing:0.14em;">12M WIDE · 6.0 KM · SNOW SUMMIT</div>
       <div style="width:220px;height:4px;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;margin-top:20px;">
-        <div id="glLoadBar" style="height:100%;width:12%;background:linear-gradient(90deg,#38bdf8,#ff6b00);transition:width .18s;"></div>
+        <div id="glLoadBar" style="height:100%;width:10%;background:linear-gradient(90deg,#38bdf8,#ff6b00);transition:width .18s;"></div>
       </div>
       <div id="glLoadMsg" style="font-size:10px;color:rgba(255,255,255,0.6);margin-top:10px;font-family:'Plus Jakarta Sans',sans-serif;">Preparing winter engine...</div>
     </div>
@@ -229,7 +229,7 @@ export async function mountGlacierStandalone() {
   const loadBar = document.getElementById('glLoadBar');
   const loadMsg = document.getElementById('glLoadMsg');
   const setProgress = (pct, msg) => {
-    if (loadBar) loadBar.style.width = `${pct}%`;
+    if (loadBar) loadBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
     if (loadMsg) loadMsg.textContent = msg;
   };
 
@@ -247,7 +247,7 @@ export async function mountGlacierStandalone() {
     const camera = new T.PerspectiveCamera(56, Math.max(0.5, window.innerWidth / Math.max(1, window.innerHeight)), 0.25, 4200);
     for (let l = 1; l <= 8; l++) camera.layers.enable(l);
 
-    setProgress(22, 'Loading winter PBR textures...');
+    setProgress(16, 'Loading winter PBR textures...');
     const isHandheld = handheld(
       globalThis.matchMedia?.('(pointer:coarse)').matches,
       window.innerWidth,
@@ -261,25 +261,35 @@ export async function mountGlacierStandalone() {
     ]);
     maps.bosco = { value: loam };
     maps.onda = { value: windTable };
-    maps.signs = { value: makeDummyShadowTex() };
+    maps.signs = { value: makeDummyColorTex() };
 
     const rig = new LightRig(maps);
     const u = rig.u;
-    rig.weather = 4; // Force crisp winter Snow Mode!
+    rig.weather = 4; // Crisp alpine Snow Mode!
     rig.style = launchCfg?.sky === 2 ? 'sunset' : 'afternoon';
     rig.update(0, 0);
 
-    // Dummy shadow target so Strada surface shaders stay happy with zero extra shadow pass cost
-    u.shadeDepth.value = makeDummyShadowTex();
-    u.shadeLast.value = makeDummyShadowTex();
+    // REAL WebGL2 `sampler2DShadow` DepthTexture (LessEqualCompare) via SunCache!
+    // Fixes the invisible road & mountains bug caused by passing DataTexture to sampler2DShadow.
+    const sunCache = new SunCache();
+    sunCache.resolution = isHandheld ? 1280 : 1792;
+    u.shadeDepth.value = sunCache.maps[0].depthTexture;
+    u.shadeLast.value = sunCache.maps[0].depthTexture;
+    u.shadePixel.value = 1 / sunCache.resolution;
+    const sunCam = new T.OrthographicCamera(-95, 95, 95, -95, 2, 460);
+    sunCam.layers.enable(0);
+    sunCam.layers.enable(2);
+    sunCam.layers.enable(5);
+    const sunFocus = new T.Vector3();
+    let lightMark = -Infinity;
 
-    // Real Strada sky dome & live GPU-instanced 3D snowflakes!
+    // Real Strada sky dome & live GPU-instanced 3D snowflakes
     const sky = makeSky(u);
     scene.add(sky);
     const snowfall = new Rainfall(scene, u);
 
-    // Real planar wet/icy mirror reflection target (layer 0 with road hidden -> reflects mountains, sky, pines & tunnels!)
-    const mirrorTex = createRenderTarget(512, 288, false, true);
+    // Real planar wet/icy mirror reflection target (reflects real snow pines, cliffs, tunnels, bridge & sky!)
+    const mirrorTex = createRenderTarget(isHandheld ? 480 : 640, isHandheld ? 270 : 360, false, true);
     const mirrorCam = new T.PerspectiveCamera();
     mirrorCam.layers.enable(0);
     mirrorCam.layers.enable(3);
@@ -294,7 +304,7 @@ export async function mountGlacierStandalone() {
     });
     u.probe.value = cubeTarget.texture;
 
-    // Light rig & PMREM reflections for GLB supercars + pines/structures/lakes
+    // Light rig & PMREM reflections for GLB supercars AND real alpine GLB world assets
     const glbLightRig = createGlbLightRig(scene);
     let glbEnvTex = null;
     try {
@@ -305,9 +315,11 @@ export async function mountGlacierStandalone() {
       // ignore
     }
 
-    setProgress(52, 'Building 12 m Glacier Pass world...');
+    setProgress(32, 'Loading alpine GLB models...');
     const materials = surfaceMaterials(u);
-    const world = buildGlacierWorld(materials);
+    const world = await buildGlacierWorld(materials, glbEnvTex, (frac, fileName) => {
+      setProgress(32 + Math.round(frac * 46), `Placing ${fileName.replace('.glb', '').replaceAll('_', ' ')}...`);
+    });
     const roadMesh = world.getObjectByName('GlacierRoad12m');
     scene.add(world);
 
@@ -316,15 +328,17 @@ export async function mountGlacierStandalone() {
     const carEntry = resolveRaceRosterEntry(requestedKey, Number.isInteger(launchCfg?.car) ? launchCfg.car : 0);
     const launchPaint =
       launchCfg?.paintHex !== undefined ? launchCfg.paintHex : getSavedEquippedPaintHex(carEntry.key);
+    const validPaintHex =
+      typeof launchPaint === 'string' && /^#[0-9a-f]{6}$/i.test(launchPaint) ? launchPaint : null;
 
-    setProgress(74, `Loading ${carEntry.name}...`);
+    setProgress(82, `Loading ${carEntry.name}...`);
     let playerCarObj = null;
     let playerGlb = null;
     let playerMotor = null;
 
     if (carEntry.isGlb) {
       playerGlb = await loadGlbVisualCar(carEntry.key, {
-        paintHex: launchPaint || carEntry.defaultPaint || null,
+        paintHex: validPaintHex || carEntry.defaultPaint || null,
         targetLengthM: carEntry.targetLengthM,
         layer: 2,
         envTex: glbEnvTex,
@@ -334,12 +348,15 @@ export async function mountGlacierStandalone() {
     } else {
       const vData = await vehicleData(carEntry.baseId);
       playerMotor = new Motor(vData, u, common, lineup[carEntry.baseId].tint, vData);
+      if (validPaintHex) {
+        playerMotor.params.paintRGB.value.set(validPaintHex);
+      }
       playerMotor.traverse((o) => o.layers.set(2));
       playerCarObj = playerMotor;
       scene.add(playerMotor);
     }
 
-    // Spawn 5 AI Rivals across the 12 m road grid!
+    // Spawn 5 AI Rivals across the 12 m road grid
     const rivals = Array.from({ length: 5 }, (_, i) => ({
       grid: i + 1,
       d: 18 + (2 - (i >> 1)) * 18,
@@ -356,7 +373,7 @@ export async function mountGlacierStandalone() {
       finishTime: null,
     }));
 
-    // Build rival meshes asynchronously so launch stays fast
+    // Instant lightweight Strada fallback shells + sequential single-flight GLB rival queue (no race-entry freeze!)
     const rivalBaseData = await vehicleData(0, true).catch(() => null);
     for (const r of rivals) {
       if (rivalBaseData) {
@@ -366,31 +383,37 @@ export async function mountGlacierStandalone() {
         r.fallback = m;
         scene.add(m);
       }
-      const cfg = getRivalGlbConfig(r.grid, carEntry.key);
-      loadGlbVisualCar(cfg.key, {
-        paintHex: cfg.paintHex,
-        targetLengthM: cfg.targetLengthM,
-        layer: 5,
-        envTex: glbEnvTex,
-      })
-        .then((glb) => {
+    }
+
+    const loadRivalsSequentially = async () => {
+      for (const r of rivals) {
+        const cfg = getRivalGlbConfig(r.grid, carEntry.key);
+        try {
+          const glb = await loadGlbVisualCar(cfg.key, {
+            paintHex: cfg.paintHex,
+            targetLengthM: cfg.targetLengthM,
+            layer: 5,
+            envTex: glbEnvTex,
+          });
           r.glb = glb;
           scene.add(glb.root);
           if (r.fallback) r.fallback.visible = false;
-        })
-        .catch(() => {
+        } catch {
           // Keep Strada fallback mesh cleanly
-        });
-    }
+        }
+        await new Promise((res) => setTimeout(res, 350));
+      }
+    };
+    loadRivalsSequentially();
 
-    // Optics post-process (Strada tone-mapping, bloom & AA)
+    // Optics post-process (Strada tone-mapping, bloom & crisp AA)
     const mainTarget = createRenderTarget(2, 2, true);
     const optics = new Optics(mainTarget, u);
 
     const resize = () => {
       const w = Math.max(2, window.innerWidth);
       const h = Math.max(2, window.innerHeight);
-      const dpr = Math.min(window.devicePixelRatio || 1, isHandheld ? 1.35 : 1.75);
+      const dpr = Math.min(window.devicePixelRatio || 1, isHandheld ? 1.5 : 1.75);
       const rw = Math.round(w * dpr);
       const rh = Math.round(h * dpr);
       renderer.setSize(rw, rh, false);
@@ -402,7 +425,44 @@ export async function mountGlacierStandalone() {
     resize();
     window.addEventListener('resize', resize);
 
+    const shadowDepthMat = new T.MeshDepthMaterial();
+    shadowDepthMat.depthPacking = T.BasicDepthPacking;
+    const renderSunShadow = (d, carPos, time, force) => {
+      const req = sunCache.begin(d, lightMark, 1.0, time, force, false);
+      sunCache.advance(u, d, time, !!req);
+      if (!req) return;
+      const target = req.target;
+      sunFocus.copy(carPos).addScaledVector(u.playerDir.value, 28);
+      sunCam.position.copy(sunFocus).addScaledVector(u.sun.value, 180);
+      sunCam.lookAt(sunFocus);
+      sunCam.updateMatrixWorld();
+      sunCam.matrixWorldInverse.copy(sunCam.matrixWorld).invert();
+      snapShadow(sunCam, target.width, target.height);
+      sunCam.matrixWorldInverse.copy(sunCam.matrixWorld).invert();
+      req.vp.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse);
+      // Use override MeshDepthMaterial so Strada road/hill shaders NEVER trigger a WebGL2 feedback loop!
+      const prevOverride = scene.overrideMaterial;
+      const prevSkyVis = sky.visible;
+      const prevRoadVis = roadMesh ? roadMesh.visible : false;
+      sky.visible = false;
+      if (roadMesh) roadMesh.visible = false;
+      scene.overrideMaterial = shadowDepthMat;
+      renderer.setRenderTarget(target);
+      renderer.clear(true, true, false);
+      renderer.render(scene, sunCam);
+      scene.overrideMaterial = prevOverride;
+      sky.visible = prevSkyVis;
+      if (roadMesh) roadMesh.visible = prevRoadVis;
+      if (req.complete(u)) lightMark = d;
+    };
+
+    setProgress(98, 'Warming snow shaders...');
+    const startPos = roadPoint(0, 2.1, 0.01);
+    u.playerPos.value.copy(startPos);
+    u.playerDir.value.set(0, 0, -1);
+    renderSunShadow(0, startPos, 0, true);
     setProgress(100, 'Ready at Glacier Basin!');
+
     const hud = buildGlacierHud();
     const elPos = hud.querySelector('#glPos');
     const elSec = hud.querySelector('#glSec');
@@ -415,7 +475,6 @@ export async function mountGlacierStandalone() {
     const elFinTime = hud.querySelector('#glFinTime');
     const mapCtx = hud.querySelector('#glMap').getContext('2d');
 
-    // Controls
     const input = { left: false, right: false, gas: false, brake: false, drift: false, nitro: false };
     let camMode = 0;
 
@@ -457,6 +516,24 @@ export async function mountGlacierStandalone() {
       if (e.code === 'Space') input.drift = false;
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.nitro = false;
     });
+
+    // Real Strada synthesized engine, wind, tire, drift & brake audio
+    let audio = null;
+    try {
+      audio = new AudioDirector({ muted: false, sfx: true, music: false, camera: 0, track: 0, master: 0.9, engine: 0.95 });
+      audio.surfaceMaps(maps, renderer, null).catch(() => {});
+    } catch {
+      audio = null;
+    }
+    const unlockAudio = () => {
+      try {
+        audio?.start();
+      } catch {
+        // ignore audio unlock errors
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+    window.addEventListener('keydown', unlockAudio, { once: true, passive: true });
 
     const state = {
       d: 0,
@@ -521,17 +598,15 @@ export async function mountGlacierStandalone() {
       if (usingNitro) state.nitro = Math.max(0, state.nitro - dt * 0.28);
       else state.nitro = Math.min(1, state.nitro + dt * (input.drift ? 0.16 : 0.055));
 
-      const topSpeed = usingNitro ? 88 : 74; // ~266 km/h base, ~317 km/h nitro
+      const topSpeed = usingNitro ? 88 : 74;
       const accel = usingNitro ? 26 : input.gas ? 16.5 : 0;
       const decel = input.brake ? 28 : 0;
       state.brake = input.brake ? 1 : 0;
 
-      // Subtle grade effect (climb feels real!)
       const g = grade(state.d);
       state.vel += (accel - decel - g * 9.81 * 0.28 - state.vel * 0.115) * dt;
       state.vel = clamp(state.vel, 0, topSpeed);
 
-      // Weighty simcade steering + smooth drift slide
       const speedFrac = clamp(state.vel / 28, 0, 1);
       state.steer = T.MathUtils.lerp(state.steer, steerIn * 0.45, Math.min(1, dt * 8.5));
       const driftMult = input.drift ? 1.55 : 1.0;
@@ -540,7 +615,6 @@ export async function mountGlacierStandalone() {
       state.latVel += (lateralForce - state.latVel * lateralGrip) * dt;
       state.l += state.latVel * dt;
 
-      // Guardrail clamp along 12 m road (±5.15 m playable width)
       const maxL = PAVE - 0.85;
       if (state.l > maxL) {
         state.l = maxL;
@@ -552,7 +626,6 @@ export async function mountGlacierStandalone() {
         state.vel *= 0.94;
       }
 
-      // Visual chassis feel
       const targetYaw = input.drift
         ? -state.latVel * 0.028 - steerIn * 0.16 * speedFrac
         : -state.latVel * 0.012;
@@ -561,7 +634,6 @@ export async function mountGlacierStandalone() {
       state.pitch = T.MathUtils.lerp(state.pitch, (decel - accel) * 0.0009, Math.min(1, dt * 6));
       state.d = Math.min(LENGTH + 80, state.d + state.vel * dt);
 
-      // Update 5 AI Rivals across 12 m road
       for (const r of rivals) {
         if (!state.started) continue;
         const k = Math.abs(curve(r.d));
@@ -579,7 +651,8 @@ export async function mountGlacierStandalone() {
         }
       }
 
-      if (!state.finished && state.d >= LENGTH) {
+      // Bulletproof finish gate — never fires before driving!
+      if (state.started && !state.finished && state.time > 5 && state.d >= LENGTH) {
         state.finished = true;
         const place = 1 + rivals.filter((r) => r.d > state.d).length;
         elFinPos.textContent = `P${place}`;
@@ -598,16 +671,17 @@ export async function mountGlacierStandalone() {
       const carPos = roadPoint(d, state.l, 0.01);
 
       rig.update(d, now * 0.001);
-      // Override tunnel shade to match our NEW Glacier Pass tunnel ranges (1820–2080 m, 3240–3500 m)
       u.under.value = tunnelShade(d);
       u.snowMode.value = 1;
+      u.sight.value = 1480;
+      u.forest.value = 0.08;
+      u.rain.value *= 1 - u.under.value;
       syncGlbLightRig(glbLightRig, u);
       u.playerPos.value.copy(carPos);
       u.playerDir.value.set(Math.sin(a), 0, -Math.cos(a));
       u.brakePower.value = state.brake;
-      u.lampsOn.value = Math.max(0.35, u.under.value);
+      u.lampsOn.value = Math.max(0.4, u.under.value);
 
-      // Update player car
       playerCarObj.position.copy(carPos);
       playerCarObj.rotation.set(Math.atan(grade(d)), -a - state.yaw, Math.atan(bank(d)), 'YXZ');
       if (playerGlb) {
@@ -626,10 +700,23 @@ export async function mountGlacierStandalone() {
       }
       playerCarObj.updateMatrixWorld(true);
 
-      // Update 5 AI Rivals
-      for (const r of rivals) {
+      // Update road-shader soft car contact AO + headlights for the 5 AI rivals ONLY
+      // (surface.js already draws playerPos separately — putting player in cars[0] doubled AO & dropped rival #5!)
+      const carsArr = u.cars.value;
+      const axesArr = u.axes.value;
+      for (let i = 0; i < carsArr.length; i++) {
+        carsArr[i].set(1e4, 0, 1e4, 0);
+        axesArr[i].set(0, 0, -1);
+      }
+
+      for (let i = 0; i < rivals.length; i++) {
+        const r = rivals[i];
         const rp = roadPoint(r.d, r.l, 0.01);
         const ra = heading(r.d);
+        if (i < carsArr.length) {
+          carsArr[i].set(rp.x, rp.y, rp.z, 0);
+          axesArr[i].set(Math.sin(ra), 0, -Math.cos(ra));
+        }
         if (r.glb) {
           r.glb.root.position.copy(rp);
           r.glb.root.rotation.set(Math.atan(grade(r.d)), -ra, Math.atan(bank(r.d)), 'YXZ');
@@ -650,6 +737,44 @@ export async function mountGlacierStandalone() {
         }
       }
 
+      if (audio) {
+        try {
+          const kmh = state.vel * 3.6;
+          const gear = clamp(Math.floor(kmh / 42) + 1, 1, 7);
+          const rpm = clamp(1200 + ((kmh % 42) / 42) * 5800 + (input.nitro ? 850 : 0), 900, 8200);
+          const slip = clamp(Math.abs(state.latVel) / 10 + (input.drift ? 0.55 : 0), 0, 1);
+          audio.update({
+            d,
+            l: state.l,
+            vel: state.vel,
+            rpm,
+            gear,
+            carId: carEntry.baseId,
+            throttle: input.gas || input.nitro ? 1 : 0,
+            driveLoad: input.nitro ? 1 : input.gas ? 0.85 : 0.08,
+            brake: state.brake,
+            abs: state.brake && state.vel > 12 ? 0.35 : 0,
+            steer: state.steer,
+            slip,
+            wetness: u.damp.value,
+            scrape: Math.abs(state.l) > PAVE - 0.9 ? 0.65 : 0,
+            curb: Math.abs(state.l) > PAVE - 1.1 ? 0.4 : 0,
+            shift: 0,
+            shiftLength: 0,
+            bodyWear: 0,
+            wrecked: false,
+            finished: state.finished,
+            time: state.time,
+            traffic: [],
+          });
+        } catch {
+          // Never let audio interrupt the 60 FPS render loop
+        }
+      }
+
+      // Real SunCache shadow update (amortized by travel distance!)
+      renderSunShadow(d, carPos, now * 0.001, false);
+
       // Chase camera (3 clean modes: Chase / Far / Bumper)
       const camDists = [6.0, 8.6, 1.4];
       const camHeights = [2.25, 3.35, 1.12];
@@ -669,10 +794,9 @@ export async function mountGlacierStandalone() {
       u.eyePos.value.copy(camera.position);
       playerCarObj.visible = camMode !== 2;
 
-      // Update live 3D snowfall around camera
       snowfall.update({ d, yaw: state.yaw, vel: state.vel, sideVel: state.latVel }, camera, mainTarget.height);
 
-      // Planar wet/ice reflection pass every 2nd frame for smooth Android FPS
+      // Planar icy/wet road reflection pass every 2nd frame
       if (frame % 2 === 0) {
         const planeY = carPos.y;
         mirrorCam.position.set(camera.position.x, 2 * planeY - camera.position.y, camera.position.z);
@@ -693,13 +817,12 @@ export async function mountGlacierStandalone() {
         u.passId.value = 0;
       }
 
-      // Main AAA render + Strada Optics tone-mapping/bloom!
-      optics.expose(camera, playerCarObj, now * 0.001, frame === 0, false, true, 0, null);
+      // Main AAA render + Strada Optics tone-mapping/bloom/AA
+      optics.expose(camera, playerCarObj, now * 0.001, frame === 0, false, false, 0, null);
       renderer.setRenderTarget(mainTarget);
       renderer.render(scene, camera);
       optics.finish(renderer);
 
-      // HUD telemetry
       if (frame % 2 === 0) {
         const place = 1 + rivals.filter((r) => r.d > state.d).length;
         elPos.innerHTML = `${place}<span style="font-size:11px;color:rgba(255,255,255,0.55);">/6</span>`;

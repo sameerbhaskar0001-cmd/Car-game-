@@ -258,7 +258,11 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
     return mesh;
   };
   addBucket(idxPaint, paintMat, `${key}_paint`, 'body');
-  addBucket(idxGlass, glassMat, `${key}_glass`, 'glass');
+  const glassMesh = addBucket(idxGlass, glassMat, `${key}_glass`, 'glass');
+  if (glassMesh) {
+    // Draw windshield glass AFTER stripe overlay (paintMesh.renderOrder + 1 = 1) so livery never covers glass
+    glassMesh.renderOrder = 2;
+  }
   addBucket(idxMetal, metalMat, `${key}_metal`, 'ignore');
   addBucket(idxTrim, trimMat, `${key}_trim`, 'ignore');
   addBucket(idxHead, headlightMat, `${key}_headlights`, 'drl');

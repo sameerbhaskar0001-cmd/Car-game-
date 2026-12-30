@@ -1,16 +1,22 @@
 const params = new URLSearchParams(window.location.search);
+let launchGlacier = params.get('mode') === 'glacier';
 let launchStrada = params.get('mode') === 'strada';
-try {
-  // Clear any legacy broken glacier session flag so users always land safely
-  sessionStorage.removeItem('cm_launch_glacier');
-  if (!launchStrada) {
-    launchStrada = sessionStorage.getItem('cm_launch_strada') === '1';
+if (!launchGlacier && !launchStrada) {
+  try {
+    launchGlacier = sessionStorage.getItem('cm_launch_glacier') === '1';
+    launchStrada = !launchGlacier && sessionStorage.getItem('cm_launch_strada') === '1';
+  } catch {
+    launchGlacier = false;
+    launchStrada = false;
   }
-} catch {
-  launchStrada = false;
 }
 
-if (launchStrada) {
+if (launchGlacier) {
+  // Boot rebuilt Chase Master GLACIER PASS (12m wide, 6.0 km, 11 real alpine GLBs + Strada SunCache/Optics)
+  import('./strada/glacierMain.js').then(({ mountGlacierStandalone }) => {
+    mountGlacierStandalone();
+  });
+} else if (launchStrada) {
   // Boot 100% genuine Strada (MIT) fullscreen — zero React/Lobby CSS or double WebGL context overhead.
   import('./strada/mountStrada.ts').then(({ mountStradaStandalone }) => {
     mountStradaStandalone();

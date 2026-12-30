@@ -262,6 +262,14 @@ export async function loadGlbVisualCar(key, options = {}) {
         if (obj.isMesh && obj.visible) obj.layers.set(nextLayer);
       });
     },
+    setPaint(hex) {
+      if (disposed) return;
+      try {
+        instance.setPaint?.(hex || null);
+      } catch {
+        // ignore
+      }
+    },
     syncPose({
       dist = 0,
       steer = 0,
