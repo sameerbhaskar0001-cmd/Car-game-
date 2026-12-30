@@ -147,17 +147,29 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         {/* Top-Left: Wordmark + Non-Clickable Driver Card */}
         <div className="pointer-events-none flex flex-col items-start gap-1.5 min-w-0">
           <div
-            className="flex items-center gap-1 select-none shrink-0"
-            style={{ filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88))' }}
+            className="flex flex-col leading-[0.86] -skew-x-[12deg] select-none shrink-0"
+            style={{
+              filter: 'drop-shadow(0 2px 0 #c2410c) drop-shadow(0 4px 12px rgba(0,0,0,0.92))',
+            }}
           >
-            <div className="flex flex-col leading-[0.86] -skew-x-[10deg]">
-              <span className="font-['Orbitron'] font-black text-[18px] sm:text-[24px] tracking-[0.02em] uppercase text-[#FFFFFF]">
-                CHASE
-              </span>
-              <span className="font-['Orbitron'] font-black text-[18px] sm:text-[24px] tracking-[0.02em] uppercase text-[#E2E8F0]">
-                MASTER
-              </span>
-            </div>
+            <span
+              className="font-['Orbitron'] font-black text-[19px] sm:text-[26px] tracking-[0.03em] uppercase bg-clip-text text-transparent"
+              style={{
+                backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 48%, #94a3b8 54%, #f8fafc 100%)',
+                WebkitBackgroundClip: 'text',
+              }}
+            >
+              CHASE
+            </span>
+            <span
+              className="font-['Orbitron'] font-black text-[19px] sm:text-[26px] tracking-[0.03em] uppercase bg-clip-text text-transparent"
+              style={{
+                backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 48%, #ff9d52 100%)',
+                WebkitBackgroundClip: 'text',
+              }}
+            >
+              MASTER
+            </span>
           </div>
 
           {/* Static, NON-CLICKABLE driver badge (strictly decorative per user spec) */}

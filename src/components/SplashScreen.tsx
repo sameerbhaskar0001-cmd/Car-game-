@@ -218,7 +218,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         alt="Chase Master"
         referrerPolicy="no-referrer"
         draggable={false}
-        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center"
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_14%]"
         style={{
           animation: 'cmHeroZoom 8s ease-in-out infinite',
         }}

@@ -63,9 +63,14 @@ export function createLobbyLineupManager(parentGroup) {
   }
 
   function applySlotNightMix(inst, preset) {
-    if (!inst?.setShowroomNightMix) return;
-    const mix = preset === 'night' ? 1.0 : preset === 'day' ? 0.0 : 0.35;
-    inst.setShowroomNightMix(mix, false);
+    if (!inst) return;
+    if (inst.setShowroomNightMix) {
+      const mix = preset === 'night' ? 1.0 : preset === 'day' ? 0.0 : 0.35;
+      inst.setShowroomNightMix(mix, false);
+    }
+    if (inst.setHeadlightIntensity) {
+      inst.setHeadlightIntensity(0.95, true);
+    }
   }
 
   async function mountSingle(slot, carId, scale = SHOWROOM_CAR_SCALE) {
