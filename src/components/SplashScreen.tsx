@@ -315,21 +315,10 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           </div>
         </div>
 
-        {/* Pulsing TAP TO IGNITE */}
-        <div
-          className="mt-2 sm:mt-2.5 flex items-center justify-center gap-2"
-          style={{
-            animation: 'cmIgnitePulse 1.5s ease-in-out infinite',
-          }}
-        >
-          <span className="font-['Orbitron'] font-black text-xs sm:text-sm tracking-tighter text-[#f97316]">
-            «
-          </span>
-          <span className="font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-[0.22em] uppercase text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]">
-            TAP TO IGNITE
-          </span>
-          <span className="font-['Orbitron'] font-black text-xs sm:text-sm tracking-tighter text-[#f97316]">
-            »
+        {/* Clean Copyright Footer (replaces TAP TO IGNITE) */}
+        <div className="mt-2 sm:mt-2.5 flex items-center justify-center">
+          <span className="font-['Orbitron'] font-semibold text-[8.5px] sm:text-[9.5px] tracking-[0.22em] uppercase text-white/60 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)]">
+            © SAMEER BHASKAR • ALL RIGHTS RESERVED
           </span>
         </div>
       </div>
