@@ -232,8 +232,8 @@ function buildTerrainCorridor(materials) {
   const endD = LENGTH + 280;
   const rows = Math.floor((endD - startD) / step) + 1;
   const latOffsets = [
-    -360, -240, -150, -88, -44, -19, -9.4, -6.55,
-    6.55, 9.4, 19, 44, 88, 150, 240, 360,
+    -360, -240, -150, -88, -44, -19, -9.4, -6.35,
+    6.35, 9.4, 19, 44, 88, 150, 240, 360,
   ];
   const cols = latOffsets.length;
   const halfGapIdx = 7;
@@ -254,8 +254,9 @@ function buildTerrainCorridor(materials) {
       pos[vi * 3] = p.x;
       pos[vi * 3 + 1] = y;
       pos[vi * 3 + 2] = p.z;
-      uv[vi * 2] = l * 0.04;
-      uv[vi * 2 + 1] = d * 0.04;
+      // Strada groundFrag expects REAL METERS (l, d) — multiplying by 0.04 made `reach > 1` and discarded all terrain!
+      uv[vi * 2] = l;
+      uv[vi * 2 + 1] = d;
       tone[vi * 3] = 0.56;
       tone[vi * 3 + 1] = 0.60;
       tone[vi * 3 + 2] = 0.66;
@@ -628,23 +629,29 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     addInstancedParts(world, parts, mats, 0);
   }
 
-  // ── 4. REAL SNOW-COVERED GNEISS CLIFFS (`snow_bank_cliff.glb`)
+  // ── 4. REAL SNOW-COVERED GNEISS CLIFFS (`snow_bank_cliff.glb`, half-width = 11 m)
   if (loaded.cliff) {
     const parts = extractGlbParts(loaded.cliff, { envTex, castShadow: true, receiveShadow: true });
     const mats = [];
-    for (let d = 60; d < LENGTH - 40; d += 52) {
-      if (ranges(d, bridges, 28)) continue;
+    for (let d = 60; d < LENGTH - 40; d += 56) {
+      // Never clip cliffs into tunnels, snow galleries, or viaduct bridge approaches
+      if (ranges(d, bridges, 42) || ranges(d, tunnels, 48)) continue;
       for (const side of [-1, 1]) {
         // Keep lake side open near Glacier Basin!
-        if (side === -1 && d > 170 && d < 1300) continue;
-        if (rnd() > 0.62 && !ranges(d, tunnels, 24)) continue;
-        const l = side * (16.5 + rnd() * 26.0);
+        if (side === -1 && d > 160 && d < 1340) continue;
+        if (rnd() > 0.58) continue;
+        const baseScale = 0.72 + rnd() * 0.55;
+        const sx = baseScale * (0.88 + rnd() * 0.28);
+        const sy = baseScale * (0.9 + rnd() * 0.55);
+        const sz = baseScale;
+        // Strict clearance: GLB half-width is 11 m -> always stay well outside the 6.45 m guardrail!
+        const minClearance = PAVE + 7.5 + 11.5 * sx;
+        const l = side * (minClearance + rnd() * 22.0);
         roadPoint(d, l, 0, p);
-        const y = glacierBankHeight(d, l, p.x, p.z) - 2.4;
+        const y = glacierBankHeight(d, l, p.x, p.z) - 2.6;
         dummy.position.set(p.x, y, p.z);
-        dummy.rotation.set((rnd() - 0.5) * 0.08, -heading(d) + (side < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.06);
-        const s = 0.85 + rnd() * 0.95;
-        dummy.scale.set(s * (0.9 + rnd() * 0.4), s * (0.85 + rnd() * 0.6), s);
+        dummy.rotation.set((rnd() - 0.5) * 0.06, -heading(d) + (side < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.45, (rnd() - 0.5) * 0.05);
+        dummy.scale.set(sx, sy, sz);
         dummy.updateMatrix();
         mats.push(dummy.matrix.clone());
       }

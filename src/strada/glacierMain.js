@@ -297,12 +297,16 @@ export async function mountGlacierStandalone() {
     mirrorCam.layers.enable(5);
     u.mirrorMap.value = mirrorTex.texture;
 
-    // Cube probe fallback for native Strada `.car` models
+    // Real CubeCamera reflection probe for native Strada `.car` models (prevents pure black dull reflections!)
     const cubeTarget = new T.WebGLCubeRenderTarget(128, {
       generateMipmaps: true,
       minFilter: T.LinearMipmapLinearFilter,
     });
+    const cubeCam = new T.CubeCamera(0.25, 1800, cubeTarget);
+    cubeCam.layers.enable(0);
+    cubeCam.layers.enable(3);
     u.probe.value = cubeTarget.texture;
+    let probeMark = -Infinity;
 
     // Light rig & PMREM reflections for GLB supercars AND real alpine GLB world assets
     const glbLightRig = createGlbLightRig(scene);
@@ -774,6 +778,19 @@ export async function mountGlacierStandalone() {
 
       // Real SunCache shadow update (amortized by travel distance!)
       renderSunShadow(d, carPos, now * 0.001, false);
+
+      // Update CubeCamera reflection probe so Strada cars reflect real bright sky, mountains & tunnel LEDs!
+      if (Math.abs(d - probeMark) > 30) {
+        const prevVis = playerCarObj.visible;
+        const prevRoad = roadMesh ? roadMesh.visible : false;
+        playerCarObj.visible = false;
+        if (roadMesh) roadMesh.visible = false;
+        cubeCam.position.set(carPos.x, carPos.y + 1.35, carPos.z);
+        cubeCam.update(renderer, scene);
+        playerCarObj.visible = prevVis;
+        if (roadMesh) roadMesh.visible = prevRoad;
+        probeMark = d;
+      }
 
       // Chase camera (3 clean modes: Chase / Far / Bumper)
       const camDists = [6.0, 8.6, 1.4];
