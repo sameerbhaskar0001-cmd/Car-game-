@@ -15,7 +15,7 @@ import {loadLampGlass} from './lamp-glass.js'
 import {ondaData} from './onda.js'
 import {Riva} from './riva.js'
 import {readRiva} from './riva-records.js'
-import {profiles,renderPixelCap,screenScale,effectPlan,reflectionSchedule} from './fidelity.js'
+import {profiles,renderPixelCap,screenScale,effectPlan,reflectionSchedule,detectDeviceTier} from './fidelity.js'
 import {reflectionBand} from './reflection-band.js'
 import {signage} from './signage.js'
 import {surfaceMaterials} from './surface.js'
@@ -103,6 +103,8 @@ export class Renderer {
     this.barriers=new BarrierMeshes()
     this.scale=1
     this.adaptive=false
+    this.deviceTier='flagship'
+    this.pressure=0
     this.mirrorScale=.712
     this.frame=0
     this.roadFrame=this.paintFrame=-5
@@ -121,6 +123,8 @@ export class Renderer {
   }
   async prepare(index=0,redraw){
     this.handheld=handheld(globalThis.matchMedia?.('(pointer:coarse)').matches,this.canvas.clientWidth,this.canvas.clientHeight)
+    this.deviceTier=detectDeviceTier(this.r.getContext(),this.handheld)
+    console.info(`[SmartAdaptive] deviceTier=${this.deviceTier} handheld=${Boolean(this.handheld)} mem=${globalThis.navigator?.deviceMemory||'?'} cores=${globalThis.navigator?.hardwareConcurrency||'?'}`)
     const images=this.images=new SurfaceImages(this.handheld,index,this.r.capabilities.maxTextureSize,redraw)
     this.landscape=new Landscape()
     this.landscape.warm(0)
@@ -263,7 +267,7 @@ export class Renderer {
     this.trails.reset()
     this.force=true
   }
-  setFidelity(view,scale,mirrorScale,adaptive=false){
+  setFidelity(view,scale,mirrorScale,adaptive=false,pressure=this.pressure){
     if(view!==this.view){
       this.view=view
       this.nature.view=view
@@ -275,7 +279,8 @@ export class Renderer {
     }
     if(!adaptive&&this.adaptive&&this.sunCache.resolution!==view.shadow)this.force=true
     this.adaptive=adaptive
-    const {paint:size,atlas}=effectPlan(view,scale,adaptive)
+    this.pressure=pressure||0
+    const {paint:size,atlas}=effectPlan(view,scale,adaptive,0,this.deviceTier,this.pressure)
     this.sunCache.resolution=atlas
     if(this.cubeTarget.width!==size){
       this.cubeTarget.setSize(size,size)
@@ -289,7 +294,7 @@ export class Renderer {
     this.width=Math.max(2,this.canvas.clientWidth);this.height=Math.max(2,this.canvas.clientHeight)
     const ratio=this.width/this.height
     const factor=exportPixels?Math.min(4096/Math.max(this.width,this.height),Math.sqrt(exportPixels/(this.width*this.height))):
-      screenScale(this.width,this.height,devicePixelRatio,this.scale,renderPixelCap(this.view,this.handheld))
+      screenScale(this.width,this.height,devicePixelRatio,this.scale,renderPixelCap(this.view,this.handheld,this.deviceTier))
     const w=Math.max(2,Math.round(this.width*factor)),h=Math.max(2,Math.round(this.height*factor))
     this.camera.aspect=ratio
     this.camera.updateProjectionMatrix()
@@ -297,7 +302,7 @@ export class Renderer {
     const [outW,outH]=outputExtent(w,h,this.width,this.height,devicePixelRatio,reconstruct)
     if(this.canvas.width!==outW||this.canvas.height!==outH)this.r.setSize(outW,outH,false)
     this.mainTarget.setSize(w,h)
-    const {detail:density}=effectPlan(this.view,this.scale,this.adaptive,exportPixels)
+    const {detail:density}=effectPlan(this.view,this.scale,this.adaptive,exportPixels,this.deviceTier,this.pressure)
     this.optics.resize(w,h,density,outW,outH)
     // Resolve subpixel rails and wires while stopped. During a drive the
     // temporal resolve and the dynamic resolution budget share this work.
@@ -621,12 +626,14 @@ export class Renderer {
     const moving=this.adaptive&&skip&&this.scale<.842&&this.interleave!==false
     const schedule=reflectionSchedule(this.frame,skip,moving,!!request,
       Math.abs(this.mirrorMark-d),Math.abs(s.yaw-this.mirrorYaw),Math.abs(this.probeMark-d),
-      this.frame-this.roadFrame,this.frame-this.paintFrame)
-    if(this.force||schedule&2){
+      this.frame-this.roadFrame,this.frame-this.paintFrame,this.pressure)
+    const probeEmpty=this.probeMark===-Infinity
+    if(this.force||probeEmpty||schedule&2){
       this.reflections(d)
       this.paintFrame=this.frame
     }
-    if(reframe||(schedule&1)&&this.u.damp.value>.001){
+    const mirrorEmpty=this.mirrorMark===-Infinity
+    if((reframe||mirrorEmpty||schedule&1)&&this.u.damp.value>.001){
       this.roadFrame=this.frame
       this.mirror(d)
       this.mirrorMark=d
@@ -641,7 +648,8 @@ export class Renderer {
       this.cockpit.reflect(this.r,this.scene,s,this.car,reframe)
       // Auto's zero is a request for the adaptive atlas, not unlit trim.
       const sunWidth=this.view.shadow||this.shadowTex?.width||0
-      this.cockpit.sunMap.update(this.r,moving?Math.min(2048,sunWidth):sunWidth,!!orbit,reframe,moving)
+      const lighterSun=moving||this.pressure>=1
+      this.cockpit.sunMap.update(this.r,lighterSun?Math.min(1536,sunWidth):sunWidth,!!orbit,reframe,lighterSun)
     }
     this.nature.selectPass(0)
     this.optics.expose(this.camera,this.car,time,reframe,still||!!orbit||time===0,this.motion,0,this.lens)

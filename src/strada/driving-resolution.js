@@ -5,13 +5,18 @@ import {resolutionDelta} from './pacing.js'
 
 const {min,max,sqrt,round}=Math
 const limit=(v,a,b)=>min(b,max(a,v))
-export function resolutionPlan(profile,width,height,dpr,rate=60){
+export function resolutionPlan(profile,width,height,dpr,rate=60,tier='flagship'){
   const area=min(max(4,width*height*dpr*dpr),profile.pixels)
   const maxScale=profile.scale||1
-  // Keep the dynamic range on small windows and 2x displays. A 4K monitor
-  // need not start a drive by shading four times the pixels of a HD screen.
-  const floor=min(maxScale,limit(sqrt(530000/area),.31,.69))
-  const initial=min(maxScale,limit(sqrt((60/(rate||60))*(profile.density>1.3?905000:1170000)/area),floor,1.02))
+  // Keep the dynamic range on small windows and 2x displays. Older/budget phones
+  // start lower and can scale further down smoothly without choking GPU bandwidth.
+  const floorPx=tier==='budget'?220000:tier==='mid'?360000:530000
+  const minFloor=tier==='budget'?.28:tier==='mid'?.30:.31
+  const floor=min(maxScale,limit(sqrt(floorPx/area),minFloor,.69))
+  const startBase=tier==='budget'?(profile.density>1.3?420000:480000)
+    :tier==='mid'?(profile.density>1.3?720000:840000)
+    :(profile.density>1.3?905000:1170000)
+  const initial=min(maxScale,limit(sqrt((60/(rate||60))*startBase/area),floor,1.02))
   return {floor,initial,maxScale}
 }
 
