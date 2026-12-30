@@ -2353,11 +2353,8 @@ async function initApp() {
     initialPreset: lobbyPreset,
     isSoftwareGl,
     onModelLoaded() {
-      lobbyShadowDirty = true;
-      lastGroundedCarKey = '';
-      if (currentAppScreen === 'SPLASH' || currentAppScreen === 'MENU' || currentAppScreen === 'MISSIONS') {
-        alpineLobbyDeck.setVisible(true);
-      }
+      // Keep alpineLobbyDeck hidden now that Lobby uses enclosed Bayform Pit Bay (zero floating sky strips)
+      alpineLobbyDeck.setVisible(false);
     },
   });
   let garageShadersWarmed = false;
@@ -2411,8 +2408,14 @@ async function initApp() {
     maxAnisotropy: isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy(),
     onModelLoaded() {
       garageShadowDirty = true;
+      lobbyShadowDirty = true;
       lastGroundedCarKey = '';
-      if (currentAppScreen === 'GARAGE') {
+      if (
+        currentAppScreen === 'GARAGE' ||
+        currentAppScreen === 'SPLASH' ||
+        currentAppScreen === 'MENU' ||
+        currentAppScreen === 'MISSIONS'
+      ) {
         bayformGarageRoom.setVisible(true);
       }
       if (garageShadersWarmed) {
@@ -2422,7 +2425,7 @@ async function initApp() {
     },
   });
   if (!isScreenshotMode) {
-    // Start downloading the Garage studio immediately during Splash so Garage entry has zero hitch
+    // Download enclosed Bayform pit bay / studio immediately during Splash for instant 0ms Lobby & Garage entry
     bayformGarageRoom.preload();
   }
   let garageUpgradeFx = new GarageUpgradeFX({ renderOrder: 900 });
@@ -2440,6 +2443,10 @@ async function initApp() {
     }
     alpineLobbyDeck.setPreset(valid, instant);
     lobbyLineup.setPreset(valid);
+    if (activeStageMode === 'lobby') {
+      bayformGarageRoom.setStageStyle('lobby_pitbay', valid === 'sunset' ? 1.0 : 0.0);
+      bayformGarageRoom.setNightMix(valid === 'night' ? 1.0 : 0.0);
+    }
     lobbyShadowDirty = true;
     showroomAtmosphereDirty = true;
     return lobbyPreset;
@@ -6528,8 +6535,13 @@ async function initApp() {
             physics.resetToStart();
           }
           showroomGroup.visible = true;
-          alpineLobbyDeck.setVisible(screen !== 'GARAGE');
-          bayformGarageRoom.setVisible(screen === 'GARAGE');
+          alpineLobbyDeck.setVisible(false);
+          bayformGarageRoom.setVisible(true);
+          bayformGarageRoom.setStageStyle(
+            screen === 'GARAGE' ? 'garage_owned' : 'lobby_pitbay',
+            screen !== 'GARAGE' && lobbyPreset === 'sunset' ? 1.0 : 0.0
+          );
+          lobbyLineup.setVisible(screen !== 'GARAGE');
           pitGarage.rootGroup.visible = false;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
           if (atmosphere.applyMapAtmospherePreset) {
@@ -7434,31 +7446,28 @@ async function initApp() {
           renderer.setPixelRatio(currentPixelRatio);
         }
       }
-      // Switch cleanly between Alpine Lobby Overlook (Passo Sera) and Bayform Performance Garage
+      // Both Lobby (enclosed 3-car pit bay) and Garage (dark OWNED studio) share preloaded garage_room.glb (zero hitch!)
       const activeStudioEnv =
-        (isGarageMode
-          ? showroomStudio.getGarageEnvTexture()
-          : (alpineLobbyDeck.getActiveEnvTexture() || showroomStudio.getLobbyEnvTexture())) ||
+        (showroomStudio.getGarageEnvTexture() || showroomStudio.getLobbyEnvTexture()) ||
         fallbackStudioEnvTex;
-      if (isGarageMode && scene.environment !== activeStudioEnv) {
+      if (scene.environment !== activeStudioEnv) {
         scene.environment = activeStudioEnv;
         if (hdriManager && hdriManager.setShowroomEnvTexture && activeStudioEnv) {
           hdriManager.setShowroomEnvTexture(activeStudioEnv);
         }
       }
-      if (isGarageMode) {
-        // Bayform 3D room provides walls, ceiling LEDs, and frosted windows (dark slate fallback behind walls)
-        showroomDarkBgColor.setHex(garageNightMode ? 0x050914 : 0x0a0e13);
-        if (scene.background !== showroomDarkBgColor) {
-          scene.background = showroomDarkBgColor;
-        }
-        scene.backgroundBlurriness = 0.0;
-        scene.backgroundIntensity = 1.0;
-        scene.backgroundRotation.y = 0.0;
-        scene.fog = null;
-        if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(true);
-        showroomStudio.setWorkshopBackdropMode(true);
+      // Dark architectural fallback behind room walls (never flat grey or stretched mountain photo)
+      const isNightBackdrop = isGarageMode ? garageNightMode : lobbyPreset === 'night';
+      showroomDarkBgColor.setHex(isNightBackdrop ? 0x050914 : 0x0a0e13);
+      if (scene.background !== showroomDarkBgColor) {
+        scene.background = showroomDarkBgColor;
       }
+      scene.backgroundBlurriness = 0.0;
+      scene.backgroundIntensity = 1.0;
+      scene.backgroundRotation.y = 0.0;
+      scene.fog = null;
+      if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(true);
+      showroomStudio.setWorkshopBackdropMode(true);
       if (stageChanged || showroomAtmosphereDirty) {
         if (hdriManager) hdriManager.setShowroomBoost(true);
         renderer.toneMapping = isGt7ToneMappingInstalled()
@@ -7489,11 +7498,15 @@ async function initApp() {
       showroomGroup.visible = true;
       microKart.kartRoot.visible = true;
       microKart.chassisGroup.visible = true;
-      alpineLobbyDeck.setVisible(!isGarageMode);
-      bayformGarageRoom.setVisible(isGarageMode);
+      alpineLobbyDeck.setVisible(false);
+      bayformGarageRoom.setVisible(true);
+      bayformGarageRoom.setStageStyle(
+        isGarageMode ? 'garage_owned' : 'lobby_pitbay',
+        !isGarageMode && lobbyPreset === 'sunset' ? 1.0 : 0.0
+      );
       lobbyLineup.setVisible(!isGarageMode);
       if (!isGarageMode) {
-        lobbyLineup.setFloorY(alpineLobbyDeck.getDeckSurfaceLocalY?.() || 0.0);
+        lobbyLineup.setFloorY(0.0);
         lobbyLineup.setPreset(lobbyPreset);
         lobbyLineup.sync(currentPlayerCarId);
       }
@@ -7603,7 +7616,7 @@ async function initApp() {
 
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(true, true);
       microKart.setCockpitRoadOnly(false);
-      const activeShowroomScale = isGarageMode ? 0.72 : 0.98;
+      const activeShowroomScale = isGarageMode ? 0.72 : 0.88;
       microKart.kartRoot.scale.setScalar(activeShowroomScale);
 
       // Measure active vehicle's 3D bounding box so Supercars, SUVs, and the 6.8m Cargo Box Truck all frame cleanly
@@ -7618,13 +7631,11 @@ async function initApp() {
       const spanScale = isGarageMode
         ? Math.max(heightRatio * 1.12, lengthRatio * 1.05, widthRatio * 1.05)
         : Math.max(heightRatio * 1.08, lengthRatio * 1.04);
-      // Dynamically fit Garage/Lobby directional shadow camera tightly around active vehicle for crisp tyres & underbody shadows
-      if (isGarageMode) {
-        showroomOverheadDirLight.position.set(0.006, 0.088, 0.020);
-      }
+      // Dynamically fit directional shadow camera tightly around active vehicle (Garage) or all 3 pit-bay cars (Lobby)
+      showroomOverheadDirLight.position.set(0.006, 0.088, 0.020);
       const targetShadowHalf = isGarageMode
         ? THREE.MathUtils.clamp(effectiveCarLen * 0.72, 0.010, 0.020)
-        : THREE.MathUtils.clamp(carLen * 0.85, 0.015, 0.028);
+        : 0.028;
       if (Math.abs(targetShadowHalf - lastShowroomShadowHalf) > 0.0004 || Math.abs(effectiveCarLen - lastShowroomShadowCarLen) > 0.0004) {
         lastShowroomShadowHalf = targetShadowHalf;
         lastShowroomShadowCarLen = effectiveCarLen;
@@ -7646,17 +7657,17 @@ async function initApp() {
       }
       const heightLift = Math.max(0.0, (carBounds.height * activeShowroomScale) - 0.0045);
 
-      // Keep front wheels cleanly straight in Garage close-ups (zero oscillating fender poke)
-      // and subtly poised in Lobby overlook.
+      // Keep front wheels cleanly straight in both Garage studio and Lobby pit bay
       microKart.kartRoot.rotation.set(0, turntableAngle + GARAGE_HERO_OFFSET_YAW - settleYawOffset, 0);
       microKart.chassisGroup.rotation.set(0, 0, 0);
       microKart.chassisGroup.position.y = 0.0;
-      microKart.updateWheels(dt, 0.0, isHomeOutdoorMode ? 0.05 : 0.0);
+      microKart.updateWheels(dt, 0.0, 0.0);
 
       // Measure active car assembly's real vertex-accurate world min.y AFTER wheel/camber transforms
       // (excluding shadow quads, floating accessories, and transparent overlays) and snap flush to floor
       const carOffsetX = 0.0;
-      const deckSurfaceOffset = isGarageMode ? 0.0 : (alpineLobbyDeck.getDeckSurfaceLocalY?.() || 0.0);
+      const carOffsetZ = isGarageMode ? 0.22 : 0.2215;
+      const deckSurfaceOffset = 0.0;
       const targetWorldFloorY = 0.088 + deckSurfaceOffset;
       const activeRoot = microKart.getActiveCarAssemblyRoot?.();
       const groundCacheKey = `${stageKey}:${currentPlayerCarId}:${activeShowroomScale.toFixed(2)}`;
@@ -7738,7 +7749,7 @@ async function initApp() {
           );
         }
       }
-      microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY + cachedCarGroundOffsetY + bounceOffset, 0.22);
+      microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY + cachedCarGroundOffsetY + bounceOffset, carOffsetZ);
       if (microKart.sparkPoints) microKart.sparkPoints.visible = false;
       if (microKart.driftSmokeMesh) microKart.driftSmokeMesh.visible = false;
 
@@ -7795,23 +7806,23 @@ async function initApp() {
             _showroomCamTarget.set(0.0, 0.088 + 0.0040 + heightLift * 0.22, 0.220 + 0.0268);
             _showroomLookTarget.set(0.0, 0.088 + 0.0028 + heightLift * 0.18, 0.220);
           } else {
-            // Dead-center symmetrical portrait Bayform hero camera: level horizon, full car inside bay + 3 LED strips + back window
-            const camY = (garageDrawerOpen ? 0.0928 : (0.088 + 0.0044)) + heightLift * 0.25;
-            const lookY = (garageDrawerOpen ? 0.0910 : (0.088 + 0.0033)) + heightLift * 0.20;
-            const distZ = 0.0274;
+            // Raised portrait Garage studio camera: keeps full car + tyres cleanly above bottom card strip
+            const camY = (garageDrawerOpen ? 0.0928 : (0.088 + 0.0040)) + heightLift * 0.25;
+            const lookY = (garageDrawerOpen ? 0.0910 : (0.088 + 0.0010)) + heightLift * 0.18;
+            const distZ = 0.0282;
             _showroomCamTarget.set(0.0, camY, 0.220 + distZ);
             _showroomLookTarget.set(0.0, lookY, 0.220);
           }
         } else {
-          // Closer, lower 3/4 portrait hero angle while keeping full mountain peaks, sky, lamppost & railing uncropped
-          const baseDistZ = 0.0445 + portraitPull * 0.0095;
-          _showroomCamTarget.set(-0.0025, 0.088 + 0.0124 + heightLift * 0.38, 0.220 + baseDistZ);
-          _showroomLookTarget.set(-0.0005, 0.088 + 0.0052 + heightLift * 0.32, 0.220 - 0.0038);
+          // Enclosed pit-bay portrait camera framing 3 static cars safely inside room walls
+          const baseDistZ = Math.min(0.0272, 0.0258 + portraitPull * 0.0014);
+          _showroomCamTarget.set(-0.0014, 0.088 + 0.0062 + heightLift * 0.28, 0.220 + baseDistZ);
+          _showroomLookTarget.set(0.0, 0.088 + 0.0022 + heightLift * 0.22, 0.220 - 0.0040);
         }
       } else if (isHomeOutdoorMode) {
-        // Closer, lower 3/4 Passo Sera hero angle keeping car prominent + lamppost top, railings, mountain peaks & sky uncropped
-        _showroomCamTarget.set(-0.0042, 0.088 + 0.0110 + heightLift * 0.38, 0.220 + 0.0385);
-        _showroomLookTarget.set(-0.0010, 0.088 + 0.0046 + heightLift * 0.32, 0.220 - 0.0045);
+        // Enclosed motorsport pit-bay Lobby camera (zde1r9.jpg inspired): ceiling LED bars + 3 static cars inside walls
+        _showroomCamTarget.set(-0.0018, 0.088 + 0.0052 + heightLift * 0.24, 0.220 + 0.0268);
+        _showroomLookTarget.set(0.0, 0.088 + 0.0022 + heightLift * 0.20, 0.220 - 0.0040);
       } else {
         // Smart In-Room Focus Camera Presets (landscape) inside Bayform room
         if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
@@ -7843,19 +7854,19 @@ async function initApp() {
         } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
           // Symmetrical dead-center low front hero angle framing car cleanly above slim card row
           _showroomCamTarget.set(0.0, 0.088 + 0.0038 + heightLift * 0.22, 0.220 + 0.0262);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0028 + heightLift * 0.18, 0.220);
+          _showroomLookTarget.set(0.0, 0.088 + 0.0022 + heightLift * 0.18, 0.220);
         } else if (garageDrawerOpen) {
           // Dead-center symmetrical Customize / Paint / Livery / Tint hero camera with generous bay margin
-          _showroomCamTarget.set(0.0, 0.088 + 0.0042 + heightLift * 0.25, 0.220 + 0.0266);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0030 + heightLift * 0.20, 0.220);
+          _showroomCamTarget.set(0.0, 0.088 + 0.0040 + heightLift * 0.25, 0.220 + 0.0272);
+          _showroomLookTarget.set(0.0, 0.088 + 0.0020 + heightLift * 0.20, 0.220);
         } else {
-          // Dead-center symmetrical landscape Bayform hero camera (X=0, level horizon, zero roll)
-          _showroomCamTarget.set(0.0, 0.088 + 0.0044 + heightLift * 0.25, 0.220 + 0.0270);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0033 + heightLift * 0.20, 0.220);
+          // Raised OWNED Garage studio hero camera: full car + all 4 tyres + shadow sit cleanly ABOVE bottom card strip
+          _showroomCamTarget.set(0.0, 0.088 + 0.0038 + heightLift * 0.22, 0.220 + 0.0285);
+          _showroomLookTarget.set(0.0, 0.088 + 0.0004 + heightLift * 0.18, 0.220);
         }
       }
-      // Strictly keep Garage camera INSIDE Bayform room walls (never behind a wall or clipped)
-      if (isGarageMode && bayformGarageRoom.clampCameraInside) {
+      // Strictly keep both Garage & Lobby pit-bay cameras INSIDE Bayform room walls (never behind 4th wall)
+      if ((isGarageMode || isHomeOutdoorMode) && bayformGarageRoom.clampCameraInside) {
         _showroomCamTarget.sub(showroomGroup.position);
         bayformGarageRoom.clampCameraInside(_showroomCamTarget);
         _showroomCamTarget.add(showroomGroup.position);
@@ -7974,8 +7985,10 @@ async function initApp() {
         }
         showroomAtmosphereDirty = false;
       }
-      // Smooth 0.4s Garage Day/Night lerp (Bayform Garage only; Lobby uses 3-preset alpineLobbyDeck)
-      const targetNightMix = isGarageMode && garageNightMode ? 1.0 : 0.0;
+      // Smooth 0.4s Day/Night lerp for Garage studio, and instant preset match for Lobby pit bay
+      const targetNightMix = isGarageMode
+        ? (garageNightMode ? 1.0 : 0.0)
+        : (lobbyPreset === 'night' ? 1.0 : 0.0);
       if (Math.abs(garageNightMix - targetNightMix) > 0.0005) {
         const nightStep = dt / 0.4;
         garageNightMix =
@@ -7992,57 +8005,53 @@ async function initApp() {
 
       bayformGarageRoom.setNightMix(nMix);
       bayformGarageRoom.setRevealDim?.(0.0);
-      if (!isGarageMode) {
-        // Hide Garage studio directional lights so Alpine Lobby deck rig owns 100% of outdoor lighting
-        showroomOverheadDirLight.visible = false;
-        showroomOverheadSculptSpot.visible = false;
-        showroomRevealSpot.visible = false;
-        showroomKeyLight.visible = false;
-        showroomFillLight.visible = false;
-        showroomRimLight.visible = false;
-        showroomUnderFill.visible = false;
+      const isLobbySunset = !isGarageMode && lobbyPreset === 'sunset';
+      const lobbyLightBoost = isGarageMode ? 1.0 : (isLobbySunset ? 1.12 : nMix > 0.5 ? 1.08 : 1.18);
+      showroomOverheadDirLight.visible = true;
+      showroomOverheadSculptSpot.visible = true;
+      showroomKeyLight.visible = true;
+      showroomFillLight.visible = true;
+      showroomRimLight.visible = true;
+      showroomUnderFill.visible = true;
+      const dayEnvIntensity = isGarageMode ? GARAGE_ENV_INTENSITY : (isLobbySunset ? 1.08 : 1.18);
+      renderer.toneMappingExposure =
+        THREE.MathUtils.lerp(
+          isGarageMode ? SHOWROOM_HALL_EXPOSURE : (isLobbySunset ? 1.12 : 1.18),
+          isGarageMode ? 0.78 : 0.88,
+          nMix
+        ) *
+        (1.0 - 0.14 * revealDim);
+      scene.environmentIntensity =
+        THREE.MathUtils.lerp(dayEnvIntensity, isGarageMode ? 0.56 : 0.78, nMix) * ambientDimMult;
+      if (atmosphere.hemiLight) {
+        atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.08, nMix) * ambientDimMult;
+      }
+      showroomOverheadDirLight.intensity =
+        THREE.MathUtils.lerp(0.76, 0.72, nMix) * lobbyLightBoost * ambientDimMult;
+      showroomOverheadSculptSpot.intensity =
+        THREE.MathUtils.lerp(0.22, 0.42, nMix) * lobbyLightBoost * ambientDimMult;
+      showroomKeyLight.intensity =
+        THREE.MathUtils.lerp(0.48, 0.34, nMix) * lobbyLightBoost * ambientDimMult;
+      showroomFillLight.intensity =
+        THREE.MathUtils.lerp(0.36, 0.16, nMix) * lobbyLightBoost * ambientDimMult;
+      showroomRimLight.intensity =
+        THREE.MathUtils.lerp(0.84, 0.62, nMix) * lobbyLightBoost * ambientDimMult;
+      showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.018, nMix);
+      showroomRevealSpot.visible = false;
+      showroomRevealSpot.intensity = 0.0;
+      if (nMix > 0.005) {
+        showroomNightRimL.visible = true;
+        showroomNightRimR.visible = true;
+        showroomNightOverheadRim.visible = true;
+        showroomNightRimL.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
+        showroomNightRimR.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
+        showroomNightOverheadRim.intensity = 1.52 * nMix * (1.0 + 0.15 * revealSpot);
+      } else {
         showroomNightRimL.visible = false;
         showroomNightRimR.visible = false;
         showroomNightOverheadRim.visible = false;
-        nightUnderglowGroup.visible = false;
-        if (atmosphere.hemiLight) atmosphere.hemiLight.intensity = 0.0;
-      } else {
-        showroomOverheadDirLight.visible = true;
-        showroomOverheadSculptSpot.visible = true;
-        showroomKeyLight.visible = true;
-        showroomFillLight.visible = true;
-        showroomRimLight.visible = true;
-        showroomUnderFill.visible = true;
-        const dayEnvIntensity = GARAGE_ENV_INTENSITY;
-        renderer.toneMappingExposure =
-          THREE.MathUtils.lerp(SHOWROOM_HALL_EXPOSURE, 0.78, nMix) * (1.0 - 0.14 * revealDim);
-        scene.environmentIntensity = THREE.MathUtils.lerp(dayEnvIntensity, 0.56, nMix) * ambientDimMult;
-        if (atmosphere.hemiLight) {
-          atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.08, nMix) * ambientDimMult;
-        }
-        showroomOverheadDirLight.intensity = THREE.MathUtils.lerp(0.76, 0.72, nMix) * ambientDimMult;
-        showroomOverheadSculptSpot.intensity = THREE.MathUtils.lerp(0.22, 0.42, nMix) * ambientDimMult;
-        showroomKeyLight.intensity = THREE.MathUtils.lerp(0.48, 0.34, nMix) * ambientDimMult;
-        showroomFillLight.intensity = THREE.MathUtils.lerp(0.36, 0.14, nMix) * ambientDimMult;
-        showroomRimLight.intensity = THREE.MathUtils.lerp(0.84, 0.62, nMix) * ambientDimMult;
-        showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.018, nMix);
-        showroomRevealSpot.visible = false;
-        showroomRevealSpot.intensity = 0.0;
-        // Crisp cool overhead/side rim lights carve heroic supercar silhouettes against the moody dark studio
-        if (nMix > 0.005) {
-          showroomNightRimL.visible = true;
-          showroomNightRimR.visible = true;
-          showroomNightOverheadRim.visible = true;
-          showroomNightRimL.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
-          showroomNightRimR.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
-          showroomNightOverheadRim.intensity = 1.52 * nMix * (1.0 + 0.15 * revealSpot);
-        } else {
-          showroomNightRimL.visible = false;
-          showroomNightRimR.visible = false;
-          showroomNightOverheadRim.visible = false;
-        }
-        nightUnderglowGroup.visible = false;
       }
+      nightUnderglowGroup.visible = false;
       prevGarageNightMix = nMix;
       if (microKart.setShowroomNightMix) {
         const carNightVal = isGarageMode ? nMix : lobbyPreset === 'night' ? 1.0 : lobbyPreset === 'sunset' ? 0.35 : 0.0;
@@ -10024,12 +10033,11 @@ async function initApp() {
       window.__theRaceFirstFrameRendered = true;
       window.dispatchEvent(new CustomEvent('the-race-first-frame-ready'));
 
-      // Preload both rooms quietly (lobby already starts loading at boot)
+      // Preload enclosed Bayform pit bay / studio immediately (skip unused 6.3MB overlook deck on boot!)
       if (!isScreenshotMode) {
         window.setTimeout(() => {
-          alpineLobbyDeck.preload();
           bayformGarageRoom.preload();
-        }, 350);
+        }, 180);
         if (currentAppScreen !== 'SPLASH') {
           startBackgroundPrewarmPipeline(220);
         } else {
@@ -10041,12 +10049,12 @@ async function initApp() {
         }
       }
     }
-    // Signal SplashScreen after lobby_overlook.glb renders 1 frame, then warm Garage/personalization shaders during Splash!
+    // Signal SplashScreen after enclosed Bayform pit bay renders 1 frame, then warm personalization shaders!
     if (
       !lobbyDeckRenderedFrame &&
       isHomeOutdoorMode &&
-      alpineLobbyDeck.rootGroup.visible &&
-      alpineLobbyDeck.isModelLoaded()
+      bayformGarageRoom.rootGroup.visible &&
+      bayformGarageRoom.isModelLoaded()
     ) {
       lobbyDeckRenderedFrame = true;
       window.__theRaceLobbyDeckReady = true;

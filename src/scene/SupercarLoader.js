@@ -468,7 +468,8 @@ export const SUPERCAR_CATALOG = {
 
 export function isSupercarId(carId) {
   if (!carId) return false;
-  return Boolean(SUPERCAR_CATALOG[String(carId).trim().toLowerCase()]);
+  const key = String(carId).trim().toLowerCase();
+  return Boolean(SUPERCAR_CATALOG[key] || isStradaCarId(key));
 }
 
 const rawSupercarCache = new Map();

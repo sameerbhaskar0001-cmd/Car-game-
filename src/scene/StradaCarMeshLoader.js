@@ -225,23 +225,24 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
   // Strada models face -Z; rotate PI so front faces +Z in Lobby/Garage
   innerGroup.rotation.y = Math.PI;
 
-  const addBucket = (indices, mat, name) => {
+  const addBucket = (indices, mat, name, carZone = 'ignore') => {
     if (!indices.length) return null;
     const g = buildBucketGeometry(data.body, indices);
     ownedGeometries.push(g);
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = name;
+    mesh.userData.carZone = carZone;
     mesh.castShadow = !useLite;
     mesh.receiveShadow = true;
     innerGroup.add(mesh);
     return mesh;
   };
-  addBucket(idxPaint, paintMat, `${key}_paint`);
-  addBucket(idxGlass, glassMat, `${key}_glass`);
-  addBucket(idxMetal, metalMat, `${key}_metal`);
-  addBucket(idxTrim, trimMat, `${key}_trim`);
-  addBucket(idxHead, headlightMat, `${key}_headlights`);
-  addBucket(idxTail, taillightMat, `${key}_taillights`);
+  addBucket(idxPaint, paintMat, `${key}_paint`, 'body');
+  addBucket(idxGlass, glassMat, `${key}_glass`, 'glass');
+  addBucket(idxMetal, metalMat, `${key}_metal`, 'ignore');
+  addBucket(idxTrim, trimMat, `${key}_trim`, 'ignore');
+  addBucket(idxHead, headlightMat, `${key}_headlights`, 'drl');
+  addBucket(idxTail, taillightMat, `${key}_taillights`, 'ignore');
 
   // Shared wheel geometry (build once per car)
   const wIdxMetal = [];
@@ -273,12 +274,14 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
     if (c.flip) orient.rotation.y = Math.PI;
     if (wMetalGeo) {
       const m = new THREE.Mesh(wMetalGeo, metalMat);
+      m.userData.carZone = 'ignore';
       m.castShadow = !useLite;
       m.receiveShadow = true;
       orient.add(m);
     }
     if (wTrimGeo) {
       const m = new THREE.Mesh(wTrimGeo, trimMat);
+      m.userData.carZone = 'ignore';
       m.castShadow = !useLite;
       m.receiveShadow = true;
       orient.add(m);
@@ -317,11 +320,15 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
     opacity: 0.88,
     depthWrite: false,
   });
+  shadowMat.userData.isContactShadow = true;
+  shadowMat.userData.carZone = 'ignore';
   ownedMaterials.push(shadowMat);
   const shadowGeo = new THREE.PlaneGeometry(scaledSize.x * 1.24, scaledSize.z * 1.14);
   ownedGeometries.push(shadowGeo);
   const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
   shadowMesh.name = 'contact_shadow_quad';
+  shadowMesh.userData.isContactShadow = true;
+  shadowMesh.userData.carZone = 'ignore';
   shadowMesh.rotation.x = -Math.PI / 2;
   shadowMesh.position.y = 0.00004;
   shadowMesh.renderOrder = 1;
