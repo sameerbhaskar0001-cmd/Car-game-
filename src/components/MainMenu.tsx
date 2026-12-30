@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import {
   BodyKitSpec,
   DailyStreakState,
@@ -8,7 +8,6 @@ import {
   calculateCarPR,
 } from '../types/game';
 import { CarRankBadge } from './CarRankBadge';
-import driverAvatarSam from '../assets/images/driver_avatar_sam.jpg';
 
 interface MainMenuProps {
   coins: number;
@@ -45,73 +44,55 @@ interface MainMenuProps {
   onToggleNightMode?: () => void;
   lobbyPreset?: 'day' | 'sunset' | 'night';
   onCycleLobbyPreset?: () => void;
-  onSetLobbyPreset?: (preset: 'day' | 'sunset' | 'night') => void;
 }
-
-const LIGHTING_OPTIONS: { id: 'day' | 'sunset' | 'night'; label: string }[] = [
-  { id: 'day', label: 'DAY' },
-  { id: 'sunset', label: 'SUNSET' },
-  { id: 'night', label: 'NIGHT' },
-];
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   coins,
-  claimableMissionsCount,
-  claimableAchievementsCount,
-  unreadInboxCount,
   equippedKit,
   equippedStats,
   equippedPr,
-  driverLevel,
-  driverProfile,
   onOpenEvents,
   onOpenGarage,
-  onOpenMissions,
-  onOpenInbox,
   onOpenSettings,
-  onOpenProfile,
+  onToggleNightMode,
   lobbyPreset = 'sunset',
   onCycleLobbyPreset,
-  onSetLobbyPreset,
 }) => {
-  void equippedStats;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuWrapRef = useRef<HTMLDivElement | null>(null);
-
   const displayPr =
     typeof equippedPr === 'number' && Number.isFinite(equippedPr)
       ? Math.round(equippedPr)
       : calculateCarPR(equippedKit);
+  void equippedStats;
 
-  const driverName = (driverProfile?.name || 'SAM').trim().toUpperCase().slice(0, 12) || 'SAM';
-  const totalNotifs = claimableMissionsCount + claimableAchievementsCount + unreadInboxCount;
+  const dragStateRef = useRef<{ active: boolean; lastX: number }>({
+    active: false,
+    lastX: 0,
+  });
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handleOutside = (e: PointerEvent) => {
-      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', handleOutside);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.removeEventListener('pointerdown', handleOutside);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [menuOpen]);
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStateRef.current.active = true;
+    dragStateRef.current.lastX = e.clientX;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    window.__theRaceEngine?.setShowroomDragging?.(true);
+  };
 
-  const handleSelectPreset = (preset: 'day' | 'sunset' | 'night') => {
-    window.__theRaceEngine?.playUiClick?.('click');
-    if (onSetLobbyPreset) {
-      onSetLobbyPreset(preset);
-    } else if (preset !== lobbyPreset) {
-      window.__theRaceEngine?.setLobbyPreset?.(preset);
-      onCycleLobbyPreset?.();
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current.active) return;
+    const dx = e.clientX - dragStateRef.current.lastX;
+    dragStateRef.current.lastX = e.clientX;
+    if (Math.abs(dx) > 0.2) {
+      window.__theRaceEngine?.rotateShowroom?.(dx * 0.014);
     }
+  };
+
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStateRef.current.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    window.__theRaceEngine?.setShowroomDragging?.(false);
   };
 
   return (
@@ -119,303 +100,159 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       aria-label="Lobby"
       className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between select-none font-['Plus_Jakarta_Sans'] overflow-hidden"
       style={{
-        paddingTop: 'max(0.7rem, env(safe-area-inset-top))',
+        paddingTop: 'max(0.65rem, env(safe-area-inset-top))',
         paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-        paddingLeft: 'max(0.95rem, env(safe-area-inset-left))',
-        paddingRight: 'max(0.95rem, env(safe-area-inset-right))',
+        paddingLeft: 'max(0.9rem, env(safe-area-inset-left))',
+        paddingRight: 'max(0.9rem, env(safe-area-inset-right))',
       }}
     >
-      {/* Subtle corner scrims so text stays razor-sharp against Day / Sunset / Night sky openings */}
+      {/* Full-Screen Horizontal Drag Layer to Orbit Hero Car */}
+      <div
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={handleStagePointerUp}
+        onPointerCancel={handleStagePointerUp}
+        style={{ touchAction: 'none' }}
+        className="fixed inset-0 z-0 pointer-events-auto cursor-grab active:cursor-grabbing"
+        aria-label="Drag horizontally to rotate showroom car"
+      />
+
+      {/* Subtle corner scrims so logo & title pop cleanly against Day / Sunset / Night skies */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed top-0 left-0 z-[5] w-[360px] max-w-[75vw] h-[132px]"
+        className="pointer-events-none fixed top-0 left-0 z-[5] w-[380px] max-w-[80vw] h-[112px]"
         style={{
           background:
-            'radial-gradient(ellipse at top left, rgba(10, 13, 18, 0.72) 0%, rgba(10, 13, 18, 0.28) 50%, rgba(10, 13, 18, 0) 80%)',
+            'radial-gradient(ellipse at top left, rgba(2, 6, 14, 0.56) 0%, rgba(2, 6, 14, 0.22) 48%, rgba(2, 6, 14, 0) 78%)',
         }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 left-0 right-0 z-[5] h-[112px]"
+        className="pointer-events-none fixed bottom-0 left-0 right-0 z-[5] h-[96px]"
         style={{
           background:
-            'linear-gradient(to top, rgba(10, 13, 18, 0.80) 0%, rgba(10, 13, 18, 0.26) 55%, rgba(10, 13, 18, 0) 100%)',
+            'linear-gradient(to top, rgba(4, 7, 13, 0.68) 0%, rgba(4, 7, 13, 0.24) 55%, rgba(4, 7, 13, 0) 100%)',
         }}
       />
 
-      {/* TOP BAR — Left: CHASE MASTER + non-clickable SAM badge | Right: Coins + Hamburger Menu */}
-      <header className="relative z-20 pointer-events-none w-full flex items-start justify-between gap-2 shrink-0">
-        {/* Top-Left: Wordmark + Non-Clickable Driver Card */}
-        <div className="pointer-events-none flex flex-col items-start gap-1.5 min-w-0">
+      {/* CLEAN TOP BAR */}
+      <header className="relative z-10 pointer-events-none w-full flex items-center justify-between gap-2 shrink-0">
+        <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
           <div
-            className="flex flex-col leading-[0.86] -skew-x-[12deg] select-none shrink-0"
+            className="flex items-center gap-1 select-none shrink-0"
             style={{
-              filter: 'drop-shadow(0 2px 0 #c2410c) drop-shadow(0 4px 12px rgba(0,0,0,0.92))',
+              filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88)) drop-shadow(0 0 2px rgba(0,0,0,0.95))',
             }}
           >
+            <div className="flex items-center gap-[3px] mr-1" aria-hidden="true">
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+            </div>
             <span
-              className="font-['Orbitron'] font-black text-[19px] sm:text-[26px] tracking-[0.03em] uppercase bg-clip-text text-transparent"
-              style={{
-                backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 48%, #94a3b8 54%, #f8fafc 100%)',
-                WebkitBackgroundClip: 'text',
-              }}
+              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
             >
-              CHASE
+              Chase
             </span>
             <span
-              className="font-['Orbitron'] font-black text-[19px] sm:text-[26px] tracking-[0.03em] uppercase bg-clip-text text-transparent"
-              style={{
-                backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 48%, #ff9d52 100%)',
-                WebkitBackgroundClip: 'text',
-              }}
+              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none"
+              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.45)' }}
             >
-              MASTER
+              Master
             </span>
           </div>
 
-          {/* Static, NON-CLICKABLE driver badge with real portrait avatar matching 28822.png */}
           <div
-            aria-label={`Driver ${driverName}, Level ${driverLevel}`}
-            className="pointer-events-none flex items-center gap-1.5 rounded-[5px] bg-[#0A0D12]/88 backdrop-blur-sm border border-[#E2E8F0]/22 pl-1 pr-2 py-0.5 shadow-lg"
+            className="h-8 px-2.5 sm:px-3 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 flex items-center gap-1.5 shadow-lg shrink-0"
+            title="Coins Balance"
           >
-            <img
-              src={driverAvatarSam}
-              alt=""
+            <span
+              className="w-3.5 h-3.5 rounded-full bg-[#ffc14b] border-2 border-[#ffda85] text-[#64390c] font-black italic text-[8px] flex items-center justify-center leading-none shrink-0"
               aria-hidden="true"
-              draggable={false}
-              className="w-6 h-6 rounded-[4px] object-cover object-top border border-[#E2E8F0]/35 shrink-0"
-            />
-            <span className="font-['Orbitron'] font-extrabold text-[10px] tracking-[0.06em] text-[#FFFFFF] whitespace-nowrap">
-              {driverName}
+            >
+              C
             </span>
-            <span className="px-1.5 py-[1px] rounded-[3px] bg-[#FF6B00] text-[#0A0D12] font-['Orbitron'] font-black text-[8.5px] tracking-[0.04em] leading-tight whitespace-nowrap">
-              LV. {driverLevel}
+            <span className="font-['Orbitron'] font-extrabold text-[10.5px] sm:text-[11px] text-white tabular-nums whitespace-nowrap">
+              {coins.toLocaleString()}
             </span>
           </div>
         </div>
 
-        {/* Top-Right: Emerald $ Cash Pill + Sharp Hamburger Menu */}
-        <div ref={menuWrapRef} className="pointer-events-auto relative flex items-center gap-2 shrink-0">
-          <div
-            className="h-9 px-3 rounded-[5px] bg-[#0A0D12]/88 backdrop-blur-sm border border-[#E2E8F0]/24 flex items-center gap-1.5 shadow-lg shrink-0"
-            title="Cash Balance"
+        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (onCycleLobbyPreset) onCycleLobbyPreset();
+              else onToggleNightMode?.();
+            }}
+            style={{ touchAction: 'manipulation' }}
+            aria-label={`Lobby sky preset: ${lobbyPreset}. Tap to switch Day, Sunset, Night.`}
+            title={`Lighting: ${lobbyPreset.toUpperCase()} (tap to cycle)`}
+            className="h-8 px-2.5 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-[#f97316]/75 text-[#ff9a43] flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
           >
-            <span
-              className="w-4.5 h-4.5 rounded-full bg-emerald-500/20 border border-emerald-400/75 text-emerald-400 font-black text-[11px] flex items-center justify-center leading-none shrink-0"
-              aria-hidden="true"
-            >
-              $
+            {lobbyPreset === 'day' ? (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+            ) : lobbyPreset === 'sunset' ? (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M17 18a5 5 0 0 0-10 0" />
+                <line x1="12" y1="2" x2="12" y2="9" />
+                <line x1="4.22" y1="10.22" x2="5.64" y2="11.64" />
+                <line x1="1" y1="18" x2="3" y2="18" />
+                <line x1="21" y1="18" x2="23" y2="18" />
+                <line x1="18.36" y1="11.64" x2="19.78" y2="10.22" />
+                <line x1="23" y1="22" x2="1" y2="22" />
+              </svg>
+            ) : (
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            )}
+            <span className="hidden sm:inline font-['Orbitron'] font-bold text-[8.5px] tracking-[0.08em] uppercase text-white leading-none">
+              {lobbyPreset}
             </span>
-            <span className="font-['Orbitron'] font-extrabold text-[12px] sm:text-[13px] text-[#FFFFFF] tabular-nums whitespace-nowrap">
-              <span className="text-emerald-400 mr-[1px]">$</span>
-              {coins.toLocaleString()}
-            </span>
-          </div>
+          </button>
 
           <button
             type="button"
             onClick={() => {
               window.__theRaceEngine?.playUiClick?.('click');
-              setMenuOpen((prev) => !prev);
+              onOpenSettings();
             }}
-            aria-label="Open Lobby Menu"
-            aria-expanded={menuOpen}
             style={{ touchAction: 'manipulation' }}
-            className={`relative w-9 h-9 rounded-[5px] backdrop-blur-sm border flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-lg shrink-0 ${
-              menuOpen
-                ? 'bg-[#141923] border-[#FF6B00] text-[#FF6B00]'
-                : 'bg-[#0A0D12]/88 border-[#E2E8F0]/24 hover:border-[#E2E8F0]/60 text-[#FFFFFF]'
-            }`}
+            aria-label="Settings"
+            title="Settings"
+            className="w-8 h-8 rounded-full bg-[#09090b]/68 backdrop-blur-sm border border-white/15 hover:border-white/50 text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 shadow-lg"
           >
-            <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">
-              {menuOpen ? (
-                <>
-                  <path d="M6 6l12 12" />
-                  <path d="M18 6L6 18" />
-                </>
-              ) : (
-                <>
-                  <path d="M4 7h16" />
-                  <path d="M4 12h16" />
-                  <path d="M4 17h16" />
-                </>
-              )}
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
-            {!menuOpen && totalNotifs > 0 && (
-              <span
-                aria-hidden="true"
-                className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#FF6B00] ring-2 ring-[#0A0D12]"
-              />
-            )}
           </button>
-
-          {/* Hamburger Dropdown */}
-          {menuOpen && (
-            <div
-              role="menu"
-              aria-label="Lobby Menu"
-              className="absolute top-11 right-0 w-[212px] rounded-xl bg-[#0A0D12]/95 backdrop-blur-md border border-[#E2E8F0]/20 shadow-2xl p-2 flex flex-col gap-1 z-30"
-            >
-              {/* Lighting Preset Selector (Day / Sunset / Night) */}
-              <div className="px-2 pt-1 pb-1.5 border-b border-[#E2E8F0]/12">
-                <div className="text-[8.5px] font-['Orbitron'] font-bold tracking-[0.1em] uppercase text-[#E2E8F0]/60 mb-1.5">
-                  Hangar Lighting
-                </div>
-                <div className="grid grid-cols-3 gap-1 bg-[#141923] p-0.5 rounded-lg border border-[#E2E8F0]/12">
-                  {LIGHTING_OPTIONS.map((opt) => {
-                    const active = lobbyPreset === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => handleSelectPreset(opt.id)}
-                        style={{ touchAction: 'manipulation' }}
-                        className={`py-1 rounded-md font-['Orbitron'] font-bold text-[8.5px] tracking-[0.06em] cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[#FF6B00] text-[#0A0D12]'
-                            : 'text-[#E2E8F0]/75 hover:text-[#FFFFFF]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  window.__theRaceEngine?.playUiClick?.('click');
-                  setMenuOpen(false);
-                  onOpenProfile();
-                }}
-                style={{ touchAction: 'manipulation' }}
-                className="w-full px-2.5 py-2 rounded-lg hover:bg-[#141923] text-left flex items-center justify-between text-[#FFFFFF] text-[11px] font-['Orbitron'] font-bold tracking-[0.05em] uppercase cursor-pointer transition-colors"
-              >
-                <span className="flex items-center gap-2">
-                  <svg className="w-3.5 h-3.5 text-[#E2E8F0]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="8" r="4" />
-                    <path d="M5 20a7 7 0 0 1 14 0" />
-                  </svg>
-                  Profile
-                </span>
-                <span className="text-[9px] text-[#E2E8F0]/55">{driverName}</span>
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  window.__theRaceEngine?.playUiClick?.('click');
-                  setMenuOpen(false);
-                  onOpenMissions();
-                }}
-                style={{ touchAction: 'manipulation' }}
-                className="w-full px-2.5 py-2 rounded-lg hover:bg-[#141923] text-left flex items-center justify-between text-[#FFFFFF] text-[11px] font-['Orbitron'] font-bold tracking-[0.05em] uppercase cursor-pointer transition-colors"
-              >
-                <span className="flex items-center gap-2">
-                  <svg className="w-3.5 h-3.5 text-[#E2E8F0]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="9" />
-                    <circle cx="12" cy="12" r="4" />
-                    <circle cx="12" cy="12" r="1" fill="currentColor" />
-                  </svg>
-                  Missions
-                </span>
-                {claimableMissionsCount + claimableAchievementsCount > 0 && (
-                  <span className="px-1.5 py-[1px] rounded bg-[#FF6B00] text-[#0A0D12] text-[8.5px] font-black tabular-nums">
-                    {claimableMissionsCount + claimableAchievementsCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  window.__theRaceEngine?.playUiClick?.('click');
-                  setMenuOpen(false);
-                  onOpenInbox();
-                }}
-                style={{ touchAction: 'manipulation' }}
-                className="w-full px-2.5 py-2 rounded-lg hover:bg-[#141923] text-left flex items-center justify-between text-[#FFFFFF] text-[11px] font-['Orbitron'] font-bold tracking-[0.05em] uppercase cursor-pointer transition-colors"
-              >
-                <span className="flex items-center gap-2">
-                  <svg className="w-3.5 h-3.5 text-[#E2E8F0]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="5" width="18" height="14" rx="2" />
-                    <path d="M3 7l9 6 9-6" />
-                  </svg>
-                  Inbox
-                </span>
-                {unreadInboxCount > 0 && (
-                  <span className="px-1.5 py-[1px] rounded bg-[#FF6B00] text-[#0A0D12] text-[8.5px] font-black tabular-nums">
-                    {unreadInboxCount}
-                  </span>
-                )}
-              </button>
-
-              <div className="h-px bg-[#E2E8F0]/12 my-0.5" />
-
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  window.__theRaceEngine?.playUiClick?.('click');
-                  setMenuOpen(false);
-                  onOpenSettings();
-                }}
-                style={{ touchAction: 'manipulation' }}
-                className="w-full px-2.5 py-2 rounded-lg hover:bg-[#141923] text-left flex items-center gap-2 text-[#FFFFFF] text-[11px] font-['Orbitron'] font-bold tracking-[0.05em] uppercase cursor-pointer transition-colors"
-              >
-                <svg className="w-3.5 h-3.5 text-[#E2E8F0]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-                Settings
-              </button>
-            </div>
-          )}
         </div>
       </header>
 
-      {/* UNOBSTRUCTED 3-CAR PIT-HANGAR STAGE (ZERO bottom car strip, ZERO drag-spin) */}
+      {/* UNOBSTRUCTED 3-CAR PIT-BAY SHOWROOM CENTER STAGE (NO bottom car cards!) */}
       <div className="flex-1 min-h-0 pointer-events-none" />
 
-      {/* BOTTOM BAR — Left: Mission Chip (if claimable) + Equipped Rank/PR/Name | Right: GARAGE + RACE -> */}
+      {/* CLEAN BOTTOM ROW: Equipped 9-Tier Rank Badge + PR + Car Name (Left) | Garage + Race (Right) */}
       <footer className="relative z-10 pointer-events-none w-full flex items-end justify-between gap-3 shrink-0">
-        <div className="flex flex-col items-start gap-1.5 min-w-0">
-          {claimableMissionsCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                window.__theRaceEngine?.playUiClick?.('click');
-                onOpenMissions();
-              }}
-              style={{ touchAction: 'manipulation' }}
-              className="pointer-events-auto flex items-center gap-1.5 rounded-md bg-[#0A0D12]/84 border border-[#FF6B00]/55 px-2.5 py-1 shadow-lg cursor-pointer hover:border-[#FF6B00] transition-colors"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B00]" aria-hidden="true" />
-              <span className="font-['Orbitron'] font-bold text-[8.5px] sm:text-[9px] tracking-[0.06em] uppercase text-[#E2E8F0] whitespace-nowrap">
-                {claimableMissionsCount} Mission{claimableMissionsCount > 1 ? 's' : ''} Ready
-              </span>
-              <span className="font-['Orbitron'] font-black text-[8.5px] sm:text-[9px] tracking-[0.06em] uppercase text-[#FF6B00] whitespace-nowrap">
-                Claim →
-              </span>
-            </button>
-          )}
-
-          <div className="pointer-events-none flex items-center gap-2 bg-[#0A0D12]/84 backdrop-blur-sm border border-[#E2E8F0]/18 rounded-md px-2 py-1 shadow-lg">
+        <div className="relative pointer-events-none flex flex-col gap-1 min-w-0">
+          <div className="self-start flex items-center gap-2 bg-[#0b0e14]/78 backdrop-blur-sm border border-white/18 rounded-md px-2 py-1 shadow-lg">
             <CarRankBadge pr={displayPr} showStars size="sm" />
-            <span className="h-3 w-px bg-[#E2E8F0]/22" aria-hidden="true" />
-            <span className="text-[#FFFFFF] font-['Orbitron'] font-bold text-[10px] tabular-nums leading-none whitespace-nowrap">
+            <span className="h-3 w-px bg-white/20" aria-hidden="true" />
+            <span className="text-white font-['Orbitron'] italic font-bold text-[10px] tabular-nums leading-none whitespace-nowrap">
               PR {displayPr}
             </span>
           </div>
-
           <h1
-            className="pointer-events-none font-['Orbitron'] italic font-black text-base sm:text-2xl text-[#FFFFFF] uppercase tracking-[-0.02em] leading-none whitespace-nowrap"
-            style={{ textShadow: '0 2px 10px rgba(0,0,0,0.92)' }}
+            className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white uppercase tracking-[-0.02em] leading-none whitespace-nowrap overflow-visible"
+            style={{
+              textShadow: '0 2px 6px rgba(0,0,0,0.9), 0 4px 16px rgba(0,0,0,0.55)',
+            }}
           >
             {equippedKit.name}
           </h1>
@@ -429,10 +266,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               onOpenGarage();
             }}
             style={{ touchAction: 'manipulation' }}
-            className="h-10 sm:h-11 px-4 sm:px-6 rounded-lg -skew-x-[10deg] bg-[#141923]/88 backdrop-blur-sm border border-[#E2E8F0]/30 hover:border-[#FFFFFF] text-[#FFFFFF] shadow-xl transition-all active:scale-95 cursor-pointer flex items-center justify-center"
+            className="h-10 sm:h-11 px-4 sm:px-6 rounded-xl -skew-x-[10deg] bg-[#141416]/76 backdrop-blur-sm border border-white/28 hover:border-white/65 text-white shadow-xl transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center"
           >
-            <span className="skew-x-[10deg] font-['Orbitron'] font-black text-[11px] sm:text-[13px] tracking-[0.06em] uppercase whitespace-nowrap">
-              Garage
+            <span className="skew-x-[10deg] flex items-center gap-1.5 font-['Orbitron'] italic font-black text-[11px] sm:text-sm tracking-[0.04em] uppercase whitespace-nowrap">
+              <svg className="w-3.5 h-3.5 text-white/90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+              </svg>
+              <span>Garage</span>
             </span>
           </button>
 
@@ -444,13 +284,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
             style={{
               touchAction: 'manipulation',
-              boxShadow: '0 8px 24px rgba(255, 107, 0, 0.36)',
+              boxShadow: '0 8px 24px rgba(249, 115, 22, 0.36)',
             }}
-            className="h-10 sm:h-11 px-5 sm:px-8 rounded-lg -skew-x-[10deg] bg-[#FF6B00] hover:brightness-110 text-[#FFFFFF] border border-[#FFFFFF]/35 shadow-xl transition-all active:scale-95 cursor-pointer flex items-center justify-center"
+            className="h-10 sm:h-11 px-5 sm:px-8 rounded-xl -skew-x-[10deg] bg-[#fb781e] hover:bg-[#ff8a36] text-[#100f0e] border border-[#ffbb85]/60 shadow-xl transition-all active:scale-95 cursor-pointer flex items-center justify-center"
           >
-            <span className="skew-x-[10deg] flex items-center gap-1.5 font-['Orbitron'] font-black text-[12px] sm:text-[14px] tracking-[0.06em] uppercase whitespace-nowrap">
+            <span className="skew-x-[10deg] flex items-center gap-1.5 font-['Orbitron'] italic font-black text-[12px] sm:text-base tracking-[0.04em] uppercase whitespace-nowrap">
+              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M6 4.75a1.25 1.25 0 0 1 1.92-.1L18.5 11a1.25 1.25 0 0 1 0 2.08L7.92 19.45A1.25 1.25 0 0 1 6 18.4V4.75z" />
+              </svg>
               <span>Race</span>
-              <span aria-hidden="true">→</span>
             </span>
           </button>
         </div>
