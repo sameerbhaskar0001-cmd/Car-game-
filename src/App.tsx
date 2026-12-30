@@ -1396,7 +1396,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-    return 'day';
+    return 'sunset';
   });
 
   const handleCycleLobbyPreset = useCallback(() => {
@@ -3423,9 +3423,6 @@ export default function App() {
           onToggleNightMode={handleToggleShowroomNightMode}
           lobbyPreset={lobbyPreset}
           onCycleLobbyPreset={handleCycleLobbyPreset}
-          onSetLobbyPreset={(preset) => {
-            setLobbyPreset(preset);
-          }}
         />
       )}
 
