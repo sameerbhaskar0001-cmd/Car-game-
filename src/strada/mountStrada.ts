@@ -155,3 +155,21 @@ export function launchStradaMode(config: {
   url.searchParams.set('mode', 'strada');
   window.location.replace(url.toString());
 }
+
+export function launchGlacierMode(config: {
+  sky?: number;
+  car?: number;
+  carKey?: string;
+  paintHex?: string | null;
+}): void {
+  try {
+    sessionStorage.setItem('cm_strada_launch', JSON.stringify(config));
+    sessionStorage.setItem('cm_launch_glacier', '1');
+    sessionStorage.removeItem('cm_launch_strada');
+  } catch {
+    // fallback to query param
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('mode', 'glacier');
+  window.location.replace(url.toString());
+}
