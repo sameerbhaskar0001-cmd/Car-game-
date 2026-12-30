@@ -1607,8 +1607,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     style={{ touchAction: 'manipulation' }}
                     className={`h-6.5 sm:h-7 px-2 sm:px-2.5 lg:px-3 rounded-full text-[9px] sm:text-[9.5px] lg:text-[10.5px] font-['Orbitron'] font-bold tracking-[0.06em] uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       customizeSubTab === sub.id
-                        ? 'bg-white text-black shadow-sm'
-                        : 'bg-transparent text-white/75 hover:text-white'
+                        ? 'bg-[#FF6B00] text-[#FFFFFF] shadow-sm'
+                        : 'bg-transparent text-[#E2E8F0]/75 hover:text-[#FFFFFF]'
                     }`}
                   >
                     {sub.label}
@@ -1617,18 +1617,18 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               </nav>
             ) : (
               <div
-                className="pointer-events-none flex items-center gap-2 px-3.5 py-1 rounded-full bg-zinc-950/70 border border-white/18 shadow-lg"
+                className="pointer-events-none flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#0A0D12]/82 border border-[#E2E8F0]/18 shadow-lg"
                 style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
               >
-                <span className="font-['Orbitron'] font-bold text-[10.5px] sm:text-[11px] tracking-[0.12em] uppercase text-white">
+                <span className="font-['Orbitron'] font-bold text-[10.5px] sm:text-[11px] tracking-[0.12em] uppercase text-[#FFFFFF]">
                   Upgrades
                 </span>
-                <span className="text-white/35 text-[10px]">•</span>
-                <span className="font-mono font-bold text-[10.5px] text-white/90 tabular-nums">
+                <span className="text-[#E2E8F0]/35 text-[10px]">•</span>
+                <span className="font-mono font-bold text-[10.5px] text-[#E2E8F0] tabular-nums">
                   PR {displayedPr}
                 </span>
                 {canPreviewUpgrade && previewPr > unifiedPr && (
-                  <span className="font-mono font-bold text-[10px] text-[#fb923c] tabular-nums">
+                  <span className="font-mono font-bold text-[10px] text-[#FF6B00] tabular-nums">
                     →{previewPr}
                   </span>
                 )}
@@ -1722,47 +1722,19 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               </span>
             </div>
 
-            {/* Coins pill + merged Day/Night toggle icon */}
-            <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+            {/* Coins pill only — uncluttered dark studio, NO Hamburger menu */}
+            <div className="pointer-events-auto flex items-center shrink-0">
               <div
-                className="h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1 border border-white/15 shrink-0 whitespace-nowrap bg-black/55"
+                className="h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1.5 border border-[#E2E8F0]/20 shrink-0 whitespace-nowrap bg-[#0A0D12]/84"
                 title="Coins Balance"
               >
                 {renderCoinIcon()}
-                <span className="text-[11px] sm:text-xs font-semibold text-white tracking-wide whitespace-nowrap">
-                  <strong className="font-['Orbitron'] font-bold text-white tabular-nums">
+                <span className="text-[11px] sm:text-xs font-semibold text-[#FFFFFF] tracking-wide whitespace-nowrap">
+                  <strong className="font-['Orbitron'] font-bold text-[#FFFFFF] tabular-nums">
                     {coins.toLocaleString()}
                   </strong>
                 </span>
               </div>
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleToggleNightMode();
-                }}
-                aria-label={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-                aria-pressed={isNightMode}
-                title={isNightMode ? 'Day Mode' : 'Night Mode'}
-                style={{ touchAction: 'manipulation' }}
-                className={`h-8 w-8 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors ${
-                  isNightMode
-                    ? 'bg-white text-black border-white hover:bg-zinc-200'
-                    : 'bg-black/55 border-white/15 text-white/85 hover:border-white/55 hover:text-white'
-                }`}
-              >
-                {isNightMode ? (
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="4" />
-                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-                  </svg>
-                ) : (
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                  </svg>
-                )}
-              </button>
             </div>
           </>
         )}
@@ -3191,7 +3163,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
         {/* LOW-PROFILE MAIN GARAGE DOCK — locked cars show ONLY the clean UNLOCK button (zero clutter!) */}
         {!isFocusMode && (
-          <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#09090b]/84 border border-white/15 shadow-2xl w-fit max-w-full z-20">
+          <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#0A0D12]/90 border border-[#E2E8F0]/18 shadow-2xl w-fit max-w-full z-20">
             {isUnlocked && (
               <>
                 <nav
@@ -3211,14 +3183,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       onClick={() => handleTabClick(tab.id)}
                       aria-expanded={false}
                       style={{ touchAction: 'manipulation' }}
-                      className="h-8 sm:h-9 px-3 sm:px-5 rounded-full text-[10.5px] sm:text-xs font-bold tracking-[0.08em] border border-transparent text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+                      className="h-8 sm:h-9 px-3 sm:px-5 rounded-full text-[10.5px] sm:text-xs font-bold tracking-[0.08em] border border-transparent text-[#E2E8F0]/80 hover:text-[#FFFFFF] hover:bg-[#141923] transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
                     >
                       {tab.label}
                     </button>
                   ))}
                 </nav>
 
-                <span className="h-4 w-px bg-white/16 shrink-0" aria-hidden="true" />
+                <span className="h-4 w-px bg-[#E2E8F0]/18 shrink-0" aria-hidden="true" />
               </>
             )}
 
@@ -3231,8 +3203,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 style={{ touchAction: 'manipulation' }}
                 className={`h-9 sm:h-10 px-5 sm:px-7 rounded-full font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.10em] uppercase border transition-colors active:scale-95 whitespace-nowrap flex items-center gap-2 cursor-pointer shrink-0 ${
                   canAfford
-                    ? 'bg-white hover:bg-zinc-200 border-white text-black'
-                    : 'bg-white/10 border-white/25 text-white/75 hover:border-white/45 hover:text-white'
+                    ? 'bg-[#FF6B00] hover:brightness-110 border-[#FFFFFF]/30 text-[#FFFFFF]'
+                    : 'bg-[#141923] border-[#E2E8F0]/22 text-[#E2E8F0]/70 hover:text-[#FFFFFF]'
                 }`}
               >
                 {renderLockIcon('w-3.5 h-3.5 shrink-0')}
@@ -3281,7 +3253,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                   onStartRace();
                 }}
                 style={{ touchAction: 'manipulation' }}
-                className="h-8 sm:h-9 px-4 sm:px-6 rounded-full bg-white hover:bg-zinc-200 border border-white text-black font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+                className="h-8 sm:h-9 px-4 sm:px-6 rounded-full bg-[#FF6B00] hover:brightness-110 border border-[#FFFFFF]/30 text-[#FFFFFF] font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
               >
                 RACE →
               </button>

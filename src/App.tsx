@@ -3423,6 +3423,9 @@ export default function App() {
           onToggleNightMode={handleToggleShowroomNightMode}
           lobbyPreset={lobbyPreset}
           onCycleLobbyPreset={handleCycleLobbyPreset}
+          onSetLobbyPreset={(preset) => {
+            setLobbyPreset(preset);
+          }}
         />
       )}
 

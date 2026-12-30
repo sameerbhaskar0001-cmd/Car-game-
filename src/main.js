@@ -94,8 +94,12 @@ import { createWindscreenWaterSystem } from './rendering/windscreenWater';
 import { installSpecularAa } from './rendering/specularAa';
 import { HeadlightCones } from './rendering/headlightCones';
 import { TyreSpray } from './rendering/tyreSpray';
-import { createAlpineLobbyDeckRig } from './rendering/alpineLobbyDeck';
-import { createBayformGarageRoomRig } from './rendering/bayformGarageRoom';
+import {
+  createChaseMasterShowrooms,
+  LOBBY_SHOWROOM_CFG,
+  GARAGE_SHOWROOM_CFG,
+  SHOWROOM_METER_SCALE,
+} from './rendering/chaseMasterShowrooms';
 import { createLobbyLineupManager } from './scene/LobbyLineupManager.js';
 import { GarageUpgradeFX } from './rendering/garageUpgradeFX';
 import {
@@ -2348,15 +2352,6 @@ async function initApp() {
 
   let lobbyShadowDirty = true;
   let lobbyDeckRenderedFrame = false;
-
-  const alpineLobbyDeck = createAlpineLobbyDeckRig(renderer, showroomGroup, {
-    initialPreset: lobbyPreset,
-    isSoftwareGl,
-    onModelLoaded() {
-      // Keep alpineLobbyDeck hidden now that Lobby uses enclosed Bayform Pit Bay (zero floating sky strips)
-      alpineLobbyDeck.setVisible(false);
-    },
-  });
   let garageShadersWarmed = false;
   let fullPrewarmDispatched = false;
   let fullPrewarmFallbackTimer = 0;
@@ -2372,16 +2367,19 @@ async function initApp() {
     window.dispatchEvent(new CustomEvent('the-race-shaders-ready'));
   }
 
-  function compileBayformRoomShaders() {
-    if (!bayformGarageRoom.isModelLoaded() || !bayformGarageRoom.rootGroup) return;
-    const prevVis = bayformGarageRoom.rootGroup.visible;
-    try {
-      bayformGarageRoom.rootGroup.visible = true;
-      renderer.compile(bayformGarageRoom.rootGroup, camera);
-    } catch {
-      // Safe fallback on constrained WebGL contexts
-    } finally {
-      bayformGarageRoom.rootGroup.visible = prevVis;
+  function compileShowroomShaders() {
+    const groups = [chaseShowrooms.lobbyGroup, chaseShowrooms.garageGroup];
+    for (const g of groups) {
+      if (!g || g.children.length === 0) continue;
+      const prevVis = g.visible;
+      try {
+        g.visible = true;
+        renderer.compile(g, camera);
+      } catch {
+        // Safe fallback on constrained WebGL contexts
+      } finally {
+        g.visible = prevVis;
+      }
     }
   }
 
@@ -2389,13 +2387,12 @@ async function initApp() {
     if (garageShadersWarmed || isScreenshotMode) return;
     garageShadersWarmed = true;
     try {
-      showroomStudio.ensureHdriLoaded?.('garage');
       prewarmPersonalizationShaders(renderer, scene, camera);
     } catch {
       // Safe fallback on constrained WebGL contexts
     }
-    if (bayformGarageRoom.isModelLoaded()) {
-      compileBayformRoomShaders();
+    if (chaseShowrooms.isLobbyLoaded() && chaseShowrooms.isGarageLoaded()) {
+      compileShowroomShaders();
       markFullPrewarmReady();
     } else if (!fullPrewarmFallbackTimer) {
       // Safeguard so slow/offline devices never stall Splash indefinitely
@@ -2403,30 +2400,41 @@ async function initApp() {
     }
   }
 
-  const bayformGarageRoom = createBayformGarageRoomRig(showroomGroup, {
+  const chaseShowrooms = createChaseMasterShowrooms(renderer, showroomGroup, {
+    isMobile: isMobileDevice,
     isSoftwareGl,
     maxAnisotropy: isSoftwareGl ? 1 : renderer.capabilities.getMaxAnisotropy(),
-    onModelLoaded() {
-      garageShadowDirty = true;
+    initialPreset: lobbyPreset,
+    onLobbyLoaded() {
       lobbyShadowDirty = true;
       lastGroundedCarKey = '';
       if (
-        currentAppScreen === 'GARAGE' ||
         currentAppScreen === 'SPLASH' ||
         currentAppScreen === 'MENU' ||
         currentAppScreen === 'MISSIONS'
       ) {
-        bayformGarageRoom.setVisible(true);
+        chaseShowrooms.setActiveStage('lobby');
       }
-      if (garageShadersWarmed) {
-        compileBayformRoomShaders();
+      if (garageShadersWarmed && chaseShowrooms.isGarageLoaded()) {
+        compileShowroomShaders();
+        markFullPrewarmReady();
+      }
+    },
+    onGarageLoaded() {
+      garageShadowDirty = true;
+      lastGroundedCarKey = '';
+      if (currentAppScreen === 'GARAGE') {
+        chaseShowrooms.setActiveStage('garage');
+      }
+      if (garageShadersWarmed && chaseShowrooms.isLobbyLoaded()) {
+        compileShowroomShaders();
         markFullPrewarmReady();
       }
     },
   });
   if (!isScreenshotMode) {
-    // Download enclosed Bayform pit bay / studio immediately during Splash for instant 0ms Lobby & Garage entry
-    bayformGarageRoom.preload();
+    chaseShowrooms.preloadLobby();
+    chaseShowrooms.preloadGarage();
   }
   let garageUpgradeFx = new GarageUpgradeFX({ renderOrder: 900 });
   const _fxCamOffsetDir = new THREE.Vector3();
@@ -2434,6 +2442,7 @@ async function initApp() {
   const lobbyLineup = createLobbyLineupManager(showroomGroup);
 
   function setLobbyPreset(preset, instant = false) {
+    void instant;
     const valid = preset === 'day' || preset === 'sunset' || preset === 'night' ? preset : 'sunset';
     lobbyPreset = valid;
     try {
@@ -2441,12 +2450,8 @@ async function initApp() {
     } catch {
       // ignore
     }
-    alpineLobbyDeck.setPreset(valid, instant);
+    chaseShowrooms.setLobbyPreset(valid);
     lobbyLineup.setPreset(valid);
-    if (activeStageMode === 'lobby') {
-      bayformGarageRoom.setStageStyle('lobby_pitbay', valid === 'sunset' ? 1.0 : 0.0);
-      bayformGarageRoom.setNightMix(valid === 'night' ? 1.0 : 0.0);
-    }
     lobbyShadowDirty = true;
     showroomAtmosphereDirty = true;
     return lobbyPreset;
@@ -2454,14 +2459,14 @@ async function initApp() {
 
   const showroomStudio = createShowroomStudioRig(renderer, showroomGroup, {
     onEnvLoaded(kind, tex) {
-      // Never let a late async .hdr load overwrite an unrelated mode or outdoor Race scene
-      if (kind === 'lobby' && activeStageMode === 'lobby' && !alpineLobbyDeck.getActiveEnvTexture()) {
+      // Use procedural HDR PMREM from chaseShowrooms whenever loaded; only fall back before load
+      if (kind === 'lobby' && activeStageMode === 'lobby' && !chaseShowrooms.getLobbyEnv()) {
         scene.environment = tex;
         if (hdriManager && hdriManager.setShowroomEnvTexture) {
           hdriManager.setShowroomEnvTexture(tex);
         }
         showroomAtmosphereDirty = true;
-      } else if (kind === 'garage' && activeStageMode === 'garage') {
+      } else if (kind === 'garage' && activeStageMode === 'garage' && !chaseShowrooms.getGarageEnv()) {
         scene.environment = tex;
         if (hdriManager && hdriManager.setShowroomEnvTexture) {
           hdriManager.setShowroomEnvTexture(tex);
@@ -2472,9 +2477,6 @@ async function initApp() {
   });
   if (hdriManager && hdriManager.setShowroomEnvTexture && showroomStudio.studioEnvTexture) {
     hdriManager.setShowroomEnvTexture(showroomStudio.studioEnvTexture);
-  }
-  if (!isScreenshotMode) {
-    showroomStudio.ensureHdriLoaded?.('garage');
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeunload', () => {
@@ -2490,10 +2492,7 @@ async function initApp() {
         disposePersonalizationCache();
       } catch {}
       try {
-        alpineLobbyDeck.dispose();
-      } catch {}
-      try {
-        bayformGarageRoom.dispose();
+        chaseShowrooms.dispose();
       } catch {}
       try {
         lobbyLineup.dispose();
@@ -2536,14 +2535,13 @@ async function initApp() {
   const racingLineCtrl = createRacingLineController();
   const windscreenWater = createWindscreenWaterSystem();
 
-  const HERO_LOBBY_TURNTABLE_ANGLE = -1.60; // Crisp 3/4 hero profile stance overlooking the alpine valley
-  // Sharp 3/4 front-quarter Garage hero angle (34° off dead-front; sways gently between 22° and 42°)
-  const GARAGE_HERO_OFFSET_YAW = Math.PI * 0.22;
+  const HERO_LOBBY_TURNTABLE_ANGLE = LOBBY_SHOWROOM_CFG.bays[0].yaw; // -32° pit-hangar diagonal bay
+  const GARAGE_HERO_OFFSET_YAW = 0.0;
   const GARAGE_SWAY_CENTER_DEG = 32;
-  const GARAGE_SWAY_AMP_DEG = 10; // 22° .. 42°
-  const GARAGE_SWAY_SPEED_RAD_S = 0.52; // ~12s smooth sine pendulum cycle
+  const GARAGE_SWAY_AMP_DEG = 10;
+  const GARAGE_SWAY_SPEED_RAD_S = 0.52;
   const GARAGE_SWAY_START_PHASE = Math.asin((34 - GARAGE_SWAY_CENTER_DEG) / GARAGE_SWAY_AMP_DEG);
-  const HERO_GARAGE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW + THREE.MathUtils.degToRad(34);
+  const HERO_GARAGE_TURNTABLE_ANGLE = GARAGE_SHOWROOM_CFG.bays[0].yaw; // -25° dark studio OWNER bay
   let garageSwayPhase = GARAGE_SWAY_START_PHASE;
   let garageUserOrbited = false;
   let currentAppScreen = 'SPLASH';
@@ -6418,8 +6416,7 @@ async function initApp() {
       }
       if (screen === 'RACE' && prev !== 'RACE') {
         showroomGroup.visible = false;
-        alpineLobbyDeck.setVisible(false);
-        bayformGarageRoom.setVisible(false);
+        chaseShowrooms.setActiveStage('none');
         lobbyLineup.setVisible(false);
         pitGarage.rootGroup.visible = false;
         ensureActiveWorldMapBuilt(true);
@@ -6445,8 +6442,7 @@ async function initApp() {
           if (vfxManager) vfxManager.setVisible(true);
           if (activeWorldMap) activeWorldMap.rootGroup.visible = true;
           showroomGroup.visible = false;
-          alpineLobbyDeck.setVisible(false);
-          bayformGarageRoom.setVisible(false);
+          chaseShowrooms.setActiveStage('none');
           pitGarage.rootGroup.visible = false;
         }
       } else if (screen !== 'RACE') {
@@ -6475,8 +6471,7 @@ async function initApp() {
         if (screen === 'EVENTS') {
           activeStageMode = 'race';
           showroomGroup.visible = false;
-          alpineLobbyDeck.setVisible(false);
-          bayformGarageRoom.setVisible(false);
+          chaseShowrooms.setActiveStage('none');
           pitGarage.rootGroup.visible = false;
           if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(false);
           showroomStudio.setWorkshopBackdropMode(false);
@@ -6506,7 +6501,7 @@ async function initApp() {
             activeStageMode = 'garage';
             garageFocusPart = 'default';
             statsPanelRectDirty = true;
-            turntableAngle = HERO_GARAGE_TURNTABLE_ANGLE;
+            turntableAngle = GARAGE_SHOWROOM_CFG.bays[0].yaw;
             garageSwayPhase = GARAGE_SWAY_START_PHASE;
             garageUserOrbited = false;
             turntableDragVel = 0.0;
@@ -6516,13 +6511,13 @@ async function initApp() {
             manualTurntableCooldown = 0.0;
             garageShadowDirty = true;
             lastGarageShadowYaw = NaN;
-            showroomStudio.ensureHdriLoaded?.('garage');
+            chaseShowrooms.preloadGarage();
           } else {
             activeStageMode = 'lobby';
             lobbyShadowDirty = true;
             lastLobbyShadowYaw = NaN;
             if (screen === 'MENU' && prev !== 'MENU') {
-              turntableAngle = HERO_LOBBY_TURNTABLE_ANGLE;
+              turntableAngle = LOBBY_SHOWROOM_CFG.bays[0].yaw;
               turntableDragVel = 0.0;
               pendingShowroomRotateDelta = 0.0;
               turntableAutoSpinBlend = 0.0;
@@ -6535,12 +6530,10 @@ async function initApp() {
             physics.resetToStart();
           }
           showroomGroup.visible = true;
-          alpineLobbyDeck.setVisible(false);
-          bayformGarageRoom.setVisible(true);
-          bayformGarageRoom.setStageStyle(
-            screen === 'GARAGE' ? 'garage_owned' : 'lobby_pitbay',
-            screen !== 'GARAGE' && lobbyPreset === 'sunset' ? 1.0 : 0.0
-          );
+          chaseShowrooms.setActiveStage(screen === 'GARAGE' ? 'garage' : 'lobby');
+          if (screen !== 'GARAGE') {
+            chaseShowrooms.setLobbyPreset(lobbyPreset);
+          }
           lobbyLineup.setVisible(screen !== 'GARAGE');
           pitGarage.rootGroup.visible = false;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
@@ -6560,8 +6553,8 @@ async function initApp() {
           if (hdriManager) {
             const targetEnv =
               screen === 'GARAGE'
-                ? showroomStudio.getGarageEnvTexture()
-                : showroomStudio.getLobbyEnvTexture();
+                ? chaseShowrooms.getGarageEnv() || showroomStudio.getGarageEnvTexture()
+                : chaseShowrooms.getLobbyEnv() || showroomStudio.getLobbyEnvTexture();
             if (targetEnv && hdriManager.setShowroomEnvTexture) {
               hdriManager.setShowroomEnvTexture(targetEnv);
             }
@@ -6624,7 +6617,7 @@ async function initApp() {
       return Boolean(window.__theRaceFirstFrameRendered);
     },
     isLobbyDeckReady() {
-      return Boolean(alpineLobbyDeck?.isModelLoaded?.() && lobbyDeckRenderedFrame);
+      return Boolean(chaseShowrooms.isLobbyLoaded() && lobbyDeckRenderedFrame);
     },
     playUnlockChime(variant = 'item') {
       try {
@@ -6971,6 +6964,15 @@ async function initApp() {
       if (microKart.setUnderbodyGlow) {
         microKart.setUnderbodyGlow(underbodyId);
       }
+      const neonHexMap = {
+        electric_cyan: 0x22d3ee,
+        crimson_pulse: 0xf43f5e,
+        purple_plasma: 0xa855f7,
+        emerald_venom: 0x10b981,
+        solar_gold: 0xfacc15,
+      };
+      const idStr = String(underbodyId || '').toLowerCase();
+      chaseShowrooms.setGarageUnderglow(idStr === 'none' || idStr === 'off' ? null : (neonHexMap[idStr] ?? 0xff1d33));
     },
     setGarageDrawerOpen(isOpen) {
       garageDrawerOpen = Boolean(isOpen);
@@ -7054,7 +7056,6 @@ async function initApp() {
         audioSynth.stopCinematicRevealAudio();
       }
       stopGarageNitroPreview();
-      bayformGarageRoom.setRevealDim?.(0.0);
       showroomRevealSpot.visible = false;
       showroomRevealSpot.intensity = 0.0;
     },
@@ -7446,9 +7447,10 @@ async function initApp() {
           renderer.setPixelRatio(currentPixelRatio);
         }
       }
-      // Both Lobby (enclosed 3-car pit bay) and Garage (dark OWNED studio) share preloaded garage_room.glb (zero hitch!)
       const activeStudioEnv =
-        (showroomStudio.getGarageEnvTexture() || showroomStudio.getLobbyEnvTexture()) ||
+        (isGarageMode
+          ? chaseShowrooms.getGarageEnv() || showroomStudio.getGarageEnvTexture()
+          : chaseShowrooms.getLobbyEnv() || showroomStudio.getLobbyEnvTexture()) ||
         fallbackStudioEnvTex;
       if (scene.environment !== activeStudioEnv) {
         scene.environment = activeStudioEnv;
@@ -7456,23 +7458,21 @@ async function initApp() {
           hdriManager.setShowroomEnvTexture(activeStudioEnv);
         }
       }
-      // Dark architectural fallback behind room walls (never flat grey or stretched mountain photo)
-      const isNightBackdrop = isGarageMode ? garageNightMode : lobbyPreset === 'night';
-      showroomDarkBgColor.setHex(isNightBackdrop ? 0x050914 : 0x0a0e13);
-      if (scene.background !== showroomDarkBgColor) {
-        scene.background = showroomDarkBgColor;
+      const targetBgColor = isGarageMode
+        ? chaseShowrooms.getGarageBackgroundColor()
+        : chaseShowrooms.getLobbyBackgroundColor();
+      if (scene.background !== targetBgColor) {
+        scene.background = targetBgColor;
       }
       scene.backgroundBlurriness = 0.0;
       scene.backgroundIntensity = 1.0;
       scene.backgroundRotation.y = 0.0;
-      scene.fog = null;
+      scene.fog = isGarageMode ? chaseShowrooms.getGarageFog() : null;
       if (pitGarage.setWorkshopBackdropMode) pitGarage.setWorkshopBackdropMode(true);
       showroomStudio.setWorkshopBackdropMode(true);
       if (stageChanged || showroomAtmosphereDirty) {
         if (hdriManager) hdriManager.setShowroomBoost(true);
-        renderer.toneMapping = isGt7ToneMappingInstalled()
-          ? THREE.CustomToneMapping
-          : THREE.ACESFilmicToneMapping;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
       }
       if (microKart.setWreckHazardBlink) microKart.setWreckHazardBlink(false, false);
       postPassState.bloomThreshold = 1.45;
@@ -7493,17 +7493,14 @@ async function initApp() {
         }
       }
       if (!Number.isFinite(turntableAngle)) {
-        turntableAngle = isGarageMode ? HERO_GARAGE_TURNTABLE_ANGLE : HERO_LOBBY_TURNTABLE_ANGLE;
+        turntableAngle = isGarageMode
+          ? GARAGE_SHOWROOM_CFG.bays[0].yaw
+          : LOBBY_SHOWROOM_CFG.bays[0].yaw;
       }
       showroomGroup.visible = true;
       microKart.kartRoot.visible = true;
       microKart.chassisGroup.visible = true;
-      alpineLobbyDeck.setVisible(false);
-      bayformGarageRoom.setVisible(true);
-      bayformGarageRoom.setStageStyle(
-        isGarageMode ? 'garage_owned' : 'lobby_pitbay',
-        !isGarageMode && lobbyPreset === 'sunset' ? 1.0 : 0.0
-      );
+      chaseShowrooms.setActiveStage(isGarageMode ? 'garage' : 'lobby');
       lobbyLineup.setVisible(!isGarageMode);
       if (!isGarageMode) {
         lobbyLineup.setFloorY(0.0);
@@ -7555,120 +7552,67 @@ async function initApp() {
         } else if (manualTurntableCooldown > 0) {
           manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
         } else if (!garageUserOrbited) {
+          const baseGarageYaw = GARAGE_SHOWROOM_CFG.bays[0].yaw;
+          let targetAngle = baseGarageYaw;
           if (garageFocusPart === 'spoiler') {
-            // Rear 3/4 facing +Z camera cleanly (zero roof/windshield crossing)
-            const SPOILER_SHOWCASE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW + Math.PI - 0.42;
-            const rawDiff = SPOILER_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 5.0));
+            targetAngle = Math.PI - 0.42;
           } else if (garageFocusPart === 'plate') {
-            // Clean dead-center rear bumper angle for crisp License Plate reading
-            const PLATE_SHOWCASE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW + Math.PI;
-            const rawDiff = PLATE_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 5.2));
+            targetAngle = Math.PI + 0.14;
           } else if (garageFocusPart === 'nitro') {
-            // Low rear-3/4 showcasing twin lower diffuser exhausts & flames
-            const NITRO_SHOWCASE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW + Math.PI + 0.30;
-            const rawDiff = NITRO_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 5.2));
+            targetAngle = Math.PI + 0.34;
           } else if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
-            // Side profile (~-82° yaw): car's left face (+X) points straight toward camera (+Z) for crisp wheel/spoke inspection
-            const RIMS_SHOWCASE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW - Math.PI * 0.5 + 0.14;
-            const rawDiff = RIMS_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 6.2));
+            targetAngle = -Math.PI * 0.5 + 0.16;
           } else if (garageFocusPart === 'glow') {
-            // Low front-3/4 hero angle showcasing full chassis stance and floor underglow pool
-            const GLOW_SHOWCASE_TURNTABLE_ANGLE = -GARAGE_HERO_OFFSET_YAW + THREE.MathUtils.degToRad(38);
-            const rawDiff = GLOW_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 5.2));
+            targetAngle = baseGarageYaw;
           } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
-            const UPGRADES_SHOWCASE_TURNTABLE_ANGLE = -1.38;
-            const rawDiff = UPGRADES_SHOWCASE_TURNTABLE_ANGLE - turntableAngle;
-            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 4.4));
-          } else if (garageFocusPart === 'default') {
-            // Smooth front-3/4 pendulum sway oscillating gently between 22° and 42° yaw
-            garageSwayPhase = (garageSwayPhase + GARAGE_SWAY_SPEED_RAD_S * dt) % (Math.PI * 2);
-            const swayDeg = GARAGE_SWAY_CENTER_DEG + GARAGE_SWAY_AMP_DEG * Math.sin(garageSwayPhase);
-            const targetAngle = -GARAGE_HERO_OFFSET_YAW + THREE.MathUtils.degToRad(swayDeg);
-            const rawDiff = targetAngle - turntableAngle;
-            const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
-            turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 6.0));
+            targetAngle = baseGarageYaw + 0.08;
+          } else {
+            targetAngle = baseGarageYaw;
           }
+          const rawDiff = targetAngle - turntableAngle;
+          const wrappedDiff = Math.atan2(Math.sin(rawDiff), Math.cos(rawDiff));
+          turntableAngle += wrappedDiff * (1.0 - Math.exp(-dt * 5.2));
         }
-      } else if (manualTurntableCooldown > 0) {
-        manualTurntableCooldown = Math.max(0.0, manualTurntableCooldown - dt);
+      } else {
+        // Lobby hero car is 100% static at the exact pit-hangar diagonal bay yaw (-32°)
+        turntableAngle = LOBBY_SHOWROOM_CFG.bays[0].yaw;
+        turntableDragVel = 0.0;
+        pendingShowroomRotateDelta = 0.0;
       }
-      // Static parked showroom car on seamless satin-matte slate floor (zero spinning turntable disc!)
+      // Static parked showroom car on seamless planar-reflected floor
       showroomPlatform.visible = false;
       showroomCarShadowDisc.visible = false;
 
       if (showroomPreviewBounce > 0) {
         showroomPreviewBounce = Math.max(0.0, showroomPreviewBounce - dt * 3.2);
       }
-      // Smooth subtle yaw settle glide on Lobby car switch; zero sideways pop-in in Garage!
-      const settleYawOffset = 0.0;
       const bounceOffset = 0.0;
 
       if (microKart.setIdleShowroomMode) microKart.setIdleShowroomMode(true, true);
       microKart.setCockpitRoadOnly(false);
-      const activeShowroomScale = isGarageMode ? 0.72 : 0.88;
+      // Real-world scale 0.72 (~4.50 m) matches lobby_pit_hangar.glb & garage_dark_studio.glb 1:1
+      const activeShowroomScale = 0.72;
       microKart.kartRoot.scale.setScalar(activeShowroomScale);
 
-      // Measure active vehicle's 3D bounding box so Supercars, SUVs, and the 6.8m Cargo Box Truck all frame cleanly
       const carBounds = microKart.getActiveCarBounds
         ? microKart.getActiveCarBounds()
         : { width: 0.0094, height: 0.0062, length: 0.0212, minY: 0.0 };
       const carLen = carBounds.length || 0.0212;
       const effectiveCarLen = carLen * activeShowroomScale;
-      const heightRatio = Math.max(1.0, (carBounds.height * activeShowroomScale) / 0.0062);
-      const lengthRatio = Math.max(1.0, effectiveCarLen / 0.0212);
-      const widthRatio = Math.max(1.0, (carBounds.width * activeShowroomScale) / 0.0094);
-      const spanScale = isGarageMode
-        ? Math.max(heightRatio * 1.12, lengthRatio * 1.05, widthRatio * 1.05)
-        : Math.max(heightRatio * 1.08, lengthRatio * 1.04);
-      // Dynamically fit directional shadow camera tightly around active vehicle (Garage) or all 3 pit-bay cars (Lobby)
-      showroomOverheadDirLight.position.set(0.006, 0.088, 0.020);
-      const targetShadowHalf = isGarageMode
-        ? THREE.MathUtils.clamp(effectiveCarLen * 0.72, 0.010, 0.020)
-        : 0.028;
-      if (Math.abs(targetShadowHalf - lastShowroomShadowHalf) > 0.0004 || Math.abs(effectiveCarLen - lastShowroomShadowCarLen) > 0.0004) {
-        lastShowroomShadowHalf = targetShadowHalf;
-        lastShowroomShadowCarLen = effectiveCarLen;
-        const lightDist = showroomOverheadDirLight.position.length();
-        showroomOverheadDirLight.shadow.camera.left = -targetShadowHalf;
-        showroomOverheadDirLight.shadow.camera.right = targetShadowHalf;
-        showroomOverheadDirLight.shadow.camera.top = targetShadowHalf;
-        showroomOverheadDirLight.shadow.camera.bottom = -targetShadowHalf;
-        showroomOverheadDirLight.shadow.camera.near = Math.max(0.02, lightDist - effectiveCarLen * 1.4);
-        showroomOverheadDirLight.shadow.camera.far = lightDist + effectiveCarLen * 1.8;
-        showroomOverheadDirLight.shadow.normalBias = effectiveCarLen * 0.0014;
-        showroomOverheadDirLight.shadow.bias = -0.00012;
-        showroomOverheadDirLight.shadow.radius = 1.8;
-        showroomOverheadDirLight.shadow.camera.updateProjectionMatrix();
-        if (stageChanged) {
-          garageShadowDirty = true;
-          lobbyShadowDirty = true;
-        }
-      }
       const heightLift = Math.max(0.0, (carBounds.height * activeShowroomScale) - 0.0045);
 
-      // Keep front wheels cleanly straight in both Garage studio and Lobby pit bay
-      microKart.kartRoot.rotation.set(0, turntableAngle + GARAGE_HERO_OFFSET_YAW - settleYawOffset, 0);
+      const activeHeroBay = isGarageMode ? GARAGE_SHOWROOM_CFG.bays[0] : LOBBY_SHOWROOM_CFG.bays[0];
+      const carOffsetX = showroomGroup.position.x + activeHeroBay.position[0];
+      const carOffsetZ = showroomGroup.position.z + activeHeroBay.position[2];
+      const targetWorldFloorY = showroomGroup.position.y + activeHeroBay.position[1];
+
+      // Keep front wheels cleanly straight in both Garage studio and Lobby pit hangar
+      microKart.kartRoot.rotation.set(0, isGarageMode ? turntableAngle : activeHeroBay.yaw, 0);
       microKart.chassisGroup.rotation.set(0, 0, 0);
       microKart.chassisGroup.position.y = 0.0;
       microKart.updateWheels(dt, 0.0, 0.0);
 
-      // Measure active car assembly's real vertex-accurate world min.y AFTER wheel/camber transforms
-      // (excluding shadow quads, floating accessories, and transparent overlays) and snap flush to floor
-      const carOffsetX = 0.0;
-      const carOffsetZ = isGarageMode ? 0.22 : 0.2215;
-      const deckSurfaceOffset = 0.0;
-      const targetWorldFloorY = 0.088 + deckSurfaceOffset;
+      // Measure active car assembly's real vertex-accurate world min.y and snap flush to floor
       const activeRoot = microKart.getActiveCarAssemblyRoot?.();
       const groundCacheKey = `${stageKey}:${currentPlayerCarId}:${activeShowroomScale.toFixed(2)}`;
       if (groundCacheKey !== lastGroundedCarKey) {
@@ -7676,7 +7620,7 @@ async function initApp() {
           cachedCarGroundOffsetY = groundedOffsetCache.get(groundCacheKey);
           lastGroundedCarKey = groundCacheKey;
         } else if (activeRoot) {
-          microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY, 0.22);
+          microKart.kartRoot.position.set(carOffsetX, targetWorldFloorY, carOffsetZ);
           microKart.chassisGroup.position.y = 0.0;
           microKart.kartRoot.updateWorldMatrix(true, true);
           let minWorldY = Infinity;
@@ -7755,15 +7699,15 @@ async function initApp() {
 
       orbitControls.enabled = false;
       const isPortraitScreen = camera.aspect < 0.95;
-      // Ensure near/far planes never clip scaled Bayform garage room or Alpine Lobby deck
-      const targetShowroomNear = 0.0008;
-      const targetShowroomFar = 2.0;
+      const activeCamCfg = isGarageMode ? GARAGE_SHOWROOM_CFG.camera : LOBBY_SHOWROOM_CFG.camera;
+      const targetShowroomNear = Math.max(0.0002, activeCamCfg.nearM * SHOWROOM_METER_SCALE);
+      const targetShowroomFar = Math.max(1.5, activeCamCfg.farM * SHOWROOM_METER_SCALE);
       const targetShowroomFov = isGarageMode
-        ? (isPortraitScreen ? 54.0 : 40.0)
-        : (isPortraitScreen ? 58.0 : 46.0);
+        ? (isPortraitScreen ? 44.0 : activeCamCfg.fov)
+        : (isPortraitScreen ? 54.0 : activeCamCfg.fov);
       if (
         Math.abs(camera.fov - targetShowroomFov) > 0.12 ||
-        Math.abs(camera.near - targetShowroomNear) > 0.0002 ||
+        Math.abs(camera.near - targetShowroomNear) > 0.0001 ||
         Math.abs(camera.far - targetShowroomFar) > 0.05
       ) {
         camera.fov = targetShowroomFov;
@@ -7772,105 +7716,59 @@ async function initApp() {
         camera.updateProjectionMatrix();
       }
       applyGarageViewOffset(false);
-      if (isPortraitScreen) {
-        const portraitPull = THREE.MathUtils.clamp((0.95 - camera.aspect) / 0.55, 0.0, 1.0);
-        if (isGarageMode) {
-          if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
-            // Crisp low side close-up framing the front-left wheel, spokes & caliper (never the grille)
-            microKart.kartRoot.updateMatrixWorld(true);
-            const flX = (carBounds.width || 0.0094) * 0.43;
-            const flY = (carBounds.height || 0.0062) * 0.24;
-            const flZ = (carBounds.length || 0.0212) * 0.305;
-            _showroomLookTarget.set(flX, flY, flZ);
-            _showroomCamTarget.set(flX + 0.0155, flY + 0.0008, flZ + 0.0022);
-            microKart.kartRoot.localToWorld(_showroomLookTarget);
-            microKart.kartRoot.localToWorld(_showroomCamTarget);
-          } else if (garageFocusPart === 'spoiler') {
-            // Safe +Z side rear 3/4 showcase highlighting trunk & proportionally scaled wing
-            _showroomCamTarget.set(0.0024, 0.088 + 0.0052 + heightLift * 0.28, 0.220 + 0.0242);
-            _showroomLookTarget.set(0.0, 0.088 + 0.0030 + heightLift * 0.22, 0.220);
-          } else if (garageFocusPart === 'plate') {
-            // Crisp rear bumper close-up for License Plate ('SAM') and style switching
-            _showroomCamTarget.set(0.0, 0.088 + 0.0028 + heightLift * 0.16, 0.220 + 0.0176);
-            _showroomLookTarget.set(0.0, 0.088 + 0.0018 + heightLift * 0.12, 0.220 + 0.0040);
-          } else if (garageFocusPart === 'nitro') {
-            // Low rear-3/4 diffuser angle for twin exhaust flame previews
-            _showroomCamTarget.set(-0.0026, 0.088 + 0.0026 + heightLift * 0.14, 0.220 + 0.0222);
-            _showroomLookTarget.set(0.0, 0.088 + 0.0016 + heightLift * 0.10, 0.220 + 0.0020);
-          } else if (garageFocusPart === 'glow') {
-            // Low front-3/4 framing both the chassis stance and ground underglow pool (outside bounding sphere)
-            _showroomCamTarget.set(-0.0020, 0.088 + 0.0031 + heightLift * 0.14, 0.220 + 0.0290);
-            _showroomLookTarget.set(0.0, 0.088 + 0.0018 + heightLift * 0.12, 0.220);
-          } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
-            // Symmetrical dead-center low front hero angle above single slim bottom upgrade card row
-            _showroomCamTarget.set(0.0, 0.088 + 0.0040 + heightLift * 0.22, 0.220 + 0.0268);
-            _showroomLookTarget.set(0.0, 0.088 + 0.0028 + heightLift * 0.18, 0.220);
-          } else {
-            // Raised portrait Garage studio camera: keeps full car + tyres cleanly above bottom card strip
-            const camY = (garageDrawerOpen ? 0.0928 : (0.088 + 0.0040)) + heightLift * 0.25;
-            const lookY = (garageDrawerOpen ? 0.0910 : (0.088 + 0.0010)) + heightLift * 0.18;
-            const distZ = 0.0282;
-            _showroomCamTarget.set(0.0, camY, 0.220 + distZ);
-            _showroomLookTarget.set(0.0, lookY, 0.220);
-          }
-        } else {
-          // Enclosed pit-bay portrait camera framing 3 static cars safely inside room walls
-          const baseDistZ = Math.min(0.0272, 0.0258 + portraitPull * 0.0014);
-          _showroomCamTarget.set(-0.0014, 0.088 + 0.0062 + heightLift * 0.28, 0.220 + baseDistZ);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0022 + heightLift * 0.22, 0.220 - 0.0040);
-        }
-      } else if (isHomeOutdoorMode) {
-        // Enclosed motorsport pit-bay Lobby camera (zde1r9.jpg inspired): ceiling LED bars + 3 static cars inside walls
-        _showroomCamTarget.set(-0.0018, 0.088 + 0.0052 + heightLift * 0.24, 0.220 + 0.0268);
-        _showroomLookTarget.set(0.0, 0.088 + 0.0022 + heightLift * 0.20, 0.220 - 0.0040);
+      if (!isGarageMode) {
+        // Exact pit-hangar 3-car diagonal lineup camera (matches x5uh13.png & rhx3kq.jpg)
+        _showroomCamTarget.set(
+          showroomGroup.position.x + LOBBY_SHOWROOM_CFG.camera.positionM[0] * SHOWROOM_METER_SCALE,
+          showroomGroup.position.y + LOBBY_SHOWROOM_CFG.camera.positionM[1] * SHOWROOM_METER_SCALE + heightLift * 0.12,
+          showroomGroup.position.z + LOBBY_SHOWROOM_CFG.camera.positionM[2] * SHOWROOM_METER_SCALE
+        );
+        _showroomLookTarget.set(
+          showroomGroup.position.x + LOBBY_SHOWROOM_CFG.camera.targetM[0] * SHOWROOM_METER_SCALE,
+          showroomGroup.position.y + LOBBY_SHOWROOM_CFG.camera.targetM[1] * SHOWROOM_METER_SCALE + heightLift * 0.08,
+          showroomGroup.position.z + LOBBY_SHOWROOM_CFG.camera.targetM[2] * SHOWROOM_METER_SCALE
+        );
+      } else if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
+        microKart.kartRoot.updateMatrixWorld(true);
+        const flX = (carBounds.width || 0.0094) * 0.43;
+        const flY = (carBounds.height || 0.0062) * 0.24;
+        const flZ = (carBounds.length || 0.0212) * 0.305;
+        _showroomLookTarget.set(flX, flY, flZ);
+        _showroomCamTarget.set(flX + (isPortraitScreen ? 0.0165 : 0.0145), flY + 0.0008, flZ + 0.0022);
+        microKart.kartRoot.localToWorld(_showroomLookTarget);
+        microKart.kartRoot.localToWorld(_showroomCamTarget);
+      } else if (garageFocusPart === 'spoiler') {
+        _showroomCamTarget.set(carOffsetX + 0.0024, targetWorldFloorY + 0.0052 + heightLift * 0.25, carOffsetZ + 0.0255);
+        _showroomLookTarget.set(carOffsetX, targetWorldFloorY + 0.0028 + heightLift * 0.18, carOffsetZ);
+      } else if (garageFocusPart === 'plate') {
+        _showroomCamTarget.set(carOffsetX, targetWorldFloorY + 0.0028 + heightLift * 0.14, carOffsetZ + 0.0195);
+        _showroomLookTarget.set(carOffsetX, targetWorldFloorY + 0.0018 + heightLift * 0.10, carOffsetZ + 0.0038);
+      } else if (garageFocusPart === 'nitro') {
+        _showroomCamTarget.set(carOffsetX - 0.0028, targetWorldFloorY + 0.0026 + heightLift * 0.14, carOffsetZ + 0.0235);
+        _showroomLookTarget.set(carOffsetX, targetWorldFloorY + 0.0016 + heightLift * 0.10, carOffsetZ + 0.0020);
+      } else if (garageFocusPart === 'glow') {
+        _showroomCamTarget.set(carOffsetX + 0.0085, targetWorldFloorY + 0.0036 + heightLift * 0.14, carOffsetZ + 0.0320);
+        _showroomLookTarget.set(carOffsetX, targetWorldFloorY + 0.0016 + heightLift * 0.10, carOffsetZ);
+      } else if (garageDrawerOpen || garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
+        // Slightly centered hero framing during Customize/Upgrades so drawer rows leave car cleanly visible
+        _showroomCamTarget.set(carOffsetX + 0.0140, targetWorldFloorY + 0.0044 + heightLift * 0.20, carOffsetZ + 0.0340);
+        _showroomLookTarget.set(carOffsetX + 0.0010, targetWorldFloorY + 0.0018 + heightLift * 0.15, carOffsetZ);
       } else {
-        // Smart In-Room Focus Camera Presets (landscape) inside Bayform room
-        if (garageFocusPart === 'rims' || garageFocusPart === 'calipers') {
-          // Crisp low side close-up framing the front-left wheel arch, spokes & caliper (never the grille)
-          microKart.kartRoot.updateMatrixWorld(true);
-          const flX = (carBounds.width || 0.0094) * 0.43;
-          const flY = (carBounds.height || 0.0062) * 0.24;
-          const flZ = (carBounds.length || 0.0212) * 0.305;
-          _showroomLookTarget.set(flX, flY, flZ);
-          _showroomCamTarget.set(flX + 0.0128, flY + 0.0007, flZ + 0.0018);
-          microKart.kartRoot.localToWorld(_showroomLookTarget);
-          microKart.kartRoot.localToWorld(_showroomCamTarget);
-        } else if (garageFocusPart === 'spoiler') {
-          // Safe +Z side rear 3/4 showcase highlighting trunk & proportionally scaled wing
-          _showroomCamTarget.set(0.0022, 0.088 + 0.0050 + heightLift * 0.28, 0.220 + 0.0234);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0028 + heightLift * 0.22, 0.220);
-        } else if (garageFocusPart === 'plate') {
-          // Crisp rear bumper close-up for License Plate ('SAM') and style switching
-          _showroomCamTarget.set(0.0, 0.088 + 0.0026 + heightLift * 0.16, 0.220 + 0.0160);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0017 + heightLift * 0.12, 0.220 + 0.0038);
-        } else if (garageFocusPart === 'nitro') {
-          // Low rear-3/4 diffuser angle for twin exhaust flame previews
-          _showroomCamTarget.set(-0.0024, 0.088 + 0.0025 + heightLift * 0.14, 0.220 + 0.0212);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0016 + heightLift * 0.10, 0.220 + 0.0020);
-        } else if (garageFocusPart === 'glow') {
-          // Low front-3/4 framing both the chassis stance and ground underglow pool (outside bounding sphere)
-          _showroomCamTarget.set(-0.0020, 0.088 + 0.0030 + heightLift * 0.14, 0.220 + 0.0282);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0017 + heightLift * 0.12, 0.220);
-        } else if (garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
-          // Symmetrical dead-center low front hero angle framing car cleanly above slim card row
-          _showroomCamTarget.set(0.0, 0.088 + 0.0038 + heightLift * 0.22, 0.220 + 0.0262);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0022 + heightLift * 0.18, 0.220);
-        } else if (garageDrawerOpen) {
-          // Dead-center symmetrical Customize / Paint / Livery / Tint hero camera with generous bay margin
-          _showroomCamTarget.set(0.0, 0.088 + 0.0040 + heightLift * 0.25, 0.220 + 0.0272);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0020 + heightLift * 0.20, 0.220);
-        } else {
-          // Raised OWNED Garage studio hero camera: full car + all 4 tyres + shadow sit cleanly ABOVE bottom card strip
-          _showroomCamTarget.set(0.0, 0.088 + 0.0038 + heightLift * 0.22, 0.220 + 0.0285);
-          _showroomLookTarget.set(0.0, 0.088 + 0.0004 + heightLift * 0.18, 0.220);
-        }
+        // Exact dark studio OWNER framing (matches fjmp34.jpg & exsn3t.png!)
+        _showroomCamTarget.set(
+          showroomGroup.position.x + GARAGE_SHOWROOM_CFG.camera.positionM[0] * SHOWROOM_METER_SCALE,
+          showroomGroup.position.y + GARAGE_SHOWROOM_CFG.camera.positionM[1] * SHOWROOM_METER_SCALE + heightLift * 0.10,
+          showroomGroup.position.z + GARAGE_SHOWROOM_CFG.camera.positionM[2] * SHOWROOM_METER_SCALE
+        );
+        _showroomLookTarget.set(
+          showroomGroup.position.x + GARAGE_SHOWROOM_CFG.camera.targetM[0] * SHOWROOM_METER_SCALE,
+          showroomGroup.position.y + GARAGE_SHOWROOM_CFG.camera.targetM[1] * SHOWROOM_METER_SCALE + heightLift * 0.08,
+          showroomGroup.position.z + GARAGE_SHOWROOM_CFG.camera.targetM[2] * SHOWROOM_METER_SCALE
+        );
       }
-      // Strictly keep both Garage & Lobby pit-bay cameras INSIDE Bayform room walls (never behind 4th wall)
-      if ((isGarageMode || isHomeOutdoorMode) && bayformGarageRoom.clampCameraInside) {
-        _showroomCamTarget.sub(showroomGroup.position);
-        bayformGarageRoom.clampCameraInside(_showroomCamTarget);
-        _showroomCamTarget.add(showroomGroup.position);
-      }
+      _showroomCamTarget.sub(showroomGroup.position);
+      chaseShowrooms.clampCameraInside(isGarageMode ? 'garage' : 'lobby', _showroomCamTarget);
+      _showroomCamTarget.add(showroomGroup.position);
 
       if (stageChanged) {
         camCurrentPos.copy(_showroomCamTarget);
@@ -7879,10 +7777,9 @@ async function initApp() {
       } else {
         const camLerp = 1.0 - Math.exp(-dt * 8.0);
         if (isGarageMode) {
-          // Bounding-sphere-safe arc transition around car center so camera never clips through roof or windshield
           const carCx = carOffsetX;
           const carCy = targetWorldFloorY + (carBounds.height || 0.0062) * activeShowroomScale * 0.45;
-          const carCz = 0.220;
+          const carCz = carOffsetZ;
           const bsRadius =
             Math.hypot(
               (carBounds.width || 0.0094) * 0.5,
@@ -7921,11 +7818,9 @@ async function initApp() {
               camCurrentPos.set(carCx + ndx * push, carCy + ndy * push, carCz + ndz * push);
             }
           }
-          if (bayformGarageRoom.clampCameraInside) {
-            camCurrentPos.sub(showroomGroup.position);
-            bayformGarageRoom.clampCameraInside(camCurrentPos);
-            camCurrentPos.add(showroomGroup.position);
-          }
+          camCurrentPos.sub(showroomGroup.position);
+          chaseShowrooms.clampCameraInside('garage', camCurrentPos);
+          camCurrentPos.add(showroomGroup.position);
         } else {
           camCurrentPos.lerp(_showroomCamTarget, camLerp);
         }
@@ -7934,8 +7829,6 @@ async function initApp() {
       camera.up.set(0, 1, 0);
       camera.position.copy(camCurrentPos);
       camera.lookAt(camCurrentLookAt);
-
-      // Heavy 3D reveal camera sweeps removed for zero-lag mobile UX
 
       // Tick live NitroBoostVFX flames ONLY while on the NITRO tab; kill immediately otherwise
       if (isGarageMode && garageNitroVfx) {
@@ -7953,11 +7846,6 @@ async function initApp() {
         }
       }
 
-      if (!isGarageMode) {
-        alpineLobbyDeck.update(dt, camera.position, true, scene, renderer);
-      } else {
-        showroomStudio.update(elapsedTime);
-      }
       setCarEnvironmentMode('showroom', 1.0);
       updatePlayerTyreLook(dt, 0.0, false, false, true, 0.0);
       windscreenWater.setMode('off');
@@ -7968,24 +7856,11 @@ async function initApp() {
       tyreSpray.clear();
       if (ghostManager) ghostManager.ghostRoot.visible = false;
       if (audioSynth.setRainAmbience) audioSynth.setRainAmbience(0.0);
-      const needsShowroomToneSync = stageChanged || showroomAtmosphereDirty;
-      if (needsShowroomToneSync) {
-        if (isGarageMode && atmosphere.applyMapAtmospherePreset) {
-          atmosphere.applyMapAtmospherePreset(
-            currentMapId,
-            true,
-            scene,
-            renderer,
-            currentWeather,
-            dt,
-            false,
-            currentTimeOfDay,
-            currentSeason
-          );
-        }
+      if (stageChanged || showroomAtmosphereDirty) {
         showroomAtmosphereDirty = false;
       }
-      // Smooth 0.4s Day/Night lerp for Garage studio, and instant preset match for Lobby pit bay
+
+      // Smooth 0.4s Day/Night lerp for Garage studio, instant preset match for Lobby pit hangar
       const targetNightMix = isGarageMode
         ? (garageNightMode ? 1.0 : 0.0)
         : (lobbyPreset === 'night' ? 1.0 : 0.0);
@@ -7999,57 +7874,36 @@ async function initApp() {
         garageNightMix = targetNightMix;
       }
       const nMix = garageNightMix;
-      const revealDim = 0.0;
-      const revealSpot = 0.0;
-      const ambientDimMult = 1.0;
+      const rigActive = isGarageMode ? chaseShowrooms.isGarageLoaded() : chaseShowrooms.isLobbyLoaded();
 
-      bayformGarageRoom.setNightMix(nMix);
-      bayformGarageRoom.setRevealDim?.(0.0);
-      const isLobbySunset = !isGarageMode && lobbyPreset === 'sunset';
-      const lobbyLightBoost = isGarageMode ? 1.0 : (isLobbySunset ? 1.12 : nMix > 0.5 ? 1.08 : 1.18);
-      showroomOverheadDirLight.visible = true;
-      showroomOverheadSculptSpot.visible = true;
-      showroomKeyLight.visible = true;
-      showroomFillLight.visible = true;
-      showroomRimLight.visible = true;
-      showroomUnderFill.visible = true;
-      const dayEnvIntensity = isGarageMode ? GARAGE_ENV_INTENSITY : (isLobbySunset ? 1.08 : 1.18);
-      renderer.toneMappingExposure =
-        THREE.MathUtils.lerp(
-          isGarageMode ? SHOWROOM_HALL_EXPOSURE : (isLobbySunset ? 1.12 : 1.18),
-          isGarageMode ? 0.78 : 0.88,
-          nMix
-        ) *
-        (1.0 - 0.14 * revealDim);
-      scene.environmentIntensity =
-        THREE.MathUtils.lerp(dayEnvIntensity, isGarageMode ? 0.56 : 0.78, nMix) * ambientDimMult;
-      if (atmosphere.hemiLight) {
-        atmosphere.hemiLight.intensity = THREE.MathUtils.lerp(0.28, 0.08, nMix) * ambientDimMult;
-      }
-      showroomOverheadDirLight.intensity =
-        THREE.MathUtils.lerp(0.76, 0.72, nMix) * lobbyLightBoost * ambientDimMult;
-      showroomOverheadSculptSpot.intensity =
-        THREE.MathUtils.lerp(0.22, 0.42, nMix) * lobbyLightBoost * ambientDimMult;
-      showroomKeyLight.intensity =
-        THREE.MathUtils.lerp(0.48, 0.34, nMix) * lobbyLightBoost * ambientDimMult;
-      showroomFillLight.intensity =
-        THREE.MathUtils.lerp(0.36, 0.16, nMix) * lobbyLightBoost * ambientDimMult;
-      showroomRimLight.intensity =
-        THREE.MathUtils.lerp(0.84, 0.62, nMix) * lobbyLightBoost * ambientDimMult;
-      showroomUnderFill.intensity = THREE.MathUtils.lerp(0.014, 0.018, nMix);
-      showroomRevealSpot.visible = false;
-      showroomRevealSpot.intensity = 0.0;
-      if (nMix > 0.005) {
-        showroomNightRimL.visible = true;
-        showroomNightRimR.visible = true;
-        showroomNightOverheadRim.visible = true;
-        showroomNightRimL.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
-        showroomNightRimR.intensity = 1.18 * nMix * (1.0 + 0.15 * revealSpot);
-        showroomNightOverheadRim.intensity = 1.52 * nMix * (1.0 + 0.15 * revealSpot);
-      } else {
+      if (rigActive) {
+        // Pure chaseMasterShowrooms lighting (zero duplicate outdoor/legacy lights washing out reflections!)
+        if (isGarageMode) {
+          chaseShowrooms.setGarageNightMix(nMix);
+        }
+        renderer.toneMappingExposure = isGarageMode
+          ? chaseShowrooms.getGarageExposure()
+          : chaseShowrooms.getLobbyExposure();
+        scene.environmentIntensity = 1.0;
+        if (atmosphere.hemiLight) atmosphere.hemiLight.intensity = 0.0;
+        if (atmosphere.sunLight) atmosphere.sunLight.intensity = 0.0;
+        showroomOverheadDirLight.visible = false;
+        showroomOverheadSculptSpot.visible = false;
+        showroomKeyLight.visible = false;
+        showroomFillLight.visible = false;
+        showroomRimLight.visible = false;
+        showroomUnderFill.visible = false;
+        showroomRevealSpot.visible = false;
         showroomNightRimL.visible = false;
         showroomNightRimR.visible = false;
         showroomNightOverheadRim.visible = false;
+      } else {
+        // Brief fallback before GLB finishes loading
+        renderer.toneMappingExposure = isGarageMode ? 0.95 : 1.05;
+        scene.environmentIntensity = 1.0;
+        showroomOverheadDirLight.visible = true;
+        showroomKeyLight.visible = true;
+        showroomRimLight.visible = true;
       }
       nightUnderglowGroup.visible = false;
       prevGarageNightMix = nMix;
@@ -8152,8 +8006,7 @@ async function initApp() {
         microKart.setIdleShowroomMode(currentAppScreen !== 'RACE');
       }
       showroomGroup.visible = false;
-      alpineLobbyDeck.setVisible(false);
-      bayformGarageRoom.setVisible(false);
+      chaseShowrooms.setActiveStage('none');
       showroomStudio.setVisible(false);
       pitGarage.rootGroup.visible = false;
       if (activeWorldMap) {
@@ -9922,7 +9775,7 @@ async function initApp() {
             renderer.shadowMap.needsUpdate = true;
             lastGarageShadowYaw = turntableAngle;
             lastGarageShadowUpdateMs = nowMs;
-            if (bayformGarageRoom.isModelLoaded()) {
+            if (chaseShowrooms.isGarageLoaded()) {
               garageShadowDirty = false;
             }
           }
@@ -9935,7 +9788,7 @@ async function initApp() {
             renderer.shadowMap.needsUpdate = true;
             lastLobbyShadowYaw = turntableAngle;
             lastLobbyShadowUpdateMs = nowMs;
-            if (alpineLobbyDeck.isModelLoaded()) {
+            if (chaseShowrooms.isLobbyLoaded()) {
               lobbyShadowDirty = false;
             }
           }
@@ -10033,11 +9886,12 @@ async function initApp() {
       window.__theRaceFirstFrameRendered = true;
       window.dispatchEvent(new CustomEvent('the-race-first-frame-ready'));
 
-      // Preload enclosed Bayform pit bay / studio immediately (skip unused 6.3MB overlook deck on boot!)
+      // Preload both new Chase Master showrooms immediately (pit hangar + dark studio)
       if (!isScreenshotMode) {
         window.setTimeout(() => {
-          bayformGarageRoom.preload();
-        }, 180);
+          chaseShowrooms.preloadLobby();
+          chaseShowrooms.preloadGarage();
+        }, 120);
         if (currentAppScreen !== 'SPLASH') {
           startBackgroundPrewarmPipeline(220);
         } else {
@@ -10049,12 +9903,12 @@ async function initApp() {
         }
       }
     }
-    // Signal SplashScreen after enclosed Bayform pit bay renders 1 frame, then warm personalization shaders!
+    // Signal SplashScreen after lobby_pit_hangar.glb renders 1 frame, then warm shaders!
     if (
       !lobbyDeckRenderedFrame &&
       isHomeOutdoorMode &&
-      bayformGarageRoom.rootGroup.visible &&
-      bayformGarageRoom.isModelLoaded()
+      chaseShowrooms.lobbyGroup.visible &&
+      chaseShowrooms.isLobbyLoaded()
     ) {
       lobbyDeckRenderedFrame = true;
       window.__theRaceLobbyDeckReady = true;
