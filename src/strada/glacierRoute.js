@@ -282,15 +282,17 @@ export function glacierBankHeight(d, l, wx, wz) {
     h -= canyonDrop;
   }
 
-  // Raise rock mountain cap smoothly ABOVE the avalanche tunnel portals so tunnels feel carved into the peak!
-  if (inTunnel > 0.01 && absL < 18) {
-    const archOver = (1 - smooth(9.5, 18, absL)) * (13.5 + ridgeNoise * 9.0) * inTunnel;
-    // Only lift terrain above the outer roof; actual tunnel inner void stays clear because tunnel mesh sits below
-    if (absL > PAVE + 1.2) {
-      h = Math.max(h, baseY + archOver);
+  // Keep terrain strictly below tunnel walls & ceiling across the full shell width (±14.5 m)
+  // so no interpolated mountain triangle ever pierces Tunnel #2 LEDs or Snow Gallery pillars!
+  if (inTunnel > 0.01 && absL < 22) {
+    if (absL <= 14.5) {
+      h = baseY - 0.95;
+    } else if (d < 2200 && l < 0) {
+      // Open scenic valley drop outside the concrete pillars of Snow Gallery Shed (1820–2080 m)
+      h = Math.min(h, baseY - 1.5 - (absL - 14.5) * 0.45);
     } else {
-      // Keep the road floor itself below the car cleanly while mountain slopes rise above side walls
-      h = baseY - 0.85;
+      const rise = smooth(14.5, 22, absL) * (10.5 + ridgeNoise * 8.0) * inTunnel;
+      h = Math.max(h, baseY - 0.95 + rise);
     }
   }
 

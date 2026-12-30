@@ -191,7 +191,7 @@ function buildRoadRibbon(materials) {
         tone[vi * 3] = 0.92 * inTun;
         tone[vi * 3 + 1] = 0.72 * inTun;
         tone[vi * 3 + 2] = 0.44 * inTun;
-      } else if (onBr > 0.5 && Math.abs(l) > 5.7) {
+      } else if (onBr > 0.5 && Math.abs(l) > 6.25) {
         tone[vi * 3] = -0.75;
         tone[vi * 3 + 1] = 0.0;
         tone[vi * 3 + 2] = 0.0;
@@ -426,6 +426,8 @@ function buildGantry(d, title, subtitle, accentHex) {
 function extractGlbParts(root, options = {}) {
   const {
     hideRoadMeshes = false,
+    hideStayCables = false,
+    doubleSide = false,
     envTex = null,
     isFoliage = false,
     castShadow = true,
@@ -449,6 +451,10 @@ function extractGlbParts(root, options = {}) {
     if (hideRoadMeshes && (mName === 'road' || mName === 'paint' || /^(road|lane|asphalt|marking)/.test(oName))) {
       return;
     }
+    // Hide floating diagonal cables inside tiled bridge_span_deck.glb — replaced with real pylon-to-deck cables!
+    if (hideStayCables && (mName === 'stay' || /stay_cable/.test(oName))) {
+      return;
+    }
 
     const geo = obj.geometry.clone();
     rel.multiplyMatrices(rootInv, obj.matrixWorld);
@@ -456,6 +462,9 @@ function extractGlbParts(root, options = {}) {
     if (!geo.attributes.normal) geo.computeVertexNormals();
 
     const clonedMat = mat.clone();
+    if (doubleSide) {
+      clonedMat.side = T.DoubleSide;
+    }
     if (envTex && (clonedMat.isMeshStandardMaterial || clonedMat.isMeshPhysicalMaterial)) {
       clonedMat.envMap = envTex;
       clonedMat.envMapIntensity = isFoliage ? 0.45 : mName === 'steel' || mName === 'zinc' || mName === 'alloy' ? 0.92 : 0.72;
@@ -549,7 +558,13 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
 
   // ── 1. TUNNEL #1 (1820–2080 m): Real Avalanche Snow Gallery Shed (`snow_gallery_shed.glb`, 24m)
   if (loaded.snowGallery) {
-    const parts = extractGlbParts(loaded.snowGallery, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    const parts = extractGlbParts(loaded.snowGallery, {
+      envTex,
+      hideRoadMeshes: true,
+      doubleSide: true,
+      castShadow: true,
+      receiveShadow: true,
+    });
     const mats = [];
     const [tStart, tEnd] = tunnels[0];
     for (let d = tStart + 12; d <= tEnd; d += 24) {
@@ -566,7 +581,14 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
 
   // ── 2. TUNNEL #2 (3240–3500 m): Real Concrete Highway Tunnel (`tunnel_portal.glb` + `tunnel_segment.glb`)
   if (loaded.tunnelSegment) {
-    const parts = extractGlbParts(loaded.tunnelSegment, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    // Enable doubleSide on tunnels & gallery so zero backface gaps ever appear around portals
+    const parts = extractGlbParts(loaded.tunnelSegment, {
+      envTex,
+      hideRoadMeshes: true,
+      doubleSide: true,
+      castShadow: true,
+      receiveShadow: true,
+    });
     const mats = [];
     const [tStart, tEnd] = tunnels[1];
     for (let d = tStart + 12; d <= tEnd; d += 24) {
@@ -580,7 +602,13 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     addInstancedParts(world, parts, mats, 0);
   }
   if (loaded.tunnelPortal) {
-    const parts = extractGlbParts(loaded.tunnelPortal, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    const parts = extractGlbParts(loaded.tunnelPortal, {
+      envTex,
+      hideRoadMeshes: true,
+      doubleSide: true,
+      castShadow: true,
+      receiveShadow: true,
+    });
     const mats = [];
     const [tStart, tEnd] = tunnels[1];
     // Entrance portal facing player (-Z), exit portal rotated PI
@@ -601,8 +629,15 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
   }
 
   // ── 3. HIGH STEEL VIADUCT BRIDGE (2420–2720 m): `bridge_span_deck.glb` + `bridge_pylon_aframe.glb`
+  // Replace the broken floating diagonal cables inside bridge_span_deck.glb with REAL connected pylon-to-deck steel cables!
   if (loaded.bridgeDeck) {
-    const parts = extractGlbParts(loaded.bridgeDeck, { envTex, hideRoadMeshes: true, castShadow: true, receiveShadow: true });
+    const parts = extractGlbParts(loaded.bridgeDeck, {
+      envTex,
+      hideRoadMeshes: true,
+      hideStayCables: true,
+      castShadow: true,
+      receiveShadow: true,
+    });
     const mats = [];
     const [bStart, bEnd] = bridges[0];
     for (let d = bStart + 12; d <= bEnd; d += 24) {
@@ -615,10 +650,16 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     }
     addInstancedParts(world, parts, mats, 0);
   }
+  const pylonStations = [2492, 2648];
   if (loaded.bridgePylon) {
-    const parts = extractGlbParts(loaded.bridgePylon, { envTex, hideRoadMeshes: false, castShadow: true, receiveShadow: true });
+    const parts = extractGlbParts(loaded.bridgePylon, {
+      envTex,
+      hideRoadMeshes: false,
+      castShadow: true,
+      receiveShadow: true,
+    });
     const mats = [];
-    for (const d of [2492, 2648]) {
+    for (const d of pylonStations) {
       roadPoint(d, 0, -0.25, p);
       dummy.position.copy(p);
       dummy.rotation.set(0, -heading(d), 0, 'YXZ');
@@ -627,6 +668,61 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
       mats.push(dummy.matrix.clone());
     }
     addInstancedParts(world, parts, mats, 0);
+
+    // Build continuous steel stay cables connecting exact A-frame tower saddles -> bridge deck rail anchors
+    const cableGeo = new T.CylinderGeometry(0.11, 0.11, 1.0, 6);
+    const cableMat = new T.MeshStandardMaterial({
+      color: 0x262c34,
+      metalness: 0.78,
+      roughness: 0.32,
+      envMap: envTex || null,
+      envMapIntensity: 0.9,
+    });
+    const cableMatrices = [];
+    const upVec = new T.Vector3(0, 1, 0);
+    const startPt = new T.Vector3();
+    const endPt = new T.Vector3();
+    const dirVec = new T.Vector3();
+    const midPt = new T.Vector3();
+    const quat = new T.Quaternion();
+    const cableMat4 = new T.Matrix4();
+    const scaleVec = new T.Vector3();
+    const fanPairs = [
+      { span: 18, saddleY: 20.5, saddleX: 5.5 },
+      { span: 32, saddleY: 24.0, saddleX: 4.9 },
+      { span: 46, saddleY: 27.6, saddleX: 4.3 },
+      { span: 60, saddleY: 31.2, saddleX: 3.7 },
+      { span: 72, saddleY: 34.6, saddleX: 3.2 },
+    ];
+    for (const dPylon of pylonStations) {
+      for (const side of [-1, 1]) {
+        for (const dirSign of [-1, 1]) {
+          for (const pair of fanPairs) {
+            roadPoint(dPylon, side * pair.saddleX, pair.saddleY, startPt);
+            roadPoint(dPylon + dirSign * pair.span, side * 7.85, 0.95, endPt);
+            dirVec.subVectors(endPt, startPt);
+            const len = dirVec.length();
+            if (len < 1) continue;
+            dirVec.normalize();
+            midPt.addVectors(startPt, endPt).multiplyScalar(0.5);
+            quat.setFromUnitVectors(upVec, dirVec);
+            scaleVec.set(1, len, 1);
+            cableMat4.compose(midPt, quat, scaleVec);
+            cableMatrices.push(cableMat4.clone());
+          }
+        }
+      }
+    }
+    if (cableMatrices.length) {
+      const cables = new T.InstancedMesh(cableGeo, cableMat, cableMatrices.length);
+      cableMatrices.forEach((m, i) => cables.setMatrixAt(i, m));
+      cables.instanceMatrix.needsUpdate = true;
+      cables.castShadow = true;
+      cables.receiveShadow = false;
+      cables.frustumCulled = false;
+      cables.layers.set(0);
+      world.add(cables);
+    }
   }
 
   // ── 4. REAL SNOW-COVERED GNEISS CLIFFS (`snow_bank_cliff.glb`, half-width = 11 m)

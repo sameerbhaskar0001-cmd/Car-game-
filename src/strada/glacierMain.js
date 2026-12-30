@@ -62,6 +62,8 @@ function makeDummyColorTex() {
   return t;
 }
 
+let activeGlacierCleanup = null;
+
 function backToLobby() {
   try {
     sessionStorage.removeItem('cm_launch_glacier');
@@ -70,9 +72,24 @@ function backToLobby() {
   } catch {
     // ignore
   }
+  try {
+    const veil = document.createElement('div');
+    veil.style.cssText =
+      'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#070a10;color:#fff;font-family:Orbitron,system-ui,sans-serif;font-size:13px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;';
+    veil.textContent = 'Returning to Lobby...';
+    document.body.appendChild(veil);
+  } catch {
+    // ignore
+  }
+  try {
+    activeGlacierCleanup?.();
+    activeGlacierCleanup = null;
+  } catch {
+    // ignore
+  }
   const url = new URL(window.location.href);
   url.searchParams.delete('mode');
-  window.location.replace(url.toString());
+  requestAnimationFrame(() => window.location.replace(url.toString()));
 }
 
 function buildGlacierHud() {
@@ -592,6 +609,15 @@ export async function mountGlacierStandalone() {
 
     let lastT = performance.now();
     let frame = 0;
+    let alive = true;
+    let rafId = 0;
+    activeGlacierCleanup = () => {
+      alive = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      try { audio?.sleep?.(true); } catch { /* ignore */ }
+      window.removeEventListener('resize', resize);
+      try { renderer.forceContextLoss?.(); renderer.dispose(); } catch { /* ignore */ }
+    };
 
     const tickPhysics = (dt) => {
       const steerIn = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -666,6 +692,7 @@ export async function mountGlacierStandalone() {
     };
 
     const renderLoop = (now) => {
+      if (!alive) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
       lastT = now;
       tickPhysics(dt);
@@ -677,6 +704,7 @@ export async function mountGlacierStandalone() {
       rig.update(d, now * 0.001);
       u.under.value = tunnelShade(d);
       u.snowMode.value = 1;
+      u.damp.value = Math.max(u.damp.value, 0.92);
       u.sight.value = 1480;
       u.forest.value = 0.08;
       u.rain.value *= 1 - u.under.value;
@@ -855,10 +883,10 @@ export async function mountGlacierStandalone() {
       }
 
       frame++;
-      requestAnimationFrame(renderLoop);
+      if (alive) rafId = requestAnimationFrame(renderLoop);
     };
 
-    requestAnimationFrame(renderLoop);
+    rafId = requestAnimationFrame(renderLoop);
   } catch (err) {
     console.error('[GLACIER PASS BOOT ERROR]', err);
     if (loadMsg) loadMsg.textContent = `Error: ${err?.message || err}`;
