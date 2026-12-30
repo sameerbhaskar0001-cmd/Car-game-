@@ -31,7 +31,7 @@ import {
   SeasonMode,
   TimeOfDayMode,
 } from '../types/game';
-import { launchStradaMode } from '../strada/mountStrada';
+import { launchStradaMode, launchGlacierMode } from '../strada/mountStrada';
 import {
   CM_RACE_ROSTER,
   getSavedEquippedCarKey,
@@ -131,20 +131,20 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
     biomeIcon: 'valley',
   },
   {
-    id: 'cm-eagle-pass',
-    name: 'EAGLE PASS',
-    regionLabel: '16–20 KM',
+    id: 'cm-glacier-pass',
+    name: 'GLACIER PASS',
+    regionLabel: '6.0 KM · 12M',
     season: 'winter',
     timeOfDay: 'noon',
     mapId: 'snow',
     accentHex: '#7dd3fc',
     secondaryHex: '#f8fafc',
-    badgeLabel: 'SNOW',
+    badgeLabel: 'ORIGINAL',
     difficulty: 'PRO',
-    terrainSummary: 'Snow pass, 408 m tunnel, real bridges & peaks',
+    terrainSummary: 'New 12m snow pass: frozen lake, shed, tunnel, viaduct & pines',
     previewUrl: '/plates/8.webp',
     sectionIndex: 4,
-    startDistanceM: 16000,
+    startDistanceM: 0,
     biomeIcon: 'snow',
   },
   {
@@ -242,6 +242,15 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
 
   const handleLaunch = () => {
     window.__theRaceEngine?.playUiClick?.('equip');
+    if (selectedTrack.id === 'cm-glacier-pass') {
+      launchGlacierMode({
+        sky,
+        car: selectedCar.baseId,
+        carKey: selectedCar.key,
+        paintHex: getSavedEquippedPaintHex(selectedCar.key),
+      });
+      return;
+    }
     launchStradaMode({
       mode,
       distance: selectedTrack.startDistanceM,

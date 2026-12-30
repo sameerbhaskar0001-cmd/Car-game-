@@ -108,12 +108,13 @@ export class Strada {
     const requestedKey=cmLaunch?.carKey||(Number.isInteger(cmLaunch?.car)?null:getSavedEquippedCarKey())
     const entry=resolveRaceRosterEntry(requestedKey,Number.isInteger(cmLaunch?.car)?cmLaunch.car:this.state.carId)
     const launchPaint=cmLaunch?.paintHex!==undefined?cmLaunch.paintHex:getSavedEquippedPaintHex(entry.key)
+    this.launchPaintHex=typeof launchPaint==='string'&&/^#[0-9a-f]{6}$/i.test(launchPaint)?launchPaint:null
     if(entry.baseId!==this.state.carId){
       await this.select(entry.baseId,true)
     }
     if(entry.isGlb){
       report(.52,'Loading '+entry.name)
-      await game.setPlayerGlbCar(entry.key,launchPaint)
+      await game.setPlayerGlbCar(entry.key,this.launchPaintHex)
     }else{
       await game.setPlayerGlbCar(entry.key,null)
     }
@@ -233,11 +234,25 @@ export class Strada {
   }
   applyDesign(){
     const id=this.state.carId
-    this.game.car.setPaint(this.prefs.paints[id])
-    this.state.railPaint=paint(this.prefs.paints[id]).toArray()
+    const customHex=!this.game.playerGlbCar&&this.launchPaintHex
+    if(customHex){
+      this.game.car.params.paintRGB.value.set(customHex)
+      this.game.reflector?.params.paintRGB.value.set(customHex)
+      this.state.railPaint=this.game.car.params.paintRGB.value.toArray()
+    }else{
+      this.game.car.setPaint(this.prefs.paints[id])
+      this.state.railPaint=paint(this.prefs.paints[id]).toArray()
+    }
     this.game.car.setDesign(this.prefs.designs[id])
   }
   setPaint(){
+    this.launchPaintHex=null
+    const id=this.state.carId
+    if(this.game.playerGlbCar){
+      const hex='#'+paint(this.prefs.paints[id]).getHexString()
+      this.game.playerGlbCar.setPaint(hex)
+      this.game.playerGlbPaint=hex
+    }
     this.applyDesign()
     this.save()
     this.invalidate()
