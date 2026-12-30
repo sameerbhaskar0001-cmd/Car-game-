@@ -1,23 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import splashBgColor from '../assets/images/chase_master_splash_color_1797243318691.jpg';
+import splashBgColor from '../assets/images/chase_master_splash_v2.jpg';
 
 interface SplashScreenProps {
   onComplete: () => void;
 }
 
 const SEGMENT_SHADES = [
-  '#38bdf8',
-  '#38bdf8',
-  '#67e8f9',
-  '#a5f3fc',
-  '#e2e8f0',
-  '#f8fafc',
-  '#ffffff',
-  '#ffffff',
-  '#fde68a',
-  '#fbbf24',
+  '#c2410c',
+  '#ea580c',
+  '#ea580c',
   '#f97316',
-  '#ef4444',
+  '#f97316',
+  '#fb923c',
+  '#fb923c',
+  '#fdba74',
+  '#fdba74',
+  '#fed7aa',
+  '#fef3c7',
+  '#ffffff',
 ];
 
 const LIVE_SPARKS = [
@@ -263,66 +263,39 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         ))}
       </div>
 
-      {/* TOP BAR: Creator Signature */}
-      <div
-        className="relative z-20 w-full flex items-center justify-start px-4 sm:px-6"
-        style={{
-          paddingTop: 'max(0.85rem, env(safe-area-inset-top))',
-          paddingLeft: 'max(1.1rem, env(safe-area-inset-left))',
-          paddingRight: 'max(1.1rem, env(safe-area-inset-right))',
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <span className="w-[3px] h-3.5 sm:h-4 rounded-full bg-gradient-to-b from-[#f97316] via-[#fb923c] to-[#fdba74] shadow-[0_0_10px_rgba(249,115,22,0.75)] shrink-0" />
-          <span className="font-['Orbitron'] font-black text-[10px] sm:text-xs tracking-[0.22em] uppercase text-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
-            A GAME BY <span className="text-[#fb923c]">SAMEER BHASKAR</span>
-          </span>
-        </div>
-      </div>
+      {/* Spacer keeping artwork's baked-in SAMEER BHASKAR PRESENTS / CHASE MASTER & supercar completely unobstructed */}
+      <div className="relative z-10 flex-1 pointer-events-none" />
 
-      {/* CENTER-UPPER: CHASE MASTER Hero Wordmark */}
-      <div className="relative z-10 flex flex-col items-center text-center px-4 -mt-4 sm:-mt-8 pointer-events-none">
-        <h1
-          className="font-['Orbitron'] italic font-black text-4xl sm:text-6xl tracking-[0.14em] uppercase leading-none text-white"
-          style={{
-            textShadow: '0 8px 32px rgba(0, 0, 0, 0.96), 0 0 28px rgba(56, 189, 248, 0.25)',
-          }}
-        >
-          CHASE <span className="text-transparent bg-clip-text bg-gradient-to-r from-white via-cyan-200 to-amber-300">MASTER</span>
-        </h1>
-        <div className="mt-2 h-[2px] w-28 sm:w-44 bg-gradient-to-r from-transparent via-cyan-300/90 to-transparent" />
-      </div>
-
-      {/* BOTTOM: LIVE 0-100% PROGRESS BAR & TAP TO IGNITE */}
+      {/* BOTTOM: LIVE 0-100% PROGRESS BAR & TAP TO IGNITE (cleanly over darkened lower strip) */}
       <div
         className="relative z-10 w-full max-w-md sm:max-w-lg px-6 flex flex-col items-center"
         style={{
-          paddingBottom: 'max(1.2rem, env(safe-area-inset-bottom))',
+          paddingBottom: 'max(0.95rem, env(safe-area-inset-bottom))',
         }}
       >
-        <div className="w-full flex items-end justify-between mb-1.5 px-1">
-          <span className="font-['Orbitron'] font-bold text-[10px] tracking-[0.2em] uppercase text-zinc-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+        <div className="w-full flex items-end justify-between mb-1 px-1">
+          <span className="font-['Orbitron'] font-bold text-[9.5px] sm:text-[10px] tracking-[0.2em] uppercase text-orange-100/90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
             {!engineReady
               ? 'LOADING WORLD...'
               : !shadersReady
                 ? 'PREPARING GARAGE & SHADERS...'
                 : 'READY TO ROLL'}
           </span>
-          <span className="font-['Orbitron'] italic font-black text-base sm:text-lg tracking-wider tabular-nums text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+          <span className="font-['Orbitron'] italic font-black text-sm sm:text-base tracking-wider tabular-nums text-[#fb923c] drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
             {progress}%
           </span>
         </div>
 
-        {/* Slanted Black & White 12-Segment RPM Progress Bar */}
+        {/* Slanted Carbon & Orange 12-Segment Live Progress Bar */}
         <div
-          className="relative w-full p-1.5 rounded-lg bg-[#050507]/90"
+          className="relative w-full p-1 rounded-md bg-[#050507]/95"
           style={{
             transform: 'skewX(-18deg)',
-            border: '1.5px solid rgba(255, 255, 255, 0.82)',
-            boxShadow: '0 0 22px rgba(56, 189, 248, 0.22), inset 0 0 12px rgba(0, 0, 0, 0.85)',
+            border: '1.5px solid rgba(251, 146, 60, 0.78)',
+            boxShadow: '0 0 22px rgba(249, 115, 22, 0.3), inset 0 0 10px rgba(0, 0, 0, 0.9)',
           }}
         >
-          <div className="grid grid-cols-12 gap-1 sm:gap-1.5 h-4 sm:h-5">
+          <div className="grid grid-cols-12 gap-1 h-3 sm:h-3.5">
             {SEGMENT_SHADES.map((segColor, idx) => {
               const isLit = idx < activeSegments;
               return (
@@ -332,9 +305,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
                   style={{
                     backgroundColor: isLit ? segColor : 'rgba(255, 255, 255, 0.08)',
                     boxShadow: isLit
-                      ? `0 0 10px ${segColor}88, inset 0 1px 1px rgba(255,255,255,0.85)`
-                      : 'inset 0 1px 2px rgba(0,0,0,0.7)',
-                    opacity: isLit ? 1 : 0.38,
+                      ? `0 0 10px ${segColor}99, inset 0 1px 1px rgba(255,255,255,0.65)`
+                      : 'inset 0 1px 2px rgba(0,0,0,0.75)',
+                    opacity: isLit ? 1 : 0.35,
                   }}
                 />
               );
@@ -344,18 +317,18 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
 
         {/* Pulsing TAP TO IGNITE */}
         <div
-          className="mt-3 sm:mt-3.5 flex items-center justify-center gap-2.5"
+          className="mt-2 sm:mt-2.5 flex items-center justify-center gap-2"
           style={{
             animation: 'cmIgnitePulse 1.5s ease-in-out infinite',
           }}
         >
-          <span className="font-['Orbitron'] font-black text-sm sm:text-lg tracking-tighter text-cyan-300">
+          <span className="font-['Orbitron'] font-black text-xs sm:text-sm tracking-tighter text-[#f97316]">
             «
           </span>
-          <span className="font-['Orbitron'] italic font-black text-sm sm:text-lg tracking-[0.2em] uppercase text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]">
+          <span className="font-['Orbitron'] italic font-black text-xs sm:text-sm tracking-[0.22em] uppercase text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.95)]">
             TAP TO IGNITE
           </span>
-          <span className="font-['Orbitron'] font-black text-sm sm:text-lg tracking-tighter text-amber-300">
+          <span className="font-['Orbitron'] font-black text-xs sm:text-sm tracking-tighter text-[#f97316]">
             »
           </span>
         </div>
