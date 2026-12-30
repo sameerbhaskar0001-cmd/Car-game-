@@ -280,16 +280,21 @@ export class Renderer {
     this.car.setPaint(tint)
     this.reflector.setPaint(tint)
     this.scene.add(this.car,this.reflector)
-    if(this.playerGlbCar){
-      this.car.shell.visible=false
-      for(const r of this.car.rims)r.visible=false
-      if(this.car.cover)this.car.cover.visible=false
-    }else{
-      this.car.shell.visible=true
-      for(const r of this.car.rims)r.visible=true
-    }
+    this._setMotorPartsVisible(this.car,!this.playerGlbCar)
     this.trails.reset()
     this.force=true
+  }
+  _setMotorPartsVisible(motor,vis){
+    if(!motor)return
+    if(motor.children){
+      for(const ch of motor.children){
+        if(ch===motor.cover)ch.visible=false
+        else ch.visible=vis
+      }
+    }
+    if(motor.shell)motor.shell.visible=vis
+    if(motor.rims)for(const r of motor.rims)r.visible=vis
+    if(!vis&&motor.cover)motor.cover.visible=false
   }
   async setPlayerGlbCar(key,paintHex=null){
     const entry=resolveRaceRosterEntry(key,this.car?.data?.id??0)
@@ -300,10 +305,7 @@ export class Renderer {
       }
       this.playerGlbKey=entry.key
       this.playerGlbPaint=null
-      if(this.car){
-        this.car.shell.visible=true
-        for(const r of this.car.rims)r.visible=true
-      }
+      this._setMotorPartsVisible(this.car,true)
       return
     }
     if(this.playerGlbCar&&this.playerGlbKey===entry.key&&this.playerGlbPaint===paintHex){
@@ -323,11 +325,7 @@ export class Renderer {
       this.playerGlbKey=entry.key
       this.playerGlbPaint=paintHex||null
       this.scene.add(glb.root)
-      if(this.car){
-        this.car.shell.visible=false
-        for(const r of this.car.rims)r.visible=false
-        if(this.car.cover)this.car.cover.visible=false
-      }
+      this._setMotorPartsVisible(this.car,false)
       this.force=true
     }catch(err){
       console.warn(`[PR B-2] Failed to load player GLB ${entry.key}; falling back to Strada car:`,err)
@@ -336,10 +334,7 @@ export class Renderer {
         this.playerGlbCar=null
       }
       this.playerGlbKey=null
-      if(this.car){
-        this.car.shell.visible=true
-        for(const r of this.car.rims)r.visible=true
-      }
+      this._setMotorPartsVisible(this.car,true)
     }
   }
   ensureRivalGlb(grid){
@@ -476,9 +471,7 @@ export class Renderer {
       syncGlbLightRig(this.glbLightRig,u)
     }
     if(this.playerGlbCar){
-      this.car.shell.visible=false
-      for(const r of this.car.rims)r.visible=false
-      if(this.car.cover)this.car.cover.visible=false
+      this._setMotorPartsVisible(this.car,false)
       this.playerGlbCar.root.position.copy(this.car.position)
       this.playerGlbCar.root.quaternion.copy(this.car.quaternion)
       this.playerGlbCar.syncPose({
@@ -517,8 +510,7 @@ export class Renderer {
       if(t.grid>=1&&t.grid<=5&&this.rivalGlbCars.has(t.grid)){
         this.rivalGlbCars.get(t.grid).root.visible=false
       }
-      if(car.shell)car.shell.visible=true
-      if(car.rims)for(const r of car.rims)r.visible=true
+      this._setMotorPartsVisible(car,true)
       if(car.data.lite)this.standby[car.data.variant??t.id].push(car)
       car.removeFromParent()
       cars.delete(t)
@@ -557,8 +549,7 @@ export class Renderer {
       if(s.competing&&!t.remote&&t.grid>=1&&t.grid<=5){
         const rivalGlb=this.ensureRivalGlb(t.grid)
         if(rivalGlb){
-          if(car.shell)car.shell.visible=false
-          if(car.rims)for(const r of car.rims)r.visible=false
+          this._setMotorPartsVisible(car,false)
           rivalGlb.root.visible=true
           rivalGlb.root.position.copy(car.position)
           rivalGlb.root.quaternion.copy(car.quaternion)
@@ -569,12 +560,10 @@ export class Renderer {
           })
           rivalGlb.root.updateMatrixWorld(true)
         }else{
-          if(car.shell)car.shell.visible=true
-          if(car.rims)for(const r of car.rims)r.visible=true
+          this._setMotorPartsVisible(car,true)
         }
       }else{
-        if(car.shell)car.shell.visible=true
-        if(car.rims)for(const r of car.rims)r.visible=true
+        this._setMotorPartsVisible(car,true)
       }
       if(count<lights.length){
         this.localCars[count]=car

@@ -1,0 +1,307 @@
+/**
+ * CHASE MASTER — Original Standalone Track #1: GLACIER PASS (Snow Summit)
+ *
+ * 100% original spline, elevation, road width (12.0 m total = ±6.0 m), tunnels,
+ * steel ravine viaduct, frozen glacier lake, and flanking alpine peak corridor.
+ * Zero dependency on Passo Sera's baked `.bin` coordinates.
+ */
+import { Vector3, MathUtils } from 'three';
+
+export const { clamp, lerp } = MathUtils;
+export const mix = lerp;
+export const TAU = Math.PI * 2;
+
+export const LENGTH = 6000;
+export const PAVE = 6.0; // 12.0 m total paved width (±6.0 m)
+export const RAIL = 6.45; // W-beam guardrail setback
+export const CHUNK = 80;
+
+export const tunnels = [
+  [1820, 2080], // West Avalanche Gallery (open valley pillars + warm sodium lamps)
+  [3240, 3500], // North Glacier Portal Tunnel
+];
+
+export const bridges = [
+  [2420, 2720], // High Steel Arch Ravine Viaduct
+];
+
+export const lakes = [
+  { start: 160, end: 1340, side: -1, offsetL: -135, width: 220, waterY: 16.5 },
+];
+
+export const sections = [
+  { name: 'Glacier Basin', label: 'Frozen lake valley', start: 0 },
+  { name: 'Timber Climb', label: 'Snow pine switchbacks', start: 1500 },
+  { name: 'Whiteout Viaduct', label: 'Ravine bridge & tunnel', start: 2400 },
+  { name: 'Ice Crest', label: 'Summit ridge run', start: 3800 },
+  { name: 'Apex Descent', label: 'Finish gantry sprint', start: 5200 },
+];
+
+export function smooth(a, b, x) {
+  const f = clamp((x - a) / (b - a), 0, 1);
+  return f * f * (3 - 2 * f);
+}
+
+export function ranges(d, arr, pad = 0) {
+  for (let i = 0; i < arr.length; i++) {
+    const a = arr[i];
+    if (d < a[0] - pad) return null;
+    if (d <= a[1] + pad) return a;
+  }
+  return null;
+}
+
+export function blend(d, list, pad) {
+  const m = ranges(d, list, pad);
+  return m ? smooth(-pad, 0, Math.min(d - m[0], m[1] - d)) : 0;
+}
+
+export function random(seed) {
+  let x = seed | 0;
+  return () => {
+    x = (x + 0x6d2b79f5) | 0;
+    let t = Math.imul(x ^ (x >>> 15), 1 | x);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash2(ix, iz) {
+  let k = Math.imul(ix ^ 0x45d9f3b, 0x27d4eb2d) ^ Math.imul(iz ^ 0x165667b1, 0x1b873593);
+  k = Math.imul(k ^ (k >>> 15), 0x2c1b3c6d);
+  return ((k ^ (k >>> 12)) >>> 0) / 4294967296;
+}
+
+export function noise2(x, z) {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = smooth(0, 1, x - ix);
+  const fz = smooth(0, 1, z - iz);
+  const a = hash2(ix, iz);
+  const b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1);
+  const d = hash2(ix + 1, iz + 1);
+  return mix(mix(a, b, fx), mix(c, d, fx), fz);
+}
+
+export function fbm2(x, z) {
+  return (
+    noise2(x, z) * 0.56 +
+    noise2(x * 2.11 + 17.3, z * 2.03 - 9.7) * 0.28 +
+    noise2(x * 4.27 - 31.1, z * 4.19 + 11.4) * 0.16
+  );
+}
+
+// Arc-length table (-600 m lead-in to +600 m run-off)
+const PAD = 600;
+const SIZE = LENGTH + PAD * 2 + 8;
+const X = new Float64Array(SIZE);
+const Z = new Float64Array(SIZE);
+const Y = new Float64Array(SIZE);
+const A = new Float64Array(SIZE);
+const K = new Float64Array(SIZE);
+const S = new Float64Array(SIZE);
+const B = new Float64Array(SIZE);
+
+// Ground (22 m) -> Gradual Climb -> High Alpine Summit (520 m) -> Fast Finish (448 m)
+const elevationNodes = [
+  [-700, 22],
+  [0, 22],
+  [450, 26],
+  [950, 34],
+  [1450, 56],
+  [1820, 96],
+  [2180, 146],
+  [2420, 178],
+  [2720, 186], // Level viaduct bridge crossing ravine
+  [3080, 232],
+  [3500, 294],
+  [3950, 372],
+  [4450, 464],
+  [4950, 520], // Dramatic alpine peak summit
+  [5400, 496],
+  [5800, 460],
+  [6050, 448],
+  [6700, 442],
+];
+
+// Sweeping valley launch -> wide canyon bends -> alpine drift hairpins -> fast finish straight
+const headingNodes = [
+  [-700, 0.0],
+  [-80, 0.0],
+  [160, 0.05],
+  [460, -0.24],
+  [780, 0.18],
+  [1080, 0.36],
+  [1380, -0.08],
+  [1680, -0.44],
+  [1960, -0.18], // Tunnel #1 curved gallery
+  [2240, 0.32],
+  [2440, 0.12],
+  [2720, 0.12], // Straight dramatic viaduct bridge
+  [2980, -0.34],
+  [3240, -0.62],
+  [3520, -0.16], // Tunnel #2 sweeping exit
+  [3820, 0.42],
+  [4080, 0.94], // Hairpin #1 right
+  [4340, 0.24],
+  [4600, -0.48], // Hairpin #2 left
+  [4880, -0.82],
+  [5140, -0.26],
+  [5420, 0.14],
+  [5720, -0.04],
+  [6020, 0.0],
+  [6700, 0.0],
+];
+
+function sampleCatmull(points, d, idx) {
+  const [a, y] = points[idx];
+  const [b, t] = points[idx + 1];
+  const [c, r] = points[Math.max(0, idx - 1)];
+  const [e, q] = points[Math.min(points.length - 1, idx + 2)];
+  const f = clamp((d - a) / Math.max(1e-4, b - a), 0, 1);
+  const m0 = ((t - r) * (b - a)) / Math.max(1e-4, b - c);
+  const m1 = ((q - y) * (b - a)) / Math.max(1e-4, e - a);
+  return mix(y, t, f * f * (3 - 2 * f)) + f * (1 - f) * ((1 - f) * m0 - f * m1);
+}
+
+(function buildGlacierPath() {
+  let gi = 0;
+  let hi = 0;
+  for (let i = 0; i < SIZE; i++) {
+    const d = i - PAD;
+    while (gi + 1 < headingNodes.length - 1 && d > headingNodes[gi + 1][0]) gi++;
+    while (hi + 1 < elevationNodes.length - 1 && d > elevationNodes[hi + 1][0]) hi++;
+    A[i] = sampleCatmull(headingNodes, d, gi);
+    Y[i] =
+      sampleCatmull(elevationNodes, d, hi) +
+      Math.sin(d * 0.011) * 1.15 +
+      Math.sin(d * 0.029 + 0.8) * 0.25;
+    if (i > 0) {
+      const theta = (A[i - 1] + A[i]) * 0.5;
+      const dy = Y[i] - Y[i - 1];
+      const run = Math.sqrt(Math.max(0.05, 1 - dy * dy));
+      X[i] = X[i - 1] + Math.sin(theta) * run;
+      Z[i] = Z[i - 1] - Math.cos(theta) * run;
+    }
+  }
+  for (let i = 1; i < SIZE - 1; i++) {
+    S[i] = (Y[i + 1] - Y[i - 1]) * 0.5;
+    K[i] = (A[i + 1] - A[i - 1]) * 0.5;
+    // Authentic motorsport camber banking into curves
+    B[i] = clamp(
+      (A[Math.min(SIZE - 1, i + 18)] - A[Math.max(0, i - 18)]) * -0.105,
+      -0.068,
+      0.068
+    );
+  }
+  const ox = X[PAD];
+  const oz = Z[PAD];
+  for (let i = 0; i < SIZE; i++) {
+    X[i] -= ox;
+    Z[i] -= oz;
+  }
+})();
+
+function sample(arr, d) {
+  const a = clamp(d + PAD, 1, SIZE - 3);
+  const i = Math.floor(a);
+  return mix(arr[i], arr[i + 1], a - i);
+}
+
+export const heading = (d) => sample(A, d);
+export const grade = (d) => sample(S, d);
+export const altitude = (d) => sample(Y, d);
+export const curve = (d) => sample(K, d);
+export const bank = (d) => sample(B, d);
+
+export function roadPoint(d, l = 0, h = 0, target = new Vector3()) {
+  const a = heading(d);
+  return target.set(
+    sample(X, d) + l * Math.cos(a),
+    sample(Y, d) + h + l * bank(d),
+    sample(Z, d) + l * Math.sin(a)
+  );
+}
+
+export function tunnelShade(d) {
+  return blend(d, tunnels, 16);
+}
+
+export function bridgeExtent(d) {
+  return blend(d, bridges, 12);
+}
+
+export function stageAt(d) {
+  for (let i = sections.length - 1; i >= 0; i--) {
+    if (d >= sections[i].start) return i;
+  }
+  return 0;
+}
+
+/**
+ * Analytic flanking terrain profile around any road cross-section (d, l).
+ * Guarantees zero clipping through the 12 m road, a deep valley bowl for the
+ * frozen lake (left of 160–1340 m), a dramatic canyon ravine beneath the
+ * steel viaduct bridge (2420–2720 m), and towering jagged snow peaks.
+ */
+export function glacierBankHeight(d, l, wx, wz) {
+  const baseY = altitude(d) + l * bank(d);
+  const absL = Math.abs(l);
+  const edge = Math.max(0, absL - (PAVE + 1.15));
+  const roadFade = smooth(PAVE + 0.9, PAVE + 12.0, absL);
+
+  const onBridge = bridgeExtent(d);
+  const inTunnel = blend(d, tunnels, 8);
+  const lakeZone = smooth(90, 260, d) * (1 - smooth(1220, 1450, d));
+
+  // Mountain wall asymmetry: right side climbs steeply into jagged alpine cliff;
+  // left side opens toward valley/lake in early sector, then climbs too on summit
+  const ridgeNoise = fbm2(wx * 0.0085, wz * 0.0085);
+  const cragNoise = Math.pow(Math.abs(noise2(wx * 0.019 + 3.1, wz * 0.019 - 7.4) * 2 - 1), 1.35);
+  const detailNoise = (fbm2(wx * 0.045, wz * 0.045) - 0.5) * 8.5;
+
+  let h = baseY - 0.25;
+
+  if (l < 0 && lakeZone > 0.02) {
+    // Open valley basin on the left dropping down to the frozen glacier lake
+    const drop = smooth(0, 42, edge) * (baseY - 11.5);
+    const farPeakRise = smooth(175, 360, edge) * (180 + ridgeNoise * 240 + cragNoise * 130);
+    h = mix(h, baseY - drop + farPeakRise, lakeZone);
+  } else {
+    // Rising alpine snow cliffs & towering summit peaks
+    const climbFactor = mix(0.45, 0.92, smooth(1200, 4200, d));
+    const slope = edge * (0.28 + climbFactor * 0.36) * (0.7 + ridgeNoise * 0.85);
+    const peakTower = smooth(55, 290, edge) * (110 + ridgeNoise * 210 + cragNoise * 145);
+    h = baseY - 0.18 + (slope + peakTower) * roadFade + detailNoise * roadFade;
+  }
+
+  // Deep canyon ravine directly beneath the steel viaduct bridge (2420–2720 m)
+  if (onBridge > 0.01) {
+    const canyonDrop = (36 + 22 * (1 - smooth(0, 45, absL))) * onBridge;
+    h -= canyonDrop;
+  }
+
+  // Raise rock mountain cap smoothly ABOVE the avalanche tunnel portals so tunnels feel carved into the peak!
+  if (inTunnel > 0.01 && absL < 18) {
+    const archOver = (1 - smooth(9.5, 18, absL)) * (13.5 + ridgeNoise * 9.0) * inTunnel;
+    // Only lift terrain above the outer roof; actual tunnel inner void stays clear because tunnel mesh sits below
+    if (absL > PAVE + 1.2) {
+      h = Math.max(h, baseY + archOver);
+    } else {
+      // Keep the road floor itself below the car cleanly while mountain slopes rise above side walls
+      h = baseY - 0.85;
+    }
+  }
+
+  return h;
+}
+
+export function timeStr(t) {
+  if (!(t >= 0) || !Number.isFinite(t)) return '–:––.–––';
+  const ms = Math.floor(t * 1000 + 1e-6);
+  const m = Math.floor(ms / 60000);
+  const s = Math.floor(ms / 1000) % 60;
+  const r = ms % 1000;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(r).padStart(3, '0')}`;
+}

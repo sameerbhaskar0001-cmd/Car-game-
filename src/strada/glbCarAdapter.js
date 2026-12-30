@@ -142,6 +142,8 @@ export async function loadGlbVisualCar(key, options = {}) {
   if (!modelRoot) {
     throw new Error(`Supercar ${key} missing assemblyRoot`);
   }
+  // SupercarLoader initializes assemblyRoot.visible = false; turn it on so player & rival GLBs render!
+  modelRoot.visible = true;
 
   // Hide flat garage shadow/pool quads FIRST and track lamp/env materials
   const headlightMats = [];
