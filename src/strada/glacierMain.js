@@ -125,7 +125,7 @@ function buildGlacierHud() {
       <button id="glGas" type="button" style="width:66px;height:86px;border-radius:14px;background:rgba(248,250,252,0.88);border:1.5px solid #fff;color:#0a0d12;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;">GAS</button>
     </div>
 
-    <div id="glFinish" hidden style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(6,10,16,0.72);backdrop-filter:blur(8px);pointer-events:auto;">
+    <div id="glFinish" style="display:none;position:fixed;inset:0;align-items:center;justify-content:center;background:rgba(6,10,16,0.72);backdrop-filter:blur(8px);pointer-events:auto;">
       <div style="background:#0d131d;border:1.5px solid rgba(56,189,248,0.55);border-radius:18px;padding:22px 28px;text-align:center;min-width:260px;">
         <div style="font-size:10px;letter-spacing:0.2em;color:#7dd3fc;font-weight:800;">GLACIER PASS COMPLETE</div>
         <div id="glFinPos" style="font-family:Orbitron,sans-serif;font-style:italic;font-weight:900;font-size:38px;color:#ff6b00;margin:4px 0;">P1</div>
@@ -488,7 +488,7 @@ export async function mountGlacierStandalone() {
       state.time = 0;
       state.started = false;
       state.finished = false;
-      elFinish.hidden = true;
+      elFinish.style.display = 'none';
       rivals.forEach((r, i) => {
         r.d = 18 + (2 - (i >> 1)) * 18;
         r.l = (i % 2 === 0 ? -1 : 1) * (2.2 + (i % 3) * 0.45);
@@ -584,7 +584,7 @@ export async function mountGlacierStandalone() {
         const place = 1 + rivals.filter((r) => r.d > state.d).length;
         elFinPos.textContent = `P${place}`;
         elFinTime.textContent = timeStr(state.time);
-        elFinish.hidden = false;
+        elFinish.style.display = 'flex';
       }
     };
 
