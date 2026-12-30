@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createRearLicensePlateMesh } from './CarCosmetics3D.js';
 
 /**
  * Lightweight standalone loader for Strada STR1 binary `.car` models
@@ -35,10 +36,29 @@ const FINISH_COLORS = {
 const parsedCache = new Map();
 const inflightCache = new Map();
 
+// Raw Strada `.car` meter measurements (wheel bottom = y 0, rear = +Z before PI flip)
 const STRADA_CAR_META = {
-  strada_corsa_6s: { num: 0, defaultPaint: '#626a76', targetLength: 0.0214 },
-  strada_falco_r: { num: 1, defaultPaint: '#ab1e0a', targetLength: 0.0218 },
-  strada_strale_82: { num: 2, defaultPaint: '#0e5148', targetLength: 0.0210 },
+  strada_corsa_6s: {
+    num: 0,
+    defaultPaint: '#626a76',
+    targetLength: 0.0214,
+    plate: { w: 0.5083, h: 0.1025, y: 0.3864, z: 2.2672, tilt: 0.0927 },
+    exhaust: { x: 0.544, y: 0.207, z: 2.268 },
+  },
+  strada_falco_r: {
+    num: 1,
+    defaultPaint: '#ab1e0a',
+    targetLength: 0.0218,
+    plate: { w: 0.5083, h: 0.1025, y: 0.4044, z: 2.3382, tilt: 0.0927 },
+    exhaust: { x: 0.484, y: 0.474, z: 2.368 },
+  },
+  strada_strale_82: {
+    num: 2,
+    defaultPaint: '#0e5148',
+    targetLength: 0.0210,
+    plate: { w: 0.5083, h: 0.1025, y: 0.3466, z: 2.1677, tilt: 0.0927 },
+    exhaust: { x: 0.518, y: 0.195, z: 2.190 },
+  },
 };
 
 export function isStradaCarId(carId) {
@@ -312,13 +332,16 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
   const scaledSize = new THREE.Vector3();
   scaledBox.getSize(scaledSize);
 
-  // Soft contact shadow quad directly under the car (never modified by paint shaders!)
+  // Soft contact shadow quad directly under the car (renderOrder -1 so additive underbody neon at 0 glows cleanly on top!)
   if (!sharedShadowTex) sharedShadowTex = makeSoftContactShadowTexture();
   const shadowMat = new THREE.MeshBasicMaterial({
     map: sharedShadowTex,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.78,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   shadowMat.userData.isContactShadow = true;
   shadowMat.userData.carZone = 'ignore';
@@ -331,8 +354,34 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
   shadowMesh.userData.carZone = 'ignore';
   shadowMesh.rotation.x = -Math.PI / 2;
   shadowMesh.position.y = 0.00004;
-  shadowMesh.renderOrder = 1;
+  shadowMesh.renderOrder = -1;
   assemblyRoot.add(shadowMesh);
+
+  // Attach dynamic 3D rear license plate directly over the baked Strada VR plate rectangle
+  if (meta.plate) {
+    const plateW = meta.plate.w * scaleFactor * 1.03;
+    const plateH = Math.max(meta.plate.h * scaleFactor * 1.12, plateW * 0.24);
+    const rearPlate = createRearLicensePlateMesh(plateW, plateH);
+    if (rearPlate) {
+      rearPlate.traverse((o) => {
+        if (o.userData) o.userData.carZone = 'ignore';
+        if (o.material?.userData) o.material.userData.carZone = 'ignore';
+      });
+      rearPlate.position.set(
+        0,
+        (meta.plate.y - rawBox.min.y) * scaleFactor,
+        -(meta.plate.z + 0.008) * scaleFactor
+      );
+      rearPlate.rotation.x = meta.plate.tilt;
+      modelContainer.add(rearPlate);
+    }
+  }
+
+  // Exact binary-measured exhaust nozzle positions in scaled Chase Master coords (front=+Z, rear=-Z)
+  const exCfg = meta.exhaust || { x: 0.50, y: 0.22, z: 2.24 };
+  const exX = exCfg.x * scaleFactor;
+  const exY = (exCfg.y - rawBox.min.y) * scaleFactor;
+  const exZ = -exCfg.z * scaleFactor;
 
   let wheelSpinAccum = 0;
   const spinWheels = (deltaAngle = 0) => {
@@ -357,7 +406,7 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
     const t = Math.max(0, Math.min(1, mix));
     headlightMat.emissiveIntensity = 0.9 + t * 2.6;
     taillightMat.emissiveIntensity = 0.85 + t * 1.5;
-    shadowMat.opacity = 0.86 + t * 0.08;
+    shadowMat.opacity = 0.74 + t * 0.12;
   };
 
   assemblyRoot.userData.__sourceModelRoot = innerGroup;
@@ -375,10 +424,10 @@ export async function createStradaCarInstance(carId, customPaintHex = null, opti
       length: scaledSize.z,
       minY: 0.0,
     },
-    exhaustNozzlePos: { x: scaledSize.x * 0.22, y: scaledSize.y * 0.22, z: -scaledSize.z * 0.49 },
+    exhaustNozzlePos: { x: exX, y: exY, z: exZ },
     exhaustSockets: [
-      { x: -scaledSize.x * 0.22, y: scaledSize.y * 0.22, z: -scaledSize.z * 0.49 },
-      { x: scaledSize.x * 0.22, y: scaledSize.y * 0.22, z: -scaledSize.z * 0.49 },
+      { x: -exX, y: exY, z: exZ },
+      { x: exX, y: exY, z: exZ },
     ],
     wheelNodes: wheelRecords.map((r) => r.spinPivot),
     frontWheels: frontSteerPivots,

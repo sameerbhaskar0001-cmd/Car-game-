@@ -27,22 +27,22 @@ const _tmpColor = new T.Color();
 const _tmpColor2 = new T.Color();
 
 export function createGlbLightRig(scene) {
-  const hemi = new T.HemisphereLight(0xd4e8ff, 0x76808c, 2.05);
+  const hemi = new T.HemisphereLight(0xcfe0f5, 0x5c646e, 1.35);
   hemi.name = 'CMGlbHemiLight';
   hemi.castShadow = false;
 
-  const sun = new T.DirectionalLight(0xfff6e8, 3.9);
+  const sun = new T.DirectionalLight(0xfff5e6, 2.45);
   sun.name = 'CMGlbSunLight';
   sun.position.set(24, 48, 28);
   sun.castShadow = false;
 
-  const rim = new T.DirectionalLight(0xc2dcff, 1.45);
+  const rim = new T.DirectionalLight(0xb8d4f8, 0.72);
   rim.name = 'CMGlbRimLight';
   rim.position.set(-18, 16, -28);
   rim.castShadow = false;
 
-  // Soft rear chase-camera fill so dark metallic rear bumpers/trunks stay rich & colorful (never crushed black!)
-  const fill = new T.DirectionalLight(0xe6effa, 1.35);
+  // Gentle rear chase-camera fill so dark crimson/black stay legible without washing out silver/yellow/plates
+  const fill = new T.DirectionalLight(0xdbe8f8, 0.62);
   fill.name = 'CMGlbRearFillLight';
   fill.position.set(12, 18, 36);
   fill.castShadow = false;
@@ -62,33 +62,33 @@ export function buildGlbEnvTexture(renderer) {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  // Bright outdoor sky-dome gradient calibrated for Strada's linear HDR Optics exposure
+  // Natural contrast sky-dome matching Strada's outdoor exposure (no silver/white blowout!)
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#3e78ba');
-  grad.addColorStop(0.28, '#8ec0eb');
-  grad.addColorStop(0.46, '#edf3fa');
-  grad.addColorStop(0.51, '#fff8ec');
-  grad.addColorStop(0.56, '#8d96a2');
-  grad.addColorStop(0.76, '#505760');
-  grad.addColorStop(1.0, '#2a3038');
+  grad.addColorStop(0.0, '#2a5282');
+  grad.addColorStop(0.30, '#6291c2');
+  grad.addColorStop(0.47, '#c4d2e2');
+  grad.addColorStop(0.51, '#ded7cc');
+  grad.addColorStop(0.56, '#585f68');
+  grad.addColorStop(0.76, '#343a42');
+  grad.addColorStop(1.0, '#181c22');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft bright cloud bands for crisp clearcoat highlights across hood/roof/haunches
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  // Subtle cloud bands for natural metallic reflections
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
   for (let i = 0; i < 6; i++) {
     ctx.beginPath();
-    ctx.ellipse(22 + i * 42, 34 + (i % 2) * 10, 30, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(22 + i * 42, 34 + (i % 2) * 10, 26, 7, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Crisp sun disc hotspot
-  const sunGrad = ctx.createRadialGradient(178, 34, 2, 178, 34, 34);
-  sunGrad.addColorStop(0.0, 'rgba(255, 252, 240, 1.0)');
-  sunGrad.addColorStop(0.35, 'rgba(255, 234, 194, 0.78)');
-  sunGrad.addColorStop(1.0, 'rgba(255, 234, 194, 0.0)');
+  // Balanced sun disc hotspot
+  const sunGrad = ctx.createRadialGradient(178, 34, 2, 178, 34, 26);
+  sunGrad.addColorStop(0.0, 'rgba(255, 248, 228, 0.85)');
+  sunGrad.addColorStop(0.4, 'rgba(255, 220, 170, 0.38)');
+  sunGrad.addColorStop(1.0, 'rgba(255, 220, 170, 0.0)');
   ctx.fillStyle = sunGrad;
-  ctx.fillRect(140, 0, 78, 72);
+  ctx.fillRect(148, 4, 62, 62);
 
   const equirect = new T.CanvasTexture(canvas);
   equirect.colorSpace = T.SRGBColorSpace;
@@ -112,27 +112,24 @@ export function syncGlbLightRig(rig, u) {
     rig.sun.position.set(sunDir.x * 55, Math.max(12, sunDir.y * 55), sunDir.z * 55);
   }
 
-  // Sun color & intensity calibrated to Strada Optics linear exposure
   _tmpColor.copy(_sunColorDay).lerp(_sunColorDusk, Math.min(1, dusk * 1.15));
   _tmpColor.lerp(_sunColorNight, night);
-  if (snow > 0.5) _tmpColor.lerp(_sunColorNight, 0.2);
+  if (snow > 0.5) _tmpColor.lerp(_sunColorNight, 0.18);
   rig.sun.color.copy(_tmpColor);
-  const sunBase = (3.95 * (1 - rain * 0.35 * (1 - snow * 0.45)) * (1 - night * 0.65) + 0.9 * night) * (1 - under * 0.55);
-  rig.sun.intensity = Math.max(0.75, sunBase);
+  const sunBase = (2.45 * (1 - rain * 0.42 * (1 - snow * 0.4)) * (1 - night * 0.65) + 0.55 * night) * (1 - under * 0.6);
+  rig.sun.intensity = Math.max(0.45, sunBase);
   rig.sun.updateMatrixWorld();
 
-  // Sky/ground hemisphere ambient — lifts dark crimson/blue/obsidian paints out of shadow crush
   _tmpColor.copy(_skyDay).lerp(_skyDusk, dusk).lerp(_skyNight, night);
   _tmpColor2.copy(_groundDay).lerp(_groundNight, night);
   rig.hemi.color.copy(_tmpColor);
-  rig.hemi.groundColor.copy(snow > 0.5 ? _skyDay.clone().multiplyScalar(0.85) : _groundNight.clone().lerp(_tmpColor2, 1 - under * 0.4));
-  rig.hemi.intensity = Math.max(0.95, (2.15 + snow * 0.45 - rain * 0.25 * (1 - snow) - night * 0.75) * (1 - under * 0.3) + under * 0.95);
+  rig.hemi.groundColor.copy(snow > 0.5 ? _skyDay.clone().multiplyScalar(0.55) : _groundNight.clone().lerp(_tmpColor2, 1 - under * 0.4));
+  rig.hemi.intensity = Math.max(0.55, (1.32 + snow * 0.22 - rain * 0.22 * (1 - snow) - night * 0.55) * (1 - under * 0.35) + under * 0.65);
 
-  // Rim & chase-cam rear fill separation
-  rig.rim.intensity = Math.max(0.65, 1.45 + snow * 0.35 + night * 0.4 + under * 0.55);
+  rig.rim.intensity = Math.max(0.32, 0.72 + snow * 0.18 + night * 0.25 + under * 0.35);
   rig.rim.updateMatrixWorld();
   if (rig.fill) {
-    rig.fill.intensity = Math.max(0.55, (1.35 + snow * 0.25 - night * 0.5) * (1 - under * 0.35) + under * 0.5);
+    rig.fill.intensity = Math.max(0.28, (0.62 + snow * 0.14 - night * 0.28) * (1 - under * 0.35) + under * 0.32);
     rig.fill.updateMatrixWorld();
   }
 }
@@ -166,6 +163,11 @@ export async function loadGlbVisualCar(key, options = {}) {
         `${obj.name || ''} ${obj.material?.name || ''}`
       )
     );
+  const isPlateObject = (obj) =>
+    Boolean(
+      obj.userData?.carZone === 'plate' ||
+      /license|plate/i.test(`${obj.name || ''} ${obj.parent?.name || ''}`)
+    );
 
   modelRoot.traverse((obj) => {
     if (!obj.isMesh) return;
@@ -178,21 +180,31 @@ export async function loadGlbVisualCar(key, options = {}) {
     obj.receiveShadow = false;
     obj.frustumCulled = false;
 
+    const plateMesh = isPlateObject(obj);
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const m of mats) {
       if (!m) continue;
+      if (plateMesh) {
+        // Prevent HDR white bloom halo over license plate text so 'SAM' stays razor-sharp (keep bezel black!)
+        if (m.map && m.color?.setHex) m.color.setHex(0xc8ced6);
+        if ('metalness' in m) m.metalness = 0.0;
+        if ('roughness' in m) m.roughness = 0.92;
+        if ('envMapIntensity' in m) m.envMapIntensity = 0.12;
+        if ('emissiveIntensity' in m) m.emissiveIntensity = 0.0;
+        if ('toneMapped' in m) m.toneMapped = true;
+        m.needsUpdate = true;
+        continue;
+      }
       if (envTex && (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) {
         m.envMap = envTex;
         const zoneCheck = obj.userData?.carZone || m.userData?.carZone || '';
-        const isGlossPaintOrGlass = zoneCheck === 'body' || zoneCheck === 'glass' || (m.clearcoat && m.clearcoat > 0.2);
-        const minEnv = isGlossPaintOrGlass ? 1.95 : 1.25;
+        const isGlass = zoneCheck === 'glass';
+        const isBody = zoneCheck === 'body';
+        // Keep true PBR metalness & authentic livery contrast (no silver blowout!)
+        const targetEnv = isGlass ? 1.25 : isBody ? 1.05 : 0.78;
         m.envMapIntensity = Number.isFinite(m.envMapIntensity)
-          ? Math.max(m.envMapIntensity * 1.45, minEnv)
-          : minEnv;
-        // Gently soften roughness floor on body paint so specular & clearcoat pop naturally
-        if (zoneCheck === 'body' && Number.isFinite(m.metalness) && m.metalness > 0.5) {
-          m.metalness = Math.min(m.metalness, 0.56);
-        }
+          ? Math.min(Math.max(m.envMapIntensity, targetEnv * 0.85), targetEnv * 1.15)
+          : targetEnv;
         m.needsUpdate = true;
         envMats.push({ mat: m, baseEnv: m.envMapIntensity });
       }

@@ -164,7 +164,7 @@ const resolve=/*glsl*/`
       vec3 edge=y<lum(boxMin)||y>lum(boxMax)?a:b;
       float isolated=smoothstep(.22,.6,abs(lum(C-avg)));
       edge=mix(edge,avg,isolated*.14);
-      base=mix(C,edge,smoothstep(.056,.196,contrast)*(.878-.674*history)*(raw.a<.39?.76:1.));
+      base=mix(C,edge,smoothstep(.056,.196,contrast)*(.62-.42*history)*(raw.a<.39?.72:.58));
     }
     gl_FragColor=vec4(mix(base,prevRGB,history),encodeDepth(z));
   }
@@ -396,7 +396,7 @@ export class Optics{
     v.set(v.x*.5+.5,v.y*.5+.5,proximity)
     const vp=this.projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
     const inv=this.tmp.copy(vp).invert()
-    u.carry.value=continuous?clamp(.798-3.23*Math.max(0,dt-1/60),.46,.798):u.sampleMix.value
+    u.carry.value=continuous?clamp(.38-1.45*Math.max(0,dt-1/60),.22,.38):u.sampleMix.value
     u.shutter.value=continuous&&motion?clamp(.00542/dt,.037,.97):0
     // Sky is a direction, not a point attached to the far plane. Drop
     // both view translations and retain only rotation, FOV and TAA phase.

@@ -88,8 +88,8 @@ export function pixelBudget(index,adaptive,parked,dynamic=index===0,tier='flagsh
 
 // Per-tier offscreen pixel caps so "Low" & "High" adapt transparently to each phone's real hardware.
 const TIER_CAPS={
-  budget:[520000,400000,620000,860000,1080000,1320000],
-  mid:   [860000,660000,1050000,1550000,2050000,2650000],
+  budget:[620000,480000,760000,1180000,1520000,1850000],
+  mid:   [1100000,820000,1450000,2450000,3200000,4200000],
 }
 
 // Limit the offscreen buffers on high-DPI handsets, independently of photo export.

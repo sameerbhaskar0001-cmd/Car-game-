@@ -47,6 +47,7 @@ import {
   type WindowTint,
 } from '../rendering/carPersonalizationFX';
 import { UNIFIED_PLATE_CATALOG, normalizePlateStyle } from '../rendering/plateRenderer';
+import { isStradaCarId } from '../scene/StradaCarMeshLoader.js';
 import { UnlockRewardCard, type UnlockRewardPayload } from './UnlockRewardCard';
 
 interface GarageScreenProps {
@@ -337,6 +338,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
   const activeKit =
     BODY_KITS.find((k) => k.id === selectedKitId) || BODY_KITS[0];
+  const isStradaSelected = isStradaCarId(activeKit.id);
   const isUnlocked = unlockedKits.includes(activeKit.id);
   const meetsCareerLevel = Boolean(
     activeKit.unlockCareerLevel && driverLevel >= activeKit.unlockCareerLevel
@@ -386,6 +388,13 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
       setActiveTab(null);
     }
   }, [isUnlocked, activeTab]);
+
+  // Strada `.car` models have no detachable wing geometry — switch away from WING tab cleanly
+  useEffect(() => {
+    if (isStradaSelected && customizeSubTab === 'spoiler') {
+      setCustomizeSubTab('paint');
+    }
+  }, [isStradaSelected, customizeSubTab]);
 
   // Notify 3D camera engine whenever Focus Mode opens/closes
   useEffect(() => {
@@ -1589,7 +1598,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     { id: 'nitro', label: 'NITRO' },
                     { id: 'glow', label: 'GLOW' },
                   ] as const
-                ).map((sub) => (
+                )
+                  .filter((sub) => !(isStradaSelected && sub.id === 'spoiler'))
+                  .map((sub) => (
                   <button
                     key={sub.id}
                     type="button"
