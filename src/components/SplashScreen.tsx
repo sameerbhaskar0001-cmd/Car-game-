@@ -218,7 +218,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
         alt="Chase Master"
         referrerPolicy="no-referrer"
         draggable={false}
-        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center"
+        className="pointer-events-none absolute inset-0 w-full h-full object-cover object-[50%_14%]"
         style={{
           animation: 'cmHeroZoom 8s ease-in-out infinite',
         }}
@@ -286,33 +286,25 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           </span>
         </div>
 
-        {/* Slanted Carbon & Orange 12-Segment Live Progress Bar */}
+        {/* Sleek Thin (3.5px) Continuous #FF6B00 Progress Bar */}
         <div
-          className="relative w-full p-1 rounded-md bg-[#050507]/95"
+          role="progressbar"
+          aria-valuenow={progress}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="relative w-full h-[3.5px] rounded-full bg-white/15 overflow-hidden"
           style={{
-            transform: 'skewX(-18deg)',
-            border: '1.5px solid rgba(251, 146, 60, 0.78)',
-            boxShadow: '0 0 22px rgba(249, 115, 22, 0.3), inset 0 0 10px rgba(0, 0, 0, 0.9)',
+            boxShadow: 'inset 0 1px 2px rgba(0, 0, 0, 0.75)',
           }}
         >
-          <div className="grid grid-cols-12 gap-1 h-3 sm:h-3.5">
-            {SEGMENT_SHADES.map((segColor, idx) => {
-              const isLit = idx < activeSegments;
-              return (
-                <div
-                  key={idx}
-                  className="h-full rounded-[2px] transition-all duration-75"
-                  style={{
-                    backgroundColor: isLit ? segColor : 'rgba(255, 255, 255, 0.08)',
-                    boxShadow: isLit
-                      ? `0 0 10px ${segColor}99, inset 0 1px 1px rgba(255,255,255,0.65)`
-                      : 'inset 0 1px 2px rgba(0,0,0,0.75)',
-                    opacity: isLit ? 1 : 0.35,
-                  }}
-                />
-              );
-            })}
-          </div>
+          <div
+            className="h-full rounded-full transition-[width] duration-100 ease-out"
+            style={{
+              width: `${Math.max(0, Math.min(100, progress))}%`,
+              background: 'linear-gradient(90deg, #ff6b00 0%, #ff8528 70%, #ffc48d 100%)',
+              boxShadow: '0 0 12px rgba(255, 107, 0, 0.85)',
+            }}
+          />
         </div>
 
         {/* Clean Copyright Footer (replaces TAP TO IGNITE) */}

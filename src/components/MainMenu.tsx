@@ -8,6 +8,7 @@ import {
   calculateCarPR,
 } from '../types/game';
 import { CarRankBadge } from './CarRankBadge';
+import driverAvatarSam from '../assets/images/driver_avatar_sam.jpg';
 
 interface MainMenuProps {
   coins: number;
@@ -147,54 +148,66 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         {/* Top-Left: Wordmark + Non-Clickable Driver Card */}
         <div className="pointer-events-none flex flex-col items-start gap-1.5 min-w-0">
           <div
-            className="flex items-center gap-1 select-none shrink-0"
-            style={{ filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88))' }}
-          >
-            <div className="flex flex-col leading-[0.86] -skew-x-[10deg]">
-              <span className="font-['Orbitron'] font-black text-[18px] sm:text-[24px] tracking-[0.02em] uppercase text-[#FFFFFF]">
-                CHASE
-              </span>
-              <span className="font-['Orbitron'] font-black text-[18px] sm:text-[24px] tracking-[0.02em] uppercase text-[#E2E8F0]">
-                MASTER
-              </span>
-            </div>
-          </div>
-
-          {/* Static, NON-CLICKABLE driver badge (strictly decorative per user spec) */}
-          <div
-            aria-label={`Driver ${driverName}, Level ${driverLevel}`}
-            className="pointer-events-none flex items-center gap-1.5 rounded-full bg-[#0A0D12]/82 backdrop-blur-sm border border-[#E2E8F0]/18 pl-1 pr-2 py-0.5 shadow-lg"
+            className="flex flex-col leading-[0.86] -skew-x-[12deg] select-none shrink-0"
+            style={{
+              filter: 'drop-shadow(0 2px 0 #c2410c) drop-shadow(0 4px 12px rgba(0,0,0,0.92))',
+            }}
           >
             <span
-              aria-hidden="true"
-              className="w-5 h-5 rounded-full bg-[#141923] border border-[#E2E8F0]/30 flex items-center justify-center text-[#E2E8F0] shrink-0"
+              className="font-['Orbitron'] font-black text-[19px] sm:text-[26px] tracking-[0.03em] uppercase bg-clip-text text-transparent"
+              style={{
+                backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 48%, #94a3b8 54%, #f8fafc 100%)',
+                WebkitBackgroundClip: 'text',
+              }}
             >
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2.25c-4.4 0-8 2.24-8 5v.75h16v-.75c0-2.76-3.6-5-8-5z" />
-              </svg>
+              CHASE
             </span>
+            <span
+              className="font-['Orbitron'] font-black text-[19px] sm:text-[26px] tracking-[0.03em] uppercase bg-clip-text text-transparent"
+              style={{
+                backgroundImage: 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 48%, #ff9d52 100%)',
+                WebkitBackgroundClip: 'text',
+              }}
+            >
+              MASTER
+            </span>
+          </div>
+
+          {/* Static, NON-CLICKABLE driver badge with real portrait avatar matching 28822.png */}
+          <div
+            aria-label={`Driver ${driverName}, Level ${driverLevel}`}
+            className="pointer-events-none flex items-center gap-1.5 rounded-[5px] bg-[#0A0D12]/88 backdrop-blur-sm border border-[#E2E8F0]/22 pl-1 pr-2 py-0.5 shadow-lg"
+          >
+            <img
+              src={driverAvatarSam}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="w-6 h-6 rounded-[4px] object-cover object-top border border-[#E2E8F0]/35 shrink-0"
+            />
             <span className="font-['Orbitron'] font-extrabold text-[10px] tracking-[0.06em] text-[#FFFFFF] whitespace-nowrap">
               {driverName}
             </span>
-            <span className="px-1.5 py-[1px] rounded bg-[#FF6B00] text-[#0A0D12] font-['Orbitron'] font-black text-[8.5px] tracking-[0.04em] leading-tight whitespace-nowrap">
+            <span className="px-1.5 py-[1px] rounded-[3px] bg-[#FF6B00] text-[#0A0D12] font-['Orbitron'] font-black text-[8.5px] tracking-[0.04em] leading-tight whitespace-nowrap">
               LV. {driverLevel}
             </span>
           </div>
         </div>
 
-        {/* Top-Right: Coins Pill + Hamburger Menu (Profile, Settings, Lighting, Missions, Inbox) */}
+        {/* Top-Right: Emerald $ Cash Pill + Sharp Hamburger Menu */}
         <div ref={menuWrapRef} className="pointer-events-auto relative flex items-center gap-2 shrink-0">
           <div
-            className="h-9 px-3 rounded-lg bg-[#0A0D12]/84 backdrop-blur-sm border border-[#E2E8F0]/22 flex items-center gap-1.5 shadow-lg shrink-0"
-            title="Coins Balance"
+            className="h-9 px-3 rounded-[5px] bg-[#0A0D12]/88 backdrop-blur-sm border border-[#E2E8F0]/24 flex items-center gap-1.5 shadow-lg shrink-0"
+            title="Cash Balance"
           >
             <span
-              className="w-4 h-4 rounded-full bg-[#FF6B00] text-[#0A0D12] font-black text-[9px] flex items-center justify-center leading-none shrink-0"
+              className="w-4.5 h-4.5 rounded-full bg-emerald-500/20 border border-emerald-400/75 text-emerald-400 font-black text-[11px] flex items-center justify-center leading-none shrink-0"
               aria-hidden="true"
             >
-              C
+              $
             </span>
             <span className="font-['Orbitron'] font-extrabold text-[12px] sm:text-[13px] text-[#FFFFFF] tabular-nums whitespace-nowrap">
+              <span className="text-emerald-400 mr-[1px]">$</span>
               {coins.toLocaleString()}
             </span>
           </div>
@@ -208,10 +221,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             aria-label="Open Lobby Menu"
             aria-expanded={menuOpen}
             style={{ touchAction: 'manipulation' }}
-            className={`relative w-9 h-9 rounded-lg backdrop-blur-sm border flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-lg shrink-0 ${
+            className={`relative w-9 h-9 rounded-[5px] backdrop-blur-sm border flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-lg shrink-0 ${
               menuOpen
                 ? 'bg-[#141923] border-[#FF6B00] text-[#FF6B00]'
-                : 'bg-[#0A0D12]/84 border-[#E2E8F0]/22 hover:border-[#E2E8F0]/55 text-[#FFFFFF]'
+                : 'bg-[#0A0D12]/88 border-[#E2E8F0]/24 hover:border-[#E2E8F0]/60 text-[#FFFFFF]'
             }`}
           >
             <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" aria-hidden="true">

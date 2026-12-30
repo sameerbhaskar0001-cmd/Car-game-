@@ -1396,7 +1396,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-    return 'sunset';
+    return 'day';
   });
 
   const handleCycleLobbyPreset = useCallback(() => {

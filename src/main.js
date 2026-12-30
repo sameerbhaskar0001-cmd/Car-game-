@@ -2340,7 +2340,7 @@ async function initApp() {
   const showroomDarkBgColor = new THREE.Color(LOBBY_DARK_BG_HEX);
   const outdoorFallbackBgColor = new THREE.Color(0x0f1624);
 
-  let lobbyPreset = 'sunset';
+  let lobbyPreset = 'day';
   try {
     const savedPreset = window.localStorage?.getItem?.('chase_master_lobby_preset_v1');
     if (savedPreset === 'day' || savedPreset === 'sunset' || savedPreset === 'night') {
@@ -7750,9 +7750,9 @@ async function initApp() {
         _showroomCamTarget.set(carOffsetX + 0.0085, targetWorldFloorY + 0.0036 + heightLift * 0.14, carOffsetZ + 0.0320);
         _showroomLookTarget.set(carOffsetX, targetWorldFloorY + 0.0016 + heightLift * 0.10, carOffsetZ);
       } else if (garageDrawerOpen || garageFocusPart === 'upgrades' || garageFocusPart === 'engine' || garageFocusPart === 'turbo') {
-        // Slightly centered hero framing during Customize/Upgrades so drawer rows leave car cleanly visible
-        _showroomCamTarget.set(carOffsetX + 0.0140, targetWorldFloorY + 0.0044 + heightLift * 0.20, carOffsetZ + 0.0340);
-        _showroomLookTarget.set(carOffsetX + 0.0010, targetWorldFloorY + 0.0018 + heightLift * 0.15, carOffsetZ);
+        // Close sculpted hero framing during Customize/Upgrades: big car, glowing LED bars + OWNER clear of top tabs
+        _showroomCamTarget.set(carOffsetX + 0.0110, targetWorldFloorY + 0.0036 + heightLift * 0.14, carOffsetZ + 0.0252);
+        _showroomLookTarget.set(carOffsetX + 0.0005, targetWorldFloorY + 0.0028 + heightLift * 0.10, carOffsetZ - 0.0010);
       } else {
         // Exact dark studio OWNER framing (matches fjmp34.jpg & exsn3t.png!)
         _showroomCamTarget.set(
@@ -7907,12 +7907,14 @@ async function initApp() {
       }
       nightUnderglowGroup.visible = false;
       prevGarageNightMix = nMix;
+      chaseShowrooms.update(elapsedTime);
       if (microKart.setShowroomNightMix) {
         const carNightVal = isGarageMode ? nMix : lobbyPreset === 'night' ? 1.0 : lobbyPreset === 'sunset' ? 0.35 : 0.0;
         microKart.setShowroomNightMix(carNightVal, true);
       }
       if (microKart.setHeadlightIntensity) {
-        microKart.setHeadlightIntensity(0.0, true);
+        // Keep glowing LED headlights/DRLs ON in both Lobby & Garage (matches 28822.png & 1798607771428.png!)
+        microKart.setHeadlightIntensity(0.95, true);
       }
       if (microKart.setHeadlightProximityFactor) {
         microKart.setHeadlightProximityFactor(1.0, true);

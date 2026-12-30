@@ -1081,7 +1081,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         setPreviewPers(nextCfg);
         window.__theRaceEngine?.setCarPersonalization?.(nextCfg, driverPlateText);
       }
-    } else if (carPersonalizationMap[activeKit.id] || personalizationDiffers(previewPers, DEFAULT_PERSONALIZATION)) {
+    } else {
       // Live 3D preview only — never store unowned hex in previewPers state!
       window.__theRaceEngine?.setCarPersonalization?.(
         {
@@ -1520,13 +1520,13 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
     </svg>
   );
 
-  // Modern metallic gold coin emblem matching Home Lobby
+  // Crisp emerald-green $ cash emblem matching Lobby & Garage reference UI
   const renderCoinIcon = (sizeClass = 'w-3.5 h-3.5') => (
     <span
-      className={`${sizeClass} rounded-full bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 border border-amber-200/90 inline-flex items-center justify-center shadow-[0_0_6px_rgba(251,191,36,0.45)] shrink-0`}
+      className={`${sizeClass} rounded-full bg-emerald-500/20 border border-emerald-400/80 text-emerald-400 font-black text-[9px] inline-flex items-center justify-center leading-none shrink-0`}
       aria-hidden="true"
     >
-      <span className="w-1.5 h-1.5 rounded-full border border-amber-950/60 bg-amber-100" />
+      $
     </span>
   );
 
@@ -1577,7 +1577,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             {activeTab === 'customize' ? (
               <nav
                 aria-label="Customize Categories"
-                className="pointer-events-auto flex-1 min-w-0 max-w-fit mx-1 flex items-center gap-0.5 p-0.5 rounded-full bg-zinc-950/76 border border-white/18 shadow-lg overflow-x-auto"
+                className="pointer-events-auto flex-1 min-w-0 max-w-fit mx-1 flex items-center gap-0.5 p-0.5 rounded-[5px] bg-[#0A0D12]/90 border border-[#E2E8F0]/20 shadow-lg overflow-x-auto"
                 style={{ touchAction: 'pan-x', WebkitOverflowScrolling: 'touch' }}
               >
                 {(
@@ -1605,7 +1605,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                       setCustomizeSubTab(sub.id);
                     }}
                     style={{ touchAction: 'manipulation' }}
-                    className={`h-6.5 sm:h-7 px-2 sm:px-2.5 lg:px-3 rounded-full text-[9px] sm:text-[9.5px] lg:text-[10.5px] font-['Orbitron'] font-bold tracking-[0.06em] uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`h-6.5 sm:h-7 px-2 sm:px-2.5 lg:px-3 rounded-[3px] text-[9px] sm:text-[9.5px] lg:text-[10.5px] font-['Orbitron'] font-bold tracking-[0.06em] uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       customizeSubTab === sub.id
                         ? 'bg-[#FF6B00] text-[#FFFFFF] shadow-sm'
                         : 'bg-transparent text-[#E2E8F0]/75 hover:text-[#FFFFFF]'
@@ -1635,43 +1635,15 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               </div>
             )}
 
-            <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleToggleNightMode();
-                }}
-                aria-label={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-                aria-pressed={isNightMode}
-                title={isNightMode ? 'Switch to Day Mode' : 'Switch to Night Mode'}
-                style={{ touchAction: 'manipulation' }}
-                className={`h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer transition-colors active:scale-95 shrink-0 ${
-                  isNightMode
-                    ? 'bg-sky-500/25 border-sky-300/70 text-sky-200'
-                    : 'bg-black/60 border-white/18 text-amber-200 hover:border-white/50'
-                }`}
-              >
-                {isNightMode ? (
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" />
-                  </svg>
-                ) : (
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="4" />
-                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
-                  </svg>
-                )}
-              </button>
-
+            <div className="pointer-events-auto flex items-center shrink-0">
               <div
-                className="h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1 border border-white/18 shrink-0 whitespace-nowrap bg-black/60"
-                title="Coins Balance"
+                className="h-8 px-2.5 sm:px-3 rounded-[5px] flex items-center gap-1.5 border border-[#E2E8F0]/22 shrink-0 whitespace-nowrap bg-[#0A0D12]/88"
+                title="Cash Balance"
               >
                 {renderCoinIcon()}
-                <span className="text-[11px] sm:text-xs font-semibold text-white tracking-wide whitespace-nowrap">
-                  <strong className="font-['Orbitron'] font-bold text-white tabular-nums">
+                <span className="text-[11px] sm:text-xs font-semibold text-[#FFFFFF] tracking-wide whitespace-nowrap">
+                  <strong className="font-['Orbitron'] font-bold text-[#FFFFFF] tabular-nums">
+                    <span className="text-emerald-400 mr-[1px]">$</span>
                     {coins.toLocaleString()}
                   </strong>
                 </span>
@@ -1688,49 +1660,48 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 onBackToMenu();
               }}
               style={{ touchAction: 'manipulation' }}
-              className="pointer-events-auto h-8 px-3 rounded-full bg-[#090b10]/82 border border-white/22 hover:border-white/55 text-[11px] font-medium text-white/95 hover:text-white shadow-md flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
+              className="pointer-events-auto h-8 px-3 rounded-[5px] bg-[#0A0D12]/88 border border-[#E2E8F0]/24 hover:border-[#FFFFFF] text-[11px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-[#FFFFFF] shadow-md flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0"
             >
               <span aria-hidden="true">←</span>
               <span>Lobby</span>
             </button>
 
-            {/* Smoked-glass car title pill with 9-tier Rank badge & ALL MY RIDES breadcrumb */}
             <div
-              className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[56vw] sm:max-w-none px-3 py-1 rounded-full bg-[#090c12]/80 border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.45)]"
+              className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[56vw] sm:max-w-none px-3 py-1 rounded-[5px] bg-[#0A0D12]/88 border border-[#E2E8F0]/20 shadow-lg"
               style={{ textShadow: '0 1px 8px rgba(0,0,0,0.75)' }}
             >
-              <span className="hidden sm:inline text-[9px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-white/50 shrink-0">
+              <span className="hidden sm:inline text-[9px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-[#E2E8F0]/55 shrink-0">
                 Rides /
               </span>
               <CarRankBadge pr={displayedPr} showStars={false} size="xs" />
-              <span className="font-['Orbitron'] italic font-black text-[12px] sm:text-sm text-white tracking-[0.06em] uppercase whitespace-nowrap truncate">
+              <span className="font-['Orbitron'] italic font-black text-[12px] sm:text-sm text-[#FFFFFF] tracking-[0.06em] uppercase whitespace-nowrap truncate">
                 {activeKit.name}
               </span>
               {!isUnlocked && (
                 <span
-                  className="text-white/75 inline-flex items-center shrink-0"
+                  className="text-[#E2E8F0]/75 inline-flex items-center shrink-0"
                   title="Locked Car"
                 >
                   {renderLockIcon('w-3 h-3')}
                 </span>
               )}
-              <span className="text-[11px] font-mono text-white/50 shrink-0" aria-hidden="true">
+              <span className="text-[11px] font-mono text-[#E2E8F0]/45 shrink-0" aria-hidden="true">
                 •
               </span>
-              <span className="text-[10.5px] font-mono text-white/80 tabular-nums shrink-0">
+              <span className="text-[10.5px] font-mono text-[#E2E8F0] tabular-nums shrink-0">
                 {currentIndex + 1}/{BODY_KITS.length}
               </span>
             </div>
 
-            {/* Coins pill only — uncluttered dark studio, NO Hamburger menu */}
             <div className="pointer-events-auto flex items-center shrink-0">
               <div
-                className="h-8 px-2.5 sm:px-3 rounded-full flex items-center gap-1.5 border border-[#E2E8F0]/20 shrink-0 whitespace-nowrap bg-[#0A0D12]/84"
-                title="Coins Balance"
+                className="h-8 px-2.5 sm:px-3 rounded-[5px] flex items-center gap-1.5 border border-[#E2E8F0]/22 shrink-0 whitespace-nowrap bg-[#0A0D12]/88"
+                title="Cash Balance"
               >
                 {renderCoinIcon()}
                 <span className="text-[11px] sm:text-xs font-semibold text-[#FFFFFF] tracking-wide whitespace-nowrap">
                   <strong className="font-['Orbitron'] font-bold text-[#FFFFFF] tabular-nums">
+                    <span className="text-emerald-400 mr-[1px]">$</span>
                     {coins.toLocaleString()}
                   </strong>
                 </span>
@@ -2371,12 +2342,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               <span className="h-6 w-px bg-white/15 shrink-0" aria-hidden="true" />
             )}
 
-            {/* Single-Focus Scrollable Option Row with guaranteed trailing clearance before pinned CTA */}
+            {/* Single-Focus Scrollable Option Row with smooth right fade mask before pinned CTA */}
             <div
-              className="flex-1 min-w-0 overflow-x-auto h-full flex items-center"
+              className="flex-1 min-w-0 overflow-x-auto h-full flex items-center pr-8"
               style={{
                 touchAction: 'pan-x',
                 WebkitOverflowScrolling: 'touch',
+                scrollbarWidth: 'none',
+                maskImage: 'linear-gradient(to right, #000 0%, #000 calc(100% - 34px), transparent 100%)',
+                WebkitMaskImage:
+                  'linear-gradient(to right, #000 0%, #000 calc(100% - 34px), transparent 100%)',
               }}
             >
               {/* PAINT: COLOR | FINISH */}
@@ -3081,14 +3056,14 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
 
             {/* Pinned right action area: Preview-Only lock indicator, BUY pill for unowned parts/options, APPLY for unsaved owned changes, or EQUIPPED */}
             {!isUnlocked ? (
-              <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
-                <div className="h-9 px-3 rounded-xl bg-white/8 border border-white/18 text-[9.5px] font-['Orbitron'] font-bold tracking-[0.06em] uppercase text-white/75 whitespace-nowrap shrink-0 flex items-center gap-1.5">
-                  {renderLockIcon('w-3 h-3 shrink-0 text-amber-300')}
+              <div className="shrink-0 pl-2 border-l border-[#E2E8F0]/15 flex items-center">
+                <div className="h-9 px-3 rounded-[4px] bg-[#141923] border border-[#E2E8F0]/20 text-[9.5px] font-['Orbitron'] font-bold tracking-[0.06em] uppercase text-[#E2E8F0]/75 whitespace-nowrap shrink-0 flex items-center gap-1.5">
+                  {renderLockIcon('w-3 h-3 shrink-0 text-[#FF6B00]')}
                   <span>Locked</span>
                 </div>
               </div>
             ) : pendingBuyItem ? (
-              <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
+              <div className="shrink-0 pl-2 border-l border-[#E2E8F0]/15 flex items-center">
                 <button
                   type="button"
                   aria-disabled={coins < pendingBuyItem.cost}
@@ -3111,36 +3086,35 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     }
                   }}
                   style={{ touchAction: 'manipulation' }}
-                  className={`h-9 min-w-[84px] px-3 rounded-xl text-[10px] font-bold border transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 ${
+                  className={`h-9 min-w-[88px] px-3 rounded-[4px] text-[10px] font-bold border transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5 ${
                     coins >= pendingBuyItem.cost
-                      ? 'bg-[#fb781e] border-[#ffbe8c] text-[#100f0e] cursor-pointer active:scale-95'
-                      : 'bg-zinc-900/90 border-rose-400/55 text-rose-200 cursor-not-allowed opacity-90'
+                      ? 'bg-[#FF6B00] border-[#FFFFFF]/35 text-[#FFFFFF] cursor-pointer active:scale-95 hover:brightness-110'
+                      : 'bg-[#141923] border-rose-400/55 text-rose-200 cursor-not-allowed opacity-90'
                   }`}
                 >
                   {coins < pendingBuyItem.cost && renderLockIcon('w-3 h-3 shrink-0 text-rose-300')}
                   <span>BUY</span>
-                  {renderCoinIcon('w-2.5 h-2.5')}
                   <span className="font-mono tabular-nums">
-                    {pendingBuyItem.cost.toLocaleString()}
+                    ${pendingBuyItem.cost.toLocaleString()}
                   </span>
                 </button>
               </div>
             ) : hasUnsavedPersonalization && !hasAnyUnownedPreview ? (
-              <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
+              <div className="shrink-0 pl-2 border-l border-[#E2E8F0]/15 flex items-center">
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={handleApplyPersonalization}
                   style={{ touchAction: 'manipulation' }}
-                  className="h-9 min-w-[74px] px-3 rounded-xl text-[10px] font-['Orbitron'] font-bold tracking-[0.08em] uppercase bg-emerald-400 hover:bg-emerald-300 border border-emerald-200 text-slate-950 transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+                  className="h-9 min-w-[74px] px-3 rounded-[4px] text-[10px] font-['Orbitron'] font-bold tracking-[0.08em] uppercase bg-emerald-400 hover:bg-emerald-300 border border-emerald-200 text-slate-950 transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
                 >
                   APPLY
                 </button>
               </div>
             ) : (
               !hasAnyUnownedPreview && (
-                <div className="shrink-0 pl-2 border-l border-white/15 flex items-center">
-                  <div className="h-8 px-2.5 rounded-xl bg-emerald-400/12 border border-emerald-300/35 text-[8.5px] font-['Orbitron'] font-bold tracking-[0.08em] uppercase text-emerald-200 whitespace-nowrap shrink-0 flex items-center gap-1">
+                <div className="shrink-0 pl-2 border-l border-[#E2E8F0]/15 flex items-center">
+                  <div className="h-8 px-2.5 rounded-[4px] bg-emerald-400/12 border border-emerald-300/35 text-[8.5px] font-['Orbitron'] font-bold tracking-[0.08em] uppercase text-emerald-200 whitespace-nowrap shrink-0 flex items-center gap-1">
                     <span>✓</span>
                     <span>Equipped</span>
                   </div>
@@ -3150,7 +3124,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </section>
         )}
 
-        {/* OWNED STUDIO SHOWCASE — Bottom 16-Car Filter/Sort Strip (Default LOW -> HIGH) */}
+        {/* OWNED STUDIO SHOWCASE — Unified 2-Row Bottom Dock (zero overlap on 800×360!) */}
         {!isFocusMode && (
           <GarageOwnedBottomStrip
             activeKit={activeKit}
@@ -3158,107 +3132,88 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
             equippedKitId={normalizeCarId(equippedKitId)}
             carUpgradesMap={carUpgradesMap}
             onSelectCar={(kit) => handleCarSelect(kit)}
-          />
-        )}
+            rightActions={
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0A0D12]/90 border border-[#E2E8F0]/16">
+                {isUnlocked && (
+                  <>
+                    {(
+                      [
+                        { id: 'upgrades', label: 'UPGRADES' },
+                        { id: 'customize', label: 'CUSTOMIZE' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => handleTabClick(tab.id)}
+                        style={{ touchAction: 'manipulation' }}
+                        className="px-2 py-[3px] rounded-md text-[7.5px] sm:text-[8px] font-['Orbitron'] font-bold tracking-[0.05em] text-[#E2E8F0]/85 hover:text-[#FFFFFF] hover:bg-[#141923] transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                    <span className="h-3 w-px bg-[#E2E8F0]/18 shrink-0" aria-hidden="true" />
+                  </>
+                )}
 
-        {/* LOW-PROFILE MAIN GARAGE DOCK — locked cars show ONLY the clean UNLOCK button (zero clutter!) */}
-        {!isFocusMode && (
-          <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#0A0D12]/90 border border-[#E2E8F0]/18 shadow-2xl w-fit max-w-full z-20">
-            {isUnlocked && (
-              <>
-                <nav
-                  aria-label="Workshop Sections"
-                  className="flex items-center gap-1 sm:gap-1.5 shrink-0"
-                >
-                  {(
-                    [
-                      { id: 'upgrades', label: 'UPGRADES' },
-                      { id: 'customize', label: 'CUSTOMIZE' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => handleTabClick(tab.id)}
-                      aria-expanded={false}
-                      style={{ touchAction: 'manipulation' }}
-                      className="h-8 sm:h-9 px-3 sm:px-5 rounded-full text-[10.5px] sm:text-xs font-bold tracking-[0.08em] border border-transparent text-[#E2E8F0]/80 hover:text-[#FFFFFF] hover:bg-[#141923] transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </nav>
-
-                <span className="h-4 w-px bg-[#E2E8F0]/18 shrink-0" aria-hidden="true" />
-              </>
-            )}
-
-            {/* Primary Action Button: RACE -> (owned) or clean UNLOCK (locked) */}
-            {!isUnlocked ? (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={handleUnlockOrEquip}
-                style={{ touchAction: 'manipulation' }}
-                className={`h-9 sm:h-10 px-5 sm:px-7 rounded-full font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.10em] uppercase border transition-colors active:scale-95 whitespace-nowrap flex items-center gap-2 cursor-pointer shrink-0 ${
-                  canAfford
-                    ? 'bg-[#FF6B00] hover:brightness-110 border-[#FFFFFF]/30 text-[#FFFFFF]'
-                    : 'bg-[#141923] border-[#E2E8F0]/22 text-[#E2E8F0]/70 hover:text-[#FFFFFF]'
-                }`}
-              >
-                {renderLockIcon('w-3.5 h-3.5 shrink-0')}
-                <span>UNLOCK</span>
-                <span className="font-mono font-bold text-[10.5px] sm:text-[11.5px] inline-flex items-center gap-1">
-                  {meetsCareerLevel ? (
-                    <span>· LV.{activeKit.unlockCareerLevel}</span>
-                  ) : (
-                    <>
-                      {renderCoinIcon('w-3 h-3')}
-                      <span className="tabular-nums">
-                        {activeKit.unlockCost.toLocaleString()}
-                      </span>
-                    </>
-                  )}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => {
-                  const { safeRim, safeSpoiler, safePaintHex, safePaintId } =
-                    getSafeOwnedCustomization();
-                  if (!isEquipped) {
-                    onSelectKit(
-                      activeKit,
-                      safeRim,
-                      safeSpoiler,
-                      safePaintHex,
-                      safePaintId
-                    );
-                  } else {
-                    window.__theRaceEngine?.setBodyKit(
-                      activeKit.id,
-                      perf.physics,
-                      {
-                        rimId: safeRim,
-                        spoilerId: safeSpoiler,
-                        paintHex: safePaintHex,
-                        paintFinish: findPaintSpec(safePaintId || safePaintHex),
-                        upgradeLevels: activeUpgrades,
+                {!isUnlocked ? (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={handleUnlockOrEquip}
+                    style={{ touchAction: 'manipulation' }}
+                    className={`px-2.5 py-[3px] rounded-md font-['Orbitron'] italic font-black text-[7.5px] sm:text-[8.5px] tracking-[0.06em] uppercase transition-colors active:scale-95 whitespace-nowrap flex items-center gap-1 cursor-pointer shrink-0 ${
+                      canAfford
+                        ? 'bg-[#FF6B00] hover:brightness-110 text-[#FFFFFF]'
+                        : 'bg-[#141923] border border-[#E2E8F0]/22 text-[#E2E8F0]/75'
+                    }`}
+                  >
+                    {renderLockIcon('w-2.5 h-2.5 shrink-0')}
+                    <span>UNLOCK</span>
+                    <span className="font-mono font-bold tabular-nums">
+                      {meetsCareerLevel ? `LV.${activeKit.unlockCareerLevel}` : activeKit.unlockCost.toLocaleString()}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => {
+                      const { safeRim, safeSpoiler, safePaintHex, safePaintId } =
+                        getSafeOwnedCustomization();
+                      if (!isEquipped) {
+                        onSelectKit(
+                          activeKit,
+                          safeRim,
+                          safeSpoiler,
+                          safePaintHex,
+                          safePaintId
+                        );
+                      } else {
+                        window.__theRaceEngine?.setBodyKit(
+                          activeKit.id,
+                          perf.physics,
+                          {
+                            rimId: safeRim,
+                            spoilerId: safeSpoiler,
+                            paintHex: safePaintHex,
+                            paintFinish: findPaintSpec(safePaintId || safePaintHex),
+                            upgradeLevels: activeUpgrades,
+                          }
+                        );
                       }
-                    );
-                  }
-                  onStartRace();
-                }}
-                style={{ touchAction: 'manipulation' }}
-                className="h-8 sm:h-9 px-4 sm:px-6 rounded-full bg-[#FF6B00] hover:brightness-110 border border-[#FFFFFF]/30 text-[#FFFFFF] font-['Orbitron'] italic font-black text-[11px] sm:text-xs tracking-[0.08em] uppercase cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
-              >
-                RACE →
-              </button>
-            )}
-          </footer>
+                      onStartRace();
+                    }}
+                    style={{ touchAction: 'manipulation' }}
+                    className="px-3 py-[3px] rounded-md bg-[#FF6B00] hover:brightness-110 text-[#FFFFFF] font-['Orbitron'] italic font-black text-[8px] sm:text-[9px] tracking-[0.07em] uppercase cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+                  >
+                    RACE →
+                  </button>
+                )}
+              </div>
+            }
+          />
         )}
       </div>
     </div>
