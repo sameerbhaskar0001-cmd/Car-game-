@@ -54,6 +54,8 @@ import {loadFunivia} from './funivia.js'
 import {loadBridges} from './bridges.js'
 import {loadBasin} from './basin.js'
 import {CHUNK,roadPoint,heading,curve,grade,bank,clamp,smooth,blend,forests,mix} from './route.js'
+import {createGlbLightRig,buildGlbEnvTexture,syncGlbLightRig,loadGlbVisualCar} from './glbCarAdapter.js'
+import {resolveRaceRosterEntry,getRivalGlbConfig} from './cmRoster.js'
 
 const V=T.Vector3, M=T.Matrix4
 const defaultViews=[
@@ -118,10 +120,24 @@ export class Renderer {
     this.garage=new Map()
     this.partners=new Map()
     this.models=new Map()
+    this.playerGlbCar=null
+    this.playerGlbKey=null
+    this.playerGlbPaint=null
+    this.glbLightRig=null
+    this.rivalGlbCars=new Map()
+    this.rivalGlbPending=new Set()
     this.position=0
     this.lens=new PhotoLens()
   }
   async prepare(index=0,redraw){
+    this.glbLightRig=createGlbLightRig(this.scene)
+    try{
+      const env=buildGlbEnvTexture(this.r)
+      this.glbLightRig.envTex=env.envTex
+      this.glbLightRig.pmremTarget=env.pmremTarget
+    }catch(err){
+      console.warn('[PR B-2] GLB PMREM env skipped:',err)
+    }
     this.handheld=handheld(globalThis.matchMedia?.('(pointer:coarse)').matches,this.canvas.clientWidth,this.canvas.clientHeight)
     this.deviceTier=detectDeviceTier(this.r.getContext(),this.handheld)
     console.info(`[SmartAdaptive] deviceTier=${this.deviceTier} handheld=${Boolean(this.handheld)} mem=${globalThis.navigator?.deviceMemory||'?'} cores=${globalThis.navigator?.hardwareConcurrency||'?'}`)
@@ -264,8 +280,89 @@ export class Renderer {
     this.car.setPaint(tint)
     this.reflector.setPaint(tint)
     this.scene.add(this.car,this.reflector)
+    if(this.playerGlbCar){
+      this.car.shell.visible=false
+      for(const r of this.car.rims)r.visible=false
+      if(this.car.cover)this.car.cover.visible=false
+    }else{
+      this.car.shell.visible=true
+      for(const r of this.car.rims)r.visible=true
+    }
     this.trails.reset()
     this.force=true
+  }
+  async setPlayerGlbCar(key,paintHex=null){
+    const entry=resolveRaceRosterEntry(key,this.car?.data?.id??0)
+    if(!entry.isGlb){
+      if(this.playerGlbCar){
+        this.playerGlbCar.dispose()
+        this.playerGlbCar=null
+      }
+      this.playerGlbKey=entry.key
+      this.playerGlbPaint=null
+      if(this.car){
+        this.car.shell.visible=true
+        for(const r of this.car.rims)r.visible=true
+      }
+      return
+    }
+    if(this.playerGlbCar&&this.playerGlbKey===entry.key&&this.playerGlbPaint===paintHex){
+      return
+    }
+    try{
+      const glb=await loadGlbVisualCar(entry.key,{
+        paintHex:paintHex||entry.defaultPaint||null,
+        targetLengthM:entry.targetLengthM,
+        layer:2,
+        envTex:this.glbLightRig?.envTex||null
+      })
+      if(this.playerGlbCar){
+        this.playerGlbCar.dispose()
+      }
+      this.playerGlbCar=glb
+      this.playerGlbKey=entry.key
+      this.playerGlbPaint=paintHex||null
+      this.scene.add(glb.root)
+      if(this.car){
+        this.car.shell.visible=false
+        for(const r of this.car.rims)r.visible=false
+        if(this.car.cover)this.car.cover.visible=false
+      }
+      this.force=true
+    }catch(err){
+      console.warn(`[PR B-2] Failed to load player GLB ${entry.key}; falling back to Strada car:`,err)
+      if(this.playerGlbCar){
+        this.playerGlbCar.dispose()
+        this.playerGlbCar=null
+      }
+      this.playerGlbKey=null
+      if(this.car){
+        this.car.shell.visible=true
+        for(const r of this.car.rims)r.visible=true
+      }
+    }
+  }
+  ensureRivalGlb(grid){
+    if(!grid||grid<1||grid>5)return null
+    if(this.rivalGlbCars.has(grid))return this.rivalGlbCars.get(grid)
+    if(this.rivalGlbPending.has(grid))return null
+    this.rivalGlbPending.add(grid)
+    const cfg=getRivalGlbConfig(grid,this.playerGlbKey)
+    loadGlbVisualCar(cfg.key,{
+      paintHex:cfg.paintHex,
+      targetLengthM:cfg.targetLengthM,
+      layer:5,
+      envTex:this.glbLightRig?.envTex||null
+    }).then(glb=>{
+      glb.root.visible=false
+      this.scene.add(glb.root)
+      this.rivalGlbCars.set(grid,glb)
+    }).catch(err=>{
+      console.warn(`[PR B-2] Rival GLB slot ${grid} (${cfg.key}) skipped:`,err)
+    }).finally(()=>{
+      this.rivalGlbPending.delete(grid)
+    })
+    return null
   }
   setFidelity(view,scale,mirrorScale,adaptive=false,pressure=this.pressure){
     if(view!==this.view){
@@ -375,6 +472,21 @@ export class Renderer {
     u.playerPos.value.copy(this.car.position);u.playerDir.value.set(Math.sin(a),0,-Math.cos(a))
     u.brakePower.value=brake;u.lampsOn.value=light
     u.forest.value=blend(d,forests,76)
+    if(this.glbLightRig&&(this.playerGlbCar||this.rivalGlbCars.size>0)){
+      syncGlbLightRig(this.glbLightRig,u)
+    }
+    if(this.playerGlbCar){
+      this.car.shell.visible=false
+      for(const r of this.car.rims)r.visible=false
+      if(this.car.cover)this.car.cover.visible=false
+      this.playerGlbCar.root.position.copy(this.car.position)
+      this.playerGlbCar.root.quaternion.copy(this.car.quaternion)
+      this.playerGlbCar.syncPose({
+        dist:d,steer:s.steer||0,pitch:s.pitch||0,roll:s.roll||0,heave:s.heave||0,
+        brake,lamps:light,nightFactor:clamp(u.dusk.value*.9+u.under.value*.4,0,1)
+      })
+      this.playerGlbCar.root.updateMatrixWorld(true)
+    }
   }
   // A second driver has the same bodywork and deformation mesh as the
   // local car. Both can select the same model: their paint, wheel frames,
@@ -402,6 +514,11 @@ export class Renderer {
     const back=this.look.enabled||this.incident?278:this.camIndex===4?146:26
     const visible=t=>t.active&&Math.abs(t.d-s.d)<278&&(t.d>s.d-back||orbit)
     for(const [t,car] of cars)if(!visible(t)||!list.includes(t)){
+      if(t.grid>=1&&t.grid<=5&&this.rivalGlbCars.has(t.grid)){
+        this.rivalGlbCars.get(t.grid).root.visible=false
+      }
+      if(car.shell)car.shell.visible=true
+      if(car.rims)for(const r of car.rims)r.visible=true
       if(car.data.lite)this.standby[car.data.variant??t.id].push(car)
       car.removeFromParent()
       cars.delete(t)
@@ -436,6 +553,29 @@ export class Renderer {
       }
       car.poseTraffic(t,this.u.lampsOn.value,shutter)
       car.updateMatrixWorld()
+      // PR B-2: Attach Chase Master GLB supercar shells to AI race rivals (grid 1–5)
+      if(s.competing&&!t.remote&&t.grid>=1&&t.grid<=5){
+        const rivalGlb=this.ensureRivalGlb(t.grid)
+        if(rivalGlb){
+          if(car.shell)car.shell.visible=false
+          if(car.rims)for(const r of car.rims)r.visible=false
+          rivalGlb.root.visible=true
+          rivalGlb.root.position.copy(car.position)
+          rivalGlb.root.quaternion.copy(car.quaternion)
+          rivalGlb.syncPose({
+            dist:t.d,steer:t.steer||0,pitch:t.pitch||0,roll:t.roll||0,heave:t.heave||0,
+            brake:t.brakeLight??t.brake??0,lamps:this.u.lampsOn.value,
+            nightFactor:clamp(this.u.dusk.value*.9+this.u.under.value*.4,0,1)
+          })
+          rivalGlb.root.updateMatrixWorld(true)
+        }else{
+          if(car.shell)car.shell.visible=true
+          if(car.rims)for(const r of car.rims)r.visible=true
+        }
+      }else{
+        if(car.shell)car.shell.visible=true
+        if(car.rims)for(const r of car.rims)r.visible=true
+      }
       if(count<lights.length){
         this.localCars[count]=car
         lights[count].set(car.position.x,car.position.y,car.position.z,car.params.brake.value)
@@ -483,6 +623,7 @@ export class Renderer {
     cam.updateProjectionMatrix();cam.updateMatrixWorld()
     this.u.eyePos.value.copy(cam.position)
     this.car.visible=!driving&&(!!orbit||glance||this.camIndex<3)
+    if(this.playerGlbCar)this.playerGlbCar.root.visible=this.car.visible
     this.cockpit.root.visible=driving
     if(driving)this.cockpit.update(s,cam,this.car,seated,glance?this.look.angle:0)
   }
@@ -657,11 +798,11 @@ export class Renderer {
     this.force=false
     this.visible(d,around?this.view.back:74,this.view.ahead)
     this.r.setRenderTarget(this.mainTarget)
-    const restore=beginCoachView(this.car,this.camera,!around&&this.camIndex<2&&!still,this.crashes.player)
+    const restore=this.playerGlbCar?null:beginCoachView(this.car,this.camera,!around&&this.camIndex<2&&!still,this.crashes.player)
     const cover=this.car.cover
     if(cover){
       cover.geometry=this.car.shell.geometry
-      cover.visible=!!(this.bodyDepth!==false&&restore)
+      cover.visible=!!(!this.playerGlbCar&&this.bodyDepth!==false&&restore)
     }
     const combined=this.mergeStrips!==false&&this.adaptive&&!around&&!still
     if(combined)this.bands.begin(this.camera)

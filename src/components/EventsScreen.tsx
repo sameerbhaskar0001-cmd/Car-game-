@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ChevronLeft,
+  ChevronRight,
   Play,
   Flag,
   Timer,
@@ -31,6 +32,11 @@ import {
   TimeOfDayMode,
 } from '../types/game';
 import { launchStradaMode } from '../strada/mountStrada';
+import {
+  CM_RACE_ROSTER,
+  getSavedEquippedCarKey,
+  getSavedEquippedPaintHex,
+} from '../strada/cmRoster.js';
 
 export interface SlowRoadsTrackVariant {
   id: string;
@@ -160,12 +166,6 @@ export const EIGHTEEN_TRACKS: SlowRoadsTrackVariant[] = [
   },
 ];
 
-const RACE_CARS = [
-  { id: 0, name: 'CORSA 6S', spec: '518 HP · Flat-6' },
-  { id: 1, name: 'FALCO R', spec: '702 HP · V10' },
-  { id: 2, name: 'STRALE 82', spec: '362 HP · V6T' },
-];
-
 const SKY_OPTIONS = [
   { label: 'Auto', Icon: Clock },
   { label: 'Day', Icon: Sun },
@@ -227,11 +227,16 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
   );
   const [sectionIdx, setSectionIdx] = useState(initialIdx);
   const [mode, setMode] = useState<'race' | 'trial' | 'drive'>('race');
-  const [carId, setCarId] = useState(0);
+  const [carIdx, setCarIdx] = useState(() => {
+    const equipped = getSavedEquippedCarKey();
+    const found = CM_RACE_ROSTER.findIndex((c) => c.key === equipped);
+    return found >= 0 ? found : 0;
+  });
   const [sky, setSky] = useState(0);
   const [weather, setWeather] = useState(0);
 
   const selectedTrack = EIGHTEEN_TRACKS[sectionIdx] || EIGHTEEN_TRACKS[0];
+  const selectedCar = CM_RACE_ROSTER[carIdx] || CM_RACE_ROSTER[0];
 
   const handleLaunch = () => {
     window.__theRaceEngine?.playUiClick?.('equip');
@@ -240,7 +245,9 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       distance: mode === 'drive' ? selectedTrack.startDistanceM : 0,
       sky,
       weather,
-      car: carId,
+      car: selectedCar.baseId,
+      carKey: selectedCar.key,
+      paintHex: getSavedEquippedPaintHex(selectedCar.key),
     });
   };
 
@@ -409,28 +416,39 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
         {/* Compact Setup Bar: Car · Time · Weather */}
         <div className="grid grid-cols-12 gap-1.5 shrink-0">
           <div className="col-span-5 flex items-center gap-1 bg-[#0e121a] border border-white/12 rounded-lg p-1 min-w-0">
-            <Car className="w-3 h-3 text-[#f97316] ml-0.5 shrink-0" aria-hidden="true" />
-            <div className="flex items-center gap-0.5 flex-1 min-w-0">
-              {RACE_CARS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  title={c.spec}
-                  style={{ touchAction: 'manipulation' }}
-                  onClick={() => {
-                    window.__theRaceEngine?.playUiClick?.('click');
-                    setCarId(c.id);
-                  }}
-                  className={`flex-1 py-1 px-1 rounded text-[8px] sm:text-[8.5px] font-['Orbitron'] font-bold uppercase truncate cursor-pointer transition-colors ${
-                    carId === c.id
-                      ? 'bg-[#f97316] text-black'
-                      : 'text-white/70 hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  {c.name.replace(' ', '\u00a0')}
-                </button>
-              ))}
+            <button
+              type="button"
+              aria-label="Previous car"
+              style={{ touchAction: 'manipulation' }}
+              onClick={() => {
+                window.__theRaceEngine?.playUiClick?.('click');
+                setCarIdx((prev) => (prev - 1 + CM_RACE_ROSTER.length) % CM_RACE_ROSTER.length);
+              }}
+              className="w-6 h-6 rounded bg-white/[0.06] hover:bg-white/[0.15] text-white/80 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0 active:scale-95"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-1">
+              <Car className="w-3 h-3 text-[#f97316] shrink-0 hidden sm:block" aria-hidden="true" />
+              <span className="font-['Orbitron'] font-bold text-[8.5px] sm:text-[9px] uppercase text-white truncate">
+                {selectedCar.name}
+              </span>
+              <span className="text-[7px] font-mono text-white/50 shrink-0 tabular-nums">
+                {carIdx + 1}/{CM_RACE_ROSTER.length}
+              </span>
             </div>
+            <button
+              type="button"
+              aria-label="Next car"
+              style={{ touchAction: 'manipulation' }}
+              onClick={() => {
+                window.__theRaceEngine?.playUiClick?.('click');
+                setCarIdx((prev) => (prev + 1) % CM_RACE_ROSTER.length);
+              }}
+              className="w-6 h-6 rounded bg-white/[0.06] hover:bg-white/[0.15] text-white/80 hover:text-white inline-flex items-center justify-center cursor-pointer shrink-0 active:scale-95"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           <div className="col-span-3 flex items-center gap-1 bg-[#0e121a] border border-white/12 rounded-lg p-1 min-w-0">

@@ -7,7 +7,6 @@ import {
   RaceModeId,
   calculateCarPR,
 } from '../types/game';
-import { CarRankBadge } from './CarRankBadge';
 
 interface MainMenuProps {
   coins: number;
@@ -64,6 +63,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       : calculateCarPR(equippedKit);
   void equippedStats;
 
+  // Interactive horizontal touch/mouse drag to rotate the hero car in the Alpine Lobby
   const dragStateRef = useRef<{ active: boolean; lastX: number }>({
     active: false,
     lastX: 0,
@@ -106,7 +106,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         paddingRight: 'max(0.9rem, env(safe-area-inset-right))',
       }}
     >
-      {/* Full-Screen Horizontal Drag Layer to Orbit Hero Car */}
+      {/* Interactive Full-Screen Drag Layer (behind HUD controls) */}
       <div
         onPointerDown={handleStagePointerDown}
         onPointerMove={handleStagePointerMove}
@@ -117,49 +117,50 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         aria-label="Drag horizontally to rotate showroom car"
       />
 
-      {/* Subtle corner scrims so logo & title pop cleanly against Day / Sunset / Night skies */}
+      {/* Subtle top-left corner scrim so orange CHASE MASTER logo stays razor-sharp against bright sunlit alpine sky */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed top-0 left-0 z-[5] w-[380px] max-w-[80vw] h-[112px]"
+        className="pointer-events-none fixed top-0 left-0 z-[5] w-[360px] max-w-[78vw] h-[108px]"
         style={{
           background:
-            'radial-gradient(ellipse at top left, rgba(2, 6, 14, 0.56) 0%, rgba(2, 6, 14, 0.22) 48%, rgba(2, 6, 14, 0) 78%)',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed bottom-0 left-0 right-0 z-[5] h-[96px]"
-        style={{
-          background:
-            'linear-gradient(to top, rgba(4, 7, 13, 0.68) 0%, rgba(4, 7, 13, 0.24) 55%, rgba(4, 7, 13, 0) 100%)',
+            'radial-gradient(ellipse at top left, rgba(2, 6, 14, 0.52) 0%, rgba(2, 6, 14, 0.20) 48%, rgba(2, 6, 14, 0) 78%)',
         }}
       />
 
-      {/* CLEAN TOP BAR */}
+      {/* FRAMELESS GLASS TOP BAR (MenuScreensUI.tsx Design Language) */}
       <header className="relative z-10 pointer-events-none w-full flex items-center justify-between gap-2 shrink-0">
+        {/* Left: Slanted Triple-Slash CHASE MASTER Emblem + Frosted Wallet/Profile Pill */}
         <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 min-w-0">
-          <div
-            className="flex items-center gap-1 select-none shrink-0"
-            style={{
-              filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88)) drop-shadow(0 0 2px rgba(0,0,0,0.95))',
-            }}
-          >
-            <div className="flex items-center gap-[3px] mr-1" aria-hidden="true">
-              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
-              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
-              <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+          <div className="flex flex-col items-start select-none shrink-0">
+            <div
+              className="flex items-center gap-1"
+              style={{
+                filter: 'drop-shadow(0 2px 10px rgba(0,0,0,0.88)) drop-shadow(0 0 2px rgba(0,0,0,0.95))',
+              }}
+            >
+              <div className="flex items-center gap-[3px] mr-1" aria-hidden="true">
+                <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+                <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+                <span className="w-[3px] h-4 bg-[#f97316] -skew-x-[22deg] block" />
+              </div>
+              <span
+                className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none"
+                style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
+              >
+                Chase
+              </span>
+              <span
+                className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none"
+                style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.45)' }}
+              >
+                Master
+              </span>
             </div>
             <span
-              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-white leading-none"
-              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.85)' }}
+              className="mt-1 pl-[18px] font-['Orbitron'] font-bold text-[7.5px] sm:text-[8.5px] tracking-[0.2em] uppercase text-white/90 leading-none whitespace-nowrap"
+              style={{ textShadow: '0 1px 5px rgba(0,0,0,0.95)' }}
             >
-              Chase
-            </span>
-            <span
-              className="font-['Orbitron'] italic font-black text-[13px] sm:text-base tracking-[-0.02em] uppercase text-[#f97316] leading-none"
-              style={{ textShadow: '0 1px 6px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.45)' }}
-            >
-              Master
+              A Game by <span className="text-[#fb923c]">Sameer Bhaskar</span>
             </span>
           </div>
 
@@ -179,12 +180,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </div>
 
+        {/* Right: Frosted Round Utility Pills (Day/Sunset/Night Sky + Inbox + Settings) */}
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
-              if (onCycleLobbyPreset) onCycleLobbyPreset();
-              else onToggleNightMode?.();
+              if (onCycleLobbyPreset) {
+                onCycleLobbyPreset();
+              } else {
+                onToggleNightMode?.();
+              }
             }}
             style={{ touchAction: 'manipulation' }}
             aria-label={`Lobby sky preset: ${lobbyPreset}. Tap to switch Day, Sunset, Night.`}
@@ -235,29 +240,32 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       </header>
 
-      {/* UNOBSTRUCTED 3-CAR PIT-BAY SHOWROOM CENTER STAGE (NO bottom car cards!) */}
+      {/* UNOBSTRUCTED CENTER STAGE FOR PASSO SERA OVERLOOK, LAMPPOST & HERO CAR */}
       <div className="flex-1 min-h-0 pointer-events-none" />
 
-      {/* CLEAN BOTTOM ROW: Equipped 9-Tier Rank Badge + PR + Car Name (Left) | Garage + Race (Right) */}
+      {/* FRAMELESS BOTTOM ROW: Equipped Vehicle Title (Left) + Skewed Glass/Orange Dock (Right) */}
       <footer className="relative z-10 pointer-events-none w-full flex items-end justify-between gap-3 shrink-0">
+        {/* Bottom-Left: Frameless Class Badge + Car Name (seamless corner scrim above, zero clipped shadow boxes) */}
         <div className="relative pointer-events-none flex flex-col gap-1 min-w-0">
-          <div className="self-start flex items-center gap-2 bg-[#0b0e14]/78 backdrop-blur-sm border border-white/18 rounded-md px-2 py-1 shadow-lg">
-            <CarRankBadge pr={displayPr} showStars size="sm" />
-            <span className="h-3 w-px bg-white/20" aria-hidden="true" />
-            <span className="text-white font-['Orbitron'] italic font-bold text-[10px] tabular-nums leading-none whitespace-nowrap">
+          <div className="self-start flex items-center bg-[#141416]/82 backdrop-blur-sm border border-white/25 rounded-[4px] overflow-hidden -skew-x-[10deg]">
+            <span className="px-2 py-0.5 bg-[#f97316] text-[#111] font-['Orbitron'] italic font-black text-[10px] leading-none">
+              {equippedKit.tier || 'S'}
+            </span>
+            <span className="px-2 py-0.5 text-white font-['Orbitron'] italic font-bold text-[10px] tabular-nums leading-none">
               PR {displayPr}
             </span>
           </div>
           <h1
             className="font-['Orbitron'] italic font-black text-base sm:text-2xl text-white uppercase tracking-[-0.02em] leading-none whitespace-nowrap overflow-visible"
             style={{
-              textShadow: '0 2px 6px rgba(0,0,0,0.9), 0 4px 16px rgba(0,0,0,0.55)',
+              textShadow: '0 2px 4px rgba(0,0,0,0.85), 0 4px 14px rgba(0,0,0,0.45)',
             }}
           >
             {equippedKit.name}
           </h1>
         </div>
 
+        {/* Bottom-Right: Sleek Skewed Garage (Glass) + Race/Modes (Orange Primary) */}
         <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 shrink-0">
           <button
             type="button"
@@ -266,7 +274,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               onOpenGarage();
             }}
             style={{ touchAction: 'manipulation' }}
-            className="h-10 sm:h-11 px-4 sm:px-6 rounded-xl -skew-x-[10deg] bg-[#141416]/76 backdrop-blur-sm border border-white/28 hover:border-white/65 text-white shadow-xl transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center"
+            className="h-10 sm:h-11 px-4 sm:px-6 rounded-xl -skew-x-[10deg] bg-[#141416]/72 backdrop-blur-sm border border-white/28 hover:border-white/65 text-white shadow-xl transition-all hover:brightness-110 active:scale-95 cursor-pointer flex items-center justify-center"
           >
             <span className="skew-x-[10deg] flex items-center gap-1.5 font-['Orbitron'] italic font-black text-[11px] sm:text-sm tracking-[0.04em] uppercase whitespace-nowrap">
               <svg className="w-3.5 h-3.5 text-white/90" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -284,7 +292,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
             style={{
               touchAction: 'manipulation',
-              boxShadow: '0 8px 24px rgba(249, 115, 22, 0.36)',
+              boxShadow: '0 8px 24px rgba(249, 115, 22, 0.32)',
             }}
             className="h-10 sm:h-11 px-5 sm:px-8 rounded-xl -skew-x-[10deg] bg-[#fb781e] hover:bg-[#ff8a36] text-[#100f0e] border border-[#ffbb85]/60 shadow-xl transition-all active:scale-95 cursor-pointer flex items-center justify-center"
           >

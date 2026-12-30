@@ -18,6 +18,7 @@ import {HUD} from './hud.js'
 import {Menu} from './menu.js'
 import {Duo} from './duo.js'
 import {AudioDirector,tracks} from './audio.js'
+import {resolveRaceRosterEntry,getSavedEquippedCarKey,getSavedEquippedPaintHex} from './cmRoster.js'
 
 const params=new URLSearchParams(location.search)
 const staging=params.get('test')==='1'
@@ -102,10 +103,20 @@ export class Strada {
     if(cmLaunch){
       if(Number.isInteger(cmLaunch.sky))this.prefs.sky=clamp(cmLaunch.sky,0,2)
       if(Number.isInteger(cmLaunch.weather))this.prefs.weather=clamp(cmLaunch.weather,0,3)
-      if(Number.isInteger(cmLaunch.car)&&cmLaunch.car!==this.state.carId){
-        await this.select(clamp(cmLaunch.car,0,lineup.length-1))
-      }
     }
+    const requestedKey=cmLaunch?.carKey||(Number.isInteger(cmLaunch?.car)?null:getSavedEquippedCarKey())
+    const entry=resolveRaceRosterEntry(requestedKey,Number.isInteger(cmLaunch?.car)?cmLaunch.car:this.state.carId)
+    const launchPaint=cmLaunch?.paintHex!==undefined?cmLaunch.paintHex:getSavedEquippedPaintHex(entry.key)
+    if(entry.baseId!==this.state.carId){
+      await this.select(entry.baseId,true)
+    }
+    if(entry.isGlb){
+      report(.52,'Loading '+entry.name)
+      await game.setPlayerGlbCar(entry.key,launchPaint)
+    }else{
+      await game.setPlayerGlbCar(entry.key,null)
+    }
+    this.state.cmCarKey=entry.key
     this.applyPrefs()
     const startMode=cmLaunch?.mode==='race'?'race':cmLaunch?.mode==='trial'?'trial':'drive'
     const startDist=startMode==='drive'&&Number.isFinite(cmLaunch?.distance)?clamp(cmLaunch.distance,0,24000):0
@@ -207,9 +218,12 @@ export class Strada {
     this.menu.close()
     this.applyPrefs()
   }
-  async select(id){
+  async select(id,keepGlb=false){
     if(id===this.state.carId||(this.state.competing||this.state.racing)&&this.state.started)return
     await this.game.changeCar(id,this.prefs.paints[id])
+    if(!keepGlb&&this.game.playerGlbCar){
+      await this.game.setPlayerGlbCar(resolveRaceRosterEntry(null,id).key,null)
+    }
     this.state.select(id)
     this.prefs.car=id
     this.applyDesign()
