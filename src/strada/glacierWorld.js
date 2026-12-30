@@ -701,33 +701,33 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
   if (loaded.pineHeavy) {
     addInstancedParts(
       world,
-      extractGlbParts(loaded.pineHeavy, { envTex, isFoliage: true, castShadow: true, receiveShadow: true }),
+      extractGlbParts(loaded.pineHeavy, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
       heavyMats,
-      0
+      3
     );
   }
   if (loaded.pineTall) {
     addInstancedParts(
       world,
-      extractGlbParts(loaded.pineTall, { envTex, isFoliage: true, castShadow: true, receiveShadow: true }),
+      extractGlbParts(loaded.pineTall, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
       tallMats,
-      0
+      3
     );
   }
   if (loaded.pineCluster) {
     addInstancedParts(
       world,
-      extractGlbParts(loaded.pineCluster, { envTex, isFoliage: true, castShadow: true, receiveShadow: true }),
+      extractGlbParts(loaded.pineCluster, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
       clusterMats,
-      0
+      3
     );
   }
   if (loaded.canopy) {
     addInstancedParts(
       world,
-      extractGlbParts(loaded.canopy, { envTex, isFoliage: true, castShadow: true, receiveShadow: true }),
+      extractGlbParts(loaded.canopy, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
       canopyMats,
-      0
+      3
     );
   }
 

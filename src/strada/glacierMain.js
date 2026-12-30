@@ -13,6 +13,7 @@ import { surfaceMaterials } from './surface.js';
 import { SunCache } from './sun-cache.js';
 import { Rainfall } from './weather.js';
 import { Optics } from './optics.js';
+import { AudioDirector } from './audio.js';
 import { boscoData } from './bosco.js';
 import { ondaData } from './onda.js';
 import { handheld, SurfaceImages } from './surface-images.js';
@@ -516,6 +517,24 @@ export async function mountGlacierStandalone() {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') input.nitro = false;
     });
 
+    // Real Strada synthesized engine, wind, tire, drift & brake audio
+    let audio = null;
+    try {
+      audio = new AudioDirector({ muted: false, sfx: true, music: false, camera: 0, track: 0, master: 0.9, engine: 0.95 });
+      audio.surfaceMaps(maps, renderer, null).catch(() => {});
+    } catch {
+      audio = null;
+    }
+    const unlockAudio = () => {
+      try {
+        audio?.start();
+      } catch {
+        // ignore audio unlock errors
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+    window.addEventListener('keydown', unlockAudio, { once: true, passive: true });
+
     const state = {
       d: 0,
       l: 2.1,
@@ -654,6 +673,9 @@ export async function mountGlacierStandalone() {
       rig.update(d, now * 0.001);
       u.under.value = tunnelShade(d);
       u.snowMode.value = 1;
+      u.sight.value = 1480;
+      u.forest.value = 0.08;
+      u.rain.value *= 1 - u.under.value;
       syncGlbLightRig(glbLightRig, u);
       u.playerPos.value.copy(carPos);
       u.playerDir.value.set(Math.sin(a), 0, -Math.cos(a));
@@ -678,19 +700,22 @@ export async function mountGlacierStandalone() {
       }
       playerCarObj.updateMatrixWorld(true);
 
-      // Update road-shader soft car contact AO + brake streaks + headlights for player + 5 rivals
+      // Update road-shader soft car contact AO + headlights for the 5 AI rivals ONLY
+      // (surface.js already draws playerPos separately — putting player in cars[0] doubled AO & dropped rival #5!)
       const carsArr = u.cars.value;
       const axesArr = u.axes.value;
-      carsArr[0].set(carPos.x, carPos.y, carPos.z, state.brake);
-      axesArr[0].set(Math.sin(a + state.yaw), 0, -Math.cos(a + state.yaw));
+      for (let i = 0; i < carsArr.length; i++) {
+        carsArr[i].set(1e4, 0, 1e4, 0);
+        axesArr[i].set(0, 0, -1);
+      }
 
       for (let i = 0; i < rivals.length; i++) {
         const r = rivals[i];
         const rp = roadPoint(r.d, r.l, 0.01);
         const ra = heading(r.d);
-        if (i + 1 < carsArr.length) {
-          carsArr[i + 1].set(rp.x, rp.y, rp.z, 0);
-          axesArr[i + 1].set(Math.sin(ra), 0, -Math.cos(ra));
+        if (i < carsArr.length) {
+          carsArr[i].set(rp.x, rp.y, rp.z, 0);
+          axesArr[i].set(Math.sin(ra), 0, -Math.cos(ra));
         }
         if (r.glb) {
           r.glb.root.position.copy(rp);
@@ -709,6 +734,41 @@ export async function mountGlacierStandalone() {
         } else if (r.fallback) {
           r.fallback.position.copy(rp);
           r.fallback.rotation.set(Math.atan(grade(r.d)), -ra, Math.atan(bank(r.d)), 'YXZ');
+        }
+      }
+
+      if (audio) {
+        try {
+          const kmh = state.vel * 3.6;
+          const gear = clamp(Math.floor(kmh / 42) + 1, 1, 7);
+          const rpm = clamp(1200 + ((kmh % 42) / 42) * 5800 + (input.nitro ? 850 : 0), 900, 8200);
+          const slip = clamp(Math.abs(state.latVel) / 10 + (input.drift ? 0.55 : 0), 0, 1);
+          audio.update({
+            d,
+            l: state.l,
+            vel: state.vel,
+            rpm,
+            gear,
+            carId: carEntry.baseId,
+            throttle: input.gas || input.nitro ? 1 : 0,
+            driveLoad: input.nitro ? 1 : input.gas ? 0.85 : 0.08,
+            brake: state.brake,
+            abs: state.brake && state.vel > 12 ? 0.35 : 0,
+            steer: state.steer,
+            slip,
+            wetness: u.damp.value,
+            scrape: Math.abs(state.l) > PAVE - 0.9 ? 0.65 : 0,
+            curb: Math.abs(state.l) > PAVE - 1.1 ? 0.4 : 0,
+            shift: 0,
+            shiftLength: 0,
+            bodyWear: 0,
+            wrecked: false,
+            finished: state.finished,
+            time: state.time,
+            traffic: [],
+          });
+        } catch {
+          // Never let audio interrupt the 60 FPS render loop
         }
       }
 
