@@ -62,6 +62,20 @@ function makeDummyColorTex() {
   return t;
 }
 
+function makeDummySoilTex() {
+  const data = new Uint8Array([128, 128, 0, 0]);
+  const t = new T.DataTexture(data, 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+function makeDummyTransparentTex() {
+  const data = new Uint8Array([0, 0, 0, 0]);
+  const t = new T.DataTexture(data, 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
 let activeGlacierCleanup = null;
 
 function backToLobby() {
@@ -89,7 +103,7 @@ function backToLobby() {
   }
   const url = new URL(window.location.href);
   url.searchParams.delete('mode');
-  requestAnimationFrame(() => window.location.replace(url.toString()));
+  setTimeout(() => window.location.replace(url.toString()), 16);
 }
 
 function buildGlacierHud() {
@@ -282,6 +296,15 @@ export async function mountGlacierStandalone() {
 
     const rig = new LightRig(maps);
     const u = rig.u;
+    // Bind ALL Strada shader uniforms declared in soil-view.js, surface.js & light.js
+    // so WebGL2 never sees an unbound/null sampler2D on mobile Adreno/Mali GPUs!
+    const dummySoil = makeDummySoilTex();
+    const dummyLago = makeDummyTransparentTex();
+    u.soilMap = { value: dummySoil };
+    u.soilFrame = { value: new T.Vector4(0, 0, 1, 1) };
+    u.lagoMap = { value: dummyLago };
+    u.lagoVP = { value: new T.Matrix4() };
+    u.crashLight = { value: new T.Vector4(0, 0, 0, 0) };
     rig.weather = 4; // Crisp alpine Snow Mode!
     rig.style = launchCfg?.sky === 2 ? 'sunset' : 'afternoon';
     rig.update(0, 0);
@@ -306,7 +329,7 @@ export async function mountGlacierStandalone() {
     const snowfall = new Rainfall(scene, u);
 
     // Real planar wet/icy mirror reflection target (reflects real snow pines, cliffs, tunnels, bridge & sky!)
-    const mirrorTex = createRenderTarget(isHandheld ? 480 : 640, isHandheld ? 270 : 360, false, true);
+    const mirrorTex = createRenderTarget(isHandheld ? 640 : 960, isHandheld ? 360 : 540, false, true);
     const mirrorCam = new T.PerspectiveCamera();
     mirrorCam.layers.enable(0);
     mirrorCam.layers.enable(3);
@@ -446,8 +469,9 @@ export async function mountGlacierStandalone() {
     resize();
     window.addEventListener('resize', resize);
 
-    const shadowDepthMat = new T.MeshDepthMaterial();
+    const shadowDepthMat = new T.MeshDepthMaterial({ side: T.DoubleSide });
     shadowDepthMat.depthPacking = T.BasicDepthPacking;
+    shadowDepthMat.colorWrite = false;
     const renderSunShadow = (d, carPos, time, force) => {
       const req = sunCache.begin(d, lightMark, 1.0, time, force, false);
       sunCache.advance(u, d, time, !!req);
@@ -616,7 +640,14 @@ export async function mountGlacierStandalone() {
       if (rafId) cancelAnimationFrame(rafId);
       try { audio?.sleep?.(true); } catch { /* ignore */ }
       window.removeEventListener('resize', resize);
-      try { renderer.forceContextLoss?.(); renderer.dispose(); } catch { /* ignore */ }
+      try {
+        mirrorTex.dispose();
+        cubeTarget.dispose();
+        mainTarget.dispose();
+        dummySoil.dispose();
+        dummyLago.dispose();
+        renderer.dispose();
+      } catch { /* ignore */ }
     };
 
     const tickPhysics = (dt) => {
@@ -807,14 +838,17 @@ export async function mountGlacierStandalone() {
       // Real SunCache shadow update (amortized by travel distance!)
       renderSunShadow(d, carPos, now * 0.001, false);
 
-      // Update CubeCamera reflection probe so Strada cars reflect real bright sky, mountains & tunnel LEDs!
+      // Update CubeCamera reflection probe with passId=2 (matching Strada renderer.js)
+      // so groundFrag/roadFrag use fast probe shading and zero recursive mirror lookups!
       if (Math.abs(d - probeMark) > 30) {
         const prevVis = playerCarObj.visible;
         const prevRoad = roadMesh ? roadMesh.visible : false;
         playerCarObj.visible = false;
         if (roadMesh) roadMesh.visible = false;
+        u.passId.value = 2;
         cubeCam.position.set(carPos.x, carPos.y + 1.35, carPos.z);
         cubeCam.update(renderer, scene);
+        u.passId.value = 0;
         playerCarObj.visible = prevVis;
         if (roadMesh) roadMesh.visible = prevRoad;
         probeMark = d;
@@ -841,12 +875,20 @@ export async function mountGlacierStandalone() {
 
       snowfall.update({ d, yaw: state.yaw, vel: state.vel, sideVel: state.latVel }, camera, mainTarget.height);
 
-      // Planar icy/wet road reflection pass every 2nd frame
+      // Exact Strada plane-normal planar reflection pass (accounts for real road grade & banking!)
       if (frame % 2 === 0) {
-        const planeY = carPos.y;
-        mirrorCam.position.set(camera.position.x, 2 * planeY - camera.position.y, camera.position.z);
-        mirrorCam.up.set(0, -1, 0);
-        mirrorCam.lookAt(carPos.x + Math.sin(a) * 14, 2 * planeY - (carPos.y + 1.15 + g * 14), carPos.z - Math.cos(a) * 14);
+        const dir = new T.Vector3(Math.sin(a), 0, -Math.cos(a));
+        const lateral = new T.Vector3(-dir.z, 0, dir.x);
+        const normal = new T.Vector3(0, 1, 0)
+          .addScaledVector(dir, -g)
+          .addScaledVector(lateral, -bank(d))
+          .normalize();
+        const plane = roadPoint(d, 0, 0);
+        const distToPlane = camera.position.clone().sub(plane).dot(normal);
+        mirrorCam.position.copy(camera.position).addScaledVector(normal, -2 * distToPlane);
+        mirrorCam.up.set(0, 1, 0).applyQuaternion(camera.quaternion).reflect(normal);
+        const lookDir = camera.getWorldDirection(new T.Vector3()).reflect(normal);
+        mirrorCam.lookAt(lookDir.add(mirrorCam.position));
         mirrorCam.fov = camera.fov + 4;
         mirrorCam.aspect = camera.aspect;
         mirrorCam.near = camera.near;

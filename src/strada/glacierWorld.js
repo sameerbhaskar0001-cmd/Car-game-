@@ -205,7 +205,8 @@ function buildRoadRibbon(materials) {
       const i1 = i0 + 1;
       const i2 = i0 + cols;
       const i3 = i2 + 1;
-      indices.push(i0, i2, i1, i1, i2, i3);
+      // Right-hand upward winding: (+right) x (+forward -Z) = (+Y)!
+      indices.push(i0, i1, i2, i1, i3, i2);
     }
   }
 
@@ -231,16 +232,18 @@ function buildTerrainCorridor(materials) {
   const startD = -220;
   const endD = LENGTH + 280;
   const rows = Math.floor((endD - startD) / step) + 1;
+  // Dense cross-section near shoulders/tunnels (±6.35..±22) eliminates diagonal clipping through tunnel walls/ceilings!
   const latOffsets = [
-    -360, -240, -150, -88, -44, -19, -9.4, -6.35,
-    6.35, 9.4, 19, 44, 88, 150, 240, 360,
+    -360, -250, -175, -120, -82, -54, -34, -22, -16.5, -13, -9.5, -6.35,
+    6.35, 9.5, 13, 16.5, 22, 34, 54, 82, 120, 175, 250, 360,
   ];
   const cols = latOffsets.length;
-  const halfGapIdx = 7;
+  const halfGapIdx = 11;
 
   const pos = new Float32Array(rows * cols * 3);
   const uv = new Float32Array(rows * cols * 2);
   const tone = new Float32Array(rows * cols * 3);
+  const heightGrid = new Float32Array(rows * cols);
   const indices = [];
 
   const p = new T.Vector3();
@@ -251,6 +254,7 @@ function buildTerrainCorridor(materials) {
       roadPoint(d, l, 0, p);
       const y = glacierBankHeight(d, l, p.x, p.z);
       const vi = r * cols + c;
+      heightGrid[vi] = y;
       pos[vi * 3] = p.x;
       pos[vi * 3 + 1] = y;
       pos[vi * 3 + 2] = p.z;
@@ -270,7 +274,10 @@ function buildTerrainCorridor(materials) {
       const i1 = i0 + 1;
       const i2 = i0 + cols;
       const i3 = i2 + 1;
-      indices.push(i0, i2, i1, i1, i2, i3);
+      // Right-hand upward winding: (+right) x (+forward -Z) = (+Y)!
+      // Previously (i0, i2, i1) pointed ALL mountain normals straight DOWN (n.y < 0),
+      // killing snowField(), sun lighting, and FrontSide shadow depth!
+      indices.push(i0, i1, i2, i1, i3, i2);
     }
   }
 
@@ -280,6 +287,14 @@ function buildTerrainCorridor(materials) {
   geo.setAttribute('tone', new T.BufferAttribute(tone, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  // Defensive safeguard: ensure terrain normals always face upward hemisphere
+  const nAttr = geo.attributes.normal;
+  for (let i = 0; i < nAttr.count; i++) {
+    if (nAttr.getY(i) < 0) {
+      nAttr.setXYZ(i, -nAttr.getX(i), -nAttr.getY(i), -nAttr.getZ(i));
+    }
+  }
+  nAttr.needsUpdate = true;
   geo.computeBoundingSphere();
 
   const mesh = new T.Mesh(geo, materials.hill);
@@ -288,7 +303,29 @@ function buildTerrainCorridor(materials) {
   mesh.receiveShadow = true;
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrixWorld();
-  return mesh;
+
+  // Bilinear sampler on the exact rendered terrain grid so trees & cliffs never float above/below coarse faces!
+  const sampleHeight = (d, l) => {
+    const rf = Math.max(0, Math.min(rows - 1.001, (d - startD) / step));
+    const r0 = Math.floor(rf);
+    const fr = rf - r0;
+    const minC = l < 0 ? 0 : halfGapIdx + 1;
+    const maxC = l < 0 ? halfGapIdx : cols - 1;
+    let c0 = minC;
+    while (c0 < maxC - 1 && l > latOffsets[c0 + 1]) c0++;
+    const c1 = Math.min(maxC, c0 + 1);
+    const span = Math.max(1e-4, latOffsets[c1] - latOffsets[c0]);
+    const fc = Math.max(0, Math.min(1, (l - latOffsets[c0]) / span));
+    const h00 = heightGrid[r0 * cols + c0];
+    const h01 = heightGrid[r0 * cols + c1];
+    const h10 = heightGrid[(r0 + 1) * cols + c0];
+    const h11 = heightGrid[(r0 + 1) * cols + c1];
+    const h0 = h00 + (h01 - h00) * fc;
+    const h1 = h10 + (h11 - h10) * fc;
+    return h0 + (h1 - h0) * fr;
+  };
+
+  return { mesh, sampleHeight };
 }
 
 function buildFrozenLakes() {
@@ -518,7 +555,8 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
 
   // Core Strada-shader terrain, 12m road, frozen lake, guardrails & gantries render immediately
   world.add(buildRoadRibbon(materials));
-  world.add(buildTerrainCorridor(materials));
+  const { mesh: terrainMesh, sampleHeight } = buildTerrainCorridor(materials);
+  world.add(terrainMesh);
   world.add(buildFrozenLakes());
   world.add(buildGuardrails());
   world.add(buildGantry(0, 'GLACIER PASS', '12M WIDE · SNOW SUMMIT START', '#38bdf8'));
@@ -567,12 +605,16 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     });
     const mats = [];
     const [tStart, tEnd] = tunnels[0];
-    for (let d = tStart + 12; d <= tEnd; d += 24) {
+    const span = tEnd - tStart;
+    const count = Math.round(span / 24);
+    const segLen = span / count;
+    for (let i = 0; i < count; i++) {
+      const d = tStart + (i + 0.5) * segLen;
       roadPoint(d, 0, -0.15, p);
       dummy.position.copy(p);
       dummy.rotation.set(Math.atan(grade(d)), -heading(d), Math.atan(bank(d)), 'YXZ');
-      // 19.2 m wide GLB fits our 12 m road + snow shoulders cleanly at 0.88x X
-      dummy.scale.set(0.88, 1.0, 1.04);
+      // 19.2 m wide GLB fits our 12 m road + snow shoulders cleanly at 0.88x X; exact-fit Z prevents overhang
+      dummy.scale.set(0.88, 1.0, (segLen / 24) * 1.015);
       dummy.updateMatrix();
       mats.push(dummy.matrix.clone());
     }
@@ -591,11 +633,15 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     });
     const mats = [];
     const [tStart, tEnd] = tunnels[1];
-    for (let d = tStart + 12; d <= tEnd; d += 24) {
+    const span = tEnd - tStart;
+    const count = Math.round(span / 24);
+    const segLen = span / count;
+    for (let i = 0; i < count; i++) {
+      const d = tStart + (i + 0.5) * segLen;
       roadPoint(d, 0, -0.12, p);
       dummy.position.copy(p);
       dummy.rotation.set(Math.atan(grade(d)), -heading(d), Math.atan(bank(d)), 'YXZ');
-      dummy.scale.set(0.92, 1.02, 1.03);
+      dummy.scale.set(0.92, 1.02, (segLen / 24) * 1.015);
       dummy.updateMatrix();
       mats.push(dummy.matrix.clone());
     }
@@ -629,7 +675,7 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
   }
 
   // ── 3. HIGH STEEL VIADUCT BRIDGE (2420–2720 m): `bridge_span_deck.glb` + `bridge_pylon_aframe.glb`
-  // Replace the broken floating diagonal cables inside bridge_span_deck.glb with REAL connected pylon-to-deck steel cables!
+  // Replace broken floating stub cables inside bridge_span_deck.glb with REAL pylon-to-deck steel cables!
   if (loaded.bridgeDeck) {
     const parts = extractGlbParts(loaded.bridgeDeck, {
       envTex,
@@ -640,17 +686,24 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     });
     const mats = [];
     const [bStart, bEnd] = bridges[0];
-    for (let d = bStart + 12; d <= bEnd; d += 24) {
+    const span = bEnd - bStart;
+    const count = Math.round(span / 24);
+    const segLen = span / count;
+    for (let i = 0; i < count; i++) {
+      const d = bStart + (i + 0.5) * segLen;
       roadPoint(d, 0, -0.10, p);
       dummy.position.copy(p);
       dummy.rotation.set(Math.atan(grade(d)), -heading(d), 0, 'YXZ');
-      dummy.scale.set(0.92, 1.0, 1.03);
+      dummy.scale.set(0.92, 1.0, (segLen / 24) * 1.015);
       dummy.updateMatrix();
       mats.push(dummy.matrix.clone());
     }
     addInstancedParts(world, parts, mats, 0);
   }
   const pylonStations = [2492, 2648];
+  const PYLON_SX = 0.96;
+  const PYLON_SY = 1.05;
+  const PYLON_Y_OFF = -0.25;
   if (loaded.bridgePylon) {
     const parts = extractGlbParts(loaded.bridgePylon, {
       envTex,
@@ -660,23 +713,24 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     });
     const mats = [];
     for (const d of pylonStations) {
-      roadPoint(d, 0, -0.25, p);
+      roadPoint(d, 0, PYLON_Y_OFF, p);
       dummy.position.copy(p);
       dummy.rotation.set(0, -heading(d), 0, 'YXZ');
-      dummy.scale.set(0.96, 1.05, 1.0);
+      dummy.scale.set(PYLON_SX, PYLON_SY, 1.0);
       dummy.updateMatrix();
       mats.push(dummy.matrix.clone());
     }
     addInstancedParts(world, parts, mats, 0);
 
-    // Build continuous steel stay cables connecting exact A-frame tower saddles -> bridge deck rail anchors
-    const cableGeo = new T.CylinderGeometry(0.11, 0.11, 1.0, 6);
+    // Exact binary-measured steel saddle positions from bridge_pylon_aframe.glb (`saddles` primitive),
+    // scaled by (PYLON_SX, PYLON_SY) + PYLON_Y_OFF and anchored to scaled deck steel girder (±8.00 m, +1.05 m)!
+    const cableGeo = new T.CylinderGeometry(0.115, 0.115, 1.0, 6);
     const cableMat = new T.MeshStandardMaterial({
-      color: 0x262c34,
+      color: 0x262d36,
       metalness: 0.78,
-      roughness: 0.32,
+      roughness: 0.30,
       envMap: envTex || null,
-      envMapIntensity: 0.9,
+      envMapIntensity: 0.95,
     });
     const cableMatrices = [];
     const upVec = new T.Vector3(0, 1, 0);
@@ -688,18 +742,25 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     const cableMat4 = new T.Matrix4();
     const scaleVec = new T.Vector3();
     const fanPairs = [
-      { span: 18, saddleY: 20.5, saddleX: 5.5 },
-      { span: 32, saddleY: 24.0, saddleX: 4.9 },
-      { span: 46, saddleY: 27.6, saddleX: 4.3 },
-      { span: 60, saddleY: 31.2, saddleX: 3.7 },
-      { span: 72, saddleY: 34.6, saddleX: 3.2 },
+      { span: 16, rawY: 19.5, rawX: 5.54 },
+      { span: 26, rawY: 21.5, rawX: 5.08 },
+      { span: 36, rawY: 23.5, rawX: 4.62 },
+      { span: 46, rawY: 25.5, rawX: 4.16 },
+      { span: 55, rawY: 27.5, rawX: 3.70 },
+      { span: 64, rawY: 29.5, rawX: 3.24 },
+      { span: 72, rawY: 33.5, rawX: 2.32 },
     ];
     for (const dPylon of pylonStations) {
       for (const side of [-1, 1]) {
         for (const dirSign of [-1, 1]) {
           for (const pair of fanPairs) {
-            roadPoint(dPylon, side * pair.saddleX, pair.saddleY, startPt);
-            roadPoint(dPylon + dirSign * pair.span, side * 7.85, 0.95, endPt);
+            roadPoint(
+              dPylon,
+              side * pair.rawX * PYLON_SX,
+              pair.rawY * PYLON_SY + PYLON_Y_OFF,
+              startPt
+            );
+            roadPoint(dPylon + dirSign * pair.span, side * 8.00, 1.05, endPt);
             dirVec.subVectors(endPt, startPt);
             const len = dirVec.length();
             if (len < 1) continue;
@@ -731,7 +792,7 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     const mats = [];
     for (let d = 60; d < LENGTH - 40; d += 56) {
       // Never clip cliffs into tunnels, snow galleries, or viaduct bridge approaches
-      if (ranges(d, bridges, 42) || ranges(d, tunnels, 48)) continue;
+      if (ranges(d, bridges, 46) || ranges(d, tunnels, 52)) continue;
       for (const side of [-1, 1]) {
         // Keep lake side open near Glacier Basin!
         if (side === -1 && d > 160 && d < 1340) continue;
@@ -741,10 +802,10 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
         const sy = baseScale * (0.9 + rnd() * 0.55);
         const sz = baseScale;
         // Strict clearance: GLB half-width is 11 m -> always stay well outside the 6.45 m guardrail!
-        const minClearance = PAVE + 7.5 + 11.5 * sx;
+        const minClearance = PAVE + 8.0 + 11.5 * sx;
         const l = side * (minClearance + rnd() * 22.0);
         roadPoint(d, l, 0, p);
-        const y = glacierBankHeight(d, l, p.x, p.z) - 2.6;
+        const y = sampleHeight(d, l) - 2.4;
         dummy.position.set(p.x, y, p.z);
         dummy.rotation.set((rnd() - 0.5) * 0.06, -heading(d) + (side < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.45, (rnd() - 0.5) * 0.05);
         dummy.scale.set(sx, sy, sz);
@@ -762,17 +823,17 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
   const canopyMats = [];
 
   for (let d = -80; d < LENGTH + 120; d += 14) {
-    if (ranges(d, tunnels, 10) || ranges(d, bridges, 14)) continue;
+    if (ranges(d, tunnels, 16) || ranges(d, bridges, 18)) continue;
     for (const side of [-1, 1]) {
       const count = d > 1400 && d < 4600 ? 2 : 1;
       for (let k = 0; k < count; k++) {
         // Keep lake shoreline scenic & open
         const isLakeView = side === -1 && d > 160 && d < 1340;
         if (isLakeView && rnd() > 0.25) continue;
-        const l = side * (isLakeView ? 12.5 + rnd() * 14 : 10.5 + rnd() * 68);
+        const l = side * (isLakeView ? 13.0 + rnd() * 14 : 11.0 + rnd() * 68);
         const dd = d + (rnd() - 0.5) * 12;
         roadPoint(dd, l, 0, p);
-        const y = glacierBankHeight(dd, l, p.x, p.z) - 0.45;
+        const y = sampleHeight(dd, l) - 0.55;
         if (y < 16.9) continue; // Never plant trees underwater in frozen lake!
         dummy.position.set(p.x, y, p.z);
         dummy.rotation.set((rnd() - 0.5) * 0.04, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.04);
@@ -791,7 +852,7 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
       const side = rnd() > 0.5 ? 1 : -1;
       const l = side * 9.8;
       roadPoint(d, l, 0, p);
-      const y = glacierBankHeight(d, l, p.x, p.z) - 0.35;
+      const y = sampleHeight(d, l) - 0.45;
       dummy.position.set(p.x, y, p.z);
       dummy.rotation.set(0, -heading(d) + (side > 0 ? 0 : Math.PI), 0);
       const s = 0.85 + rnd() * 0.3;

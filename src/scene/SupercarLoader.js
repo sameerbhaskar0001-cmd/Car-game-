@@ -258,11 +258,13 @@ export const SUPERCAR_CATALOG = {
   scion_gt: {
     id: 'scion_gt',
     modelFile: '/models/supercars/scion_gt.glb',
-    defaultPaintHex: '#800101', // Authentic deep crimson metallic matching GLB
-    paintMetalness: 0.66,
-    paintRoughness: 0.19,
+    defaultPaintHex: '#b91c22', // Vibrant true crimson consistent across Lobby, Garage & Race
+    useCatalogColorAsStock: true,
+    paintMetalness: 0.44,
+    paintRoughness: 0.20,
     paintClearcoat: 1.0,
-    paintClearcoatRoughness: 0.05,
+    paintClearcoatRoughness: 0.045,
+    paintEnvMapIntensity: 1.22,
     isKaijuHeroEdition: true,
     targetLength: 0.0212,
     stanceWidthScale: 1.04,
