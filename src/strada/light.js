@@ -30,7 +30,7 @@ export class LightRig {
       probe:U(null),mirrorMap:U(null), mirrorVP:U(M()),
       terrainReach:U(new T.Vector2(930,467)),
       clock:U(0),dusk:U(0),seaGate:U(0),waterLevel:U(0),rangeShift:U(0),
-      damp:U(1), rain:U(0), rainCloud:U(0), canopySample:U(new T.Vector2()),under:U(0), tunnelHue:U(V(.98,.90,.76)), odometer:U(0), forest:U(0), sight:U(650),
+      damp:U(1), rain:U(0), rainCloud:U(0), snowMode:U(0), canopySample:U(new T.Vector2()),under:U(0), tunnelHue:U(V(.98,.90,.76)), odometer:U(0), forest:U(0), sight:U(650),
       eyePos:U(V()),playerPos:U(V()),playerDir:U(V()), brakePower:U(0),lampsOn:U(0),wind:U(0),
       lampOutput:U(lampField()),
       cars:U(Array.from({length:6},()=>new T.Vector4(1e4,0,1e4,0))),
@@ -44,6 +44,8 @@ export class LightRig {
   update(d,time){
     const u=this.u
     const {rain,wetness,cover}=climate(this.local,this.weather,d)
+    const isSnow=this.weather===4?1:0
+    u.snowMode.value=isSnow
     u.rain.value=rain
     u.damp.value=wetness
     u.rainCloud.value=cover
@@ -63,6 +65,13 @@ export class LightRig {
       k.multiplyScalar(1-.933*cover)
       b.set(mix(b.x,.489-a*.079,cover),mix(b.y,.541-a*.131,cover),mix(b.z,.593-a*.151,cover))
       m.set(mix(m.x,.566-a*.107,cover),mix(m.y,.625-a*.159,cover),mix(m.z,.675-a*.171,cover))
+    }
+    if(isSnow>0){
+      // Crisp high-altitude alpine winter palette (cool sun, icy blue-white bounce & mist)
+      const k=u.keyLight.value,b=u.bounce.value,m=u.mist.value
+      k.set(mix(k.x,.96,.55),mix(k.y,1.02,.55),mix(k.z,1.12,.55))
+      b.set(mix(b.x,.62,.62),mix(b.y,.69,.62),mix(b.z,.78,.62))
+      m.set(mix(m.x,.80,.60),mix(m.y,.85,.60),mix(m.z,.92,.60))
     }
     u.under.value=tunnelShade(d)
     u.odometer.value=d
@@ -86,7 +95,7 @@ export const common=/*glsl*/`
 uniform vec3 sun, keyLight, bounce, mist, eyePos, playerPos, playerDir;
 uniform sampler2DShadow shadeDepth,shadeLast;
 uniform mat4 shadeLastVP;
-uniform float shadeHistory;
+uniform float shadeHistory, snowMode;
 uniform sampler2D fields;
 uniform mat4 shadeVP;
 uniform float shadePixel,passId,dusk,clock,rangeShift,under,sight,forest,rainCloud;

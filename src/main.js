@@ -2414,14 +2414,17 @@ async function initApp() {
       if (currentAppScreen === 'GARAGE') {
         bayformGarageRoom.setVisible(true);
       }
-      if (garageShadersWarmed) {
+      if (!isScreenshotMode && !garageShadersWarmed) {
+        runGarageShaderPrewarm();
+      } else if (garageShadersWarmed) {
         compileBayformRoomShaders();
         markFullPrewarmReady();
       }
     },
   });
   if (!isScreenshotMode) {
-    // Start downloading the Garage studio immediately during Splash so Garage entry has zero hitch
+    // Download BOTH Lobby Overlook deck and Garage studio immediately in parallel during Splash
+    alpineLobbyDeck.preload();
     bayformGarageRoom.preload();
   }
   let garageUpgradeFx = new GarageUpgradeFX({ renderOrder: 900 });
@@ -3030,10 +3033,10 @@ async function initApp() {
       console.warn('[Boot] Equipped car load warning:', err);
     });
 
-  // Never block cold APK launch for more than 2.0s even on slow first-run WebView I/O
+  // Allow equipped car to finish decoding during Splash (capped at 5s on slow WebView I/O)
   await Promise.race([
     initialCarReadyPromise,
-    new Promise((resolve) => setTimeout(resolve, 2000)),
+    new Promise((resolve) => setTimeout(resolve, 5000)),
   ]);
 
   loadedGlbStatus.kart = true;

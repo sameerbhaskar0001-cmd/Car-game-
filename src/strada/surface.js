@@ -195,6 +195,16 @@ void main(){
   }
   float seal=1.-smoothstep(.006,.015,abs(x-4.106));
   base*=1.-.15*seal;
+  if(snowMode>.5&&inside<.45){
+    // Ploughed winter snow banks along shoulders + light frost dust, keeping wet icy wheel tracks dark & reflective
+    float drift=smoothstep(3.02,4.35,lane+.42*large+.18*fine);
+    float dust=smoothstep(.15,.72,top.r*.62+shape.y*.38)*(1.-wear*.72)*.26;
+    float edgeSnow=clamp(drift+dust,0.,1.)*snowMode*(1.-inside);
+    vec3 winterSnow=mix(vec3(.74,.80,.88),vec3(.92,.95,.98),sat(.5+.5*fine));
+    base=mix(base,winterSnow,edgeSnow);
+    rough=mix(rough,.78,drift*.75);
+    puddle=max(puddle,(1.-drift)*.22*snowMode);
+  }
   float occlusion=1.-.44*smoothstep(3.96,4.588,lane)-.109*shoulder;
   float ao;
   vec3 artificial=localLight(P,playerPos,playerDir,brakePower,max(inside,lampsOn),grain,lampOutput[0],ao);

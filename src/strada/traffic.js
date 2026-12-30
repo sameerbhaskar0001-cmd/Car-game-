@@ -39,7 +39,7 @@ function stream(s,start){
 }
 export function resetTraffic(s,start){
   s.race=null
-  if(s.competing)resetRace(s)
+  if(s.competing)resetRace(s,start)
   else if(s.pair){s.traffic=[];s.streaming=false}
   else stream(s,start)
   s.nearby=[]
