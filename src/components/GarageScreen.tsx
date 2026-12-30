@@ -1,6 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { GarageOwnedStageOverlay, GarageOwnedBottomStrip } from './GarageOwnedOverlay';
-import { CarRankBadge } from './CarRankBadge';
 import {
   BODY_KITS,
   BodyKitId,
@@ -1694,15 +1692,16 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
               <span>Lobby</span>
             </button>
 
-            {/* Smoked-glass car title pill with 9-tier Rank badge & ALL MY RIDES breadcrumb */}
+            {/* Smoked-glass car title pill for crisp Day & Night readability */}
             <div
-              className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[56vw] sm:max-w-none px-3 py-1 rounded-full bg-[#090c12]/80 border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.45)]"
+              className="pointer-events-none flex items-center justify-center gap-2 min-w-0 max-w-[56vw] sm:max-w-none px-3 py-1 rounded-full bg-zinc-950/60 border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.42)]"
               style={{ textShadow: '0 1px 8px rgba(0,0,0,0.75)' }}
             >
-              <span className="hidden sm:inline text-[9px] font-['Orbitron'] font-bold uppercase tracking-[0.12em] text-white/50 shrink-0">
-                Rides /
+              <span
+                className={`w-[18px] h-[18px] rounded-[4px] font-['Orbitron'] italic font-black text-[9.5px] flex items-center justify-center shrink-0 ${classColorMap[perf.carClass]}`}
+              >
+                {perf.carClass}
               </span>
-              <CarRankBadge pr={displayedPr} showStars={false} size="xs" />
               <span className="font-['Orbitron'] italic font-black text-[12px] sm:text-sm text-white tracking-[0.06em] uppercase whitespace-nowrap truncate">
                 {activeKit.name}
               </span>
@@ -1857,7 +1856,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         <aside
           data-garage-stats-panel="true"
           aria-label="Vehicle Performance Stats"
-          className="pointer-events-none absolute left-3 sm:left-5 bottom-2 z-10 w-[124px] sm:w-[144px] flex flex-col gap-[3px] transition-opacity duration-200 opacity-0 invisible"
+          className={`pointer-events-none absolute left-3 sm:left-5 bottom-2 z-10 w-[124px] sm:w-[144px] flex flex-col gap-[3px] transition-opacity duration-200 ${
+            isFocusMode ? 'opacity-0 invisible' : 'opacity-100 visible'
+          }`}
           style={{
             textShadow: '0 1px 8px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.9)',
           }}
@@ -1997,8 +1998,8 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </div>
         </aside>
 
-        {/* Legacy right-edge switcher hidden — replaced by GarageOwnedOverlay spec card & 16-car strip */}
-        {false && !isFocusMode && (
+        {/* Single Slim Right-Edge Vertical Swipe / Click Car Switch Pill (hidden in Focus Mode) */}
+        {!isFocusMode && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
             className="absolute right-2.5 sm:right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1.5 py-2 px-1.5 rounded-full bg-black/35 border border-white/15 shadow-[0_4px_16px_rgba(0,0,0,0.4)] select-none transition-opacity duration-200"
@@ -2039,21 +2040,6 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
         )}
 
 
-
-        {/* OWNED STUDIO SHOWCASE — Watermark + Right Spec Card inside flex-1 middle stage (ZERO overlap!) */}
-        {!isFocusMode && (
-          <GarageOwnedStageOverlay
-            activeKit={activeKit}
-            activePr={displayedPr}
-            activeStats={perf.stats}
-            isUnlocked={isUnlocked}
-            isEquipped={isEquipped}
-            isMaxUpgraded={perf.isMaxUpgraded}
-            onEquipCar={handleUnlockOrEquip}
-            onUnlockCar={handleUnlockOrEquip}
-            canAfford={canAfford}
-          />
-        )}
 
         {/* TOAST FEEDBACK — pinned neatly under header (never over center of the car!) */}
         {toastMsg && (
@@ -3178,20 +3164,9 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
           </section>
         )}
 
-        {/* OWNED STUDIO SHOWCASE — Bottom 16-Car Filter/Sort Strip (Default LOW -> HIGH) */}
-        {!isFocusMode && (
-          <GarageOwnedBottomStrip
-            activeKit={activeKit}
-            unlockedKits={unlockedKits}
-            equippedKitId={normalizeCarId(equippedKitId)}
-            carUpgradesMap={carUpgradesMap}
-            onSelectCar={(kit) => handleCarSelect(kit)}
-          />
-        )}
-
         {/* LOW-PROFILE MAIN GARAGE DOCK — locked cars show ONLY the clean UNLOCK button (zero clutter!) */}
         {!isFocusMode && (
-          <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#09090b]/84 border border-white/15 shadow-2xl w-fit max-w-full z-20">
+          <footer className="pointer-events-auto mx-auto flex items-center justify-center gap-1.5 sm:gap-2 p-1 rounded-full bg-[#09090b]/78 border border-white/15 shadow-2xl w-fit max-w-full">
             {isUnlocked && (
               <>
                 <nav

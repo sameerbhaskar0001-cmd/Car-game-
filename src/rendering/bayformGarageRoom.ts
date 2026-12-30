@@ -49,8 +49,6 @@ vRoomWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
 const BAYFORM_FRAGMENT_DECL = `
 uniform float uBayNight;
 uniform float uBayDim;
-uniform float uBayMode;
-uniform float uBaySunset;
 varying vec3 vRoomPos;
 varying vec3 vRoomWorldPos;
 `;
@@ -60,18 +58,13 @@ vec3 p = vRoomPos;
 vec3 eye = normalize(cameraPosition - vRoomWorldPos);
 vec3 n = normalize(inverseTransformDirection(normal, viewMatrix));
 float x = abs(p.x), y = p.y, z = p.z;
-float isLobbyBay = clamp(uBayMode, 0.0, 1.0);
-float isSunset = clamp(uBaySunset, 0.0, 1.0) * isLobbyBay;
 float edge = min(min(8.0 - x, z + 9.0), 9.0 - z);
-float ao = mix(0.28, 0.22, uBayNight) + mix(0.72, 0.78, uBayNight) * smoothstep(0.0, mix(0.85, 1.55, uBayNight), edge + 0.03);
+float ao = mix(0.28, 0.24, uBayNight) + mix(0.72, 0.76, uBayNight) * smoothstep(0.0, mix(0.85, 1.55, uBayNight), edge + 0.03);
 float daylight = exp(-0.25 * max(0.0, p.x + 7.8) - 0.35 * max(0.0, abs(z) - 5.0))
                + exp(-0.25 * max(0.0, z + 8.7) - 0.38 * max(0.0, x - 3.0));
-// Garage (isLobbyBay=0): moody dark studio backdrop so white "OWNED" pops cleanly.
-// Lobby (isLobbyBay=1): bright enclosed motorsport pit bay with DAY / SUNSET / NIGHT outside glow.
-vec3 daySky = mix(vec3(0.18, 0.22, 0.28), vec3(0.86, 0.93, 1.0), isLobbyBay);
-vec3 sky = mix(daySky, vec3(0.08, 0.17, 0.38), uBayNight);
-sky = mix(sky, vec3(1.0, 0.64, 0.34), isSunset);
-vec3 led = mix(vec3(0.98, 0.99, 1.0), vec3(0.80, 0.89, 1.0), uBayNight);
+// Day stays crisp bright daylight; Night shifts to dramatic deep luxury obsidian-slate studio
+vec3 sky = mix(vec3(0.84, 0.91, 1.0), vec3(0.08, 0.17, 0.38), uBayNight);
+vec3 led = mix(vec3(0.98, 0.99, 1.0), vec3(0.78, 0.87, 1.0), uBayNight);
 vec3 col = diffuseColor.rgb;
 #if KIND == 0 || KIND == 1
   vec3 r = reflect(-eye, vec3(0.0, 1.0, 0.0));
@@ -87,24 +80,27 @@ vec3 col = diffuseColor.rgb;
   vec3 up = p + r * (4.7 / max(0.01, r.y));
   float strip = min(abs(up.x), abs(abs(up.x) - 2.42));
   float reflection = exp(-strip * strip * 2.2) * (1.0 - smoothstep(4.0, 10.0, abs(up.z)));
-  float garagePool = exp(-0.075 * x * x - 0.065 * z * z);
-  float lobbyPool = exp(-0.022 * x * x - 0.020 * z * z);
-  float light = mix(garagePool, lobbyPool, isLobbyBay);
-  vec3 floorBase = max(col, mix(vec3(0.020, 0.023, 0.029), vec3(0.028, 0.032, 0.040), isLobbyBay));
-  float reflScale = max(diffuseColor.r, 0.06) * mix(5.0, 7.6, isLobbyBay);
-  float ledReflStrength = mix(0.18, 0.42, isLobbyBay);
-  float winReflStrength = mix(0.06, 0.44, isLobbyBay) * mix(1.0, 0.58, uBayNight);
-  float baseFloorAmb = mix(mix(0.09, 0.045, uBayNight), mix(0.24, 0.09, uBayNight), isLobbyBay);
-  float poolFloorGain = mix(mix(0.92, 1.18, uBayNight), mix(0.86, 1.10, uBayNight), isLobbyBay);
-  float skyFloorGain = mix(0.08, 0.46, isLobbyBay) * mix(1.0, 0.36, uBayNight);
+  // Tight hero overhead softbox key pool centered over the car bay in Night mode
+  float softboxPool = exp(-0.035 * x * x - 0.025 * z * z);
+  float nightKeyPool = exp(-0.11 * x * x - 0.075 * z * z);
+  float light = mix(softboxPool, nightKeyPool, uBayNight);
+  vec3 floorBase = max(col, mix(vec3(0.026, 0.029, 0.036), vec3(0.020, 0.024, 0.032), uBayNight));
+  float reflScale = max(diffuseColor.r, 0.06) * mix(6.8, 6.2, uBayNight);
+  float ledReflStrength = mix(0.24, 0.28, uBayNight);
+  float winReflStrength = mix(0.44, 0.26, uBayNight);
+  float baseFloorAmb = mix(0.22, 0.052, uBayNight);
+  float poolFloorGain = mix(0.80, 1.24, uBayNight);
+  float skyFloorGain = mix(0.46, 0.14, uBayNight);
   col = floorBase * (led * (baseFloorAmb + poolFloorGain * light) * ao + sky * daylight * skyFloorGain)
       + (sky * win * winReflStrength + led * reflection * ledReflStrength) * reflScale;
   #if KIND == 1
-    col = mix(col, max(col, vec3(0.22, 0.26, 0.34) * ao * (0.42 + 0.65 * light)), mix(0.45, 0.25, isLobbyBay));
+    // Keep white painted bay rectangle subtly crisp & glowing under the car in Night mode
+    col = mix(col, max(col, vec3(0.30, 0.36, 0.46) * ao * (0.48 + 0.72 * light)), 0.56 * uBayNight);
   #endif
   col *= clamp(0.98 + rough * 1.4, 0.86, 1.14);
 #elif KIND == 5
   vec3 winBase = max(totalEmissiveRadiance, diffuseColor.rgb);
+  // Deep refined midnight-sapphire frosted bay glow (dramatic studio anchor, never flat baby-blue)
   float isSideWin = step(0.55, abs(n.x));
   float winU = mix(clamp((p.x + 3.16) / 6.32, 0.0, 1.0), clamp((p.z + 5.60) / 11.20, 0.0, 1.0), isSideWin);
   float winV = clamp((p.y - 0.31) / 4.43, 0.0, 1.0);
@@ -112,67 +108,56 @@ vec3 col = diffuseColor.rgb;
   float radialGlow = exp(-radDist * radDist * 2.45);
   float vertFade = 0.16 + 0.84 * smoothstep(0.0, 0.82, winV);
   float cornerVignette = smoothstep(0.0, 0.24, winU) * smoothstep(1.0, 0.76, winU);
-
-  // GARAGE "OWNED" DARK STUDIO BACKDROP (never blinds white behind OWNED text!)
-  vec3 garageDayOuter = vec3(0.012, 0.014, 0.019);
-  vec3 garageDayCenter = vec3(0.072, 0.082, 0.102);
-  vec3 garageNightOuter = vec3(0.008, 0.013, 0.028);
-  vec3 garageNightCenter = vec3(0.048, 0.102, 0.220);
-  vec3 garageOuter = mix(garageDayOuter, garageNightOuter, uBayNight);
-  vec3 garageCenter = mix(garageDayCenter, garageNightCenter, uBayNight);
-  vec3 garageWin = mix(garageOuter, garageCenter, radialGlow) * mix(1.0, 0.45, isSideWin);
-
-  // LOBBY PIT BAY BRIGHT OPEN BAY WINDOWS (Day / Sunset / Night)
-  vec3 lobbyDayWin = winBase * vec3(1.52, 1.58, 1.66) + vec3(0.76, 0.86, 0.98) * 0.46;
-  vec3 lobbySunsetWin = mix(vec3(0.16, 0.11, 0.18), vec3(1.18, 0.66, 0.32), smoothstep(0.0, 0.65, 1.0 - winV) * 0.65 + 0.35 * radialGlow);
-  vec3 lobbyNightOuter = vec3(0.012, 0.024, 0.056);
-  vec3 lobbyNightCenter = vec3(0.095, 0.235, 0.52);
-  vec3 lobbyNightWin = mix(lobbyNightOuter, lobbyNightCenter, radialGlow) * vertFade * (0.55 + 0.45 * cornerVignette) * mix(1.0, 0.60, isSideWin);
-  vec3 lobbyWin = mix(lobbyDayWin, lobbyNightWin, uBayNight);
-  lobbyWin = mix(lobbyWin, lobbySunsetWin, isSunset);
-
-  col = mix(garageWin, lobbyWin, isLobbyBay);
+  vec3 dayWin = winBase * vec3(1.56, 1.60, 1.66) + sky * 0.38;
+  vec3 nightWinOuter = vec3(0.010, 0.020, 0.048);
+  vec3 nightWinCenter = vec3(0.085, 0.215, 0.49);
+  vec3 nightWinCore = mix(nightWinOuter, nightWinCenter, radialGlow) * vertFade * (0.52 + 0.48 * cornerVignette);
+  // Dim side windows more strongly so center rear bay frames the hero car cleanly
+  nightWinCore *= mix(1.0, 0.52, isSideWin);
+  float frostBand = (winV - 0.54) * 2.8;
+  float frostHorizon = 0.68 + 0.32 * exp(-(frostBand * frostBand));
+  vec3 nightWin = mix(winBase * vec3(0.026, 0.052, 0.125), nightWinCore * frostHorizon * 1.18, 0.90);
+  col = mix(dayWin, nightWin, uBayNight);
 #elif KIND == 7
-  col = led * mix(mix(1.75, 2.05, uBayNight), mix(3.1, 2.9, uBayNight), isLobbyBay);
+  col = led * mix(3.2, 2.55, uBayNight);
 #else
-  float occ = mix(0.32, 0.18, uBayNight) + mix(0.68, 0.82, uBayNight) * smoothstep(0.0, mix(0.85, 1.55, uBayNight), min(y, 5.65 - y));
+  float occ = mix(0.36, 0.20, uBayNight) + mix(0.64, 0.80, uBayNight) * smoothstep(0.0, mix(0.85, 1.55, uBayNight), min(y, 5.65 - y));
   float washDy = max(0.0, 4.84 - y);
   float wash = exp(-1.35 * (washDy * washDy) - 0.38 * abs(mod(z, 3.0) - 1.5));
+  // Softened rib shading to keep ribbed walls sleek with crisp top-down light grazing
   float rib = mix(0.66, 1.0, max(0.0, dot(n, normalize(vec3(-p.x, 2.7 - y, -p.z)))));
   vec3 spec = vec3(0.0);
   float specPow = mix(14.0, 12.0, uBayNight);
-  float specGain = mix(0.06, 0.08, isLobbyBay);
+  float specGain = mix(0.08, 0.068, uBayNight);
   for (int i = -1; i <= 1; i++) {
     vec3 l = normalize(vec3(float(i) * 2.42, 4.7, clamp(z, -6.0, 6.0)) - p);
     spec += led * pow(max(1e-4, dot(normalize(eye + l), n)), specPow) * specGain;
   }
-  vec3 wallBase = max(col, mix(vec3(0.018, 0.020, 0.026), vec3(0.032, 0.036, 0.046), isLobbyBay));
-  float wallAmb = mix(mix(0.18, 0.065, uBayNight), mix(0.46, 0.14, uBayNight), isLobbyBay);
-  float wallWash = mix(mix(0.75, 0.65, uBayNight), mix(2.0, 1.15, uBayNight), isLobbyBay);
-  float wallSkyBounce = mix(0.08, mix(daylight * daylight * 1.45 + 0.52, daylight * daylight * 0.42 + 0.09, uBayNight), isLobbyBay);
-  float cornerShadow = mix(mix(0.48 + 0.52 * smoothstep(0.0, 4.2, edge), 0.34 + 0.66 * smoothstep(0.0, 3.8, edge), uBayNight), mix(1.0, 0.46 + 0.54 * smoothstep(0.0, 3.8, edge), uBayNight), isLobbyBay);
+  // Moody dark charcoal-slate architectural walls — deep shadows at sides/bottom, crisp ceiling graze
+  vec3 wallBase = max(col, mix(vec3(0.028, 0.031, 0.038), vec3(0.028, 0.033, 0.044), uBayNight));
+  float wallAmb = mix(0.46, 0.072, uBayNight);
+  float wallWash = mix(2.15, 0.72, uBayNight);
+  float wallSkyBounce = mix(daylight * daylight * 1.45 + 0.52, daylight * daylight * 0.36 + 0.055, uBayNight);
+  float cornerShadow = mix(1.0, 0.36 + 0.64 * smoothstep(0.0, 3.8, edge), uBayNight);
   col = wallBase * (led * (wallAmb + wash * wallWash) + sky * wallSkyBounce) * occ * rib * cornerShadow + spec * cornerShadow;
   #if KIND == 4
-    col += sky * daylight * mix(0.14, mix(0.95, 0.36, uBayNight), isLobbyBay) * (0.012 + 0.16 * abs(n.x) * step(z, -8.0) + 0.11 * abs(n.z) * step(p.x, -7.0)) * occ;
+    col += sky * daylight * mix(1.0, 0.32, uBayNight) * (0.012 + 0.16 * abs(n.x) * step(z, -8.0) + 0.11 * abs(n.z) * step(p.x, -7.0)) * occ;
     if (z < -8.5 && x > 3.19) col *= 0.50 + 0.46 * abs(n.x);
   #endif
   #if KIND == 6
     float lane = min(x, abs(x - 2.42));
-    col += led * mix(0.042, 0.072, isLobbyBay) * exp(-lane * 1.35) * smoothstep(4.86, 5.3, y);
+    col += led * mix(0.068, 0.058, uBayNight) * exp(-lane * 1.35) * smoothstep(4.86, 5.3, y);
   #endif
 #endif
 outgoingLight = col * (1.0 - 0.38 * clamp(uBayDim, 0.0, 1.0));
 #include <opaque_fragment>
 `;
 
-export type BayformStageStyle = 'garage_owned' | 'lobby_pitbay';
-
 export interface BayformGarageRoomRig {
   rootGroup: THREE.Group;
   setVisible: (visible: boolean) => void;
   preload: () => void;
   setNightMix: (nightMix: number) => void;
-  setStageStyle: (style: BayformStageStyle, sunsetMix?: number) => void;
   setRevealDim: (dim: number) => void;
   isModelLoaded: () => boolean;
   clampCameraInside: (posLocalToShowroom: THREE.Vector3) => THREE.Vector3;
@@ -193,10 +178,7 @@ export function createBayformGarageRoomRig(
     : Math.max(1, Math.min(8, Number(options.maxAnisotropy) || 4));
   const nightUniform = { value: 0.0 };
   const dimUniform = { value: 0.0 };
-  const modeUniform = { value: 0.0 };
-  const sunsetUniform = { value: 0.0 };
   let lastNightMix = 0.0;
-  let lastLobbyMix = 0.0;
   let disposed = false;
   let modelLoaded = false;
   let modelLoadStarted = false;
@@ -326,12 +308,10 @@ export function createBayformGarageRoomRig(
     side: THREE.DoubleSide,
     envMapIntensity: 0.55,
   });
-  rearWallMat.customProgramCacheKey = () => 'bayform_room_v5_front_shutter';
+  rearWallMat.customProgramCacheKey = () => 'bayform_room_v4_front_shutter';
   rearWallMat.onBeforeCompile = (shader) => {
     shader.uniforms.uBayNight = nightUniform;
     shader.uniforms.uBayDim = dimUniform;
-    shader.uniforms.uBayMode = modeUniform;
-    shader.uniforms.uBaySunset = sunsetUniform;
     shader.vertexShader =
       BAYFORM_VERTEX_DECL +
       shader.vertexShader.replace('#include <begin_vertex>', BAYFORM_VERTEX_BODY);
@@ -438,12 +418,10 @@ export function createBayformGarageRoomRig(
               mat.roughness = Math.max(mat.roughness ?? 0.68, 0.74);
               if (mat.normalScale) mat.normalScale.set(0.38, 0.38);
             }
-            mat.customProgramCacheKey = () => `bayform_room_v5_${idx}_${mIdx}`;
+            mat.customProgramCacheKey = () => `bayform_room_v4_${idx}_${mIdx}`;
             mat.onBeforeCompile = (shader) => {
               shader.uniforms.uBayNight = nightUniform;
               shader.uniforms.uBayDim = dimUniform;
-              shader.uniforms.uBayMode = modeUniform;
-              shader.uniforms.uBaySunset = sunsetUniform;
               shader.vertexShader =
                 BAYFORM_VERTEX_DECL +
                 shader.vertexShader.replace('#include <begin_vertex>', BAYFORM_VERTEX_BODY);
@@ -505,42 +483,19 @@ export function createBayformGarageRoomRig(
     preload() {
       ensureModelLoaded();
     },
-    setStageStyle(style: BayformStageStyle, sunsetMix = 0.0) {
-      const nextLobby = style === 'lobby_pitbay' ? 1.0 : 0.0;
-      const nextSunset = nextLobby > 0.5 ? THREE.MathUtils.clamp(Number(sunsetMix) || 0.0, 0.0, 1.0) : 0.0;
-      lastLobbyMix = nextLobby;
-      modeUniform.value = nextLobby;
-      sunsetUniform.value = nextSunset;
-      const dimMult = 1.0 - 0.38 * dimUniform.value;
-      const m = lastNightMix;
-      const lobbyScale = THREE.MathUtils.lerp(0.68, 1.05, nextLobby);
-      floorShadowMat.opacity = THREE.MathUtils.lerp(
-        THREE.MathUtils.lerp(0.56, 0.68, m),
-        THREE.MathUtils.lerp(0.46, 0.58, m),
-        nextLobby
-      );
-      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.38, m) * lobbyScale * dimMult;
-      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.018, m) * lobbyScale * dimMult;
-      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.012, m) * lobbyScale * dimMult;
-    },
     setNightMix(mix: number) {
       const m = THREE.MathUtils.clamp(Number(mix) || 0.0, 0.0, 1.0);
       lastNightMix = m;
       nightUniform.value = m;
       const dimMult = 1.0 - 0.38 * dimUniform.value;
-      const lobbyScale = THREE.MathUtils.lerp(0.68, 1.05, lastLobbyMix);
-      floorShadowMat.opacity = THREE.MathUtils.lerp(
-        THREE.MathUtils.lerp(0.56, 0.68, m),
-        THREE.MathUtils.lerp(0.46, 0.58, m),
-        lastLobbyMix
-      );
+      floorShadowMat.opacity = THREE.MathUtils.lerp(0.48, 0.66, m);
       interiorHemi.color.copy(_dayHemiSky).lerp(_nightHemiSky, m);
       interiorHemi.groundColor.copy(_dayHemiGround).lerp(_nightHemiGround, m);
-      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.38, m) * lobbyScale * dimMult;
+      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.34, m) * dimMult;
       ceilingStripLight.color.copy(_dayStripCol).lerp(_nightStripCol, m);
-      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.018, m) * lobbyScale * dimMult;
+      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.018, m) * dimMult;
       backWindowBounce.color.copy(_dayWinCol).lerp(_nightWinCol, m);
-      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.012, m) * lobbyScale * dimMult;
+      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.010, m) * dimMult;
       nightSoftboxSpot.intensity = THREE.MathUtils.lerp(0.0, 0.095, m) * dimMult;
       nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.016, m) * dimMult;
     },
@@ -549,15 +504,10 @@ export function createBayformGarageRoomRig(
       dimUniform.value = d;
       const dimMult = 1.0 - 0.38 * d;
       const m = lastNightMix;
-      const lobbyScale = THREE.MathUtils.lerp(0.68, 1.05, lastLobbyMix);
-      floorShadowMat.opacity = THREE.MathUtils.lerp(
-        THREE.MathUtils.lerp(0.56, 0.68, m),
-        THREE.MathUtils.lerp(0.46, 0.58, m),
-        lastLobbyMix
-      );
-      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.38, m) * lobbyScale * dimMult;
-      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.018, m) * lobbyScale * dimMult;
-      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.012, m) * lobbyScale * dimMult;
+      floorShadowMat.opacity = THREE.MathUtils.lerp(0.48, 0.66, m);
+      interiorHemi.intensity = THREE.MathUtils.lerp(0.85, 0.34, m) * dimMult;
+      ceilingStripLight.intensity = THREE.MathUtils.lerp(0.022, 0.018, m) * dimMult;
+      backWindowBounce.intensity = THREE.MathUtils.lerp(0.016, 0.010, m) * dimMult;
       nightSoftboxSpot.intensity = THREE.MathUtils.lerp(0.0, 0.095, m) * dimMult;
       nightFloorBounce.intensity = THREE.MathUtils.lerp(0.0, 0.016, m) * dimMult;
     },

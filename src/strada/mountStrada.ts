@@ -129,6 +129,8 @@ export function launchStradaMode(config: {
   sky?: number;
   weather?: number;
   car?: number;
+  carKey?: string;
+  paintHex?: string | null;
 }): void {
   try {
     sessionStorage.setItem('cm_strada_launch', JSON.stringify(config));
