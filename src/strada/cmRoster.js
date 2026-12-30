@@ -41,9 +41,9 @@ export const RIVAL_SUPERCAR_KEYS = [
 
 export const RIVAL_PAINT_OVERRIDES = [
   null, // razor_f82 keeps iconic livery
-  '#d81e1a', // ferrari Rosso Corsa
-  '#1f4ea8', // apex_g82 Bayside Blue
-  '#f2a218', // velocity_v12 Solar Gold
+  '#a81c18', // ferrari deep Rosso Corsa (won't bloom out)
+  '#1c448e', // apex_g82 deep Bayside Blue
+  '#b86d00', // velocity_v12 rich metallic amber-gold (no radioactive snow-white bloom)
   null, // gtr_18 keeps P1 GTR livery
 ];
 

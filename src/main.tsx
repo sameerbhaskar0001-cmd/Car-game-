@@ -1,22 +1,16 @@
 const params = new URLSearchParams(window.location.search);
-let launchGlacier = params.get('mode') === 'glacier';
 let launchStrada = params.get('mode') === 'strada';
-if (!launchGlacier && !launchStrada) {
-  try {
-    launchGlacier = sessionStorage.getItem('cm_launch_glacier') === '1';
-    launchStrada = !launchGlacier && sessionStorage.getItem('cm_launch_strada') === '1';
-  } catch {
-    launchGlacier = false;
-    launchStrada = false;
+try {
+  // Clear any legacy broken glacier session flag so users always land safely
+  sessionStorage.removeItem('cm_launch_glacier');
+  if (!launchStrada) {
+    launchStrada = sessionStorage.getItem('cm_launch_strada') === '1';
   }
+} catch {
+  launchStrada = false;
 }
 
-if (launchGlacier) {
-  // Boot 100% original Chase Master GLACIER PASS (12m-wide standalone snow track)
-  import('./strada/glacierMain.js').then(({ mountGlacierStandalone }) => {
-    mountGlacierStandalone();
-  });
-} else if (launchStrada) {
+if (launchStrada) {
   // Boot 100% genuine Strada (MIT) fullscreen — zero React/Lobby CSS or double WebGL context overhead.
   import('./strada/mountStrada.ts').then(({ mountStradaStandalone }) => {
     mountStradaStandalone();

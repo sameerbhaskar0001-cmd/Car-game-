@@ -340,7 +340,22 @@ export class Renderer {
   ensureRivalGlb(grid){
     if(!grid||grid<1||grid>5)return null
     if(this.rivalGlbCars.has(grid))return this.rivalGlbCars.get(grid)
-    if(this.rivalGlbPending.has(grid))return null
+    if(!this._rivalLoadQueue)this._rivalLoadQueue=[]
+    if(!this.rivalGlbPending.has(grid)&&!this._rivalLoadQueue.includes(grid)){
+      this._rivalLoadQueue.push(grid)
+    }
+    this._drainRivalGlbQueue()
+    return null
+  }
+  _drainRivalGlbQueue(){
+    if(this._rivalLoadBusy||this._rivalLoadCooling)return
+    if(!this._rivalLoadQueue||!this._rivalLoadQueue.length)return
+    const grid=this._rivalLoadQueue.shift()
+    if(!grid||this.rivalGlbCars.has(grid)||this.rivalGlbPending.has(grid)){
+      this._drainRivalGlbQueue()
+      return
+    }
+    this._rivalLoadBusy=true
     this.rivalGlbPending.add(grid)
     const cfg=getRivalGlbConfig(grid,this.playerGlbKey)
     loadGlbVisualCar(cfg.key,{
@@ -356,8 +371,15 @@ export class Renderer {
       console.warn(`[PR B-2] Rival GLB slot ${grid} (${cfg.key}) skipped:`,err)
     }).finally(()=>{
       this.rivalGlbPending.delete(grid)
+      this._rivalLoadBusy=false
+      if(this._rivalLoadQueue&&this._rivalLoadQueue.length){
+        this._rivalLoadCooling=true
+        setTimeout(()=>{
+          this._rivalLoadCooling=false
+          this._drainRivalGlbQueue()
+        },350)
+      }
     })
-    return null
   }
   setFidelity(view,scale,mirrorScale,adaptive=false,pressure=this.pressure){
     if(view!==this.view){
