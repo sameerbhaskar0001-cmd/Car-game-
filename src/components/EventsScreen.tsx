@@ -177,6 +177,7 @@ const WEATHER_OPTIONS = [
   { label: 'Wet', Icon: Droplets },
   { label: 'Rain', Icon: CloudRain },
   { label: 'Dry', Icon: Sun },
+  { label: 'Snow', Icon: Snowflake },
 ];
 
 const DIFFICULTY_META: Record<
@@ -237,14 +238,20 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
 
   const selectedTrack = EIGHTEEN_TRACKS[sectionIdx] || EIGHTEEN_TRACKS[0];
   const selectedCar = CM_RACE_ROSTER[carIdx] || CM_RACE_ROSTER[0];
+  const isSnowLaunch = weather === 4 || selectedTrack.biomeIcon === 'snow';
 
   const handleLaunch = () => {
     window.__theRaceEngine?.playUiClick?.('equip');
+    const launchStartDist =
+      selectedTrack.biomeIcon === 'snow' || mode === 'drive'
+        ? selectedTrack.startDistanceM
+        : selectedTrack.startDistanceM;
     launchStradaMode({
       mode,
-      distance: mode === 'drive' ? selectedTrack.startDistanceM : 0,
+      distance: launchStartDist,
       sky,
-      weather,
+      weather: isSnowLaunch ? 4 : weather,
+      snow: isSnowLaunch,
       car: selectedCar.baseId,
       carKey: selectedCar.key,
       paintHex: getSavedEquippedPaintHex(selectedCar.key),
@@ -327,8 +334,8 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       >
         <div className="grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-0">
           {EIGHTEEN_TRACKS.map((track, idx) => {
-            const isSelected = idx === sectionIdx && (mode === 'drive' || idx === 0);
-            const isFreeDrivePick = mode !== 'drive' && idx !== 0;
+            const isSelected = idx === sectionIdx;
+            const isSnowCard = track.biomeIcon === 'snow';
             const diff = DIFFICULTY_META[track.difficulty];
             const DiffIcon = diff.Icon;
             const BiomeIcon = BIOME_ICONS[track.biomeIcon];
@@ -341,14 +348,16 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                 onClick={() => {
                   window.__theRaceEngine?.playUiClick?.('click');
                   setSectionIdx(idx);
-                  if (mode !== 'drive' && idx !== 0) setMode('drive');
+                  if (isSnowCard) setWeather(4);
                   onSelectTrack?.(track);
                 }}
                 className={`group relative overflow-hidden text-left p-2 sm:p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between min-h-[72px] bg-[#0e121a] ${
                   isSelected
-                    ? 'border-[#f97316] shadow-[0_0_0_1px_rgba(249,115,22,0.45),0_8px_22px_rgba(249,115,22,0.22)]'
-                    : isFreeDrivePick
-                      ? 'border-white/10 opacity-85 hover:opacity-100 hover:border-white/30'
+                    ? isSnowCard
+                      ? 'border-[#7dd3fc] shadow-[0_0_0_1px_rgba(125,211,252,0.55),0_8px_22px_rgba(56,189,248,0.28)]'
+                      : 'border-[#f97316] shadow-[0_0_0_1px_rgba(249,115,22,0.45),0_8px_22px_rgba(249,115,22,0.22)]'
+                    : isSnowCard
+                      ? 'border-[#38bdf8]/45 hover:border-[#7dd3fc]'
                       : 'border-white/14 hover:border-white/35'
                 }`}
               >
@@ -476,7 +485,7 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
             </div>
           </div>
 
-          <div className="col-span-4 flex items-center gap-1 bg-[#0e121a] border border-white/12 rounded-lg p-1 min-w-0">
+          <div className="col-span-4 flex items-center gap-0.5 bg-[#0e121a] border border-white/12 rounded-lg p-1 min-w-0">
             <div className="flex items-center gap-0.5 flex-1 min-w-0">
               {WEATHER_OPTIONS.map(({ label, Icon }, idx) => (
                 <button
@@ -488,13 +497,15 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
                     window.__theRaceEngine?.playUiClick?.('click');
                     setWeather(idx);
                   }}
-                  className={`flex-1 py-1 px-1 rounded inline-flex items-center justify-center gap-0.5 text-[7.5px] sm:text-[8px] font-bold uppercase truncate cursor-pointer transition-colors ${
+                  className={`flex-1 py-1 px-0.5 rounded inline-flex items-center justify-center gap-0.5 text-[7px] sm:text-[7.5px] font-bold uppercase truncate cursor-pointer transition-colors ${
                     weather === idx
-                      ? 'bg-[#38bdf8] text-black'
+                      ? idx === 4
+                        ? 'bg-[#7dd3fc] text-black'
+                        : 'bg-[#38bdf8] text-black'
                       : 'text-white/70 hover:text-white hover:bg-white/10'
                   }`}
                 >
-                  <Icon className="w-2.5 h-2.5 shrink-0 hidden sm:block" />
+                  <Icon className="w-2.5 h-2.5 shrink-0 hidden md:block" />
                   <span>{label}</span>
                 </button>
               ))}
@@ -506,16 +517,20 @@ export const EventsScreen: React.FC<EventsScreenProps> = ({
       {/* Launch Footer */}
       <footer className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10 shrink-0">
         <div className="min-w-0">
-          <div className="text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] text-[#fb923c] truncate leading-tight">
+          <div
+            className={`text-[9.5px] font-['Orbitron'] font-bold uppercase tracking-[0.06em] truncate leading-tight ${
+              isSnowLaunch ? 'text-[#7dd3fc]' : 'text-[#fb923c]'
+            }`}
+          >
             {mode === 'race'
-              ? 'Road Race · 24 km · 5 AI Rivals'
+              ? `${isSnowLaunch ? 'Snow Race' : 'Road Race'} · ${selectedTrack.name} · 5 AI Rivals`
               : mode === 'trial'
-                ? 'Time Trial · 24 km · Ghost Run'
+                ? `${isSnowLaunch ? 'Snow Trial' : 'Time Trial'} · ${selectedTrack.name} · Ghost Run`
                 : `Free Drive · ${selectedTrack.name} (${selectedTrack.regionLabel})`}
           </div>
           <div className="text-[8.5px] text-white/55 truncate leading-tight mt-0.5">
-            {RACE_CARS[carId].name} ({RACE_CARS[carId].spec}) · {SKY_OPTIONS[sky].label} ·{' '}
-            {WEATHER_OPTIONS[weather].label}
+            {selectedCar.name} ({selectedCar.isGlb ? 'SUPERCAR' : 'STRADA'}) ·{' '}
+            {SKY_OPTIONS[sky].label} · {WEATHER_OPTIONS[isSnowLaunch ? 4 : weather].label}
           </div>
         </div>
 

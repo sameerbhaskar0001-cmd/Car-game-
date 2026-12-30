@@ -5,7 +5,7 @@ import {random,heading,grade} from './route.js'
 // the number of drops bounded regardless of road length. The near field is
 // empty to avoid drops in the cabin or a distracting full-frame white flash.
 const vertex=/*glsl*/`
-  uniform float clock,rain,dusk,resolutionY,under,canopy;
+  uniform float clock,rain,dusk,resolutionY,under,canopy,snowMode;
   uniform vec3 windApparent,viewerCell;
   attribute vec4 seed;
   varying vec2 uv0;
@@ -13,7 +13,10 @@ const vertex=/*glsl*/`
   const vec3 dimensions=vec3(32.,16.,32.);
   void main(){
     float size=fract(seed.x*84.227);
-    vec3 dropV=vec3(1.48+size*.519,-8.5-seed.w*3.13,.77+size*.356);
+    float flutter=sin(clock*(1.4+size*1.8)+seed.w*19.3)*(.55+.45*size);
+    vec3 rainV=vec3(1.48+size*.519,-8.5-seed.w*3.13,.77+size*.356);
+    vec3 snowV=vec3(flutter*1.35,-1.65-size*.95,cos(clock*1.1+seed.x*7.1)*.85);
+    vec3 dropV=mix(rainV,snowV,snowMode);
     vec3 offset=fract((seed.xyz+dropV*clock-viewerCell)/dimensions+.5)-.5;
     vec3 local=offset*dimensions;
     float dist=length(local);
@@ -22,13 +25,17 @@ const vertex=/*glsl*/`
     vec3 center=mat3(viewMatrix)*local;
     vec3 sight=normalize(center);
     vec3 axis=normalize(cross(viewVelocity,sight));
-    vec3 trace=viewVelocity*(.0058+size*.0053);
+    vec3 trace=mix(viewVelocity*(.0058+size*.0053),vec3(0.,1.,0.)*(.026+size*.022),snowMode);
     float pix=2.*max(.5,-center.z)/(projectionMatrix[1].y*resolutionY);
-    float width=max(.0023*size+.002,pix*.867);
+    float width=mix(max(.0023*size+.002,pix*.867),max(.026*size+.018,pix*1.45),snowMode);
     float fade=(1.-smoothstep(8.15,15.77,dist))*smoothstep(.97,2.38,dist);
-    float strength=mix(.211,.468,size)*(.694+.306*rain);
+    float strength=mix(.211,.468,size)*(.694+.306*rain)*mix(1.,1.38,snowMode);
     intensity=fade*strength*(1.-dusk*.234)*(1.-canopy*.162);
     vec3 eye=center+trace*position.y+axis*width*position.x;
+    if(snowMode>.5){
+      // Soft round billboarded snowflake facing camera
+      eye=center+vec3(position.x,position.y,0.)*width;
+    }
     gl_Position=projectionMatrix*vec4(eye,1.);
     uv0=position.xy;
   }
@@ -37,9 +44,14 @@ const fragment=/*glsl*/`
   varying vec2 uv0;
   varying float intensity;
   uniform vec3 mist;
+  uniform float snowMode;
   void main(){
-    float taper=(1.-abs(uv0.x))*(1.-uv0.y*uv0.y);
-    gl_FragColor=vec4(mist*.819+.348,max(0.,intensity*taper));
+    float rainAlpha=(1.-abs(uv0.x))*(1.-uv0.y*uv0.y);
+    float flakeDist=length(uv0);
+    float snowAlpha=smoothstep(1.,.18,flakeDist);
+    float taper=mix(rainAlpha,snowAlpha,snowMode);
+    vec3 col=mix(mist*.819+.348,vec3(.92,.96,1.),snowMode);
+    gl_FragColor=vec4(col,max(0.,intensity*taper));
   }
 `
 

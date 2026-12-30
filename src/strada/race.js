@@ -38,7 +38,7 @@ function weather(s,t){
 // Use the same engine, tyres, gearbox, brakes, active aero and suspension
 // as Drive. The speed alias exposes the ordinary traffic collision API.
 class Opponent {
-  constructor(s,i,level){
+  constructor(s,i,level,startDist=0){
     const driver=this.driver=drivers[i]
     const entry=raceGrid[i]
     this.name=entry.name
@@ -49,7 +49,7 @@ class Opponent {
     this.railPaint=paint(this.tint).toArray()
     this.side=i%2?1:-1
     this.l=this.targetLane=this.lane=this.side*1.67
-    this.d=this.before=(2-(i>>1))*17.5
+    this.d=this.before=startDist+(2-(i>>1))*17.5
     this.time=this.delay=this.travel=this.commit=0
     this.repairs=0
     // At most one pending independent collision per entrant. Cars outside
@@ -83,13 +83,13 @@ function entry(name,grid,carId,tint,d,car){
   return {name,grid,carId,tint,d,car,player:!car,place:grid,finishTime:null}
 }
 
-export function resetRace(s){
+export function resetRace(s,startDist=0){
   const level=s.difficulty===1?1:0
   const order=[]
   s.traffic=[]
   s.l=1.67
   for(let i=0;i<raceGrid.length;i++){
-    const t=new Opponent(s,i,level)
+    const t=new Opponent(s,i,level,startDist)
     s.traffic.push(t)
     order.push(entry(t.name,t.grid,t.id,t.tint,t.d,t))
   }

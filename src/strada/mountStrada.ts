@@ -26,17 +26,29 @@ function getLaunchBadge(): { modeLabel: string; stageLabel: string } {
     const raw = sessionStorage.getItem('cm_strada_launch');
     if (raw) {
       const cfg = JSON.parse(raw);
+      const isSnow = Boolean(cfg?.snow || cfg?.weather === 4);
       const modeLabel =
         cfg?.mode === 'race'
-          ? 'ROAD RACE · 24 KM'
+          ? isSnow
+            ? 'SNOW RACE · WINTER'
+            : 'ROAD RACE · 24 KM'
           : cfg?.mode === 'trial'
-            ? 'TIME TRIAL · 24 KM'
-            : 'FREE DRIVE';
+            ? isSnow
+              ? 'SNOW TRIAL · WINTER'
+              : 'TIME TRIAL · 24 KM'
+            : isSnow
+              ? 'WINTER FREE DRIVE'
+              : 'FREE DRIVE';
       const dist = Number.isFinite(cfg?.distance) ? Math.max(0, cfg.distance) : 0;
       const stageIdx = Math.min(5, Math.floor(dist / 4000));
       return {
         modeLabel,
-        stageLabel: cfg?.mode === 'drive' ? STAGE_LABELS[stageIdx] : 'Alpine Circuit · Start Grid',
+        stageLabel:
+          isSnow && stageIdx === 4
+            ? 'Eagle Pass · Snow Summit'
+            : cfg?.mode === 'drive' || stageIdx > 0
+              ? STAGE_LABELS[stageIdx]
+              : 'Alpine Circuit · Start Grid',
       };
     }
   } catch {
@@ -128,6 +140,7 @@ export function launchStradaMode(config: {
   distance?: number;
   sky?: number;
   weather?: number;
+  snow?: boolean;
   car?: number;
   carKey?: string;
   paintHex?: string | null;

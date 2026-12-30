@@ -67,7 +67,7 @@ export class Drive {
   }
   reset(distance=0,mode=this.mode){
     if(mode!=='pair')this.pair=null
-    const d=mode==='race'?0:clamp(distance,0,LENGTH)
+    const d=clamp(distance,0,LENGTH)
     this.hitHistory.clear()
     this.rails=new RailHistory()
     Object.assign(this,{mode,d,l:1.38,time:0,idle:0,penalty:0,runTime:0,peak:0,

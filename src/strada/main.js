@@ -35,7 +35,7 @@ function settings(){
   let data
   try{data=JSON.parse(localStorage.getItem(saveKey))}catch{}
   if(!data)return p
-  const caps={steering:1,reach:2,controlSize:2,contrast:2,layout:1,difficulty:1,sky:2,weather:3,car:lineup.length-1,assist:1,gearbox:1,camera:4,quality:profiles.length-1,frameLimit:2,rival:2,track:tracks.length-1}
+  const caps={steering:1,reach:2,controlSize:2,contrast:2,layout:1,difficulty:1,sky:2,weather:4,car:lineup.length-1,assist:1,gearbox:1,camera:4,quality:profiles.length-1,frameLimit:2,rival:2,track:tracks.length-1}
   for(const key in p){
     const value=data[key]
     if(typeof value==='boolean'&&typeof p[key]==='boolean')p[key]=value
@@ -102,7 +102,8 @@ export class Strada {
     }catch{}
     if(cmLaunch){
       if(Number.isInteger(cmLaunch.sky))this.prefs.sky=clamp(cmLaunch.sky,0,2)
-      if(Number.isInteger(cmLaunch.weather))this.prefs.weather=clamp(cmLaunch.weather,0,3)
+      if(cmLaunch.snow||cmLaunch.weather===4)this.prefs.weather=4
+      else if(Number.isInteger(cmLaunch.weather))this.prefs.weather=clamp(cmLaunch.weather,0,4)
     }
     const requestedKey=cmLaunch?.carKey||(Number.isInteger(cmLaunch?.car)?null:getSavedEquippedCarKey())
     const entry=resolveRaceRosterEntry(requestedKey,Number.isInteger(cmLaunch?.car)?cmLaunch.car:this.state.carId)
@@ -119,7 +120,7 @@ export class Strada {
     this.state.cmCarKey=entry.key
     this.applyPrefs()
     const startMode=cmLaunch?.mode==='race'?'race':cmLaunch?.mode==='trial'?'trial':'drive'
-    const startDist=startMode==='drive'&&Number.isFinite(cmLaunch?.distance)?clamp(cmLaunch.distance,0,24000):0
+    const startDist=Number.isFinite(cmLaunch?.distance)?clamp(cmLaunch.distance,0,24000):0
     this.state.reset(startDist,startMode)
     if(startMode==='trial')this.trial.start(this.state)
     this.journey.begin(this.state)

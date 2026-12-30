@@ -2,7 +2,7 @@ import {smooth,tunnelShade} from './route.js'
 
 // Distance fixes each rain band to the landscape. The player can double
 // back through a front, or jump to a sector without waiting for a fade.
-export const weatherNames=['Changing','After rain','Rain','Dry']
+export const weatherNames=['Changing','After rain','Rain','Dry','Snow']
 const front=(x,a,b,c,d)=>smooth(a,b,x)*(1-smooth(c,d,x))
 
 export function climate(out,mode,d){
@@ -24,6 +24,11 @@ export function climate(out,mode,d){
     cover=.974
   }else if(mode===3){
     damp=0
+  }else if(mode===4){
+    // Crisp winter snowfall: bright overcast, glossy wet-icy melt tracks
+    rain=.72
+    cover=.34
+    damp=.86
   }
   out.wetness=damp
   out.rain=rain*(1-tunnelShade(d))

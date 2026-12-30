@@ -99,6 +99,7 @@ export function syncGlbLightRig(rig, u) {
   const night = Math.max(0, Math.min(1, u.night?.value ?? (dusk > 0.85 ? (dusk - 0.85) / 0.15 : 0)));
   const rain = Math.max(0, Math.min(1, u.rainCloud?.value ?? 0));
   const under = Math.max(0, Math.min(1, u.under?.value ?? 0));
+  const snow = Math.max(0, Math.min(1, u.snowMode?.value ?? 0));
 
   const sunDir = u.sun?.value;
   if (sunDir) {
@@ -108,8 +109,9 @@ export function syncGlbLightRig(rig, u) {
   // Sun color & intensity
   _tmpColor.copy(_sunColorDay).lerp(_sunColorDusk, Math.min(1, dusk * 1.15));
   _tmpColor.lerp(_sunColorNight, night);
+  if (snow > 0.5) _tmpColor.lerp(_sunColorNight, 0.25);
   rig.sun.color.copy(_tmpColor);
-  const sunBase = (2.45 * (1 - rain * 0.55) * (1 - night * 0.72) + 0.55 * night) * (1 - under * 0.65);
+  const sunBase = (2.45 * (1 - rain * 0.45 * (1 - snow * 0.45)) * (1 - night * 0.72) + 0.55 * night) * (1 - under * 0.65);
   rig.sun.intensity = Math.max(0.35, sunBase);
   rig.sun.updateMatrixWorld();
 
@@ -117,11 +119,11 @@ export function syncGlbLightRig(rig, u) {
   _tmpColor.copy(_skyDay).lerp(_skyDusk, dusk).lerp(_skyNight, night);
   _tmpColor2.copy(_groundDay).lerp(_groundNight, night);
   rig.hemi.color.copy(_tmpColor);
-  rig.hemi.groundColor.copy(_groundNight.clone().lerp(_tmpColor2, 1 - under * 0.5));
-  rig.hemi.intensity = Math.max(0.45, (1.15 - rain * 0.25 - night * 0.45) * (1 - under * 0.35) + under * 0.65);
+  rig.hemi.groundColor.copy(snow > 0.5 ? _skyDay.clone().multiplyScalar(0.65) : _groundNight.clone().lerp(_tmpColor2, 1 - under * 0.5));
+  rig.hemi.intensity = Math.max(0.45, (1.15 + snow * 0.35 - rain * 0.25 * (1 - snow) - night * 0.45) * (1 - under * 0.35) + under * 0.65);
 
   // Rim separation
-  rig.rim.intensity = Math.max(0.28, 0.55 + night * 0.35 + under * 0.45);
+  rig.rim.intensity = Math.max(0.28, 0.55 + snow * 0.25 + night * 0.35 + under * 0.45);
   rig.rim.updateMatrixWorld();
 }
 
