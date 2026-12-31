@@ -13,7 +13,8 @@ import { surfaceMaterials } from './surface.js';
 import { SunCache } from './sun-cache.js';
 import { Rainfall } from './weather.js';
 import { Optics } from './optics.js';
-import { AudioDirector } from './audio.js';
+import { createGlacierCarAudio } from './glacierCarAudio.js';
+import { detectDeviceTier } from './fidelity.js';
 import { boscoData } from './bosco.js';
 import { ondaData } from './onda.js';
 import { handheld, SurfaceImages } from './surface-images.js';
@@ -23,6 +24,7 @@ import {
   LENGTH,
   PAVE,
   clamp,
+  smooth,
   heading,
   grade,
   bank,
@@ -119,6 +121,7 @@ function loadStradaPrefs() {
     steering: 1, // 0 = Slider, 1 = Buttons
     quality: 0,  // 0 = Auto, 1 = Low, 2 = Medium, 3 = High
     sky: 1,      // 1 = Afternoon, 2 = Sunset
+    glacierSky: 0, // 0 = Dynamic 2km, 1 = Day, 2 = Sunset, 3 = Night
     fps: false,
     assist: 0,
   };
@@ -135,6 +138,7 @@ function loadStradaPrefs() {
         steering: raw.steering === 0 ? 0 : 1,
         quality: Number.isInteger(raw.quality) ? clamp(raw.quality, 0, 3) : defaults.quality,
         sky: raw.sky === 2 ? 2 : 1,
+        glacierSky: Number.isInteger(raw.glacierSky) ? clamp(raw.glacierSky, 0, 3) : 0,
         fps: Boolean(raw.fps),
         assist: raw.assist === 1 ? 1 : 0,
       };
@@ -174,20 +178,22 @@ function buildGlacierHud(prefs) {
     </div>
 
     <div style="position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(10,13,20,0.78);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.18);border-radius:10px;padding:6px 16px;text-align:center;">
-      <div style="font-size:8px;letter-spacing:0.16em;color:#7dd3fc;font-weight:800;">SNOW RACE · 6.0 KM</div>
+      <div id="glPhase" style="font-size:8px;letter-spacing:0.16em;color:#7dd3fc;font-weight:800;">DAY · 6.0 KM</div>
       <div id="glTime" style="font-family:Orbitron,sans-serif;font-weight:900;font-size:16px;letter-spacing:0.05em;">00:00.000</div>
     </div>
 
-    <div style="position:fixed;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;gap:6px;pointer-events:auto;">
-      <button id="glCamBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(255,255,255,0.24);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;">CAM</button>
-      <button id="glSetBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(125,211,252,0.4);color:#7dd3fc;font-family:Orbitron,sans-serif;font-size:11px;font-weight:900;cursor:pointer;touch-action:manipulation;">SET</button>
-      <button id="glResetBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(255,255,255,0.24);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;">RETRY</button>
-      <button id="glLobbyBtn" type="button" style="height:36px;padding:0 12px;border-radius:9px;background:rgba(249,115,22,0.92);border:1px solid rgba(253,186,116,0.75);color:#0b0d12;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;touch-action:manipulation;">LOBBY</button>
+    <div id="glDriftBadge" style="display:none;position:fixed;top:max(66px,calc(env(safe-area-inset-top) + 56px));left:50%;transform:translateX(-50%);padding:3px 12px;border-radius:999px;background:rgba(249,115,22,0.22);border:1px solid rgba(251,146,60,0.75);color:#fed7aa;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;letter-spacing:0.14em;pointer-events:none;">DRIFT +NOS</div>
+
+    <div style="position:fixed;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;gap:6px;pointer-events:auto;z-index:26;">
+      <button id="glCamBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(255,255,255,0.24);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">CAM</button>
+      <button id="glSetBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(125,211,252,0.4);color:#7dd3fc;font-family:Orbitron,sans-serif;font-size:11px;font-weight:900;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">SET</button>
+      <button id="glResetBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(255,255,255,0.24);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">RETRY</button>
+      <button id="glLobbyBtn" type="button" style="height:36px;padding:0 12px;border-radius:9px;background:rgba(249,115,22,0.92);border:1px solid rgba(253,186,116,0.75);color:#0b0d12;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">LOBBY</button>
     </div>
 
-    <canvas id="glMap" width="112" height="112" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(92px,env(safe-area-inset-bottom));border-radius:50%;border:1.5px solid rgba(125,211,252,0.45);background:rgba(9,14,22,0.72);backdrop-filter:blur(6px);"></canvas>
+    <canvas id="glMap" width="112" height="112" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(92px,env(safe-area-inset-bottom));border-radius:50%;border:1.5px solid rgba(125,211,252,0.45);background:rgba(9,14,22,0.72);backdrop-filter:blur(6px);pointer-events:none;"></canvas>
 
-    <div style="position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(118px,env(safe-area-inset-bottom));text-align:right;">
+    <div style="position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(118px,env(safe-area-inset-bottom));text-align:right;pointer-events:none;">
       <div style="display:inline-flex;align-items:baseline;gap:5px;background:rgba(10,13,20,0.78);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.18);border-radius:12px;padding:6px 13px;">
         <span id="glGear" style="font-family:Orbitron,sans-serif;font-size:12px;font-weight:900;color:#ff6b00;margin-right:4px;">1</span>
         <span id="glSpeed" style="font-family:Orbitron,sans-serif;font-style:italic;font-weight:900;font-size:26px;line-height:1;">0</span>
@@ -198,22 +204,22 @@ function buildGlacierHud(prefs) {
       </div>
     </div>
 
-    <div id="glSteerBtns" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:${prefs.steering === 1 ? 'flex' : 'none'};gap:10px;pointer-events:auto;">
-      <button id="glLeft" type="button" style="width:70px;height:64px;border-radius:16px;background:rgba(12,16,24,0.76);backdrop-filter:blur(6px);border:1.5px solid rgba(255,255,255,0.3);color:#fff;font-size:26px;font-weight:900;touch-action:none;">‹</button>
-      <button id="glRight" type="button" style="width:70px;height:64px;border-radius:16px;background:rgba(12,16,24,0.76);backdrop-filter:blur(6px);border:1.5px solid rgba(255,255,255,0.3);color:#fff;font-size:26px;font-weight:900;touch-action:none;">›</button>
+    <div id="glSteerBtns" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:${prefs.steering === 1 ? 'flex' : 'none'};gap:10px;pointer-events:auto;z-index:26;">
+      <button id="glLeft" type="button" style="width:74px;height:66px;border-radius:16px;background:rgba(12,16,24,0.78);border:1.5px solid rgba(255,255,255,0.34);color:#fff;font-size:28px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">‹</button>
+      <button id="glRight" type="button" style="width:74px;height:66px;border-radius:16px;background:rgba(12,16,24,0.78);border:1.5px solid rgba(255,255,255,0.34);color:#fff;font-size:28px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">›</button>
     </div>
 
-    <div id="glSteerSlider" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:${prefs.steering === 0 ? 'flex' : 'none'};align-items:center;justify-content:center;width:168px;height:56px;border-radius:16px;background:rgba(12,16,24,0.76);backdrop-filter:blur(6px);border:1.5px solid rgba(255,255,255,0.3);pointer-events:auto;touch-action:none;">
-      <div style="width:128px;height:4px;border-radius:999px;background:rgba(255,255,255,0.28);position:relative;">
+    <div id="glSteerSlider" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:${prefs.steering === 0 ? 'flex' : 'none'};align-items:center;justify-content:center;width:168px;height:56px;border-radius:16px;background:rgba(12,16,24,0.78);border:1.5px solid rgba(255,255,255,0.34);pointer-events:auto;touch-action:none;z-index:26;">
+      <div style="width:128px;height:4px;border-radius:999px;background:rgba(255,255,255,0.28);position:relative;pointer-events:none;">
         <div id="glSliderKnob" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:#38bdf8;border:2px solid #fff;box-shadow:0 0 12px rgba(56,189,248,0.6);"></div>
       </div>
     </div>
 
-    <div style="position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:8px;pointer-events:auto;">
-      <button id="glNitro" type="button" style="width:58px;height:58px;border-radius:14px;background:rgba(56,189,248,0.24);backdrop-filter:blur(6px);border:1.5px solid #38bdf8;color:#e0f2fe;font-family:Orbitron,sans-serif;font-size:9px;font-weight:900;touch-action:none;">NOS</button>
-      <button id="glDrift" type="button" style="width:56px;height:56px;border-radius:14px;background:rgba(249,115,22,0.24);backdrop-filter:blur(6px);border:1.5px solid #fb923c;color:#ffedd5;font-family:Orbitron,sans-serif;font-size:9px;font-weight:900;touch-action:none;">DRF</button>
-      <button id="glBrake" type="button" style="width:62px;height:68px;border-radius:14px;background:rgba(15,20,30,0.78);backdrop-filter:blur(6px);border:1.5px solid rgba(255,255,255,0.3);color:#fff;font-family:Orbitron,sans-serif;font-size:9px;font-weight:900;touch-action:none;">BRK</button>
-      <button id="glGas" type="button" style="width:66px;height:86px;border-radius:14px;background:rgba(248,250,252,0.9);border:1.5px solid #fff;color:#0a0d12;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;">GAS</button>
+    <div style="position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:8px;pointer-events:auto;z-index:26;">
+      <button id="glNitro" type="button" style="width:58px;height:60px;border-radius:14px;background:rgba(56,189,248,0.28);border:1.5px solid #38bdf8;color:#e0f2fe;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">NOS</button>
+      <button id="glDrift" type="button" style="width:58px;height:60px;border-radius:14px;background:rgba(249,115,22,0.28);border:1.5px solid #fb923c;color:#ffedd5;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">DRF</button>
+      <button id="glBrake" type="button" style="width:62px;height:70px;border-radius:14px;background:rgba(15,20,30,0.82);border:1.5px solid rgba(255,255,255,0.34);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">BRK</button>
+      <button id="glGas" type="button" style="width:68px;height:88px;border-radius:14px;background:rgba(248,250,252,0.94);border:1.5px solid #fff;color:#0a0d12;font-family:Orbitron,sans-serif;font-size:11px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">GAS</button>
     </div>
 
     <div id="glSettings" style="display:none;position:fixed;inset:0;z-index:35;align-items:center;justify-content:center;background:rgba(6,10,16,0.76);backdrop-filter:blur(10px);pointer-events:auto;">
@@ -235,7 +241,7 @@ function buildGlacierHud(prefs) {
           <button id="glOptCam" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Camera</span><b style="color:#38bdf8;">Chase</b></button>
           <button id="glOptUnits" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Speed Units</span><b style="color:#38bdf8;">KM/H</b></button>
           <button id="glOptQual" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Graphics</span><b style="color:#38bdf8;">Auto</b></button>
-          <button id="glOptSky" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Lighting</span><b style="color:#38bdf8;">Afternoon</b></button>
+          <button id="glOptSky" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Lighting</span><b style="color:#38bdf8;">Dynamic 2km</b></button>
           <button id="glOptFps" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Show FPS</span><b style="color:#38bdf8;">OFF</b></button>
         </div>
         <div style="display:flex;gap:8px;margin-top:14px;">
@@ -370,6 +376,7 @@ export async function mountGlacierStandalone() {
       window.innerWidth,
       window.innerHeight
     );
+    const deviceTier = detectDeviceTier(renderer.getContext(), isHandheld);
     const images = new SurfaceImages(isHandheld, 0, renderer.capabilities.maxTextureSize);
     const [maps, loam, windTable] = await Promise.all([
       fetchMaps([...surfaceFiles, 'botany.webp'], undefined, images),
@@ -393,15 +400,15 @@ export async function mountGlacierStandalone() {
     u.lagoVP = { value: new T.Matrix4() };
     u.crashLight = { value: new T.Vector4(0, 0, 0, 0) };
     // Extend terrainReach so mountains fade smoothly into alpine mist instead of dithering mid-frame
-    u.terrainReach.value.set(1700, 760);
+    u.terrainReach.value.set(deviceTier === 'budget' ? 1350 : 1700, deviceTier === 'budget' ? 580 : 760);
     rig.weather = 4; // Crisp alpine Snow Mode!
-    rig.style = (launchCfg?.sky === 2 || prefs.sky === 2) ? 'sunset' : 'afternoon';
+    rig.style = prefs.glacierSky === 2 ? 'sunset' : 'afternoon';
+    u.arcticNight.value = prefs.glacierSky === 3 ? 1 : 0;
     rig.update(0, 0);
 
     // REAL WebGL2 `sampler2DShadow` DepthTexture (LessEqualCompare) via SunCache!
-    // Fixes the invisible road & mountains bug caused by passing DataTexture to sampler2DShadow.
     const sunCache = new SunCache();
-    sunCache.resolution = isHandheld ? 1024 : 1536;
+    sunCache.resolution = deviceTier === 'budget' ? 768 : isHandheld ? 1024 : 1536;
     u.shadeDepth.value = sunCache.maps[0].depthTexture;
     u.shadeLast.value = sunCache.maps[0].depthTexture;
     u.shadePixel.value = 1 / sunCache.resolution;
@@ -417,8 +424,10 @@ export async function mountGlacierStandalone() {
     scene.add(sky);
     const snowfall = new Rainfall(scene, u);
 
-    // Real planar wet/icy mirror reflection target (sized cleanly for steady mobile FPS)
-    const mirrorTex = createRenderTarget(isHandheld ? 480 : 720, isHandheld ? 270 : 405, false, true);
+    // Real planar wet/icy mirror reflection target (smartly sized by device tier!)
+    const mirW = deviceTier === 'budget' ? 320 : isHandheld ? 512 : 768;
+    const mirH = deviceTier === 'budget' ? 180 : isHandheld ? 288 : 432;
+    const mirrorTex = createRenderTarget(mirW, mirH, false, true);
     const mirrorCam = new T.PerspectiveCamera();
     mirrorCam.layers.enable(0);
     mirrorCam.layers.enable(3);
@@ -548,10 +557,10 @@ export async function mountGlacierStandalone() {
     const optics = new Optics(mainTarget, u);
 
     const qualityDprCap = () => {
-      if (prefs.quality === 1) return isHandheld ? 0.9 : 1.0;
-      if (prefs.quality === 2) return isHandheld ? 1.15 : 1.35;
-      if (prefs.quality === 3) return isHandheld ? 1.35 : 1.65;
-      return isHandheld ? 1.2 : 1.5;
+      if (prefs.quality === 1) return deviceTier === 'budget' ? 0.78 : isHandheld ? 0.92 : 1.05;
+      if (prefs.quality === 2) return deviceTier === 'budget' ? 0.95 : isHandheld ? 1.2 : 1.4;
+      if (prefs.quality === 3) return deviceTier === 'budget' ? 1.08 : isHandheld ? 1.42 : 1.75;
+      return deviceTier === 'budget' ? 0.92 : deviceTier === 'mid' ? 1.28 : 1.6;
     };
     const resize = () => {
       const w = Math.max(2, window.innerWidth);
@@ -610,6 +619,8 @@ export async function mountGlacierStandalone() {
     const hud = buildGlacierHud(prefs);
     const elPos = hud.querySelector('#glPos');
     const elSec = hud.querySelector('#glSec');
+    const elPhase = hud.querySelector('#glPhase');
+    const elDriftBadge = hud.querySelector('#glDriftBadge');
     const elTime = hud.querySelector('#glTime');
     const elSpeed = hud.querySelector('#glSpeed');
     const elUnit = hud.querySelector('#glUnit');
@@ -629,59 +640,68 @@ export async function mountGlacierStandalone() {
     let camMode = clamp(prefs.camera, 0, 3);
     let paused = false;
 
-    // Real Strada synthesized engine, wind, tire, drift & brake audio (numeric prefs required!)
-    let audio = null;
-    try {
-      audio = new AudioDirector({
-        muted: Boolean(prefs.muted),
-        sfx: Number(prefs.sfx) || 0.85,
-        music: 0,
-        camera: camMode,
-        track: 0,
-        master: 1.0,
-        engine: 1.0,
-      });
-      audio.surfaceMaps(maps, renderer, null).catch(() => {});
-    } catch {
-      audio = null;
-    }
+    // Distinct per-car SHUTO engine + turbo/BOV + drift tire screech + brake/ABS audio!
+    const audio = createGlacierCarAudio(carEntry, prefs.muted, prefs.sfx);
     const ensureAudioAwake = () => {
       try {
-        if (!audio) return;
-        if (!audio.ac || audio.ac.state !== 'running') {
-          audio.start();
-        }
-        audio.paused(paused);
+        audio.wake();
+        audio.setPaused(paused);
       } catch {
         // ignore audio unlock errors
       }
     };
 
-    // Multi-touch pointerId binding so steering + gas + nitro NEVER drop touches on Android
+    // Bulletproof multi-touch Android WebView binding (pointer events + touch fallback + window cleanup)
+    const releaseAllFns = [];
     const bindHold = (id, key) => {
       const btn = hud.querySelector(id);
       if (!btn) return;
       const activeIds = new Set();
+      let touchDown = 0;
       const syncBtn = () => {
-        const down = activeIds.size > 0;
+        const down = activeIds.size > 0 || touchDown > 0;
         input[key] = down;
-        btn.style.transform = down ? 'scale(0.95)' : 'scale(1)';
-        btn.style.filter = down ? 'brightness(1.18)' : '';
+        btn.style.transform = down ? 'scale(0.93)' : 'scale(1)';
+        btn.style.filter = down ? 'brightness(1.26)' : '';
       };
       btn.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
         ensureAudioAwake();
-        activeIds.add(e.pointerId);
-        try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        activeIds.add(e.pointerId ?? 'p');
         syncBtn();
-      });
-      const release = (e) => {
-        activeIds.delete(e.pointerId);
+      }, { passive: false });
+      const releasePtr = (e) => {
+        if (e?.pointerId !== undefined) activeIds.delete(e.pointerId);
+        else activeIds.clear();
         syncBtn();
       };
-      btn.addEventListener('pointerup', release);
-      btn.addEventListener('pointercancel', release);
-      btn.addEventListener('lostpointercapture', release);
+      btn.addEventListener('pointerup', releasePtr);
+      btn.addEventListener('pointercancel', releasePtr);
+      window.addEventListener('pointerup', releasePtr);
+      window.addEventListener('pointercancel', releasePtr);
+
+      // Native touch fallback for older Android WebViews where pointerup/capture misbehaves
+      btn.addEventListener('touchstart', (e) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        ensureAudioAwake();
+        touchDown = e.targetTouches ? e.targetTouches.length : 1;
+        syncBtn();
+      }, { passive: false });
+      const endTouch = (e) => {
+        touchDown = e.targetTouches ? e.targetTouches.length : 0;
+        syncBtn();
+      };
+      btn.addEventListener('touchend', endTouch, { passive: true });
+      btn.addEventListener('touchcancel', endTouch, { passive: true });
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      releaseAllFns.push(() => {
+        activeIds.clear();
+        touchDown = 0;
+        syncBtn();
+      });
     };
     bindHold('#glLeft', 'left');
     bindHold('#glRight', 'right');
@@ -690,7 +710,7 @@ export async function mountGlacierStandalone() {
     bindHold('#glDrift', 'drift');
     bindHold('#glNitro', 'nitro');
 
-    // Strada-style steering slider binding
+    // Strada-style steering slider binding (safe without fragile setPointerCapture)
     let sliderPointerId = null;
     const updateSlider = (clientX) => {
       const rect = elSteerSlider.getBoundingClientRect();
@@ -699,25 +719,24 @@ export async function mountGlacierStandalone() {
       elSliderKnob.style.left = `${50 + input.sliderSteer * 42}%`;
     };
     elSteerSlider.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
       ensureAudioAwake();
       sliderPointerId = e.pointerId;
-      try { elSteerSlider.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       updateSlider(e.clientX);
-    });
-    elSteerSlider.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== sliderPointerId) return;
+    }, { passive: false });
+    window.addEventListener('pointermove', (e) => {
+      if (sliderPointerId === null || e.pointerId !== sliderPointerId) return;
       updateSlider(e.clientX);
     });
     const endSlider = (e) => {
-      if (e.pointerId !== sliderPointerId) return;
+      if (sliderPointerId === null || (e?.pointerId !== undefined && e.pointerId !== sliderPointerId)) return;
       sliderPointerId = null;
       input.sliderSteer = 0;
       elSliderKnob.style.left = '50%';
     };
-    elSteerSlider.addEventListener('pointerup', endSlider);
-    elSteerSlider.addEventListener('pointercancel', endSlider);
-    elSteerSlider.addEventListener('lostpointercapture', endSlider);
+    window.addEventListener('pointerup', endSlider);
+    window.addEventListener('pointercancel', endSlider);
 
     window.addEventListener('keydown', (e) => {
       ensureAudioAwake();
@@ -731,7 +750,7 @@ export async function mountGlacierStandalone() {
       if (e.code === 'Escape') {
         paused = !paused;
         elSettings.style.display = paused ? 'flex' : 'none';
-        audio?.paused(paused);
+        audio.setPaused(paused);
       }
     });
     window.addEventListener('keyup', (e) => {
@@ -745,6 +764,7 @@ export async function mountGlacierStandalone() {
 
     const camLabels = ['Chase', 'Wide', 'Hood', 'Bumper'];
     const qualLabels = ['Auto', 'Low', 'Medium', 'High'];
+    const skyLabels = ['Dynamic 2km', 'Day', 'Sunset', 'Night'];
     const syncSettingsUI = () => {
       hud.querySelector('#glOptMute b').textContent = prefs.muted ? 'OFF' : 'ON';
       hud.querySelector('#glOptSfx').value = String(Math.round(prefs.sfx * 100));
@@ -752,7 +772,7 @@ export async function mountGlacierStandalone() {
       hud.querySelector('#glOptCam b').textContent = camLabels[camMode] || 'Chase';
       hud.querySelector('#glOptUnits b').textContent = prefs.imperial ? 'MPH' : 'KM/H';
       hud.querySelector('#glOptQual b').textContent = qualLabels[prefs.quality] || 'Auto';
-      hud.querySelector('#glOptSky b').textContent = prefs.sky === 2 ? 'Sunset' : 'Afternoon';
+      hud.querySelector('#glOptSky b').textContent = skyLabels[prefs.glacierSky] || 'Dynamic 2km';
       hud.querySelector('#glOptFps b').textContent = prefs.fps ? 'ON' : 'OFF';
       elSteerBtns.style.display = prefs.steering === 1 ? 'flex' : 'none';
       elSteerSlider.style.display = prefs.steering === 0 ? 'flex' : 'none';
@@ -764,57 +784,65 @@ export async function mountGlacierStandalone() {
     const setPaused = (next) => {
       paused = Boolean(next);
       elSettings.style.display = paused ? 'flex' : 'none';
-      input.left = input.right = input.gas = input.brake = input.drift = input.nitro = false;
+      for (const fn of releaseAllFns) fn();
       input.sliderSteer = 0;
       elSliderKnob.style.left = '50%';
-      audio?.paused(paused);
+      audio.setPaused(paused);
     };
-    hud.querySelector('#glSetBtn').onclick = () => { ensureAudioAwake(); setPaused(true); };
-    hud.querySelector('#glSetClose').onclick = () => setPaused(false);
-    hud.querySelector('#glOptMute').onclick = () => {
+    const bindTap = (id, fn) => {
+      const el = hud.querySelector(id);
+      if (!el) return;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ensureAudioAwake();
+        fn();
+      });
+    };
+    bindTap('#glSetBtn', () => setPaused(true));
+    bindTap('#glSetClose', () => setPaused(false));
+    bindTap('#glOptMute', () => {
       prefs.muted = !prefs.muted;
-      if (audio) { audio.prefs.muted = prefs.muted; audio.apply(); }
+      audio.setMuted(prefs.muted);
       saveStradaPrefs(prefs);
       syncSettingsUI();
-    };
+    });
     hud.querySelector('#glOptSfx').addEventListener('input', (e) => {
       prefs.sfx = clamp(Number(e.target.value) / 100, 0, 1);
-      if (audio) { audio.prefs.sfx = prefs.sfx; audio.apply(); }
+      audio.setVolume(prefs.sfx);
       saveStradaPrefs(prefs);
     });
-    hud.querySelector('#glOptSteer').onclick = () => {
+    bindTap('#glOptSteer', () => {
       prefs.steering = prefs.steering === 1 ? 0 : 1;
       saveStradaPrefs(prefs);
       syncSettingsUI();
-    };
-    hud.querySelector('#glOptCam').onclick = () => {
+    });
+    bindTap('#glOptCam', () => {
       camMode = (camMode + 1) % 4;
       prefs.camera = camMode;
       saveStradaPrefs(prefs);
       syncSettingsUI();
-    };
-    hud.querySelector('#glOptUnits').onclick = () => {
+    });
+    bindTap('#glOptUnits', () => {
       prefs.imperial = !prefs.imperial;
       saveStradaPrefs(prefs);
       syncSettingsUI();
-    };
-    hud.querySelector('#glOptQual').onclick = () => {
+    });
+    bindTap('#glOptQual', () => {
       prefs.quality = (prefs.quality + 1) % 4;
       saveStradaPrefs(prefs);
       resize();
       syncSettingsUI();
-    };
-    hud.querySelector('#glOptSky').onclick = () => {
-      prefs.sky = prefs.sky === 2 ? 1 : 2;
-      rig.style = prefs.sky === 2 ? 'sunset' : 'afternoon';
+    });
+    bindTap('#glOptSky', () => {
+      prefs.glacierSky = (prefs.glacierSky + 1) % 4;
       saveStradaPrefs(prefs);
       syncSettingsUI();
-    };
-    hud.querySelector('#glOptFps').onclick = () => {
+    });
+    bindTap('#glOptFps', () => {
       prefs.fps = !prefs.fps;
       saveStradaPrefs(prefs);
       syncSettingsUI();
-    };
+    });
 
     const state = {
       d: 0,
@@ -857,18 +885,18 @@ export async function mountGlacierStandalone() {
       });
     };
 
-    hud.querySelector('#glCamBtn').onclick = () => {
+    bindTap('#glCamBtn', () => {
       camMode = (camMode + 1) % 4;
       prefs.camera = camMode;
       saveStradaPrefs(prefs);
       syncSettingsUI();
-    };
-    hud.querySelector('#glResetBtn').onclick = resetRace;
-    hud.querySelector('#glLobbyBtn').onclick = backToLobby;
-    hud.querySelector('#glSetRestart').onclick = () => { setPaused(false); resetRace(); };
-    hud.querySelector('#glSetLobby').onclick = backToLobby;
-    hud.querySelector('#glFinRetry').onclick = resetRace;
-    hud.querySelector('#glFinLobby').onclick = backToLobby;
+    });
+    bindTap('#glResetBtn', resetRace);
+    bindTap('#glLobbyBtn', backToLobby);
+    bindTap('#glSetRestart', () => { setPaused(false); resetRace(); });
+    bindTap('#glSetLobby', backToLobby);
+    bindTap('#glFinRetry', resetRace);
+    bindTap('#glFinLobby', backToLobby);
 
     setTimeout(() => {
       loadEl.remove();
@@ -891,13 +919,69 @@ export async function mountGlacierStandalone() {
     const _lookDir = new T.Vector3();
     const _upAxis = new T.Vector3(0, 1, 0);
 
+    // Lightweight instanced drift smoke / snow spray pool (zero per-frame GC!)
+    const SMOKE_COUNT = deviceTier === 'budget' ? 28 : 48;
+    const smokeGeo = new T.PlaneGeometry(0.95, 0.95);
+    const smokeCanvas = document.createElement('canvas');
+    smokeCanvas.width = 64;
+    smokeCanvas.height = 64;
+    const sctx = smokeCanvas.getContext('2d');
+    const sg = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    sg.addColorStop(0, 'rgba(235,244,255,0.62)');
+    sg.addColorStop(0.5, 'rgba(210,226,245,0.28)');
+    sg.addColorStop(1, 'rgba(200,220,240,0.0)');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 64, 64);
+    const smokeTex = new T.CanvasTexture(smokeCanvas);
+    const smokeMat = new T.MeshBasicMaterial({
+      map: smokeTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const smokeMesh = new T.InstancedMesh(smokeGeo, smokeMat, SMOKE_COUNT);
+    smokeMesh.frustumCulled = false;
+    smokeMesh.renderOrder = 4;
+    scene.add(smokeMesh);
+    const smokeData = Array.from({ length: SMOKE_COUNT }, () => ({
+      pos: new T.Vector3(0, -999, 0),
+      vel: new T.Vector3(),
+      age: 99,
+      life: 0.85,
+      size: 0.8,
+    }));
+    let smokeCursor = 0;
+    let smokeSpawnAcc = 0;
+    const _smokeDummy = new T.Object3D();
+
+    // Twin nitro exhaust flare mesh attached to player car root
+    const flameGeo = new T.ConeGeometry(0.18, 1.35, 10);
+    flameGeo.rotateX(Math.PI / 2);
+    const flameMat = new T.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flameL = new T.Mesh(flameGeo, flameMat);
+    const flameR = new T.Mesh(flameGeo, flameMat);
+    flameL.position.set(-0.46, 0.36, 2.55);
+    flameR.position.set(0.46, 0.36, 2.55);
+    playerCarObj.add(flameL, flameR);
+
     activeGlacierCleanup = () => {
       alive = false;
       if (rafId) cancelAnimationFrame(rafId);
       try { chaseHeli?.dispose?.(); } catch { /* ignore */ }
-      try { audio?.sleep?.(true); } catch { /* ignore */ }
+      try { audio?.dispose?.(); } catch { /* ignore */ }
       window.removeEventListener('resize', resize);
       try {
+        smokeGeo.dispose();
+        smokeMat.dispose();
+        smokeTex.dispose();
+        flameGeo.dispose();
+        flameMat.dispose();
         mirrorTex.dispose();
         cubeTarget.dispose();
         mainTarget.dispose();
@@ -913,45 +997,54 @@ export async function mountGlacierStandalone() {
       if (input.gas || input.nitro) state.started = true;
       if (state.started && !state.finished) state.time += dt;
 
+      const isDrifting = input.drift && state.vel > 12 && (Math.abs(steerIn) > 0.05 || Math.abs(state.latVel) > 2.2);
       const usingNitro = input.nitro && state.nitro > 0.04 && !state.finished;
-      if (usingNitro) state.nitro = Math.max(0, state.nitro - dt * 0.28);
-      else state.nitro = Math.min(1, state.nitro + dt * (input.drift ? 0.16 : 0.055));
+      if (usingNitro) state.nitro = Math.max(0, state.nitro - dt * 0.25);
+      else state.nitro = Math.min(1, state.nitro + dt * (isDrifting ? 0.28 : input.drift ? 0.14 : 0.055));
 
-      const topSpeed = usingNitro ? 88 : 74;
-      const accel = usingNitro ? 26 : input.gas ? 16.5 : 0;
-      const decel = input.brake ? 28 : 0;
+      const topSpeed = usingNitro ? 92 : isDrifting ? 72 : 76;
+      const accel = usingNitro ? 29 : input.gas ? (isDrifting ? 15.2 : 17.5) : 0;
+      const decel = input.brake ? 30 : 0;
       state.brake = input.brake ? 1 : 0;
 
       const g = grade(state.d);
-      state.vel += (accel - decel - g * 9.81 * 0.28 - state.vel * 0.115) * dt;
+      state.vel += (accel - decel - g * 9.81 * 0.24 - state.vel * (isDrifting ? 0.095 : 0.112)) * dt;
       state.vel = clamp(state.vel, 0, topSpeed);
 
-      const speedFrac = clamp(state.vel / 28, 0, 1);
-      state.steer = T.MathUtils.lerp(state.steer, steerIn * 0.45, Math.min(1, dt * 8.5));
-      const driftMult = input.drift ? 1.55 : 1.0;
-      const lateralForce = steerIn * 14.5 * speedFrac * driftMult;
-      const lateralGrip = input.drift ? 3.2 : 7.8;
+      // Juicy SHUTO-style arcade drift: fast snappy turn-in, wide controllable tail slide, zero spin-outs!
+      const speedFrac = clamp(state.vel / 22, 0, 1);
+      state.steer = T.MathUtils.lerp(state.steer, steerIn * (input.drift ? 0.54 : 0.45), Math.min(1, dt * 10.0));
+      const driftMult = input.drift ? 1.92 : 1.08;
+      const lateralForce = steerIn * 17.2 * speedFrac * driftMult;
+      const lateralGrip = input.drift ? 2.55 : 7.4;
       state.latVel += (lateralForce - state.latVel * lateralGrip) * dt;
+      // Curve centrifugal kick helps initiate silky drifts naturally around alpine hairpins
+      const centKick = -curve(state.d) * state.vel * state.vel * (input.drift ? 0.012 : 0.004);
+      state.latVel += centKick * dt;
       state.l += state.latVel * dt;
 
       const maxL = PAVE - 0.85;
       if (state.l > maxL) {
         state.l = maxL;
-        state.latVel *= -0.25;
+        state.latVel *= -0.28;
         state.vel *= 0.94;
       } else if (state.l < -maxL) {
         state.l = -maxL;
-        state.latVel *= -0.25;
+        state.latVel *= -0.28;
         state.vel *= 0.94;
       }
 
       const targetYaw = input.drift
-        ? -state.latVel * 0.028 - steerIn * 0.16 * speedFrac
-        : -state.latVel * 0.012;
-      state.yaw = T.MathUtils.lerp(state.yaw, targetYaw, Math.min(1, dt * 7.5));
-      state.roll = T.MathUtils.lerp(state.roll, -steerIn * 0.038 * speedFrac * (input.drift ? 1.45 : 1), Math.min(1, dt * 7));
-      state.pitch = T.MathUtils.lerp(state.pitch, (decel - accel) * 0.0009, Math.min(1, dt * 6));
+        ? clamp(-state.latVel * 0.048 - steerIn * 0.28 * speedFrac, -0.58, 0.58)
+        : clamp(-state.latVel * 0.016, -0.22, 0.22);
+      state.yaw = T.MathUtils.lerp(state.yaw, targetYaw, Math.min(1, dt * (input.drift ? 8.2 : 9.0)));
+      state.roll = T.MathUtils.lerp(state.roll, -steerIn * 0.044 * speedFrac * (input.drift ? 1.55 : 1), Math.min(1, dt * 7.5));
+      state.pitch = T.MathUtils.lerp(state.pitch, (decel - accel) * 0.001, Math.min(1, dt * 6));
       state.d = Math.min(LENGTH + 80, state.d + state.vel * dt);
+
+      if (elDriftBadge) {
+        elDriftBadge.style.display = isDrifting && Math.abs(state.yaw) > 0.12 ? 'block' : 'none';
+      }
 
       for (const r of rivals) {
         if (!state.started) continue;
@@ -1002,19 +1095,54 @@ export async function mountGlacierStandalone() {
       const a = heading(d);
       const carPos = roadPoint(d, state.l, 0.01);
 
+      // 2 km Dynamic Time-of-Day Cycle: 0-2 km Day -> 2-4 km Sunset -> 4-6 km Night (or manual SET override!)
+      let targetDusk = 0;
+      let targetNight = 0;
+      let phaseLabel = 'DAY';
+      let phaseColor = '#7dd3fc';
+      if (prefs.glacierSky === 1) {
+        targetDusk = 0; targetNight = 0; phaseLabel = 'DAY'; phaseColor = '#7dd3fc';
+      } else if (prefs.glacierSky === 2) {
+        targetDusk = 1; targetNight = 0; phaseLabel = 'SUNSET'; phaseColor = '#fdba74';
+      } else if (prefs.glacierSky === 3) {
+        targetDusk = 0.25; targetNight = 1; phaseLabel = 'NIGHT'; phaseColor = '#93c5fd';
+      } else {
+        targetDusk = smooth(1850, 2150, d) * (1 - smooth(3850, 4150, d) * 0.75);
+        targetNight = smooth(3850, 4150, d);
+        if (targetNight > 0.45) { phaseLabel = 'NIGHT · HELI'; phaseColor = '#93c5fd'; }
+        else if (targetDusk > 0.45) { phaseLabel = 'SUNSET'; phaseColor = '#fdba74'; }
+        else { phaseLabel = 'DAY'; phaseColor = '#7dd3fc'; }
+      }
+      u.arcticNight.value = targetNight;
+      rig.style = targetNight < 0.01 && targetDusk >= 0.999 ? 'sunset' : 'afternoon';
       rig.update(d, now * 0.001);
+      if (targetDusk > 0.001 && targetNight < 0.999) {
+        // Silky-smooth continuous blend between Day (0) and Sunset (1) over 1850..2150 m (zero snap!)
+        u.dusk.value = targetDusk;
+        const k = u.keyLight.value;
+        const b = u.bounce.value;
+        const m = u.mist.value;
+        const sw = targetDusk * (1 - targetNight);
+        k.set(T.MathUtils.lerp(k.x, 1.34, 0.72 * sw), T.MathUtils.lerp(k.y, 0.68, 0.72 * sw), T.MathUtils.lerp(k.z, 0.34, 0.72 * sw));
+        b.set(T.MathUtils.lerp(b.x, 0.48, 0.64 * sw), T.MathUtils.lerp(b.y, 0.36, 0.64 * sw), T.MathUtils.lerp(b.z, 0.44, 0.64 * sw));
+        m.set(T.MathUtils.lerp(m.x, 0.88, 0.64 * sw), T.MathUtils.lerp(m.y, 0.55, 0.64 * sw), T.MathUtils.lerp(m.z, 0.45, 0.64 * sw));
+      }
+      if (elPhase) {
+        elPhase.textContent = `${phaseLabel} · 6.0 KM`;
+        elPhase.style.color = phaseColor;
+      }
+
       u.under.value = tunnelShade(d);
       u.snowMode.value = 1;
       u.damp.value = Math.max(u.damp.value, 0.92);
-      // Lift sightline to match terrainReach (1700 m) with rich alpine winter mist
-      u.sight.value = 2100;
+      u.sight.value = deviceTier === 'budget' ? 1650 : 2100;
       u.forest.value = 0.20;
       u.rain.value *= 1 - u.under.value;
       syncGlbLightRig(glbLightRig, u);
       u.playerPos.value.copy(carPos);
       u.playerDir.value.set(Math.sin(a), 0, -Math.cos(a));
       u.brakePower.value = state.brake;
-      u.lampsOn.value = Math.max(0.4, u.under.value);
+      u.lampsOn.value = Math.max(0.35, u.under.value, targetDusk * 0.75, targetNight * 1.15);
 
       playerCarObj.position.copy(carPos);
       playerCarObj.rotation.set(Math.atan(grade(d)), -a - state.yaw, Math.atan(bank(d)), 'YXZ');
@@ -1027,12 +1155,62 @@ export async function mountGlacierStandalone() {
           heave: state.heave,
           brake: state.brake,
           lamps: u.lampsOn.value,
-          nightFactor: u.under.value * 0.4,
+          nightFactor: Math.max(u.under.value * 0.4, targetNight * 0.95),
         });
       } else if (playerMotor) {
         playerMotor.pose(d / 0.34, state.steer, state.pitch, state.roll, state.heave, state.brake, u.lampsOn.value, 0, d / 0.34);
       }
       playerCarObj.updateMatrixWorld(true);
+
+      // Update nitro exhaust flame glow
+      const usingNitroNow = !paused && input.nitro && state.nitro > 0.04 && !state.finished;
+      flameMat.opacity = usingNitroNow ? 0.65 + Math.random() * 0.25 : 0;
+      if (usingNitroNow) {
+        const fs = 0.85 + Math.random() * 0.45;
+        flameL.scale.set(1, fs, 1);
+        flameR.scale.set(1, fs, 1);
+      }
+      flameL.visible = flameR.visible = usingNitroNow;
+
+      // Update lightweight drift smoke / snow spray particles
+      const driftingNow = !paused && state.vel > 10 && (input.drift && Math.abs(state.yaw) > 0.1 || Math.abs(state.latVel) > 3.6);
+      if (driftingNow) {
+        smokeSpawnAcc += dt * (deviceTier === 'budget' ? 22 : 38);
+        while (smokeSpawnAcc >= 1) {
+          smokeSpawnAcc -= 1;
+          for (const side of [-0.78, 0.78]) {
+            const sp = smokeData[smokeCursor];
+            smokeCursor = (smokeCursor + 1) % SMOKE_COUNT;
+            sp.age = 0;
+            sp.life = 0.55 + Math.random() * 0.38;
+            sp.size = 0.65 + Math.random() * 0.65;
+            const totalYaw = a + state.yaw;
+            sp.pos.set(
+              carPos.x - Math.sin(totalYaw) * 1.9 + Math.cos(totalYaw) * side,
+              carPos.y + 0.32,
+              carPos.z + Math.cos(totalYaw) * 1.9 + Math.sin(totalYaw) * side
+            );
+            sp.vel.set((Math.random() - 0.5) * 1.8, 1.4 + Math.random() * 1.4, (Math.random() - 0.5) * 1.8);
+          }
+        }
+      }
+      for (let i = 0; i < SMOKE_COUNT; i++) {
+        const sp = smokeData[i];
+        sp.age += dt;
+        if (sp.age >= sp.life) {
+          _smokeDummy.position.set(0, -999, 0);
+          _smokeDummy.scale.setScalar(0.001);
+        } else {
+          sp.pos.addScaledVector(sp.vel, dt);
+          const f = sp.age / sp.life;
+          _smokeDummy.position.copy(sp.pos);
+          _smokeDummy.quaternion.copy(camera.quaternion);
+          _smokeDummy.scale.setScalar(sp.size * (0.7 + f * 2.1));
+        }
+        _smokeDummy.updateMatrix();
+        smokeMesh.setMatrixAt(i, _smokeDummy.matrix);
+      }
+      smokeMesh.instanceMatrix.needsUpdate = true;
 
       // Update road-shader soft car contact AO + headlights for the 5 AI rivals ONLY
       const carsArr = u.cars.value;
@@ -1061,7 +1239,7 @@ export async function mountGlacierStandalone() {
             heave: 0,
             brake: 0,
             lamps: u.lampsOn.value,
-            nightFactor: u.under.value * 0.4,
+            nightFactor: Math.max(u.under.value * 0.4, targetNight * 0.95),
           });
           r.glb.root.updateMatrixWorld(true);
         } else if (r.fallback) {
@@ -1070,55 +1248,17 @@ export async function mountGlacierStandalone() {
         }
       }
 
-      // Strada AudioDirector — MUST pass `nearby: []` and ALL numeric fields (fixes TypeError & NaN silence!)
-      if (audio && !paused) {
+      // Per-car SHUTO engine + turbo BOV + drift screech + brake audio
+      if (!paused) {
         try {
-          const kmh = state.vel * 3.6;
-          const gear = clamp(Math.floor(kmh / 42) + 1, 1, 7);
-          const rpm = clamp(1200 + ((kmh % 42) / 42) * 5800 + (input.nitro ? 850 : 0), 900, 8200);
-          const slip = clamp(Math.abs(state.latVel) / 10 + (input.drift ? 0.55 : 0), 0, 1);
           audio.update({
-            d,
-            l: state.l,
             vel: state.vel,
-            sideVel: state.latVel,
-            lat: state.latVel,
-            yaw: state.yaw,
-            camYaw: state.yaw * 0.45,
-            rpm,
-            gear,
-            carId: carEntry.baseId,
+            latVel: state.latVel,
             throttle: input.gas || input.nitro ? 1 : 0,
-            driveLoad: input.nitro ? 1 : input.gas ? 0.85 : 0.08,
             brake: state.brake,
-            reverseHold: 0,
-            abs: state.brake && state.vel > 12 ? 0.35 : 0,
-            tcs: 0,
-            hand: input.drift ? 1 : 0,
-            steer: state.steer,
-            ay: 0,
-            heaveRate: 0,
-            rollRate: 0,
-            pitchRate: 0,
-            normalG: 1,
-            slip,
-            frontSlip: slip * 0.6,
-            rearSlip: slip,
-            wetness: u.damp.value,
-            rain: 0,
-            scrape: Math.abs(state.l) > PAVE - 0.9 ? 0.65 : 0,
-            grinding: 0,
-            curb: Math.abs(state.l) > PAVE - 1.1 ? 0.4 : 0,
-            shift: 0,
-            shiftLength: 0,
-            downshift: false,
-            bodyWear: 0,
-            wrecked: false,
-            finished: state.finished,
-            competing: true,
-            time: state.time,
-            nearby: [],
-            ride: null,
+            drift: input.drift,
+            nitro: usingNitroNow,
+            wet: u.damp.value,
           });
         } catch (err) {
           if (!audioWarned) {
@@ -1132,7 +1272,7 @@ export async function mountGlacierStandalone() {
       renderSunShadow(d, carPos, now * 0.001, false);
 
       // Amortized 1-face-per-frame CubeCamera probe (full bake ONLY once at d=0; ZERO 6-face stalls while driving!)
-      if (!Number.isFinite(probeMark) || Math.abs(d - probeMark) > 55 || probeFace > 0) {
+      if (!Number.isFinite(probeMark) || Math.abs(d - probeMark) > (deviceTier === 'budget' ? 95 : 55) || probeFace > 0) {
         const prevVis = playerCarObj.visible;
         const prevRoad = roadMesh ? roadMesh.visible : false;
         playerCarObj.visible = false;
@@ -1161,14 +1301,14 @@ export async function mountGlacierStandalone() {
       const camHeights = [2.25, 3.35, 1.25, 0.95];
       const cd = camDists[camMode] ?? 6.0;
       const ch = camHeights[camMode] ?? 2.25;
-      const camYaw = a + state.yaw * 0.45;
+      const camYaw = a + state.yaw * 0.52;
       const g = grade(d);
       camera.position.set(
         carPos.x - Math.sin(camYaw) * cd,
         carPos.y + ch - g * cd,
         carPos.z + Math.cos(camYaw) * cd
       );
-      camera.fov = (camMode >= 2 ? 68 : 56) + (input.nitro ? 8 : 0) + clamp(state.vel / 80, 0, 1) * 7;
+      camera.fov = (camMode >= 2 ? 68 : 56) + (usingNitroNow ? 10 : 0) + clamp(state.vel / 80, 0, 1) * 7.5;
       camera.lookAt(carPos.x + Math.sin(a) * 14, carPos.y + 1.15 + g * 14, carPos.z - Math.cos(a) * 14);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
@@ -1177,6 +1317,7 @@ export async function mountGlacierStandalone() {
 
       snowfall.update({ d, yaw: state.yaw, vel: state.vel, sideVel: state.latVel }, camera, mainTarget.height);
 
+      // Night-only occasional chase helicopter fly-by with pulsed rotor slap audio!
       chaseHeli.update({
         d,
         carPos,
@@ -1185,14 +1326,16 @@ export async function mountGlacierStandalone() {
         time: now * 0.001,
         dt,
         under: u.under.value,
-        audioDirector: audio,
+        nightFactor: targetNight,
+        audioContext: audio.ac,
+        audioDest: audio.dest,
         muted: prefs.muted,
         sfx: prefs.sfx,
         paused,
       });
 
-      // Exact Strada plane-normal planar reflection pass (zero allocations, every 3rd frame while driving fast!)
-      const mirrorCadence = state.vel > 25 ? 3 : 2;
+      // Exact Strada plane-normal planar reflection pass (smart cadence for budget phones!)
+      const mirrorCadence = deviceTier === 'budget' ? 4 : state.vel > 25 ? 3 : 2;
       if (frame % mirrorCadence === 0) {
         _dir.set(Math.sin(a), 0, -Math.cos(a));
         _lat.set(-_dir.z, 0, _dir.x);

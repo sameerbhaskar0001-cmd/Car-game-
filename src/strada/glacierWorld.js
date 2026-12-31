@@ -47,7 +47,6 @@ const GLB_FILES = {
   pineTall: 'alpine_pine_tall.glb',
   pineCluster: 'alpine_pine_cluster.glb',
   canopy: 'alpine_canopy_overhang.glb',
-  cliff: 'snow_bank_cliff.glb',
   sign: 'alpine_road_sign.glb',
 };
 
@@ -344,7 +343,7 @@ function buildFrozenLakes(u) {
   `;
   const lakeFrag = /*glsl*/`
     uniform vec3 sun, keyLight, bounce, mist;
-    uniform float clock, sight;
+    uniform float clock, sight, dusk, arcticNight;
     varying vec3 vWorldPos;
     varying vec2 vUv;
 
@@ -366,46 +365,50 @@ function buildFrozenLakes(u) {
 
     void main() {
       vec2 p = vWorldPos.xz;
-      float t = clock * 0.25;
+      float t = clock * 0.28;
       float w1 = vnoise(p * 0.11 + vec2(t * 0.7, t * 0.35));
       float w2 = vnoise(p * 0.27 - vec2(t * 0.55, -t * 0.85));
       float w3 = vnoise(p * 0.62 + vec2(-t * 0.9, t * 0.45));
       float wave = w1 * 0.52 + w2 * 0.32 + w3 * 0.16;
 
       vec2 nxz = vec2(
-        vnoise(p * 0.21 + vec2(0.35, t * 0.5)) - vnoise(p * 0.21 - vec2(0.35, -t * 0.5)),
-        vnoise(p * 0.21 + vec2(t * 0.4, 0.35)) - vnoise(p * 0.21 - vec2(-t * 0.4, 0.35))
-      ) * 0.28;
+        vnoise(p * 0.22 + vec2(0.35, t * 0.5)) - vnoise(p * 0.22 - vec2(0.35, -t * 0.5)),
+        vnoise(p * 0.22 + vec2(t * 0.4, 0.35)) - vnoise(p * 0.22 - vec2(-t * 0.4, 0.35))
+      ) * 0.34;
       vec3 N = normalize(vec3(nxz.x, 1.0, nxz.y));
       vec3 V = normalize(cameraPosition - vWorldPos);
       float ndv = clamp(dot(N, V), 0.0, 1.0);
-      float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
+      float fres = 0.05 + 0.95 * pow(1.0 - ndv, 3.6);
 
-      // Deep realistic alpine glacial teal-slate water + patchy wind-blown frost ice sheets
-      float icePatch = smoothstep(0.62, 0.86, vnoise(p * 0.025 + 4.2) * 0.7 + wave * 0.3);
-      vec3 deepWater = vec3(0.055, 0.135, 0.185);
-      vec3 shallowWater = vec3(0.115, 0.215, 0.275);
-      vec3 base = mix(deepWater, shallowWater, 0.35 + 0.65 * wave);
-      vec3 skyRefl = mix(mist * 0.95, bounce * 1.15, 0.35) + keyLight * 0.22 * pow(max(0.0, dot(reflect(-V, N), sun)), 24.0);
-      vec3 col = mix(base * (bounce * 1.05 + keyLight * 0.28), skyRefl, fres * 0.78);
+      // Rich deep alpine glacial teal-blue water (ZERO white washout!)
+      vec3 deepWater = vec3(0.024, 0.115, 0.195);
+      vec3 shallowWater = vec3(0.062, 0.225, 0.335);
+      vec3 base = mix(deepWater, shallowWater, 0.30 + 0.70 * wave);
+      vec3 lightMix = mix(vec3(0.65, 0.82, 0.98), vec3(1.0, 0.64, 0.38), dusk);
+      lightMix = mix(lightMix, vec3(0.18, 0.28, 0.44), arcticNight);
+      vec3 skyRefl = mix(mist * 0.62, bounce * 0.82, 0.45) + lightMix * 0.28 * pow(max(0.0, dot(reflect(-V, N), sun)), 18.0);
+      vec3 waterCol = base * (0.62 + 0.55 * wave) * mix(vec3(1.0), vec3(0.45, 0.58, 0.80), arcticNight);
+      vec3 col = mix(waterCol, skyRefl, fres * 0.58);
 
-      // Specular sun shimmer across ripples
+      // Crisp specular sun/moon shimmer across ripples
       vec3 H = normalize(V + sun);
-      col += keyLight * (0.48 * pow(max(0.0, dot(N, H)), 110.0) + 0.12 * pow(max(0.0, dot(N, H)), 24.0));
+      float spec = 0.62 * pow(max(0.0, dot(N, H)), 120.0) + 0.16 * pow(max(0.0, dot(N, H)), 24.0);
+      col += keyLight * spec * mix(1.0, 0.55, arcticNight);
 
-      // Subtle crystalline snow/ice crust patches & soft frosted shoreline fade
+      // Thin crystalline ice rim ONLY near the shoreline edges (keeps center deep blue!)
       float edgeDist = min(min(vUv.x, 1.0 - vUv.x) * 2.2, min(vUv.y, 1.0 - vUv.y) * 5.0);
-      float shore = 1.0 - smoothstep(0.04, 0.26, edgeDist + (w1 - 0.5) * 0.09);
-      vec3 frost = mix(vec3(0.56, 0.64, 0.72), vec3(0.76, 0.82, 0.88), wave) * (bounce * 1.05 + keyLight * 0.42);
-      col = mix(col, frost, clamp(icePatch * 0.52 + shore * 0.82, 0.0, 0.92));
+      float shore = 1.0 - smoothstep(0.02, 0.15, edgeDist + (w1 - 0.5) * 0.06);
+      float icePatch = smoothstep(0.76, 0.94, vnoise(p * 0.025 + 4.2) * 0.72 + wave * 0.28);
+      vec3 frost = mix(vec3(0.50, 0.66, 0.80), vec3(0.74, 0.84, 0.92), wave) * (bounce * 0.95 + keyLight * 0.35);
+      col = mix(col, frost, clamp(icePatch * 0.18 + shore * 0.42, 0.0, 0.68));
 
-      // Match Strada aerial distance haze
+      // Gentle aerial haze matching light.js snowMode without erasing the lake
       float dist = length(cameraPosition - vWorldPos);
-      float haze = 1.0 - exp(-dist * 0.00095);
-      float fall = smoothstep(0.64, 1.0, dist / max(400.0, sight));
-      col = mix(col, mist * 0.92, clamp(haze + fall * (1.0 - haze) * 0.55, 0.0, 1.0));
+      float haze = 1.0 - exp(-dist * 0.00068);
+      float fall = smoothstep(0.66, 1.0, dist / max(600.0, sight));
+      col = mix(col, mist * 0.88, clamp(haze * 0.72 + fall * (1.0 - haze) * 0.45, 0.0, 0.85));
 
-      float alpha = smoothstep(0.0, 0.10, edgeDist);
+      float alpha = smoothstep(0.0, 0.08, edgeDist);
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -417,7 +420,9 @@ function buildFrozenLakes(u) {
       bounce: { value: new T.Vector3(0.62, 0.69, 0.78) },
       mist: { value: new T.Vector3(0.80, 0.85, 0.92) },
       clock: { value: 0 },
-      sight: { value: 1850 },
+      sight: { value: 2100 },
+      dusk: { value: 0 },
+      arcticNight: { value: 0 },
     },
     vertexShader: lakeVert,
     fragmentShader: lakeFrag,
@@ -902,35 +907,9 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     }
   }
 
-  // ── 4. NATURAL SNOW-COVERED GNEISS OUTCROPS (`snow_bank_cliff.glb`, deeply embedded so no flat cutout edges show!)
-  if (loaded.cliff) {
-    const parts = extractGlbParts(loaded.cliff, { envTex, castShadow: false, receiveShadow: true });
-    const entries = [];
-    for (let d = 1420; d < LENGTH - 100; d += 76) {
-      // Never clip outcrops into tunnels, snow galleries, or viaduct bridge approaches
-      if (ranges(d, bridges, 58) || ranges(d, tunnels, 64)) continue;
-      for (const side of [-1, 1]) {
-        if (rnd() > 0.44) continue;
-        const baseScale = 0.62 + rnd() * 0.42;
-        const sx = baseScale * (0.98 + rnd() * 0.30);
-        const sy = baseScale * (0.44 + rnd() * 0.24);
-        const sz = baseScale * (1.05 + rnd() * 0.25);
-        const minClearance = PAVE + 12.0 + 11.5 * sx;
-        const l = side * (minClearance + rnd() * 24.0);
-        roadPoint(d, l, 0, p);
-        // Embed base deeply (-4.2 m) so straight vertical cut walls remain buried in the snow bank
-        const y = sampleHeight(d, l) - 4.2;
-        dummy.position.set(p.x, y, p.z);
-        dummy.rotation.set((rnd() - 0.5) * 0.08, -heading(d) + (side < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.08);
-        dummy.scale.set(sx, sy, sz);
-        dummy.updateMatrix();
-        entries.push({ d, m: dummy.matrix.clone() });
-      }
-    }
-    addChunkedInstancedParts(world, parts, entries, 0, 420);
-  }
-
-  // ── 5. REAL ALPINE & FROSTED SNOW PINE FOREST (sector-chunked frustum culling!)
+  // ── 4. REAL ALPINE & FROSTED SNOW PINE FOREST (sector-chunked frustum culling!)
+  // Flat vertical snow_bank_cliff.glb slabs intentionally omitted so rolling snow slopes +
+  // real Strada `aretes.webp` mountain skyline stay clean & unobstructed.
   const heavyEntries = [];
   const tallEntries = [];
   const clusterEntries = [];
@@ -944,14 +923,14 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
         // Keep lake shoreline & Snow Gallery right-side valley scenic & open
         const isLakeView = side === -1 && d > 160 && d < 1340;
         const isGalleryVista = side === 1 && d > 1790 && d < 2110;
-        if (isLakeView && rnd() > 0.25) continue;
+        if (isLakeView && rnd() > 0.22) continue;
         if (isGalleryVista && rnd() > 0.22) continue;
         const l = side * (isLakeView ? 14.0 + rnd() * 14 : isGalleryVista ? 32.0 + rnd() * 48 : 11.5 + rnd() * 68);
         const dd = d + (rnd() - 0.5) * 12;
         if (ranges(dd, tunnels, 16) || ranges(dd, bridges, 30)) continue;
         roadPoint(dd, l, 0, p);
         const y = sampleHeight(dd, l) - 0.65;
-        if (y < 15.2) continue; // Never plant trees underwater in frozen lake!
+        if (y < 17.2) continue; // Never plant trees underwater in frozen lake (waterY = 16.5 m)!
         dummy.position.set(p.x, y, p.z);
         dummy.rotation.set((rnd() - 0.5) * 0.04, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.04);
         const s = 0.78 + rnd() * 0.72;
