@@ -113,7 +113,17 @@ vec3 aerial(vec3 col,vec3 p){
   float thick=.00082+forest*.00197+rainCloud*.00581;
   float haze=1.-exp(-dist*thick);
   float falloff=smoothstep(.64,1.,dist/sight);
-  return mix(col,fogTint(ray/max(.001,dist)),haze+falloff*(1.-haze)*.56);
+  float mistAmt=haze+falloff*(1.-haze)*.56;
+  vec3 tint=fogTint(ray/max(.001,dist));
+  if(snowMode>.5){
+    // Layered alpine winter fog: razor-sharp 0-28 m around the car, rolling icy mist across trees, valley & bridge
+    float nearClear=smoothstep(24.,175.,dist);
+    float lowBand=exp(-max(0.,(p.y-playerPos.y)+8.)*.022);
+    float snowDrift=1.-exp(-dist*(.0021+.0032*lowBand));
+    mistAmt=max(mistAmt,clamp(snowDrift*nearClear*.86,0.,.92));
+    tint=mix(tint,vec3(.78,.86,.94)*(.86+.14*sunShaft(ray/max(.001,dist))),.52);
+  }
+  return mix(col,tint,mistAmt);
 }
 vec3 ambientLight(vec3 n,vec3 p){
   return bounce*(.847+.306*n.y+.055*n.x)*mix(1.,.452,under);

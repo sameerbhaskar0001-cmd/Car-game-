@@ -18,6 +18,7 @@ import { boscoData } from './bosco.js';
 import { ondaData } from './onda.js';
 import { handheld, SurfaceImages } from './surface-images.js';
 import { buildGlacierWorld } from './glacierWorld.js';
+import { createGlacierHelicopter } from './glacierHeli.js';
 import {
   LENGTH,
   PAVE,
@@ -456,6 +457,8 @@ export async function mountGlacierStandalone() {
     });
     const roadMesh = world.getObjectByName('GlacierRoad12m');
     scene.add(world);
+    // Living flying chase helicopter with spinning rotors, searchlight cone & rotor chop audio
+    const chaseHeli = createGlacierHelicopter(scene, glbEnvTex);
 
     // Load player car (supports ALL 16 Chase Master cars — 13 GLB + 3 Strada `.car`!)
     const requestedKey = launchCfg?.carKey || getSavedEquippedCarKey();
@@ -891,6 +894,7 @@ export async function mountGlacierStandalone() {
     activeGlacierCleanup = () => {
       alive = false;
       if (rafId) cancelAnimationFrame(rafId);
+      try { chaseHeli?.dispose?.(); } catch { /* ignore */ }
       try { audio?.sleep?.(true); } catch { /* ignore */ }
       window.removeEventListener('resize', resize);
       try {
@@ -1002,9 +1006,9 @@ export async function mountGlacierStandalone() {
       u.under.value = tunnelShade(d);
       u.snowMode.value = 1;
       u.damp.value = Math.max(u.damp.value, 0.92);
-      // Lift sightline to match terrainReach (1700 m) so mountains melt softly into alpine mist instead of dithering!
+      // Lift sightline to match terrainReach (1700 m) with rich alpine winter mist
       u.sight.value = 2100;
-      u.forest.value = 0.06;
+      u.forest.value = 0.20;
       u.rain.value *= 1 - u.under.value;
       syncGlbLightRig(glbLightRig, u);
       u.playerPos.value.copy(carPos);
@@ -1172,6 +1176,20 @@ export async function mountGlacierStandalone() {
       playerCarObj.visible = camMode < 2;
 
       snowfall.update({ d, yaw: state.yaw, vel: state.vel, sideVel: state.latVel }, camera, mainTarget.height);
+
+      chaseHeli.update({
+        d,
+        carPos,
+        camera,
+        vel: state.vel,
+        time: now * 0.001,
+        dt,
+        under: u.under.value,
+        audioDirector: audio,
+        muted: prefs.muted,
+        sfx: prefs.sfx,
+        paused,
+      });
 
       // Exact Strada plane-normal planar reflection pass (zero allocations, every 3rd frame while driving fast!)
       const mirrorCadence = state.vel > 25 ? 3 : 2;
