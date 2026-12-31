@@ -252,11 +252,24 @@ export async function loadGlbVisualCar(key, options = {}) {
   const prevDist = { v: null };
   let disposed = false;
 
+  // TransformSupercarLoader exhaustSockets into Strada meter-space (-Z forward, +Z rear)
+  const localExhaustSockets = Array.isArray(instance.exhaustSockets) && instance.exhaustSockets.length > 0
+    ? instance.exhaustSockets.map((pt) => ({
+        x: -(pt.x * scaleFactor),
+        y: Math.max(0.18, (pt.y - box.min.y) * scaleFactor),
+        z: -(pt.z * scaleFactor),
+      }))
+    : [
+        { x: -0.34, y: 0.34, z: targetLengthM * 0.46 },
+        { x: 0.34, y: 0.34, z: targetLengthM * 0.46 },
+      ];
+
   return {
     key,
     instance,
     root: pivot,
     bodyPivot,
+    exhaustSockets: localExhaustSockets,
     setLayer(nextLayer) {
       modelRoot.traverse((obj) => {
         if (obj.isMesh && obj.visible) obj.layers.set(nextLayer);

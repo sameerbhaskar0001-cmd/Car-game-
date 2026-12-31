@@ -13,7 +13,7 @@ import { surfaceMaterials } from './surface.js';
 import { SunCache } from './sun-cache.js';
 import { Rainfall } from './weather.js';
 import { Optics } from './optics.js';
-import { createGlacierCarAudio } from './glacierCarAudio.js';
+import { AudioDirector } from './audio.js';
 import { detectDeviceTier } from './fidelity.js';
 import { boscoData } from './bosco.js';
 import { ondaData } from './onda.js';
@@ -577,7 +577,12 @@ export async function mountGlacierStandalone() {
     resize();
     window.addEventListener('resize', resize);
 
-    const shadowDepthMat = new T.MeshDepthMaterial({ side: T.DoubleSide });
+    const shadowDepthMat = new T.MeshDepthMaterial({
+      side: T.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 2.5,
+      polygonOffsetUnits: 3.0,
+    });
     shadowDepthMat.depthPacking = T.BasicDepthPacking;
     shadowDepthMat.colorWrite = false;
     const renderSunShadow = (d, carPos, time, force) => {
@@ -640,16 +645,53 @@ export async function mountGlacierStandalone() {
     let camMode = clamp(prefs.camera, 0, 3);
     let paused = false;
 
-    // Distinct per-car SHUTO engine + turbo/BOV + drift tire screech + brake/ABS audio!
-    const audio = createGlacierCarAudio(carEntry, prefs.muted, prefs.sfx);
+    // Real Strada physical pipe-model AudioDirector (zero SHUTO whistle!) with distinct per-car voice mapping
+    let audio = null;
+    try {
+      audio = new AudioDirector({
+        muted: Boolean(prefs.muted),
+        sfx: Number(prefs.sfx) || 0.85,
+        music: Number(prefs.music) || 0,
+        camera: camMode,
+        track: 0,
+        master: 1.0,
+        engine: 1.0,
+      });
+      audio.surfaceMaps(maps, renderer, null).catch(() => {});
+    } catch {
+      audio = null;
+    }
     const ensureAudioAwake = () => {
       try {
-        audio.wake();
-        audio.setPaused(paused);
+        if (!audio) return;
+        if (!audio.ac || audio.ac.state !== 'running') {
+          audio.start();
+        }
+        audio.paused(paused);
       } catch {
         // ignore audio unlock errors
       }
     };
+
+    // Per-car distinct Strada engine voice & RPM tuning across all 16 cars (0=I6 Turbo 6S, 1=High-Rev V10 R, 2=Deep Classic 82)
+    const STRADA_CAR_VOICE_MAP = {
+      scion_gt: { id: 0, rpmMul: 1.02, gearSpan: 40, redline: 7800 },
+      apex_g82: { id: 0, rpmMul: 1.06, gearSpan: 44, redline: 7600 },
+      razor_f82: { id: 0, rpmMul: 1.08, gearSpan: 43, redline: 7900 },
+      porsche_911: { id: 0, rpmMul: 1.12, gearSpan: 46, redline: 8200 },
+      ferrari: { id: 1, rpmMul: 1.08, gearSpan: 48, redline: 8800 },
+      mclaren_p1_gtr: { id: 1, rpmMul: 1.14, gearSpan: 50, redline: 8900 },
+      lamborghini_aventador: { id: 1, rpmMul: 1.03, gearSpan: 49, redline: 8700 },
+      valkyr_aero: { id: 1, rpmMul: 1.18, gearSpan: 52, redline: 9000 },
+      solstice_ie: { id: 1, rpmMul: 1.15, gearSpan: 49, redline: 8900 },
+      v12_goblin: { id: 1, rpmMul: 0.96, gearSpan: 47, redline: 8400 },
+      lemans_proto: { id: 1, rpmMul: 1.00, gearSpan: 50, redline: 8600 },
+      silver_arrow: { id: 2, rpmMul: 0.95, gearSpan: 46, redline: 7400 },
+      chevelle_ss: { id: 2, rpmMul: 0.86, gearSpan: 48, redline: 6800 },
+    };
+    const carVoice = carEntry.isGlb
+      ? (STRADA_CAR_VOICE_MAP[carEntry.key] || { id: 1, rpmMul: 1.0, gearSpan: 44, redline: 8200 })
+      : { id: clamp(carEntry.baseId || 0, 0, 2), rpmMul: 1.0, gearSpan: 42, redline: carEntry.baseId === 1 ? 8850 : carEntry.baseId === 2 ? 7440 : 7850 };
 
     // Bulletproof multi-touch Android WebView binding (pointer events + touch fallback + window cleanup)
     const releaseAllFns = [];
@@ -750,7 +792,7 @@ export async function mountGlacierStandalone() {
       if (e.code === 'Escape') {
         paused = !paused;
         elSettings.style.display = paused ? 'flex' : 'none';
-        audio.setPaused(paused);
+        audio?.paused(paused);
       }
     });
     window.addEventListener('keyup', (e) => {
@@ -787,7 +829,7 @@ export async function mountGlacierStandalone() {
       for (const fn of releaseAllFns) fn();
       input.sliderSteer = 0;
       elSliderKnob.style.left = '50%';
-      audio.setPaused(paused);
+      audio?.paused(paused);
     };
     const bindTap = (id, fn) => {
       const el = hud.querySelector(id);
@@ -802,13 +844,13 @@ export async function mountGlacierStandalone() {
     bindTap('#glSetClose', () => setPaused(false));
     bindTap('#glOptMute', () => {
       prefs.muted = !prefs.muted;
-      audio.setMuted(prefs.muted);
+      if (audio) { audio.prefs.muted = prefs.muted; audio.apply(); }
       saveStradaPrefs(prefs);
       syncSettingsUI();
     });
     hud.querySelector('#glOptSfx').addEventListener('input', (e) => {
       prefs.sfx = clamp(Number(e.target.value) / 100, 0, 1);
-      audio.setVolume(prefs.sfx);
+      if (audio) { audio.prefs.sfx = prefs.sfx; audio.apply(); }
       saveStradaPrefs(prefs);
     });
     bindTap('#glOptSteer', () => {
@@ -954,34 +996,81 @@ export async function mountGlacierStandalone() {
     let smokeSpawnAcc = 0;
     const _smokeDummy = new T.Object3D();
 
-    // Twin nitro exhaust flare mesh attached to player car root
-    const flameGeo = new T.ConeGeometry(0.18, 1.35, 10);
-    flameGeo.rotateX(Math.PI / 2);
+    // Sleek feathered nitro exhaust flames anchored strictly to EVERY car's real exhaustSockets!
+    const buildFlameSpriteTex = (coreHex, midHex, outerHex) => {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+      g.addColorStop(0.0, coreHex);
+      g.addColorStop(0.32, midHex);
+      g.addColorStop(0.70, outerHex);
+      g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const t = new T.CanvasTexture(c);
+      t.colorSpace = T.SRGBColorSpace;
+      return t;
+    };
+    let flamePalette = { core: '#dbeafe', mid: '#2563eb', outer: 'rgba(30,58,138,0.55)' };
+    try {
+      const savedPersRaw = localStorage.getItem('the_race_3d_personalization_v1');
+      if (savedPersRaw) {
+        const parsed = JSON.parse(savedPersRaw);
+        const fId = parsed?.[carEntry.key]?.nitroFlameColor;
+        if (fId === 'emerald') flamePalette = { core: '#dcfce7', mid: '#16a34a', outer: 'rgba(6,95,70,0.55)' };
+        else if (fId === 'purple') flamePalette = { core: '#f8eaff', mid: '#b93dff', outer: 'rgba(91,14,224,0.55)' };
+        else if (fId === 'gold') flamePalette = { core: '#fef9c3', mid: '#f59e0b', outer: 'rgba(194,65,12,0.55)' };
+      }
+    } catch { /* ignore */ }
+    const flameTex = buildFlameSpriteTex(flamePalette.core, flamePalette.mid, flamePalette.outer);
     const flameMat = new T.MeshBasicMaterial({
-      color: 0x38bdf8,
+      map: flameTex,
       transparent: true,
       opacity: 0,
       blending: T.AdditiveBlending,
       depthWrite: false,
+      side: T.DoubleSide,
     });
-    const flameL = new T.Mesh(flameGeo, flameMat);
-    const flameR = new T.Mesh(flameGeo, flameMat);
-    flameL.position.set(-0.46, 0.36, 2.55);
-    flameR.position.set(0.46, 0.36, 2.55);
-    playerCarObj.add(flameL, flameR);
+    const flameGeo = new T.PlaneGeometry(0.28, 0.85);
+    flameGeo.rotateX(Math.PI / 2);
+    flameGeo.translate(0, 0, 0.42);
+    const flameVertGeo = new T.PlaneGeometry(0.28, 0.85);
+    flameVertGeo.rotateX(Math.PI / 2);
+    flameVertGeo.rotateZ(Math.PI / 2);
+    flameVertGeo.translate(0, 0, 0.42);
+
+    const activeSockets =
+      playerGlb?.exhaustSockets && playerGlb.exhaustSockets.length > 0
+        ? playerGlb.exhaustSockets
+        : [
+            { x: -0.44, y: 0.30, z: 2.18 },
+            { x: 0.44, y: 0.30, z: 2.18 },
+          ];
+    const flameGroups = activeSockets.map((pt) => {
+      const grp = new T.Group();
+      grp.position.set(pt.x, pt.y, pt.z);
+      grp.add(new T.Mesh(flameGeo, flameMat), new T.Mesh(flameVertGeo, flameMat));
+      grp.visible = false;
+      playerCarObj.add(grp);
+      return grp;
+    });
+    let lastImpactAmt = 0;
 
     activeGlacierCleanup = () => {
       alive = false;
       if (rafId) cancelAnimationFrame(rafId);
       try { chaseHeli?.dispose?.(); } catch { /* ignore */ }
-      try { audio?.dispose?.(); } catch { /* ignore */ }
+      try { audio?.sleep?.(true); } catch { /* ignore */ }
       window.removeEventListener('resize', resize);
       try {
         smokeGeo.dispose();
         smokeMat.dispose();
         smokeTex.dispose();
         flameGeo.dispose();
+        flameVertGeo.dispose();
         flameMat.dispose();
+        flameTex.dispose();
         mirrorTex.dispose();
         cubeTarget.dispose();
         mainTarget.dispose();
@@ -1011,14 +1100,13 @@ export async function mountGlacierStandalone() {
       state.vel += (accel - decel - g * 9.81 * 0.24 - state.vel * (isDrifting ? 0.095 : 0.112)) * dt;
       state.vel = clamp(state.vel, 0, topSpeed);
 
-      // Juicy SHUTO-style arcade drift: fast snappy turn-in, wide controllable tail slide, zero spin-outs!
+      // Juicy arcade drift: fast snappy turn-in, wide controllable tail slide, zero spin-outs!
       const speedFrac = clamp(state.vel / 22, 0, 1);
       state.steer = T.MathUtils.lerp(state.steer, steerIn * (input.drift ? 0.54 : 0.45), Math.min(1, dt * 10.0));
       const driftMult = input.drift ? 1.92 : 1.08;
       const lateralForce = steerIn * 17.2 * speedFrac * driftMult;
       const lateralGrip = input.drift ? 2.55 : 7.4;
       state.latVel += (lateralForce - state.latVel * lateralGrip) * dt;
-      // Curve centrifugal kick helps initiate silky drifts naturally around alpine hairpins
       const centKick = -curve(state.d) * state.vel * state.vel * (input.drift ? 0.012 : 0.004);
       state.latVel += centKick * dt;
       state.l += state.latVel * dt;
@@ -1028,10 +1116,12 @@ export async function mountGlacierStandalone() {
         state.l = maxL;
         state.latVel *= -0.28;
         state.vel *= 0.94;
+        lastImpactAmt = Math.max(lastImpactAmt, 0.45);
       } else if (state.l < -maxL) {
         state.l = -maxL;
         state.latVel *= -0.28;
         state.vel *= 0.94;
+        lastImpactAmt = Math.max(lastImpactAmt, 0.45);
       }
 
       const targetYaw = input.drift
@@ -1060,6 +1150,54 @@ export async function mountGlacierStandalone() {
         if (!r.finished && r.d >= LENGTH) {
           r.finished = true;
           r.finishTime = state.time;
+        }
+      }
+
+      // Solid car-to-car collision resolution (player <-> rivals + rival <-> rival) — ZERO ghosting through cars!
+      const CAR_HALF_W = 1.06;
+      const CAR_HALF_L = 2.42;
+      lastImpactAmt = Math.max(0, lastImpactAmt - dt * 3.5);
+      for (const r of rivals) {
+        const dd = state.d - r.d;
+        const dl = state.l - r.l;
+        const overlapL = CAR_HALF_W * 2 - Math.abs(dl);
+        const overlapD = CAR_HALF_L * 2 - Math.abs(dd);
+        if (overlapL > 0 && overlapD > 0) {
+          if (overlapL < overlapD * 0.85) {
+            const signL = dl >= 0 ? 1 : -1;
+            state.l = clamp(state.l + signL * overlapL * 0.65, -maxL, maxL);
+            r.l = clamp(r.l - signL * overlapL * 0.35, -4.6, 4.6);
+            state.latVel += signL * 4.5;
+            state.vel *= 0.96;
+          } else {
+            const signD = dd >= 0 ? 1 : -1;
+            state.d = Math.max(0, state.d + signD * overlapD * 0.65);
+            r.d = Math.max(0, r.d - signD * overlapD * 0.35);
+            const avgV = (state.vel + r.vel) * 0.5;
+            if (signD < 0) {
+              state.vel = Math.min(state.vel, avgV * 0.92);
+              r.vel = Math.max(r.vel, avgV * 1.04);
+            } else {
+              state.vel = Math.max(state.vel, avgV * 1.03);
+              r.vel = Math.min(r.vel, avgV * 0.92);
+            }
+          }
+          lastImpactAmt = Math.max(lastImpactAmt, 0.82);
+        }
+      }
+      for (let i = 0; i < rivals.length; i++) {
+        for (let j = i + 1; j < rivals.length; j++) {
+          const aR = rivals[i];
+          const bR = rivals[j];
+          const dd = aR.d - bR.d;
+          const dl = aR.l - bR.l;
+          const ovL = CAR_HALF_W * 2.05 - Math.abs(dl);
+          const ovD = CAR_HALF_L * 2.1 - Math.abs(dd);
+          if (ovL > 0 && ovD > 0) {
+            const signL = dl >= 0 ? 1 : -1;
+            aR.l = clamp(aR.l + signL * ovL * 0.5, -4.6, 4.6);
+            bR.l = clamp(bR.l - signL * ovL * 0.5, -4.6, 4.6);
+          }
         }
       }
 
@@ -1117,7 +1255,6 @@ export async function mountGlacierStandalone() {
       rig.style = targetNight < 0.01 && targetDusk >= 0.999 ? 'sunset' : 'afternoon';
       rig.update(d, now * 0.001);
       if (targetDusk > 0.001 && targetNight < 0.999) {
-        // Silky-smooth continuous blend between Day (0) and Sunset (1) over 1850..2150 m (zero snap!)
         u.dusk.value = targetDusk;
         const k = u.keyLight.value;
         const b = u.bounce.value;
@@ -1162,15 +1299,15 @@ export async function mountGlacierStandalone() {
       }
       playerCarObj.updateMatrixWorld(true);
 
-      // Update nitro exhaust flame glow
+      // Update sleek socket-locked nitro exhaust flames
       const usingNitroNow = !paused && input.nitro && state.nitro > 0.04 && !state.finished;
-      flameMat.opacity = usingNitroNow ? 0.65 + Math.random() * 0.25 : 0;
-      if (usingNitroNow) {
-        const fs = 0.85 + Math.random() * 0.45;
-        flameL.scale.set(1, fs, 1);
-        flameR.scale.set(1, fs, 1);
+      flameMat.opacity = usingNitroNow ? 0.72 + Math.random() * 0.26 : 0;
+      for (const fg of flameGroups) {
+        fg.visible = usingNitroNow;
+        if (usingNitroNow) {
+          fg.scale.set(0.9 + Math.random() * 0.25, 0.9 + Math.random() * 0.25, 0.8 + Math.random() * 0.65);
+        }
       }
-      flameL.visible = flameR.visible = usingNitroNow;
 
       // Update lightweight drift smoke / snow spray particles
       const driftingNow = !paused && state.vel > 10 && (input.drift && Math.abs(state.yaw) > 0.1 || Math.abs(state.latVel) > 3.6);
@@ -1248,17 +1385,56 @@ export async function mountGlacierStandalone() {
         }
       }
 
-      // Per-car SHUTO engine + turbo BOV + drift screech + brake audio
-      if (!paused) {
+      // Real Strada AudioDirector with per-car distinct engine bank + RPM tuning (ZERO whistle/sitti!)
+      if (audio && !paused) {
         try {
+          const kmh = state.vel * 3.6;
+          const gear = clamp(Math.floor(kmh / carVoice.gearSpan) + 1, 1, 7);
+          const gFrac = (kmh % carVoice.gearSpan) / carVoice.gearSpan;
+          const rpm = clamp((1050 + gFrac * (carVoice.redline - 1400) + (usingNitroNow ? 650 : 0)) * carVoice.rpmMul, 900, 9200);
+          const slip = clamp(Math.abs(state.latVel) / 10 + (input.drift && state.vel > 10 ? 0.55 : 0), 0, 1);
           audio.update({
+            d,
+            l: state.l,
             vel: state.vel,
-            latVel: state.latVel,
-            throttle: input.gas || input.nitro ? 1 : 0,
+            sideVel: state.latVel,
+            lat: state.latVel,
+            yaw: state.yaw,
+            camYaw: state.yaw * 0.45,
+            rpm,
+            gear,
+            carId: carVoice.id,
+            throttle: input.gas || usingNitroNow ? 1 : 0,
+            driveLoad: usingNitroNow ? 1 : input.gas ? 0.85 : 0.08,
             brake: state.brake,
-            drift: input.drift,
-            nitro: usingNitroNow,
-            wet: u.damp.value,
+            reverseHold: 0,
+            abs: state.brake && state.vel > 12 ? 0.35 : 0,
+            tcs: 0,
+            hand: input.drift ? 1 : 0,
+            steer: state.steer,
+            ay: 0,
+            heaveRate: 0,
+            rollRate: 0,
+            pitchRate: 0,
+            normalG: 1,
+            slip,
+            frontSlip: slip * 0.6,
+            rearSlip: slip,
+            wetness: u.damp.value,
+            rain: 0,
+            scrape: Math.max(lastImpactAmt, Math.abs(state.l) > PAVE - 0.9 ? 0.65 : 0),
+            grinding: 0,
+            curb: Math.abs(state.l) > PAVE - 1.1 ? 0.4 : 0,
+            shift: 0,
+            shiftLength: 0,
+            downshift: false,
+            bodyWear: 0,
+            wrecked: false,
+            finished: state.finished,
+            competing: true,
+            time: state.time,
+            nearby: [],
+            ride: null,
           });
         } catch (err) {
           if (!audioWarned) {
@@ -1317,7 +1493,7 @@ export async function mountGlacierStandalone() {
 
       snowfall.update({ d, yaw: state.yaw, vel: state.vel, sideVel: state.latVel }, camera, mainTarget.height);
 
-      // Night-only occasional chase helicopter fly-by with pulsed rotor slap audio!
+      // Night-only occasional chase helicopter fly-by with bright red strobe + custom/pulsed rotor audio!
       chaseHeli.update({
         d,
         carPos,
@@ -1327,8 +1503,8 @@ export async function mountGlacierStandalone() {
         dt,
         under: u.under.value,
         nightFactor: targetNight,
-        audioContext: audio.ac,
-        audioDest: audio.dest,
+        audioContext: audio?.ac || null,
+        audioDest: audio?.world || audio?.fx || audio?.ac?.destination || null,
         muted: prefs.muted,
         sfx: prefs.sfx,
         paused,

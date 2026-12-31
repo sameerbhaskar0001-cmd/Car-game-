@@ -925,10 +925,10 @@ export interface NitroFlamePreset {
 }
 
 export const NITRO_FLAME_PRESETS: Readonly<Record<NitroFlameColor, NitroFlamePreset>> = {
-  blue: { core: '#f0fbff', mid: '#1ec8ff', outer: '#0055ff', swatch: '#22a8ff' },
-  purple: { core: '#f8eaff', mid: '#c04dff', outer: '#6a12ff', swatch: '#a840ff' },
-  gold: { core: '#fff9dc', mid: '#ffc424', outer: '#ff5e00', swatch: '#ffb800' },
-  emerald: { core: '#e6fff4', mid: '#1ef592', outer: '#00995a', swatch: '#10d38a' },
+  blue: { core: '#dbeafe', mid: '#2563eb', outer: '#1e3a8a', swatch: '#2563eb' },
+  purple: { core: '#f8eaff', mid: '#b93dff', outer: '#5b0ee0', swatch: '#a840ff' },
+  gold: { core: '#fef9c3', mid: '#f59e0b', outer: '#c2410c', swatch: '#f59e0b' },
+  emerald: { core: '#dcfce7', mid: '#16a34a', outer: '#065f46', swatch: '#16a34a' },
 };
 
 export interface NitroFlamePalette {
@@ -1243,6 +1243,8 @@ class CarPersonalization implements CarPersonalizationHandle {
     this.apply();
   }
 
+  private hasBodyUv = true;
+
   /* ── scanning ── */
 
   private scan(): void {
@@ -1255,6 +1257,8 @@ class CarPersonalization implements CarPersonalizationHandle {
     const tmpBox = new Box3();
     let maxRawBodySpan = 0;
     let capturedFactoryColor = false;
+    let anyBodyUv = false;
+    let sawBodyMesh = false;
 
     for (const t of this.targets) {
       if (!this.originals.has(t.mesh)) this.originals.set(t.mesh, t.mesh.material);
@@ -1270,6 +1274,10 @@ class CarPersonalization implements CarPersonalizationHandle {
         capturedFactoryColor = true;
       }
       if (t.zone === 'body' || t.zone === 'hood' || t.zone === 'roof') {
+        if (t.zone === 'body') {
+          sawBodyMesh = true;
+          if (t.mesh.geometry?.attributes?.uv) anyBodyUv = true;
+        }
         const m2c = new Matrix4().multiplyMatrices(invRoot, t.mesh.matrixWorld);
         this.meshToCarMats.set(t.mesh, m2c);
         if (!t.mesh.geometry.boundingBox) t.mesh.geometry.computeBoundingBox();
@@ -1281,6 +1289,7 @@ class CarPersonalization implements CarPersonalizationHandle {
         }
       }
     }
+    this.hasBodyUv = !sawBodyMesh || anyBodyUv;
 
     if (!carBodyBox.isEmpty()) {
       const sz = carBodyBox.getSize(new Vector3());
@@ -1311,7 +1320,17 @@ class CarPersonalization implements CarPersonalizationHandle {
   private paint(finish: PaintFinish): MeshPhysicalMaterial {
     const safeFinish = normalizePaintFinish(finish);
     const resolvedHex = this.config.primaryHex ?? this.factoryBodyColor;
-    const mat = this.owned(`paint:${safeFinish}`, () => createPaintMaterial(safeFinish, resolvedHex));
+    const matKey = this.hasBodyUv ? `paint:${safeFinish}` : `paint_nouv:${safeFinish}`;
+    const mat = this.owned(matKey, () => {
+      const m = createPaintMaterial(safeFinish, resolvedHex);
+      if (!this.hasBodyUv && m.normalMap) {
+        // Meshes without TEXCOORD_0 (e.g. scion_gt Object_31) produce NaN TBN derivatives
+        // when normalMap is sampled on Adreno/Mali WebGL2 — keep normalMap strictly null!
+        m.normalMap = null;
+        m.needsUpdate = true;
+      }
+      return m;
+    });
     if (safeFinish === 'carbon' && mat.userData?.uCarbonScale) {
       (mat.userData.uCarbonScale as { value: number }).value = this.carbonScaleValue;
     }

@@ -365,50 +365,55 @@ function buildFrozenLakes(u) {
 
     void main() {
       vec2 p = vWorldPos.xz;
-      float t = clock * 0.28;
-      float w1 = vnoise(p * 0.11 + vec2(t * 0.7, t * 0.35));
-      float w2 = vnoise(p * 0.27 - vec2(t * 0.55, -t * 0.85));
-      float w3 = vnoise(p * 0.62 + vec2(-t * 0.9, t * 0.45));
-      float wave = w1 * 0.52 + w2 * 0.32 + w3 * 0.16;
+      float t = clock * 0.18;
+      // Silky long-wavelength alpine ripples (zero muddy grey chatter!)
+      float s1 = sin(p.x * 0.095 + p.y * 0.06 + t * 1.15) * 0.5 + 0.5;
+      float s2 = sin(p.x * 0.055 - p.y * 0.115 - t * 0.85) * 0.5 + 0.5;
+      float w1 = vnoise(p * 0.065 + vec2(t * 0.5, t * 0.25));
+      float w2 = vnoise(p * 0.16 - vec2(t * 0.4, -t * 0.6));
+      float wave = s1 * 0.30 + s2 * 0.25 + w1 * 0.28 + w2 * 0.17;
 
       vec2 nxz = vec2(
-        vnoise(p * 0.22 + vec2(0.35, t * 0.5)) - vnoise(p * 0.22 - vec2(0.35, -t * 0.5)),
-        vnoise(p * 0.22 + vec2(t * 0.4, 0.35)) - vnoise(p * 0.22 - vec2(-t * 0.4, 0.35))
-      ) * 0.34;
+        (vnoise(p * 0.09 + vec2(0.45, t * 0.3)) - vnoise(p * 0.09 - vec2(0.45, -t * 0.3))),
+        (vnoise(p * 0.09 + vec2(t * 0.3, 0.45)) - vnoise(p * 0.09 - vec2(-t * 0.3, 0.45)))
+      ) * 0.14;
       vec3 N = normalize(vec3(nxz.x, 1.0, nxz.y));
       vec3 V = normalize(cameraPosition - vWorldPos);
       float ndv = clamp(dot(N, V), 0.0, 1.0);
-      float fres = 0.05 + 0.95 * pow(1.0 - ndv, 3.6);
+      float fres = 0.04 + 0.96 * pow(1.0 - ndv, 4.2);
 
-      // Rich deep alpine glacial teal-blue water (ZERO white washout!)
-      vec3 deepWater = vec3(0.024, 0.115, 0.195);
-      vec3 shallowWater = vec3(0.062, 0.225, 0.335);
-      vec3 base = mix(deepWater, shallowWater, 0.30 + 0.70 * wave);
-      vec3 lightMix = mix(vec3(0.65, 0.82, 0.98), vec3(1.0, 0.64, 0.38), dusk);
-      lightMix = mix(lightMix, vec3(0.18, 0.28, 0.44), arcticNight);
-      vec3 skyRefl = mix(mist * 0.62, bounce * 0.82, 0.45) + lightMix * 0.28 * pow(max(0.0, dot(reflect(-V, N), sun)), 18.0);
-      vec3 waterCol = base * (0.62 + 0.55 * wave) * mix(vec3(1.0), vec3(0.45, 0.58, 0.80), arcticNight);
-      vec3 col = mix(waterCol, skyRefl, fres * 0.58);
+      // Crystal-clear alpine emerald-turquoise lake tint matching Strada Sera Lake
+      vec3 deepTeal = vec3(0.015, 0.165, 0.255);
+      vec3 brightAqua = vec3(0.045, 0.345, 0.445);
+      vec3 waterBase = mix(deepTeal, brightAqua, 0.25 + 0.75 * wave);
+      waterBase = mix(waterBase, waterBase * vec3(0.75, 0.58, 0.68), dusk * 0.65);
+      waterBase = mix(waterBase, waterBase * vec3(0.32, 0.46, 0.68), arcticNight);
 
-      // Crisp specular sun/moon shimmer across ripples
+      // Crisp sky reflection + warm/cool horizon sheen
+      vec3 R = reflect(-V, N);
+      float skyGrad = clamp(R.y * 2.2, 0.0, 1.0);
+      vec3 reflDay = mix(vec3(0.78, 0.88, 0.98), vec3(0.26, 0.50, 0.80), skyGrad);
+      vec3 reflSet = mix(vec3(0.95, 0.60, 0.38), vec3(0.28, 0.30, 0.48), skyGrad);
+      vec3 reflNight = mix(vec3(0.07, 0.12, 0.22), vec3(0.02, 0.04, 0.10), skyGrad);
+      vec3 skyRefl = mix(mix(reflDay, reflSet, dusk), reflNight, arcticNight);
+
+      vec3 col = mix(waterBase, skyRefl, fres * 0.72);
+
+      // Clean sparkling sun/moon glitter trail
       vec3 H = normalize(V + sun);
-      float spec = 0.62 * pow(max(0.0, dot(N, H)), 120.0) + 0.16 * pow(max(0.0, dot(N, H)), 24.0);
-      col += keyLight * spec * mix(1.0, 0.55, arcticNight);
+      float sunGlint = 0.95 * pow(max(0.0, dot(N, H)), 240.0) + 0.18 * pow(max(0.0, dot(N, H)), 36.0);
+      col += keyLight * sunGlint * mix(1.0, 0.45, arcticNight);
 
-      // Thin crystalline ice rim ONLY near the shoreline edges (keeps center deep blue!)
+      // Soft delicate shoreline ripple fade (no thick white ice border)
       float edgeDist = min(min(vUv.x, 1.0 - vUv.x) * 2.2, min(vUv.y, 1.0 - vUv.y) * 5.0);
-      float shore = 1.0 - smoothstep(0.02, 0.15, edgeDist + (w1 - 0.5) * 0.06);
-      float icePatch = smoothstep(0.76, 0.94, vnoise(p * 0.025 + 4.2) * 0.72 + wave * 0.28);
-      vec3 frost = mix(vec3(0.50, 0.66, 0.80), vec3(0.74, 0.84, 0.92), wave) * (bounce * 0.95 + keyLight * 0.35);
-      col = mix(col, frost, clamp(icePatch * 0.18 + shore * 0.42, 0.0, 0.68));
+      float foam = (1.0 - smoothstep(0.01, 0.07, edgeDist + (w1 - 0.5) * 0.03)) * 0.38;
+      col = mix(col, mix(vec3(0.84, 0.92, 0.98), vec3(0.22, 0.30, 0.42), arcticNight), foam);
 
-      // Gentle aerial haze matching light.js snowMode without erasing the lake
       float dist = length(cameraPosition - vWorldPos);
-      float haze = 1.0 - exp(-dist * 0.00068);
-      float fall = smoothstep(0.66, 1.0, dist / max(600.0, sight));
-      col = mix(col, mist * 0.88, clamp(haze * 0.72 + fall * (1.0 - haze) * 0.45, 0.0, 0.85));
+      float haze = 1.0 - exp(-dist * 0.00058);
+      col = mix(col, mist * 0.88, clamp(haze * 0.68, 0.0, 0.78));
 
-      float alpha = smoothstep(0.0, 0.08, edgeDist);
+      float alpha = smoothstep(0.0, 0.06, edgeDist);
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -680,7 +685,7 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
   world.add(terrainMesh);
   world.add(buildFrozenLakes(materials.hill?.uniforms || null));
   world.add(buildGuardrails());
-  world.add(buildGantry(0, 'GLACIER PASS', '12M WIDE · SNOW SUMMIT START', '#38bdf8'));
+  world.add(buildGantry(14, 'GLACIER PASS', '12M WIDE · SNOW SUMMIT START', '#38bdf8'));
   world.add(buildGantry(LENGTH, 'FINISH LINE', 'CHASE MASTER · 6.0 KM COMPLETE', '#ff6b00'));
 
   const loader = new GLTFLoader();
