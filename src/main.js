@@ -2362,6 +2362,7 @@ async function initApp() {
   let garageShadersWarmed = false;
   let fullPrewarmDispatched = false;
   let fullPrewarmFallbackTimer = 0;
+  let bootCarReadyPromise = null;
 
   function markFullPrewarmReady() {
     if (fullPrewarmDispatched) return;
@@ -2377,13 +2378,23 @@ async function initApp() {
   function compileBayformRoomShaders() {
     if (!bayformGarageRoom.isModelLoaded() || !bayformGarageRoom.rootGroup) return;
     const prevVis = bayformGarageRoom.rootGroup.visible;
+    const prevEnv = scene.environment;
     try {
+      const studioEnv =
+        showroomStudio?.getGarageEnvTexture?.() ||
+        showroomStudio?.studioEnvTexture ||
+        fallbackStudioEnvTex;
+      if (studioEnv) scene.environment = studioEnv;
       bayformGarageRoom.rootGroup.visible = true;
       renderer.compile(bayformGarageRoom.rootGroup, camera);
+      if (microKart?.kartRoot) {
+        renderer.compile(microKart.kartRoot, camera);
+      }
     } catch {
       // Safe fallback on constrained WebGL contexts
     } finally {
       bayformGarageRoom.rootGroup.visible = prevVis;
+      if (prevEnv && currentAppScreen !== 'GARAGE') scene.environment = prevEnv;
     }
   }
 
@@ -2396,12 +2407,21 @@ async function initApp() {
     } catch {
       // Safe fallback on constrained WebGL contexts
     }
-    if (bayformGarageRoom.isModelLoaded()) {
+    const finalizePrewarm = () => {
       compileBayformRoomShaders();
       markFullPrewarmReady();
+    };
+    if (bayformGarageRoom.isModelLoaded()) {
+      const carWait = bootCarReadyPromise
+        ? Promise.race([
+            bootCarReadyPromise,
+            new Promise((resolve) => window.setTimeout(resolve, 4200)),
+          ])
+        : Promise.resolve();
+      carWait.finally(finalizePrewarm);
     } else if (!fullPrewarmFallbackTimer) {
       // Safeguard so slow/offline devices never stall Splash indefinitely
-      fullPrewarmFallbackTimer = window.setTimeout(markFullPrewarmReady, 7500);
+      fullPrewarmFallbackTimer = window.setTimeout(markFullPrewarmReady, 9000);
     }
   }
 
@@ -3032,6 +3052,7 @@ async function initApp() {
     .catch((err) => {
       console.warn('[Boot] Equipped car load warning:', err);
     });
+  bootCarReadyPromise = initialCarReadyPromise;
 
   // Allow equipped car to finish decoding during Splash (capped at 5s on slow WebView I/O)
   await Promise.race([
@@ -6527,7 +6548,7 @@ async function initApp() {
           bayformGarageRoom.setVisible(screen === 'GARAGE');
           pitGarage.rootGroup.visible = false;
           if (activeWorldMap) activeWorldMap.rootGroup.visible = false;
-          if (atmosphere.applyMapAtmospherePreset) {
+          if (screen !== 'GARAGE' && atmosphere.applyMapAtmospherePreset) {
             atmosphere.applyMapAtmospherePreset(
               currentMapId,
               true,
@@ -6540,10 +6561,20 @@ async function initApp() {
               currentSeason
             );
           }
+          if (screen === 'GARAGE') {
+            scene.fog = null;
+            const immediateGarageEnv =
+              showroomStudio.getGarageEnvTexture() ||
+              showroomStudio.studioEnvTexture ||
+              fallbackStudioEnvTex;
+            if (immediateGarageEnv) {
+              scene.environment = immediateGarageEnv;
+            }
+          }
           if (hdriManager) {
             const targetEnv =
               screen === 'GARAGE'
-                ? showroomStudio.getGarageEnvTexture()
+                ? (showroomStudio.getGarageEnvTexture() || fallbackStudioEnvTex)
                 : showroomStudio.getLobbyEnvTexture();
             if (targetEnv && hdriManager.setShowroomEnvTexture) {
               hdriManager.setShowroomEnvTexture(targetEnv);

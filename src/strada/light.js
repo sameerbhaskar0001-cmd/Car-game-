@@ -30,7 +30,7 @@ export class LightRig {
       probe:U(null),mirrorMap:U(null), mirrorVP:U(M()),
       terrainReach:U(new T.Vector2(930,467)),
       clock:U(0),dusk:U(0),seaGate:U(0),waterLevel:U(0),rangeShift:U(0),
-      damp:U(1), rain:U(0), rainCloud:U(0), snowMode:U(0), canopySample:U(new T.Vector2()),under:U(0), tunnelHue:U(V(.98,.90,.76)), odometer:U(0), forest:U(0), sight:U(650),
+      damp:U(1), rain:U(0), rainCloud:U(0), snowMode:U(0), arcticNight:U(0), canopySample:U(new T.Vector2()),under:U(0), tunnelHue:U(V(.98,.90,.76)), odometer:U(0), forest:U(0), sight:U(650),
       eyePos:U(V()),playerPos:U(V()),playerDir:U(V()), brakePower:U(0),lampsOn:U(0),wind:U(0),
       lampOutput:U(lampField()),
       cars:U(Array.from({length:6},()=>new T.Vector4(1e4,0,1e4,0))),
@@ -45,6 +45,7 @@ export class LightRig {
     const u=this.u
     const {rain,wetness,cover}=climate(this.local,this.weather,d)
     const isSnow=this.weather===4?1:0
+    const night=isSnow>0?Math.max(0,Math.min(1,Number(u.arcticNight.value)||0)):0
     u.snowMode.value=isSnow
     u.rain.value=rain
     u.damp.value=wetness
@@ -67,11 +68,26 @@ export class LightRig {
       m.set(mix(m.x,.566-a*.107,cover),mix(m.y,.625-a*.159,cover),mix(m.z,.675-a*.171,cover))
     }
     if(isSnow>0){
-      // Crisp high-altitude alpine winter palette (cool sun, icy blue-white bounce & mist)
+      // Crisp high-altitude alpine winter palette (Day cool sun, Sunset amber glow, Night moonlit arctic blue)
       const k=u.keyLight.value,b=u.bounce.value,m=u.mist.value
-      k.set(mix(k.x,.96,.55),mix(k.y,1.02,.55),mix(k.z,1.12,.55))
-      b.set(mix(b.x,.62,.62),mix(b.y,.69,.62),mix(b.z,.78,.62))
-      m.set(mix(m.x,.80,.60),mix(m.y,.85,.60),mix(m.z,.92,.60))
+      const dayAmt=1-Math.min(1,a+night)
+      if(dayAmt>0.01){
+        k.set(mix(k.x,.98,.55*dayAmt),mix(k.y,1.03,.55*dayAmt),mix(k.z,1.12,.55*dayAmt))
+        b.set(mix(b.x,.58,.58*dayAmt),mix(b.y,.67,.58*dayAmt),mix(b.z,.78,.58*dayAmt))
+        m.set(mix(m.x,.74,.52*dayAmt),mix(m.y,.83,.52*dayAmt),mix(m.z,.92,.52*dayAmt))
+      }
+      if(a>0.01&&night<0.99){
+        const sw=a*(1-night)
+        k.set(mix(k.x,1.34,.68*sw),mix(k.y,.70,.68*sw),mix(k.z,.36,.68*sw))
+        b.set(mix(b.x,.48,.62*sw),mix(b.y,.37,.62*sw),mix(b.z,.44,.62*sw))
+        m.set(mix(m.x,.88,.62*sw),mix(m.y,.56,.62*sw),mix(m.z,.46,.62*sw))
+      }
+      if(night>0.001){
+        // Deep arctic moonlit night — crisp readable silhouettes on snow + dramatic headlight/helicopter contrast
+        k.set(mix(k.x,.30,night),mix(k.y,.42,night),mix(k.z,.64,night))
+        b.set(mix(b.x,.11,night),mix(b.y,.16,night),mix(b.z,.26,night))
+        m.set(mix(m.x,.055,night),mix(m.y,.095,night),mix(m.z,.175,night))
+      }
     }
     u.under.value=tunnelShade(d)
     u.odometer.value=d
@@ -95,7 +111,7 @@ export const common=/*glsl*/`
 uniform vec3 sun, keyLight, bounce, mist, eyePos, playerPos, playerDir;
 uniform sampler2DShadow shadeDepth,shadeLast;
 uniform mat4 shadeLastVP;
-uniform float shadeHistory, snowMode;
+uniform float shadeHistory, snowMode, arcticNight;
 uniform sampler2D fields;
 uniform mat4 shadeVP;
 uniform float shadePixel,passId,dusk,clock,rangeShift,under,sight,forest,rainCloud;
@@ -105,7 +121,8 @@ vec3 safeNorm(vec3 x){return x*inversesqrt(max(1.e-8,dot(x,x)));}
 float sunShaft(vec3 v){float k=max(0.,dot(v,sun));return k*k*k*k;}
 vec3 fogTint(vec3 v){
   float k=sunShaft(v);
-  return mist*(.78+.22*k)+vec3(.132,.082,.027)*k*(1.-rainCloud);
+  vec3 base=mist*(.78+.22*k)+vec3(.132,.082,.027)*k*(1.-rainCloud)*(1.-arcticNight*snowMode);
+  return base;
 }
 vec3 aerial(vec3 col,vec3 p){
   vec3 ray=p-cameraPosition;
@@ -116,12 +133,17 @@ vec3 aerial(vec3 col,vec3 p){
   float mistAmt=haze+falloff*(1.-haze)*.56;
   vec3 tint=fogTint(ray/max(.001,dist));
   if(snowMode>.5){
-    // Layered alpine winter fog: razor-sharp 0-28 m around the car, rolling icy mist across trees, valley & bridge
-    float nearClear=smoothstep(24.,175.,dist);
-    float lowBand=exp(-max(0.,(p.y-playerPos.y)+8.)*.022);
-    float snowDrift=1.-exp(-dist*(.0021+.0032*lowBand));
-    mistAmt=max(mistAmt,clamp(snowDrift*nearClear*.86,0.,.92));
-    tint=mix(tint,vec3(.78,.86,.94)*(.86+.14*sunShaft(ray/max(.001,dist))),.52);
+    // Layered alpine winter fog: crystal-clear near car, gentle icy haze across distant valley & skyline
+    float nearClear=smoothstep(48.,290.,dist);
+    float lowBand=exp(-max(0.,(p.y-playerPos.y)+12.)*.028);
+    float densityScale=mix(.00115,.00165,arcticNight);
+    float snowDrift=1.-exp(-dist*(densityScale+.0015*lowBand));
+    mistAmt=max(mistAmt*.62,clamp(snowDrift*nearClear*.68,0.,.76));
+    vec3 snowMistDay=vec3(.74,.84,.93)*(.88+.12*sunShaft(ray/max(.001,dist)));
+    vec3 snowMistSet=vec3(.86,.56,.46)*(.84+.16*sunShaft(ray/max(.001,dist)));
+    vec3 snowMistNight=vec3(.05,.09,.17);
+    vec3 snowTint=mix(mix(snowMistDay,snowMistSet,dusk),snowMistNight,arcticNight);
+    tint=mix(tint,snowTint,.66);
   }
   return mix(col,tint,mistAmt);
 }
@@ -215,6 +237,28 @@ vec3 air(vec3 d,float u){
   float corona=.22*pow(s,467.)+.243*pow(s,1968.);
   color+=mix(vec3(1.,.942,.844),vec3(1.,.807,.461),dusk)*
     (corona+disc*.652)*(1.-rainCloud)*(.801+.199*(1.-volume.r));
+  float nAmt=snowMode*arcticNight;
+  if(nAmt>.001){
+    // Deep crisp arctic night sky with subtle moon halo & sparse high-altitude stars
+    vec3 nightHor=vec3(.065,.115,.215);
+    vec3 nightZen=vec3(.018,.034,.078);
+    vec3 nSky=mix(nightHor,nightZen,1.-exp(-height*3.4));
+    vec3 moonDir=normalize(vec3(-.38,.27,-.88));
+    float md=sat(dot(d,moonDir));
+    float moonHalo=.18*pow(md,16.)+.32*pow(md,140.)+1.05*smoothstep(.9992,.99965,md);
+    nSky+=vec3(.74,.86,1.)*moonHalo*(1.-strength*.68);
+    // Crisp high-altitude starfield above the cloud/horizon band
+    vec2 sGrid=vec2(u*240.,max(0.,d.y)*110.);
+    vec2 sCell=floor(sGrid);
+    vec2 sLocal=fract(sGrid)-.5;
+    float sRnd=hash21(sCell);
+    float star=step(.982,sRnd)*smoothstep(.24,.04,length(sLocal))*smoothstep(.04,.22,d.y)*(1.-strength*.9);
+    float twinkle=.78+.22*sin(clock*2.2+sRnd*62.8);
+    nSky+=vec3(.84,.91,1.)*star*twinkle*1.35;
+    // Soft moonlit cloud undersides so volumetric clouds stay visible at night
+    nSky=mix(nSky,vec3(.09,.13,.21)*(1.+.8*pow(md,4.)),strength*.46);
+    color=mix(color,nSky,nAmt);
+  }
   return color;
 }
 vec3 mountain(vec3 d,float u,float angle,vec3 sky){
@@ -255,6 +299,12 @@ vec3 mountain(vec3 d,float u,float angle,vec3 sky){
   ridge+=cosSun*cosSun*vec3(.091,.077,.062)*(1.-.734*summit);
   ridge=mix(ridge,mist,.81*rainCloud);
   ridge=mix(ridge,mist*.784+.082*warm,sea*.37);
+  float nAmt=snowMode*arcticNight;
+  if(nAmt>.001){
+    // Moonlit silhouettes of real Strada snow peaks against the starry night sky
+    vec3 nRidge=ridge*vec3(.16,.23,.36)+vec3(.04,.07,.12)*snow;
+    ridge=mix(ridge,nRidge,nAmt);
+  }
   vec3 c=mix(sky,ridge,mountain.a);
   return c;
 }
