@@ -18,7 +18,13 @@ import { heading, roadPoint, tunnelShade, clamp } from './glacierRoute.js';
 
 const HELI_URL = '/models/glacier/chase_helicopter.glb';
 
-const HELI_AUDIO_URLS = ['/audio/helicopter.mp3', '/audio/helicopter.wav', '/sound/helicopter.mp3'];
+const HELI_AUDIO_URLS = [
+  './audio/helicopter.mp3',
+  '/audio/helicopter.mp3',
+  './audio/helicopter.wav',
+  '/audio/helicopter.wav',
+  '/sound/helicopter.mp3',
+];
 
 class HelicopterAudio {
   constructor() {
