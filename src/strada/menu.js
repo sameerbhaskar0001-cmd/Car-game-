@@ -529,10 +529,10 @@ export class Menu {
         document.body.appendChild(veil)
       }catch{}
       try{app.audio?.sleep?.(true)}catch{}
-      try{app.game?.r?.forceContextLoss?.();app.game?.r?.dispose?.()}catch{}
+      try{app.game?.r?.dispose?.()}catch{}
       const url=new URL(window.location.href)
       url.searchParams.delete('mode')
-      requestAnimationFrame(()=>window.location.replace(url.toString()))
+      setTimeout(()=>window.location.replace(url.toString()),16)
       return
     }
     if(name==='travelNow'){app.restart(this.choice*STAGE,'drive');return}
