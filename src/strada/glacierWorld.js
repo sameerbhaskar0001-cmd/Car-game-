@@ -328,27 +328,113 @@ function buildTerrainCorridor(materials) {
   return { mesh, sampleHeight };
 }
 
-function buildFrozenLakes() {
+function buildFrozenLakes(u) {
   const group = new T.Group();
   group.name = 'GlacierFrozenLakes';
-  const tex = createFrozenLakeTexture();
-  const mat = new T.MeshStandardMaterial({
-    map: tex,
-    color: 0xcbe6fb,
-    roughness: 0.14,
-    metalness: 0.22,
-    envMapIntensity: 1.05,
+
+  const lakeVert = /*glsl*/`
+    varying vec3 vWorldPos;
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorldPos = wp.xyz;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `;
+  const lakeFrag = /*glsl*/`
+    uniform vec3 sun, keyLight, bounce, mist;
+    uniform float clock, sight;
+    varying vec3 vWorldPos;
+    varying vec2 vUv;
+
+    float h21(vec2 p) {
+      vec3 q = fract(vec3(p.xyx) * 0.1031);
+      q += dot(q, q.yzx + 33.33);
+      return fract((q.x + q.y) * q.z);
+    }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = h21(i);
+      float b = h21(i + vec2(1.0, 0.0));
+      float c = h21(i + vec2(0.0, 1.0));
+      float d = h21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+
+    void main() {
+      vec2 p = vWorldPos.xz;
+      float t = clock * 0.25;
+      float w1 = vnoise(p * 0.11 + vec2(t * 0.7, t * 0.35));
+      float w2 = vnoise(p * 0.27 - vec2(t * 0.55, -t * 0.85));
+      float w3 = vnoise(p * 0.62 + vec2(-t * 0.9, t * 0.45));
+      float wave = w1 * 0.52 + w2 * 0.32 + w3 * 0.16;
+
+      vec2 nxz = vec2(
+        vnoise(p * 0.21 + vec2(0.35, t * 0.5)) - vnoise(p * 0.21 - vec2(0.35, -t * 0.5)),
+        vnoise(p * 0.21 + vec2(t * 0.4, 0.35)) - vnoise(p * 0.21 - vec2(-t * 0.4, 0.35))
+      ) * 0.28;
+      vec3 N = normalize(vec3(nxz.x, 1.0, nxz.y));
+      vec3 V = normalize(cameraPosition - vWorldPos);
+      float ndv = clamp(dot(N, V), 0.0, 1.0);
+      float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
+
+      // Deep realistic alpine glacial teal-slate water + patchy wind-blown frost ice sheets
+      float icePatch = smoothstep(0.62, 0.86, vnoise(p * 0.025 + 4.2) * 0.7 + wave * 0.3);
+      vec3 deepWater = vec3(0.055, 0.135, 0.185);
+      vec3 shallowWater = vec3(0.115, 0.215, 0.275);
+      vec3 base = mix(deepWater, shallowWater, 0.35 + 0.65 * wave);
+      vec3 skyRefl = mix(mist * 0.95, bounce * 1.15, 0.35) + keyLight * 0.22 * pow(max(0.0, dot(reflect(-V, N), sun)), 24.0);
+      vec3 col = mix(base * (bounce * 1.05 + keyLight * 0.28), skyRefl, fres * 0.78);
+
+      // Specular sun shimmer across ripples
+      vec3 H = normalize(V + sun);
+      col += keyLight * (0.48 * pow(max(0.0, dot(N, H)), 110.0) + 0.12 * pow(max(0.0, dot(N, H)), 24.0));
+
+      // Subtle crystalline snow/ice crust patches & soft frosted shoreline fade
+      float edgeDist = min(min(vUv.x, 1.0 - vUv.x) * 2.2, min(vUv.y, 1.0 - vUv.y) * 5.0);
+      float shore = 1.0 - smoothstep(0.04, 0.26, edgeDist + (w1 - 0.5) * 0.09);
+      vec3 frost = mix(vec3(0.56, 0.64, 0.72), vec3(0.76, 0.82, 0.88), wave) * (bounce * 1.05 + keyLight * 0.42);
+      col = mix(col, frost, clamp(icePatch * 0.52 + shore * 0.82, 0.0, 0.92));
+
+      // Match Strada aerial distance haze
+      float dist = length(cameraPosition - vWorldPos);
+      float haze = 1.0 - exp(-dist * 0.00095);
+      float fall = smoothstep(0.64, 1.0, dist / max(400.0, sight));
+      col = mix(col, mist * 0.92, clamp(haze + fall * (1.0 - haze) * 0.55, 0.0, 1.0));
+
+      float alpha = smoothstep(0.0, 0.10, edgeDist);
+      gl_FragColor = vec4(col, alpha);
+    }
+  `;
+
+  const mat = new T.ShaderMaterial({
+    uniforms: u || {
+      sun: { value: new T.Vector3(0.5, 0.3, -0.8) },
+      keyLight: { value: new T.Vector3(1.0, 1.0, 1.05) },
+      bounce: { value: new T.Vector3(0.62, 0.69, 0.78) },
+      mist: { value: new T.Vector3(0.80, 0.85, 0.92) },
+      clock: { value: 0 },
+      sight: { value: 1850 },
+    },
+    vertexShader: lakeVert,
+    fragmentShader: lakeFrag,
+    transparent: true,
+    depthWrite: true,
   });
 
   for (const lk of lakes) {
     const mid = (lk.start + lk.end) * 0.5;
     const center = roadPoint(mid, lk.offsetL, 0);
-    const geo = new T.PlaneGeometry(lk.width, lk.end - lk.start + 180, 1, 1);
+    const geo = new T.PlaneGeometry(lk.width, lk.end - lk.start + 160, 1, 1);
     const m = new T.Mesh(geo, mat);
     m.rotation.x = -Math.PI / 2;
     m.rotation.z = -heading(mid);
     m.position.set(center.x, lk.waterY, center.z);
     m.layers.set(0);
+    m.renderOrder = 2;
     group.add(m);
   }
   return group;
@@ -523,6 +609,14 @@ function extractGlbParts(root, options = {}) {
     } else if (mName === 'red') {
       clonedMat.emissive = new T.Color(0xff2e2e);
       clonedMat.emissiveIntensity = 1.8;
+    } else if (mName === 'gneiss') {
+      // Lift overly dark charcoal rock albedo so outcrops read as alpine granite instead of black slabs
+      if (clonedMat.color) clonedMat.color.setHex(0xb8c0ca);
+      if ('roughness' in clonedMat) clonedMat.roughness = 0.88;
+      if ('envMapIntensity' in clonedMat) clonedMat.envMapIntensity = 0.85;
+    } else if (mName === 'drift') {
+      if (clonedMat.color) clonedMat.color.setHex(0xeef4fa);
+      if ('roughness' in clonedMat) clonedMat.roughness = 0.82;
     }
     if (clonedMat.map) {
       clonedMat.map.anisotropy = 4;
@@ -543,9 +637,31 @@ function addInstancedParts(parent, parts, matrices, layer = 0) {
     inst.instanceMatrix.needsUpdate = true;
     inst.castShadow = part.castShadow;
     inst.receiveShadow = part.receiveShadow;
-    inst.frustumCulled = false;
+    inst.computeBoundingSphere();
+    inst.frustumCulled = true;
     inst.layers.set(layer);
     parent.add(inst);
+  }
+}
+
+/**
+ * Groups instanced props (trees, cliffs) into ~420 m road sectors with real
+ * bounding spheres so Android GPU frustum-culls behind-camera & distant assets!
+ */
+function addChunkedInstancedParts(parent, parts, entries, layer = 0, chunkSize = 420) {
+  if (!parts.length || !entries.length) return;
+  const buckets = new Map();
+  for (const e of entries) {
+    const key = Math.floor(e.d / chunkSize);
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(e.m);
+  }
+  for (const mats of buckets.values()) {
+    addInstancedParts(parent, parts, mats, layer);
   }
 }
 
@@ -553,11 +669,11 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
   const world = new T.Group();
   world.name = 'GlacierPassWorld';
 
-  // Core Strada-shader terrain, 12m road, frozen lake, guardrails & gantries render immediately
+  // Core Strada-shader terrain, 12m road, realistic glacial lake, guardrails & gantries render immediately
   world.add(buildRoadRibbon(materials));
   const { mesh: terrainMesh, sampleHeight } = buildTerrainCorridor(materials);
   world.add(terrainMesh);
-  world.add(buildFrozenLakes());
+  world.add(buildFrozenLakes(materials.hill?.uniforms || null));
   world.add(buildGuardrails());
   world.add(buildGantry(0, 'GLACIER PASS', '12M WIDE · SNOW SUMMIT START', '#38bdf8'));
   world.add(buildGantry(LENGTH, 'FINISH LINE', 'CHASE MASTER · 6.0 KM COMPLETE', '#ff6b00'));
@@ -786,55 +902,56 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
     }
   }
 
-  // ── 4. REAL SNOW-COVERED GNEISS CLIFFS (`snow_bank_cliff.glb`, half-width = 11 m)
+  // ── 4. NATURAL SNOW-COVERED GNEISS OUTCROPS (`snow_bank_cliff.glb`, deeply embedded so no flat cutout edges show!)
   if (loaded.cliff) {
-    const parts = extractGlbParts(loaded.cliff, { envTex, castShadow: true, receiveShadow: true });
-    const mats = [];
-    for (let d = 60; d < LENGTH - 40; d += 56) {
-      // Never clip cliffs into tunnels, snow galleries, or viaduct bridge approaches
-      if (ranges(d, bridges, 46) || ranges(d, tunnels, 52)) continue;
+    const parts = extractGlbParts(loaded.cliff, { envTex, castShadow: false, receiveShadow: true });
+    const entries = [];
+    for (let d = 1420; d < LENGTH - 100; d += 76) {
+      // Never clip outcrops into tunnels, snow galleries, or viaduct bridge approaches
+      if (ranges(d, bridges, 58) || ranges(d, tunnels, 64)) continue;
       for (const side of [-1, 1]) {
-        // Keep lake side open near Glacier Basin!
-        if (side === -1 && d > 160 && d < 1340) continue;
-        if (rnd() > 0.58) continue;
-        const baseScale = 0.72 + rnd() * 0.55;
-        const sx = baseScale * (0.88 + rnd() * 0.28);
-        const sy = baseScale * (0.9 + rnd() * 0.55);
-        const sz = baseScale;
-        // Strict clearance: GLB half-width is 11 m -> always stay well outside the 6.45 m guardrail!
-        const minClearance = PAVE + 8.0 + 11.5 * sx;
-        const l = side * (minClearance + rnd() * 22.0);
+        if (rnd() > 0.44) continue;
+        const baseScale = 0.62 + rnd() * 0.42;
+        const sx = baseScale * (0.98 + rnd() * 0.30);
+        const sy = baseScale * (0.44 + rnd() * 0.24);
+        const sz = baseScale * (1.05 + rnd() * 0.25);
+        const minClearance = PAVE + 12.0 + 11.5 * sx;
+        const l = side * (minClearance + rnd() * 24.0);
         roadPoint(d, l, 0, p);
-        const y = sampleHeight(d, l) - 2.4;
+        // Embed base deeply (-4.2 m) so straight vertical cut walls remain buried in the snow bank
+        const y = sampleHeight(d, l) - 4.2;
         dummy.position.set(p.x, y, p.z);
-        dummy.rotation.set((rnd() - 0.5) * 0.06, -heading(d) + (side < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.45, (rnd() - 0.5) * 0.05);
+        dummy.rotation.set((rnd() - 0.5) * 0.08, -heading(d) + (side < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.08);
         dummy.scale.set(sx, sy, sz);
         dummy.updateMatrix();
-        mats.push(dummy.matrix.clone());
+        entries.push({ d, m: dummy.matrix.clone() });
       }
     }
-    addInstancedParts(world, parts, mats, 0);
+    addChunkedInstancedParts(world, parts, entries, 0, 420);
   }
 
-  // ── 5. REAL ALPINE & FROSTED SNOW PINE FOREST (`InstancedMesh`, zero cone shortcuts!)
-  const heavyMats = [];
-  const tallMats = [];
-  const clusterMats = [];
-  const canopyMats = [];
+  // ── 5. REAL ALPINE & FROSTED SNOW PINE FOREST (sector-chunked frustum culling!)
+  const heavyEntries = [];
+  const tallEntries = [];
+  const clusterEntries = [];
+  const canopyEntries = [];
 
-  for (let d = -80; d < LENGTH + 120; d += 14) {
-    if (ranges(d, tunnels, 16) || ranges(d, bridges, 18)) continue;
+  for (let d = -80; d < LENGTH + 120; d += 15) {
+    if (ranges(d, tunnels, 22) || ranges(d, bridges, 36)) continue;
     for (const side of [-1, 1]) {
       const count = d > 1400 && d < 4600 ? 2 : 1;
       for (let k = 0; k < count; k++) {
-        // Keep lake shoreline scenic & open
+        // Keep lake shoreline & Snow Gallery right-side valley scenic & open
         const isLakeView = side === -1 && d > 160 && d < 1340;
+        const isGalleryVista = side === 1 && d > 1790 && d < 2110;
         if (isLakeView && rnd() > 0.25) continue;
-        const l = side * (isLakeView ? 13.0 + rnd() * 14 : 11.0 + rnd() * 68);
+        if (isGalleryVista && rnd() > 0.22) continue;
+        const l = side * (isLakeView ? 14.0 + rnd() * 14 : isGalleryVista ? 32.0 + rnd() * 48 : 11.5 + rnd() * 68);
         const dd = d + (rnd() - 0.5) * 12;
+        if (ranges(dd, tunnels, 16) || ranges(dd, bridges, 30)) continue;
         roadPoint(dd, l, 0, p);
-        const y = sampleHeight(dd, l) - 0.55;
-        if (y < 16.9) continue; // Never plant trees underwater in frozen lake!
+        const y = sampleHeight(dd, l) - 0.65;
+        if (y < 15.2) continue; // Never plant trees underwater in frozen lake!
         dummy.position.set(p.x, y, p.z);
         dummy.rotation.set((rnd() - 0.5) * 0.04, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.04);
         const s = 0.78 + rnd() * 0.72;
@@ -842,56 +959,61 @@ export async function buildGlacierWorld(materials, envTex = null, onProgress = n
         dummy.updateMatrix();
 
         const pick = rnd();
-        if (pick < 0.40) heavyMats.push(dummy.matrix.clone());
-        else if (pick < 0.74) tallMats.push(dummy.matrix.clone());
-        else clusterMats.push(dummy.matrix.clone());
+        const entry = { d: dd, m: dummy.matrix.clone() };
+        if (pick < 0.40) heavyEntries.push(entry);
+        else if (pick < 0.74) tallEntries.push(entry);
+        else clusterEntries.push(entry);
       }
     }
     // Scenic overhanging canopy trees along lower valley approach
-    if (d > 40 && d < 1450 && d % 56 === 0) {
+    if (d > 40 && d < 1450 && d % 60 === 0) {
       const side = rnd() > 0.5 ? 1 : -1;
       const l = side * 9.8;
       roadPoint(d, l, 0, p);
-      const y = sampleHeight(d, l) - 0.45;
+      const y = sampleHeight(d, l) - 0.55;
       dummy.position.set(p.x, y, p.z);
       dummy.rotation.set(0, -heading(d) + (side > 0 ? 0 : Math.PI), 0);
       const s = 0.85 + rnd() * 0.3;
       dummy.scale.setScalar(s);
       dummy.updateMatrix();
-      canopyMats.push(dummy.matrix.clone());
+      canopyEntries.push({ d, m: dummy.matrix.clone() });
     }
   }
 
   if (loaded.pineHeavy) {
-    addInstancedParts(
+    addChunkedInstancedParts(
       world,
       extractGlbParts(loaded.pineHeavy, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
-      heavyMats,
-      3
+      heavyEntries,
+      3,
+      420
     );
   }
   if (loaded.pineTall) {
-    addInstancedParts(
+    addChunkedInstancedParts(
       world,
       extractGlbParts(loaded.pineTall, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
-      tallMats,
-      3
+      tallEntries,
+      3,
+      420
     );
   }
   if (loaded.pineCluster) {
-    addInstancedParts(
+    addChunkedInstancedParts(
       world,
       extractGlbParts(loaded.pineCluster, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
-      clusterMats,
-      3
+      clusterEntries,
+      3,
+      420
     );
   }
   if (loaded.canopy) {
-    addInstancedParts(
+    addChunkedInstancedParts(
       world,
       extractGlbParts(loaded.canopy, { envTex, isFoliage: true, castShadow: false, receiveShadow: true }),
-      canopyMats,
-      3
+      canopyEntries,
+      3,
+      420
     );
   }
 
