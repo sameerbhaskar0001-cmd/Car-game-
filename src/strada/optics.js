@@ -249,7 +249,7 @@ const final=/*glsl*/`
     }else{
       vec3 a=texture2D(accumulated,uv+displayPixel*vec2(1.,0.)).rgb+texture2D(accumulated,uv-displayPixel*vec2(1.,0.)).rgb;
       vec3 b=texture2D(accumulated,uv+displayPixel*vec2(0.,1.)).rgb+texture2D(accumulated,uv-displayPixel*vec2(0.,1.)).rgb;
-      c+=clamp(c-(a+b)*.25,vec3(-.129),vec3(.164))*(.335+.096*carry+.123*(1.-airQuality)+.81*(1.-displayPixel.y/px.y));
+      c+=clamp(c-(a+b)*.25,vec3(-.16),vec3(.20))*(.42+.11*carry+.14*(1.-airQuality)+.85*(1.-displayPixel.y/px.y));
     }
     vec2 off=uv-.5;
     float vig=dot(off,off);

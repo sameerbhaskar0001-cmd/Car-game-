@@ -26,7 +26,7 @@ export const bridges = [
 ];
 
 export const lakes = [
-  { start: 160, end: 1340, side: -1, offsetL: -135, width: 220, waterY: 16.5 },
+  { start: 180, end: 1320, side: -1, offsetL: -162, width: 175, waterY: 14.5 },
 ];
 
 export const sections = [
@@ -249,31 +249,32 @@ export function glacierBankHeight(d, l, wx, wz) {
   const baseY = altitude(d) + l * bank(d);
   const absL = Math.abs(l);
   const edge = Math.max(0, absL - (PAVE + 1.15));
-  const roadFade = smooth(PAVE + 0.9, PAVE + 12.0, absL);
+  const roadFade = smooth(PAVE + 1.0, PAVE + 18.0, absL);
+  const detailFade = smooth(PAVE + 12.0, PAVE + 48.0, absL);
 
   const onBridge = bridgeExtent(d);
-  const inTunnel = blend(d, tunnels, 8);
+  const inTunnel = blend(d, tunnels, 10);
   const lakeZone = smooth(90, 260, d) * (1 - smooth(1220, 1450, d));
 
-  // Mountain wall asymmetry: right side climbs steeply into jagged alpine cliff;
+  // Mountain wall asymmetry: right side climbs smoothly into jagged alpine cliff;
   // left side opens toward valley/lake in early sector, then climbs too on summit
-  const ridgeNoise = fbm2(wx * 0.0085, wz * 0.0085);
-  const cragNoise = Math.pow(Math.abs(noise2(wx * 0.019 + 3.1, wz * 0.019 - 7.4) * 2 - 1), 1.35);
-  const detailNoise = (fbm2(wx * 0.045, wz * 0.045) - 0.5) * 8.5;
+  const ridgeNoise = fbm2(wx * 0.0075, wz * 0.0075);
+  const cragNoise = Math.pow(Math.abs(noise2(wx * 0.017 + 3.1, wz * 0.017 - 7.4) * 2 - 1), 1.35);
+  const detailNoise = (fbm2(wx * 0.032, wz * 0.032) - 0.5) * 6.5;
 
   let h = baseY - 0.25;
 
   if (l < 0 && lakeZone > 0.02) {
-    // Open valley basin on the left dropping down to the frozen glacier lake
-    const drop = smooth(0, 42, edge) * (baseY - 11.5);
-    const farPeakRise = smooth(175, 360, edge) * (180 + ridgeNoise * 240 + cragNoise * 130);
+    // Open valley basin on the left dropping smoothly down below the frozen glacier lake (14.5 m)
+    const drop = smooth(0, 48, edge) * (baseY - 9.0);
+    const farPeakRise = smooth(215, 360, edge) * (190 + ridgeNoise * 240 + cragNoise * 130);
     h = mix(h, baseY - drop + farPeakRise, lakeZone);
   } else {
     // Rising alpine snow cliffs & towering summit peaks
-    const climbFactor = mix(0.45, 0.92, smooth(1200, 4200, d));
-    const slope = edge * (0.28 + climbFactor * 0.36) * (0.7 + ridgeNoise * 0.85);
-    const peakTower = smooth(55, 290, edge) * (110 + ridgeNoise * 210 + cragNoise * 145);
-    h = baseY - 0.18 + (slope + peakTower) * roadFade + detailNoise * roadFade;
+    const climbFactor = mix(0.45, 0.90, smooth(1200, 4200, d));
+    const slope = edge * (0.26 + climbFactor * 0.34) * (0.72 + ridgeNoise * 0.78);
+    const peakTower = smooth(60, 295, edge) * (108 + ridgeNoise * 205 + cragNoise * 140);
+    h = baseY - 0.22 + (slope + peakTower) * roadFade + detailNoise * detailFade;
   }
 
   // Deep canyon ravine directly beneath the steel viaduct bridge (2420–2720 m),
@@ -289,13 +290,16 @@ export function glacierBankHeight(d, l, wx, wz) {
   // Keep terrain strictly below tunnel walls & ceiling across the full shell width (±16.5 m)
   // so no mountain triangle ever pierces Tunnel #2 LEDs or Snow Gallery pillars!
   // snow_gallery_shed.glb binary confirmed: solid concrete wall is LEFT (l < 0), open pillars are RIGHT (l > 0).
-  if (inTunnel > 0.01 && absL < 36) {
+  if (inTunnel > 0.01) {
+    const isGallerySide = d < 2200 && l > 0;
     if (absL <= 16.5) {
       h = baseY - 1.25;
-    } else if (d < 2200 && l > 0) {
-      // Open scenic alpine valley drop strictly outside the RIGHT concrete pillars of Snow Gallery Shed (1820–2080 m)
-      h = Math.min(h, baseY - 1.8 - (absL - 16.5) * 0.55);
-    } else {
+    } else if (isGallerySide && absL < 185) {
+      // Wide panoramic alpine valley drop outside the RIGHT concrete pillars of Snow Gallery Shed (1820–2080 m)
+      const valleyDrop = smooth(16.5, 42, absL) * 28.0 + smooth(42, 120, absL) * 14.0;
+      const farRise = smooth(115, 185, absL) * (42.0 + ridgeNoise * 38.0);
+      h = mix(h, Math.min(h, baseY - 1.8 - valleyDrop + farRise), inTunnel);
+    } else if (absL < 36) {
       const rise = smooth(16.5, 34, absL) * (11.5 + ridgeNoise * 9.0) * inTunnel;
       h = Math.max(h, baseY - 1.25 + rise);
     }

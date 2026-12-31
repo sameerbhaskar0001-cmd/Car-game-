@@ -2009,7 +2009,7 @@ export function buildMicroKart() {
         attachedCosmoCar = cosmoInstance;
         syncCosmoCustomVisuals(
           cosmoInstance,
-          resolvedPaint,
+          currentPaintHex,
           currentPaintFinish,
           currentRimId,
           currentSpoilerId,
