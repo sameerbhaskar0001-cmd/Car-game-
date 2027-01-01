@@ -18,6 +18,14 @@ import { heading, roadPoint, tunnelShade, clamp } from './glacierRoute.js';
 
 const HELI_URL = '/models/glacier/chase_helicopter.glb';
 
+const HELI_AUDIO_URLS = [
+  './audio/helicopter.mp3',
+  '/audio/helicopter.mp3',
+  './audio/helicopter.wav',
+  '/audio/helicopter.wav',
+  '/sound/helicopter.mp3',
+];
+
 class HelicopterAudio {
   constructor() {
     this.ac = null;
@@ -27,7 +35,39 @@ class HelicopterAudio {
     this.thumpSrc = null;
     this.turbineOsc = null;
     this.filter = null;
+    this.customTried = false;
+    this.customSrc = null;
     this.disposed = false;
+  }
+
+  async tryLoadCustomClip(ac) {
+    if (this.customTried || this.disposed) return;
+    this.customTried = true;
+    for (const url of HELI_AUDIO_URLS) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const ab = await res.arrayBuffer();
+        const buf = await ac.decodeAudioData(ab);
+        if (this.disposed || !this.master) return;
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        src.connect(this.master);
+        src.start();
+        this.customSrc = src;
+        // Silence procedural fallback once real uploaded clip is playing!
+        try { this.chopSrc?.stop(); } catch { /* ignore */ }
+        try { this.thumpSrc?.stop(); } catch { /* ignore */ }
+        try { this.turbineOsc?.stop(); } catch { /* ignore */ }
+        this.chopSrc = null;
+        this.thumpSrc = null;
+        this.turbineOsc = null;
+        return;
+      } catch {
+        // Not uploaded at this path yet — try next candidate or keep fallback
+      }
+    }
   }
 
   attach(audioContext, outputNode = null) {
@@ -49,10 +89,13 @@ class HelicopterAudio {
       master.connect(dest);
     }
 
-    // 1. Pre-baked pulsed 4-blade rotor slap buffer (true quiet gaps -> real "whup-whup-whup"!)
+    // Try loading user-uploaded helicopter audio first
+    this.tryLoadCustomClip(ac).catch(() => {});
+
+    // Fallback: pre-baked pulsed blade-slap buffer (true quiet gaps -> real "whup-whup-whup"!)
     const sr = ac.sampleRate;
     const beats = 16;
-    const beatHz = 8.4; // Heavy twin-turbine chase helicopter ~500 RPM main rotor (2-blade slap feel)
+    const beatHz = 8.6;
     const totalSec = beats / beatHz;
     const len = Math.max(1024, Math.floor(sr * totalSec));
 
@@ -64,21 +107,18 @@ class HelicopterAudio {
     let brown = 0;
     for (let i = 0; i < len; i++) {
       const phase = ((i / sr) * beatHz) % 1;
-      // Fast leading blade compress + crisp decay + genuinely quiet tail (0.38..1.0 near zero!)
       const slapEnv =
         phase < 0.06
           ? Math.sin((phase / 0.06) * Math.PI * 0.5)
-          : Math.exp(-(phase - 0.06) * 9.5);
-      const sharpEnv = Math.pow(Math.max(0, slapEnv), 1.65);
+          : Math.exp(-(phase - 0.06) * 9.0);
+      const sharpEnv = Math.pow(Math.max(0, slapEnv), 1.5);
 
       const white = Math.random() * 2 - 1;
       brown = (brown + 0.09 * white) / 1.09;
-      const bodyNoise = brown * 3.1 + white * 0.22;
-      chop[i] = clamp(bodyNoise * sharpEnv * 1.45, -1, 1);
+      chop[i] = clamp((brown * 3.6 + white * 0.25) * sharpEnv * 1.65, -1, 1);
 
-      // Matching pulsed sub-bass "thump-thump" chest punch at ~54 Hz
-      const thumpWave = Math.sin(phase * Math.PI * 2 * 3.2) * Math.pow(Math.max(0, slapEnv), 1.9);
-      thump[i] = clamp(thumpWave * 0.85, -1, 1);
+      const thumpWave = Math.sin(phase * Math.PI * 2 * 3.2) * Math.pow(Math.max(0, slapEnv), 1.8);
+      thump[i] = clamp(thumpWave * 0.92, -1, 1);
     }
 
     const chopSrc = ac.createBufferSource();
@@ -87,11 +127,11 @@ class HelicopterAudio {
 
     const filter = ac.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 185;
-    filter.Q.value = 0.85;
+    filter.frequency.value = 195;
+    filter.Q.value = 0.8;
 
     const chopGain = ac.createGain();
-    chopGain.gain.value = 0.92;
+    chopGain.gain.value = 1.0;
     chopSrc.connect(filter);
     filter.connect(chopGain);
     chopGain.connect(master);
@@ -101,19 +141,18 @@ class HelicopterAudio {
     thumpSrc.loop = true;
     const thumpLp = ac.createBiquadFilter();
     thumpLp.type = 'lowpass';
-    thumpLp.frequency.value = 105;
+    thumpLp.frequency.value = 115;
     const thumpGain = ac.createGain();
-    thumpGain.gain.value = 0.52;
+    thumpGain.gain.value = 0.65;
     thumpSrc.connect(thumpLp);
     thumpLp.connect(thumpGain);
     thumpGain.connect(master);
 
-    // 2. Very faint distant turboshaft whine (adds aviation realism without whistle)
     const turb = ac.createOscillator();
     turb.type = 'sine';
     turb.frequency.value = 690;
     const turbGain = ac.createGain();
-    turbGain.gain.value = 0.012;
+    turbGain.gain.value = 0.014;
     turb.connect(turbGain);
     turbGain.connect(master);
 
@@ -131,13 +170,16 @@ class HelicopterAudio {
     if (!this.ac || !this.master || this.disposed) return;
     if (this.ac.state !== 'running') return;
     const t = this.ac.currentTime;
-    const att = clamp(1 - (dist - 18) / 140, 0, 1);
-    const targetGain = audible ? att * att * 0.48 * volume : 0;
-    this.master.gain.setTargetAtTime(targetGain, t, audible ? 0.12 : 0.18);
+    const att = clamp(1 - (dist - 18) / 160, 0, 1);
+    const targetGain = audible ? Math.max(0.08, att * att) * 0.82 * volume : 0;
+    this.master.gain.setTargetAtTime(targetGain, t, audible ? 0.1 : 0.18);
     if (this.pan) {
       this.pan.pan.setTargetAtTime(clamp(panVal, -0.88, 0.88), t, 0.08);
     }
     const rate = clamp(0.92 + speedFrac * 0.16 + doppler * 0.09, 0.82, 1.24);
+    if (this.customSrc) {
+      this.customSrc.playbackRate.setTargetAtTime(rate, t, 0.14);
+    }
     if (this.chopSrc) {
       this.chopSrc.playbackRate.setTargetAtTime(rate, t, 0.12);
     }
@@ -145,7 +187,7 @@ class HelicopterAudio {
       this.thumpSrc.playbackRate.setTargetAtTime(rate, t, 0.12);
     }
     if (this.filter) {
-      this.filter.frequency.setTargetAtTime(145 + att * 95 + speedFrac * 35, t, 0.14);
+      this.filter.frequency.setTargetAtTime(160 + att * 110 + speedFrac * 35, t, 0.14);
     }
     if (this.turbineOsc) {
       this.turbineOsc.frequency.setTargetAtTime(640 * rate + speedFrac * 110, t, 0.16);
@@ -154,6 +196,7 @@ class HelicopterAudio {
 
   dispose() {
     this.disposed = true;
+    try { this.customSrc?.stop(); } catch { /* ignore */ }
     try { this.chopSrc?.stop(); } catch { /* ignore */ }
     try { this.thumpSrc?.stop(); } catch { /* ignore */ }
     try { this.turbineOsc?.stop(); } catch { /* ignore */ }
@@ -286,6 +329,40 @@ export function createGlacierHelicopter(scene, envTex = null) {
   beam.visible = false;
   root.add(beam);
 
+  // Additive aviation beacon & nav-light glow halos (unmistakably visible against Night sky!)
+  const makeBeaconSprite = (colorHex, scale, x, y, z) => {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+    g.addColorStop(0.28, colorHex);
+    g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new T.CanvasTexture(c);
+    const mat = new T.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0.95,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const sp = new T.Sprite(mat);
+    sp.position.set(x, y, z);
+    sp.scale.setScalar(scale);
+    sp.renderOrder = 5;
+    root.add(sp);
+    return { sp, mat, tex };
+  };
+  const strobeTail = makeBeaconSprite('rgba(255,28,28,0.92)', 3.6, 0, 2.35, 6.2);
+  const strobeTop = makeBeaconSprite('rgba(255,32,32,0.88)', 3.1, 0, 2.95, -0.35);
+  const navRedL = makeBeaconSprite('rgba(255,40,40,0.82)', 1.9, -1.65, 0.85, -0.8);
+  const navGreenR = makeBeaconSprite('rgba(32,255,140,0.82)', 1.9, 1.65, 0.85, -0.8);
+  const noseFlare = makeBeaconSprite('rgba(215,240,255,0.92)', 2.8, 0, 0.55, -3.45);
+  const beaconSprites = [strobeTail, strobeTop, navRedL, navGreenR, noseFlare];
+
   const loader = new GLTFLoader();
   loader.load(
     HELI_URL,
@@ -304,26 +381,30 @@ export function createGlacierHelicopter(scene, envTex = null) {
         const mn = String(m.name || '').toLowerCase();
         if (envTex && (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial)) {
           m.envMap = envTex;
-          m.envMapIntensity = mn === 'finish_10283a' ? 1.3 : 0.85;
+          // Lift night silhouette slightly so helicopter never disappears as a pure black blob
+          m.envMapIntensity = mn === 'finish_10283a' ? 1.55 : 1.25;
+        }
+        if (m.color && mn !== 'finish_10283a' && mn !== 'finish_ed1210' && mn !== 'finish_19ff87' && mn !== 'heli_spotlight_lens') {
+          m.color.lerp(new T.Color(0x94a3b8), 0.25);
         }
         if (mn === 'finish_10283a') {
           m.roughness = 0.08;
           m.metalness = 0.35;
         } else if (mn === 'finish_ed1210') {
           m.emissive = new T.Color(0xff1e1e);
-          m.emissiveIntensity = 3.2;
+          m.emissiveIntensity = 5.0;
           beaconMat = m;
         } else if (mn === 'finish_19ff87') {
           m.emissive = new T.Color(0x19ff87);
-          m.emissiveIntensity = 2.6;
+          m.emissiveIntensity = 3.8;
           navGreenMat = m;
         } else if (mn === 'heli_spotlight_lens') {
           m.emissive = new T.Color(0xeef6ff);
-          m.emissiveIntensity = 4.2;
+          m.emissiveIntensity = 5.5;
           lensMat = m;
         } else if (mn === 'finish_ffb600') {
           m.emissive = new T.Color(0xffb600);
-          m.emissiveIntensity = 0.85;
+          m.emissiveIntensity = 1.4;
         }
       });
       root.add(model);
@@ -406,13 +487,18 @@ export function createGlacierHelicopter(scene, envTex = null) {
       if (mainRotor) mainRotor.rotation.y = _rotorAngle.main;
       if (tailRotor) tailRotor.rotation.x = _rotorAngle.tail;
 
-      // Crisp aviation night strobe & nav lights
+      // Crisp aviation night strobe & nav lights + unmistakable red blinking glow halos
+      const strobeFlash = Math.pow(0.5 + 0.5 * Math.sin(time * 8.2), 6);
+      const topFlash = Math.pow(0.5 + 0.5 * Math.sin(time * 6.4 + 1.4), 6);
+      strobeTail.mat.opacity = 0.25 + strobeFlash * 0.75;
+      strobeTail.sp.scale.setScalar(2.6 + strobeFlash * 3.2);
+      strobeTop.mat.opacity = 0.22 + topFlash * 0.78;
+      strobeTop.sp.scale.setScalar(2.4 + topFlash * 2.8);
       if (beaconMat) {
-        const flash = Math.pow(0.5 + 0.5 * Math.sin(time * 8.2), 8);
-        beaconMat.emissiveIntensity = 0.6 + flash * 6.5;
+        beaconMat.emissiveIntensity = 1.2 + strobeFlash * 7.5;
       }
       if (navGreenMat) {
-        navGreenMat.emissiveIntensity = 2.0 + Math.sin(time * 4.0) * 0.6;
+        navGreenMat.emissiveIntensity = 2.8 + Math.sin(time * 4.0) * 0.8;
       }
 
       // Swoop IN from far side/distance -> hover-chase alongside/ahead -> climb AWAY into the night sky
@@ -476,7 +562,8 @@ export function createGlacierHelicopter(scene, envTex = null) {
       _camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
       const pan = _delta.dot(_camRight) / Math.max(12, dist);
       const audible = !muted && !paused && sfx > 0 && inTun < 0.75 && lightStrength > 0.02;
-      const volScale = sfx * (1 - inTun * 0.65) * clamp(1 - farFade * 0.55, 0, 1);
+      const busAlreadyScaled = Boolean(audioDest && audioContext && audioDest !== audioContext.destination);
+      const volScale = (busAlreadyScaled ? 1.0 : sfx) * (1 - inTun * 0.65) * clamp(1 - farFade * 0.55, 0, 1);
       audio.update(dist, pan, clamp(vel / 75, 0, 1), doppler, audible, volScale);
     },
     dispose() {
@@ -487,6 +574,10 @@ export function createGlacierHelicopter(scene, envTex = null) {
       spotGeo.dispose();
       spotMat.dispose();
       spotTex.dispose();
+      for (const b of beaconSprites) {
+        b.mat.dispose();
+        b.tex.dispose();
+      }
       scene.remove(spotPool);
       scene.remove(root);
     },

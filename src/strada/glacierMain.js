@@ -13,11 +13,14 @@ import { surfaceMaterials } from './surface.js';
 import { SunCache } from './sun-cache.js';
 import { Rainfall } from './weather.js';
 import { Optics } from './optics.js';
-import { createGlacierCarAudio } from './glacierCarAudio.js';
+import { AudioDirector } from './audio.js';
 import { detectDeviceTier } from './fidelity.js';
 import { boscoData } from './bosco.js';
 import { ondaData } from './onda.js';
 import { handheld, SurfaceImages } from './surface-images.js';
+import './style.css';
+import { icon } from './icons.js';
+import { dial, outlinedSpeed, startAngle, sweep } from './instruments.js';
 import { buildGlacierWorld } from './glacierWorld.js';
 import { createGlacierHelicopter } from './glacierHeli.js';
 import {
@@ -158,107 +161,116 @@ function saveStradaPrefs(prefs) {
   }
 }
 
-function buildGlacierHud(prefs) {
-  const hud = document.createElement('div');
-  hud.id = 'glacierHud';
-  hud.style.cssText =
-    'position:fixed;inset:0;z-index:20;pointer-events:none;font-family:"Plus Jakarta Sans",system-ui,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;';
-  const unitLbl = prefs.imperial ? 'MPH' : 'KM/H';
+function buildGlacierHud(prefs, redline = 8200) {
+  const hud = document.createElement('main');
+  hud.id = 'hud';
+  hud.className = 'inEvent';
+  hud.style.cssText = 'position:fixed;inset:0;z-index:20;pointer-events:none;user-select:none;-webkit-user-select:none;';
+  const unitLbl = prefs.imperial ? 'mph' : 'km/h';
+  const waypoint = `<svg viewBox="0 0 24 24" fill="none" class="waypoint" aria-hidden="true" style="width:1em;height:1em;flex:none;color:#7dd3fc;"><path d="M12 1.65 22.35 12 12 22.35 1.65 12Z" stroke="currentColor" stroke-width="2.35"/><path d="M12 8.95 15.05 12 12 15.05 8.95 12Z" fill="currentColor"/></svg>`;
   hud.innerHTML = `
-    <div style="position:fixed;top:max(10px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));display:flex;align-items:center;gap:8px;">
-      <div style="background:rgba(10,13,20,0.78);backdrop-filter:blur(8px);border:1px solid rgba(125,211,252,0.35);border-left:3px solid #38bdf8;border-radius:10px;padding:6px 12px;">
-        <div style="font-size:8px;letter-spacing:0.14em;color:#7dd3fc;font-weight:800;text-transform:uppercase;">POSITION</div>
-        <div id="glPos" style="font-family:Orbitron,sans-serif;font-style:italic;font-weight:900;font-size:18px;line-height:1;">6<span style="font-size:11px;color:rgba(255,255,255,0.55);">/6</span></div>
+    <div class="objective" style="display:flex;align-items:flex-start;gap:14px;">
+      <aside id="standing" style="padding-right:12px;border-right:1px solid rgba(255,255,255,0.2);">
+        <span>Position</span>
+        <div id="glPos"><strong style="font-size:2em;line-height:1;">6</strong><small>/ 6</small></div>
+      </aside>
+      <div class="routeUnit">
+        <div class="objectiveTitle">
+          <span>GLACIER PASS</span>
+          <span class="trackRule"><i id="glProgress" style="transform:scaleX(0.01);transform-origin:left;"></i></span>
+        </div>
+        <div class="nextLeg">${waypoint}<span id="glSec">Glacier Basin · 6.0 km left</span></div>
+        <div id="glPhase" style="margin-top:4px;font-size:10px;letter-spacing:0.14em;font-weight:800;color:#7dd3fc;text-transform:uppercase;">DAY · 6.0 KM</div>
       </div>
-      <div style="background:rgba(10,13,20,0.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.14);border-radius:10px;padding:6px 11px;">
-        <div style="font-family:Orbitron,sans-serif;font-weight:800;font-size:11px;letter-spacing:0.06em;">GLACIER PASS <span style="color:#38bdf8;">· 12M</span></div>
-        <div id="glSec" style="font-size:9px;color:rgba(255,255,255,0.72);margin-top:1px;">Glacier Basin · 6.0 km left</div>
-      </div>
-      <div id="glFps" style="display:${prefs.fps ? 'block' : 'none'};background:rgba(10,13,20,0.78);border:1px solid rgba(255,255,255,0.18);border-radius:8px;padding:5px 8px;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;color:#4ade80;">-- FPS</div>
     </div>
 
-    <div style="position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(10,13,20,0.78);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.18);border-radius:10px;padding:6px 16px;text-align:center;">
-      <div id="glPhase" style="font-size:8px;letter-spacing:0.16em;color:#7dd3fc;font-weight:800;">DAY · 6.0 KM</div>
-      <div id="glTime" style="font-family:Orbitron,sans-serif;font-weight:900;font-size:16px;letter-spacing:0.05em;">00:00.000</div>
-    </div>
-
-    <div id="glDriftBadge" style="display:none;position:fixed;top:max(66px,calc(env(safe-area-inset-top) + 56px));left:50%;transform:translateX(-50%);padding:3px 12px;border-radius:999px;background:rgba(249,115,22,0.22);border:1px solid rgba(251,146,60,0.75);color:#fed7aa;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;letter-spacing:0.14em;pointer-events:none;">DRIFT +NOS</div>
-
-    <div style="position:fixed;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;gap:6px;pointer-events:auto;z-index:26;">
-      <button id="glCamBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(255,255,255,0.24);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">CAM</button>
-      <button id="glSetBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(125,211,252,0.4);color:#7dd3fc;font-family:Orbitron,sans-serif;font-size:11px;font-weight:900;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">SET</button>
-      <button id="glResetBtn" type="button" style="height:36px;padding:0 11px;border-radius:9px;background:rgba(10,13,20,0.82);border:1px solid rgba(255,255,255,0.24);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">RETRY</button>
-      <button id="glLobbyBtn" type="button" style="height:36px;padding:0 12px;border-radius:9px;background:rgba(249,115,22,0.92);border:1px solid rgba(253,186,116,0.75);color:#0b0d12;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;">LOBBY</button>
-    </div>
-
-    <canvas id="glMap" width="112" height="112" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(92px,env(safe-area-inset-bottom));border-radius:50%;border:1.5px solid rgba(125,211,252,0.45);background:rgba(9,14,22,0.72);backdrop-filter:blur(6px);pointer-events:none;"></canvas>
-
-    <div style="position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(118px,env(safe-area-inset-bottom));text-align:right;pointer-events:none;">
-      <div style="display:inline-flex;align-items:baseline;gap:5px;background:rgba(10,13,20,0.78);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,0.18);border-radius:12px;padding:6px 13px;">
-        <span id="glGear" style="font-family:Orbitron,sans-serif;font-size:12px;font-weight:900;color:#ff6b00;margin-right:4px;">1</span>
-        <span id="glSpeed" style="font-family:Orbitron,sans-serif;font-style:italic;font-weight:900;font-size:26px;line-height:1;">0</span>
-        <span id="glUnit" style="font-size:9px;color:rgba(255,255,255,0.62);font-weight:700;">${unitLbl}</span>
+    <div class="corner" style="display:flex;align-items:flex-start;gap:16px;">
+      <aside id="timer" style="text-align:right;">
+        <span id="discipline">Road race</span>
+        <strong id="glTime">00:00.000</strong>
+        <small id="glFps" style="display:${prefs.fps ? 'block' : 'none'};color:#4ade80;font-weight:700;margin-top:2px;">-- FPS</small>
+      </aside>
+      <div class="quick" style="pointer-events:auto;">
+        <button id="glCamBtn" type="button" class="tapCamera" style="display:grid;" aria-label="Change camera" title="Camera · C">${icon('view', 18)}</button>
+        <button id="glMuteBtn" type="button" aria-label="Toggle audio" title="Toggle audio">${icon(prefs.muted ? 'muted' : 'volume', 19)}</button>
+        <button id="glResetBtn" type="button" aria-label="Restart race" title="Restart">${icon('restart', 18)}</button>
+        <i></i>
+        <button id="glSetBtn" type="button" aria-label="Pause and settings" title="Pause · Escape">${icon('pause', 18)}</button>
       </div>
-      <div style="margin-top:4px;height:5px;width:128px;margin-left:auto;border-radius:999px;background:rgba(255,255,255,0.14);overflow:hidden;">
+    </div>
+
+    <div id="glDriftBadge" style="display:none;position:fixed;top:max(68px,calc(env(safe-area-inset-top) + 56px));left:50%;transform:translateX(-50%);padding:4px 14px;border-radius:999px;background:rgba(249,115,22,0.22);backdrop-filter:blur(6px);border:1px solid rgba(251,146,60,0.75);color:#fed7aa;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;letter-spacing:0.16em;pointer-events:none;">DRIFT +NOS</div>
+
+    <div class="navigator" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(96px,env(safe-area-inset-bottom));width:112px;height:112px;">
+      <canvas id="glMap" width="112" height="112" style="width:100%;height:100%;border-radius:50%;border:1px solid rgba(255,255,255,0.28);background:rgba(8,12,18,0.62);backdrop-filter:blur(6px);pointer-events:none;"></canvas>
+    </div>
+
+    <div class="instruments" style="position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(106px,env(safe-area-inset-bottom));font-size:clamp(108px,19vw,152px);pointer-events:none;">
+      ${dial(redline)}
+      <span id="glGear" style="position:absolute;left:50%;top:18%;transform:translateX(-50%);font-size:0.13em;font-weight:700;color:#ffb951;letter-spacing:0.06em;">1</span>
+      <svg id="glSpeedFace" viewBox="-78 -36 156 72" fill="none" stroke="currentColor" stroke-width="5.66" stroke-linecap="butt" stroke-linejoin="round" aria-hidden="true" style="position:absolute;left:50%;top:47%;width:0.56em;height:0.26em;transform:translate(-50%,-50%);color:#fff;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.65));"></svg>
+      <span id="glSpeed" hidden>0</span>
+      <span id="glUnit" style="position:absolute;left:50%;top:64%;transform:translateX(-50%);font-size:0.075em;font-weight:600;letter-spacing:0.12em;color:rgba(255,255,255,0.72);text-transform:uppercase;">${unitLbl}</span>
+      <div style="position:absolute;left:50%;top:77%;transform:translateX(-50%);width:0.54em;height:4px;border-radius:999px;background:rgba(255,255,255,0.18);overflow:hidden;">
         <div id="glNitroBar" style="height:100%;width:100%;background:linear-gradient(90deg,#38bdf8,#ff6b00);"></div>
       </div>
     </div>
 
     <div id="glSteerBtns" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:${prefs.steering === 1 ? 'flex' : 'none'};gap:10px;pointer-events:auto;z-index:26;">
-      <button id="glLeft" type="button" style="width:74px;height:66px;border-radius:16px;background:rgba(12,16,24,0.78);border:1.5px solid rgba(255,255,255,0.34);color:#fff;font-size:28px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">‹</button>
-      <button id="glRight" type="button" style="width:74px;height:66px;border-radius:16px;background:rgba(12,16,24,0.78);border:1.5px solid rgba(255,255,255,0.34);color:#fff;font-size:28px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">›</button>
+      <button id="glLeft" type="button" aria-label="Steer left" style="width:74px;height:66px;border-radius:14px;background:rgba(12,16,22,0.52);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.34);color:#fff;display:grid;place-items:center;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">${icon('left', 30)}</button>
+      <button id="glRight" type="button" aria-label="Steer right" style="width:74px;height:66px;border-radius:14px;background:rgba(12,16,22,0.52);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.34);color:#fff;display:grid;place-items:center;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">${icon('arrow', 30)}</button>
     </div>
 
-    <div id="glSteerSlider" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:${prefs.steering === 0 ? 'flex' : 'none'};align-items:center;justify-content:center;width:168px;height:56px;border-radius:16px;background:rgba(12,16,24,0.78);border:1.5px solid rgba(255,255,255,0.34);pointer-events:auto;touch-action:none;z-index:26;">
-      <div style="width:128px;height:4px;border-radius:999px;background:rgba(255,255,255,0.28);position:relative;pointer-events:none;">
-        <div id="glSliderKnob" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:#38bdf8;border:2px solid #fff;box-shadow:0 0 12px rgba(56,189,248,0.6);"></div>
+    <div id="glSteerSlider" style="position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:${prefs.steering === 0 ? 'flex' : 'none'};align-items:center;justify-content:center;width:168px;height:56px;border-radius:14px;background:rgba(12,16,22,0.52);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.34);pointer-events:auto;touch-action:none;z-index:26;">
+      <div style="width:128px;height:3px;border-radius:999px;background:rgba(255,255,255,0.32);position:relative;pointer-events:none;">
+        <div id="glSliderKnob" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,0.92);border:2px solid #0b0d12;box-shadow:0 2px 10px rgba(0,0,0,0.45);"></div>
       </div>
     </div>
 
     <div style="position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:8px;pointer-events:auto;z-index:26;">
-      <button id="glNitro" type="button" style="width:58px;height:60px;border-radius:14px;background:rgba(56,189,248,0.28);border:1.5px solid #38bdf8;color:#e0f2fe;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">NOS</button>
-      <button id="glDrift" type="button" style="width:58px;height:60px;border-radius:14px;background:rgba(249,115,22,0.28);border:1.5px solid #fb923c;color:#ffedd5;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">DRF</button>
-      <button id="glBrake" type="button" style="width:62px;height:70px;border-radius:14px;background:rgba(15,20,30,0.82);border:1.5px solid rgba(255,255,255,0.34);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">BRK</button>
-      <button id="glGas" type="button" style="width:68px;height:88px;border-radius:14px;background:rgba(248,250,252,0.94);border:1.5px solid #fff;color:#0a0d12;font-family:Orbitron,sans-serif;font-size:11px;font-weight:900;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">GAS</button>
+      <button id="glNitro" type="button" style="width:54px;height:54px;border-radius:12px;background:rgba(14,165,233,0.22);backdrop-filter:blur(6px);border:1px solid rgba(125,211,252,0.65);color:#e0f2fe;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;letter-spacing:0.06em;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">NOS</button>
+      <button id="glDrift" type="button" style="width:54px;height:54px;border-radius:12px;background:rgba(249,115,22,0.20);backdrop-filter:blur(6px);border:1px solid rgba(251,146,60,0.65);color:#ffedd5;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;letter-spacing:0.06em;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;">DRF</button>
+      <button id="glBrake" type="button" aria-label="Brake" style="width:62px;height:66px;border-radius:12px;background:rgba(12,16,22,0.56);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.34);color:#fff;display:grid;place-items:center;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;"><svg viewBox="0 0 58 49" fill="none" stroke="currentColor" stroke-width="2.4" style="width:36px;height:30px;" aria-hidden="true"><rect x="3" y="6" width="52" height="37" rx="7"/><path d="M13 17h32M13 24.5h32M13 32h32"/></svg></button>
+      <button id="glGas" type="button" aria-label="Accelerate" style="width:62px;height:82px;border-radius:12px;background:rgba(255,255,255,0.88);backdrop-filter:blur(6px);border:1px solid #fff;color:#0a0d12;display:grid;place-items:center;touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;"><svg viewBox="0 0 46 72" fill="none" stroke="currentColor" stroke-width="2.6" style="width:34px;height:52px;" aria-hidden="true"><rect x="7" y="3" width="32" height="66" rx="8"/><path d="M16 14v44m7-44v44m7-44v44"/></svg></button>
     </div>
 
-    <div id="glSettings" style="display:none;position:fixed;inset:0;z-index:35;align-items:center;justify-content:center;background:rgba(6,10,16,0.76);backdrop-filter:blur(10px);pointer-events:auto;">
-      <div style="width:min(360px,92vw);max-height:88vh;overflow-y:auto;background:#0d131d;border:1.5px solid rgba(125,211,252,0.38);border-radius:16px;padding:18px 20px;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+    <div id="glSettings" style="display:none;position:fixed;inset:0;z-index:35;align-items:center;justify-content:center;background:rgba(6,10,16,0.78);backdrop-filter:blur(12px);pointer-events:auto;">
+      <div style="width:min(372px,92vw);max-height:88vh;overflow-y:auto;background:rgba(12,16,22,0.96);border:1px solid rgba(255,255,255,0.18);border-radius:14px;padding:18px 20px;box-shadow:0 24px 60px rgba(0,0,0,0.68);">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:12px;">
           <div>
-            <div style="font-size:9px;letter-spacing:0.18em;color:#7dd3fc;font-weight:800;">SYNCED WITH CHASE MASTER</div>
-            <div style="font-family:Orbitron,sans-serif;font-size:15px;font-weight:900;">SETTINGS</div>
+            <div style="font-size:9px;letter-spacing:0.18em;color:#ff6b00;font-weight:800;">CHASE MASTER · PAUSED</div>
+            <div style="font-family:Orbitron,sans-serif;font-size:15px;font-weight:900;color:#fff;">SETTINGS</div>
           </div>
-          <button id="glSetClose" type="button" style="padding:7px 14px;border-radius:8px;background:#ff6b00;color:#0b0d12;border:0;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;touch-action:manipulation;">RESUME</button>
+          <button id="glSetClose" type="button" style="padding:8px 15px;border-radius:8px;background:#ff6b00;color:#0b0d12;border:0;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;touch-action:manipulation;">RESUME</button>
         </div>
-        <div style="display:flex;flex-direction:column;gap:9px;font-size:12px;">
-          <button id="glOptMute" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Sound</span><b style="color:#38bdf8;">ON</b></button>
-          <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);font-weight:700;">
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+          <button id="glOptMute" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;cursor:pointer;"><span>Sound</span><b style="color:#ffb951;">ON</b></button>
+          <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;">
             <span>Engine & Road</span>
             <input id="glOptSfx" type="range" min="0" max="100" value="${Math.round(prefs.sfx * 100)}" style="width:120px;accent-color:#ff6b00;" />
           </label>
-          <button id="glOptSteer" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Steering</span><b style="color:#38bdf8;">Buttons</b></button>
-          <button id="glOptCam" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Camera</span><b style="color:#38bdf8;">Chase</b></button>
-          <button id="glOptUnits" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Speed Units</span><b style="color:#38bdf8;">KM/H</b></button>
-          <button id="glOptQual" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Graphics</span><b style="color:#38bdf8;">Auto</b></button>
-          <button id="glOptSky" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Lighting</span><b style="color:#38bdf8;">Dynamic 2km</b></button>
-          <button id="glOptFps" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#fff;font-weight:700;cursor:pointer;"><span>Show FPS</span><b style="color:#38bdf8;">OFF</b></button>
+          <button id="glOptSteer" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;cursor:pointer;"><span>Steering</span><b style="color:#ffb951;">Buttons</b></button>
+          <button id="glOptCam" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;cursor:pointer;"><span>Camera</span><b style="color:#ffb951;">Chase</b></button>
+          <button id="glOptUnits" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;cursor:pointer;"><span>Speed Units</span><b style="color:#ffb951;">KM/H</b></button>
+          <button id="glOptQual" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;cursor:pointer;"><span>Graphics</span><b style="color:#ffb951;">Auto</b></button>
+          <button id="glOptSky" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;cursor:pointer;"><span>Lighting</span><b style="color:#ffb951;">Dynamic 2km</b></button>
+          <button id="glOptFps" type="button" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.11);color:#fff;font-weight:600;cursor:pointer;"><span>Show FPS</span><b style="color:#ffb951;">OFF</b></button>
         </div>
         <div style="display:flex;gap:8px;margin-top:14px;">
-          <button id="glSetRestart" type="button" style="flex:1;padding:10px;border-radius:10px;background:rgba(56,189,248,0.2);border:1px solid #38bdf8;color:#e0f2fe;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;">RESTART</button>
-          <button id="glSetLobby" type="button" style="flex:1;padding:10px;border-radius:10px;background:#ff6b00;border:0;color:#0b0d12;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;">LOBBY</button>
+          <button id="glSetRestart" type="button" style="flex:1;padding:10px;border-radius:8px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.22);color:#fff;font-family:Orbitron,sans-serif;font-size:10px;font-weight:800;cursor:pointer;">RESTART</button>
+          <button id="glSetLobby" type="button" style="flex:1;padding:10px;border-radius:8px;background:#ff6b00;border:0;color:#0b0d12;font-family:Orbitron,sans-serif;font-size:10px;font-weight:900;cursor:pointer;">LOBBY</button>
         </div>
       </div>
     </div>
 
-    <div id="glFinish" style="display:none;position:fixed;inset:0;z-index:36;align-items:center;justify-content:center;background:rgba(6,10,16,0.72);backdrop-filter:blur(8px);pointer-events:auto;">
-      <div style="background:#0d131d;border:1.5px solid rgba(56,189,248,0.55);border-radius:18px;padding:22px 28px;text-align:center;min-width:260px;">
+    <div id="glFinish" style="display:none;position:fixed;inset:0;z-index:36;align-items:center;justify-content:center;background:rgba(6,10,16,0.76);backdrop-filter:blur(10px);pointer-events:auto;">
+      <div style="background:rgba(12,16,22,0.96);border:1px solid rgba(255,255,255,0.22);border-radius:16px;padding:24px 30px;text-align:center;min-width:264px;">
         <div style="font-size:10px;letter-spacing:0.2em;color:#7dd3fc;font-weight:800;">GLACIER PASS COMPLETE</div>
         <div id="glFinPos" style="font-family:Orbitron,sans-serif;font-style:italic;font-weight:900;font-size:38px;color:#ff6b00;margin:4px 0;">P1</div>
         <div id="glFinTime" style="font-family:Orbitron,sans-serif;font-size:16px;color:#f8fafc;margin-bottom:14px;">00:00.000</div>
         <div style="display:flex;gap:10px;justify-content:center;">
-          <button id="glFinRetry" type="button" style="padding:10px 18px;border-radius:10px;background:#38bdf8;color:#09101a;font-family:Orbitron,sans-serif;font-weight:900;font-size:11px;border:0;cursor:pointer;">RACE AGAIN</button>
-          <button id="glFinLobby" type="button" style="padding:10px 18px;border-radius:10px;background:#ff6b00;color:#0b0d12;font-family:Orbitron,sans-serif;font-weight:900;font-size:11px;border:0;cursor:pointer;">LOBBY</button>
+          <button id="glFinRetry" type="button" style="padding:10px 18px;border-radius:8px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.26);color:#fff;font-family:Orbitron,sans-serif;font-weight:800;font-size:11px;cursor:pointer;">RACE AGAIN</button>
+          <button id="glFinLobby" type="button" style="padding:10px 18px;border-radius:8px;background:#ff6b00;color:#0b0d12;font-family:Orbitron,sans-serif;font-weight:900;font-size:11px;border:0;cursor:pointer;">LOBBY</button>
         </div>
       </div>
     </div>
@@ -577,7 +589,12 @@ export async function mountGlacierStandalone() {
     resize();
     window.addEventListener('resize', resize);
 
-    const shadowDepthMat = new T.MeshDepthMaterial({ side: T.DoubleSide });
+    const shadowDepthMat = new T.MeshDepthMaterial({
+      side: T.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 2.5,
+      polygonOffsetUnits: 3.0,
+    });
     shadowDepthMat.depthPacking = T.BasicDepthPacking;
     shadowDepthMat.colorWrite = false;
     const renderSunShadow = (d, carPos, time, force) => {
@@ -619,10 +636,15 @@ export async function mountGlacierStandalone() {
     const hud = buildGlacierHud(prefs);
     const elPos = hud.querySelector('#glPos');
     const elSec = hud.querySelector('#glSec');
+    const elProgress = hud.querySelector('#glProgress');
     const elPhase = hud.querySelector('#glPhase');
     const elDriftBadge = hud.querySelector('#glDriftBadge');
     const elTime = hud.querySelector('#glTime');
     const elSpeed = hud.querySelector('#glSpeed');
+    const elSpeedFace = hud.querySelector('#glSpeedFace');
+    const elNeedle = hud.querySelector('#needle');
+    const elRpmPath = hud.querySelector('#rpmPath');
+    const elMuteBtn = hud.querySelector('#glMuteBtn');
     const elUnit = hud.querySelector('#glUnit');
     const elGear = hud.querySelector('#glGear');
     const elNitroBar = hud.querySelector('#glNitroBar');
@@ -635,21 +657,60 @@ export async function mountGlacierStandalone() {
     const elFinPos = hud.querySelector('#glFinPos');
     const elFinTime = hud.querySelector('#glFinTime');
     const mapCtx = hud.querySelector('#glMap').getContext('2d');
+    if (elSpeedFace) elSpeedFace.innerHTML = outlinedSpeed(0);
+    let lastHudSpeed = -1;
 
     const input = { left: false, right: false, sliderSteer: 0, gas: false, brake: false, drift: false, nitro: false };
     let camMode = clamp(prefs.camera, 0, 3);
     let paused = false;
 
-    // Distinct per-car SHUTO engine + turbo/BOV + drift tire screech + brake/ABS audio!
-    const audio = createGlacierCarAudio(carEntry, prefs.muted, prefs.sfx);
+    // Real Strada physical pipe-model AudioDirector (zero SHUTO whistle!) with distinct per-car voice mapping
+    let audio = null;
+    try {
+      audio = new AudioDirector({
+        muted: Boolean(prefs.muted),
+        sfx: Number(prefs.sfx) || 0.85,
+        music: Number(prefs.music) || 0,
+        camera: camMode,
+        track: 0,
+        master: 1.0,
+        engine: 1.0,
+      });
+      audio.surfaceMaps(maps, renderer, null).catch(() => {});
+    } catch {
+      audio = null;
+    }
     const ensureAudioAwake = () => {
       try {
-        audio.wake();
-        audio.setPaused(paused);
+        if (!audio) return;
+        if (!audio.ac || audio.ac.state !== 'running') {
+          audio.start();
+        }
+        audio.paused(paused);
       } catch {
         // ignore audio unlock errors
       }
     };
+
+    // Per-car distinct Strada engine voice & RPM tuning across all 16 cars (0=I6 Turbo 6S, 1=High-Rev V10 R, 2=Deep Classic 82)
+    const STRADA_CAR_VOICE_MAP = {
+      scion_gt: { id: 0, rpmMul: 1.02, gearSpan: 40, redline: 7800 },
+      apex_g82: { id: 0, rpmMul: 1.06, gearSpan: 44, redline: 7600 },
+      razor_f82: { id: 0, rpmMul: 1.08, gearSpan: 43, redline: 7900 },
+      porsche_911: { id: 0, rpmMul: 1.12, gearSpan: 46, redline: 8200 },
+      ferrari: { id: 1, rpmMul: 1.08, gearSpan: 48, redline: 8800 },
+      mclaren_p1_gtr: { id: 1, rpmMul: 1.14, gearSpan: 50, redline: 8900 },
+      lamborghini_aventador: { id: 1, rpmMul: 1.03, gearSpan: 49, redline: 8700 },
+      valkyr_aero: { id: 1, rpmMul: 1.18, gearSpan: 52, redline: 9000 },
+      solstice_ie: { id: 1, rpmMul: 1.15, gearSpan: 49, redline: 8900 },
+      v12_goblin: { id: 1, rpmMul: 0.96, gearSpan: 47, redline: 8400 },
+      lemans_proto: { id: 1, rpmMul: 1.00, gearSpan: 50, redline: 8600 },
+      silver_arrow: { id: 2, rpmMul: 0.95, gearSpan: 46, redline: 7400 },
+      chevelle_ss: { id: 2, rpmMul: 0.86, gearSpan: 48, redline: 6800 },
+    };
+    const carVoice = carEntry.isGlb
+      ? (STRADA_CAR_VOICE_MAP[carEntry.key] || { id: 1, rpmMul: 1.0, gearSpan: 44, redline: 8200 })
+      : { id: clamp(carEntry.baseId || 0, 0, 2), rpmMul: 1.0, gearSpan: 42, redline: carEntry.baseId === 1 ? 8850 : carEntry.baseId === 2 ? 7440 : 7850 };
 
     // Bulletproof multi-touch Android WebView binding (pointer events + touch fallback + window cleanup)
     const releaseAllFns = [];
@@ -750,7 +811,7 @@ export async function mountGlacierStandalone() {
       if (e.code === 'Escape') {
         paused = !paused;
         elSettings.style.display = paused ? 'flex' : 'none';
-        audio.setPaused(paused);
+        audio?.paused(paused);
       }
     });
     window.addEventListener('keyup', (e) => {
@@ -767,6 +828,10 @@ export async function mountGlacierStandalone() {
     const skyLabels = ['Dynamic 2km', 'Day', 'Sunset', 'Night'];
     const syncSettingsUI = () => {
       hud.querySelector('#glOptMute b').textContent = prefs.muted ? 'OFF' : 'ON';
+      if (elMuteBtn) {
+        elMuteBtn.innerHTML = icon(prefs.muted ? 'muted' : 'volume', 19);
+        elMuteBtn.setAttribute('aria-pressed', String(!prefs.muted));
+      }
       hud.querySelector('#glOptSfx').value = String(Math.round(prefs.sfx * 100));
       hud.querySelector('#glOptSteer b').textContent = prefs.steering === 0 ? 'Slider' : 'Buttons';
       hud.querySelector('#glOptCam b').textContent = camLabels[camMode] || 'Chase';
@@ -776,7 +841,7 @@ export async function mountGlacierStandalone() {
       hud.querySelector('#glOptFps b').textContent = prefs.fps ? 'ON' : 'OFF';
       elSteerBtns.style.display = prefs.steering === 1 ? 'flex' : 'none';
       elSteerSlider.style.display = prefs.steering === 0 ? 'flex' : 'none';
-      elUnit.textContent = prefs.imperial ? 'MPH' : 'KM/H';
+      elUnit.textContent = prefs.imperial ? 'mph' : 'km/h';
       elFps.style.display = prefs.fps ? 'block' : 'none';
     };
     syncSettingsUI();
@@ -787,7 +852,7 @@ export async function mountGlacierStandalone() {
       for (const fn of releaseAllFns) fn();
       input.sliderSteer = 0;
       elSliderKnob.style.left = '50%';
-      audio.setPaused(paused);
+      audio?.paused(paused);
     };
     const bindTap = (id, fn) => {
       const el = hud.querySelector(id);
@@ -800,15 +865,21 @@ export async function mountGlacierStandalone() {
     };
     bindTap('#glSetBtn', () => setPaused(true));
     bindTap('#glSetClose', () => setPaused(false));
+    bindTap('#glMuteBtn', () => {
+      prefs.muted = !prefs.muted;
+      if (audio) { audio.prefs.muted = prefs.muted; audio.apply(); }
+      saveStradaPrefs(prefs);
+      syncSettingsUI();
+    });
     bindTap('#glOptMute', () => {
       prefs.muted = !prefs.muted;
-      audio.setMuted(prefs.muted);
+      if (audio) { audio.prefs.muted = prefs.muted; audio.apply(); }
       saveStradaPrefs(prefs);
       syncSettingsUI();
     });
     hud.querySelector('#glOptSfx').addEventListener('input', (e) => {
       prefs.sfx = clamp(Number(e.target.value) / 100, 0, 1);
-      audio.setVolume(prefs.sfx);
+      if (audio) { audio.prefs.sfx = prefs.sfx; audio.apply(); }
       saveStradaPrefs(prefs);
     });
     bindTap('#glOptSteer', () => {
@@ -892,7 +963,6 @@ export async function mountGlacierStandalone() {
       syncSettingsUI();
     });
     bindTap('#glResetBtn', resetRace);
-    bindTap('#glLobbyBtn', backToLobby);
     bindTap('#glSetRestart', () => { setPaused(false); resetRace(); });
     bindTap('#glSetLobby', backToLobby);
     bindTap('#glFinRetry', resetRace);
@@ -954,34 +1024,81 @@ export async function mountGlacierStandalone() {
     let smokeSpawnAcc = 0;
     const _smokeDummy = new T.Object3D();
 
-    // Twin nitro exhaust flare mesh attached to player car root
-    const flameGeo = new T.ConeGeometry(0.18, 1.35, 10);
-    flameGeo.rotateX(Math.PI / 2);
+    // Sleek feathered nitro exhaust flames anchored strictly to EVERY car's real exhaustSockets!
+    const buildFlameSpriteTex = (coreHex, midHex, outerHex) => {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+      g.addColorStop(0.0, coreHex);
+      g.addColorStop(0.32, midHex);
+      g.addColorStop(0.70, outerHex);
+      g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      const t = new T.CanvasTexture(c);
+      t.colorSpace = T.SRGBColorSpace;
+      return t;
+    };
+    let flamePalette = { core: '#dbeafe', mid: '#2563eb', outer: 'rgba(30,58,138,0.55)' };
+    try {
+      const savedPersRaw = localStorage.getItem('the_race_3d_personalization_v1');
+      if (savedPersRaw) {
+        const parsed = JSON.parse(savedPersRaw);
+        const fId = parsed?.[carEntry.key]?.nitroFlameColor;
+        if (fId === 'emerald') flamePalette = { core: '#dcfce7', mid: '#16a34a', outer: 'rgba(6,95,70,0.55)' };
+        else if (fId === 'purple') flamePalette = { core: '#f8eaff', mid: '#b93dff', outer: 'rgba(91,14,224,0.55)' };
+        else if (fId === 'gold') flamePalette = { core: '#fef9c3', mid: '#f59e0b', outer: 'rgba(194,65,12,0.55)' };
+      }
+    } catch { /* ignore */ }
+    const flameTex = buildFlameSpriteTex(flamePalette.core, flamePalette.mid, flamePalette.outer);
     const flameMat = new T.MeshBasicMaterial({
-      color: 0x38bdf8,
+      map: flameTex,
       transparent: true,
       opacity: 0,
       blending: T.AdditiveBlending,
       depthWrite: false,
+      side: T.DoubleSide,
     });
-    const flameL = new T.Mesh(flameGeo, flameMat);
-    const flameR = new T.Mesh(flameGeo, flameMat);
-    flameL.position.set(-0.46, 0.36, 2.55);
-    flameR.position.set(0.46, 0.36, 2.55);
-    playerCarObj.add(flameL, flameR);
+    const flameGeo = new T.PlaneGeometry(0.28, 0.85);
+    flameGeo.rotateX(Math.PI / 2);
+    flameGeo.translate(0, 0, 0.42);
+    const flameVertGeo = new T.PlaneGeometry(0.28, 0.85);
+    flameVertGeo.rotateX(Math.PI / 2);
+    flameVertGeo.rotateZ(Math.PI / 2);
+    flameVertGeo.translate(0, 0, 0.42);
+
+    const activeSockets =
+      playerGlb?.exhaustSockets && playerGlb.exhaustSockets.length > 0
+        ? playerGlb.exhaustSockets
+        : [
+            { x: -0.44, y: 0.30, z: 2.18 },
+            { x: 0.44, y: 0.30, z: 2.18 },
+          ];
+    const flameGroups = activeSockets.map((pt) => {
+      const grp = new T.Group();
+      grp.position.set(pt.x, pt.y, pt.z);
+      grp.add(new T.Mesh(flameGeo, flameMat), new T.Mesh(flameVertGeo, flameMat));
+      grp.visible = false;
+      playerCarObj.add(grp);
+      return grp;
+    });
+    let lastImpactAmt = 0;
 
     activeGlacierCleanup = () => {
       alive = false;
       if (rafId) cancelAnimationFrame(rafId);
       try { chaseHeli?.dispose?.(); } catch { /* ignore */ }
-      try { audio?.dispose?.(); } catch { /* ignore */ }
+      try { audio?.sleep?.(true); } catch { /* ignore */ }
       window.removeEventListener('resize', resize);
       try {
         smokeGeo.dispose();
         smokeMat.dispose();
         smokeTex.dispose();
         flameGeo.dispose();
+        flameVertGeo.dispose();
         flameMat.dispose();
+        flameTex.dispose();
         mirrorTex.dispose();
         cubeTarget.dispose();
         mainTarget.dispose();
@@ -1011,14 +1128,13 @@ export async function mountGlacierStandalone() {
       state.vel += (accel - decel - g * 9.81 * 0.24 - state.vel * (isDrifting ? 0.095 : 0.112)) * dt;
       state.vel = clamp(state.vel, 0, topSpeed);
 
-      // Juicy SHUTO-style arcade drift: fast snappy turn-in, wide controllable tail slide, zero spin-outs!
+      // Juicy arcade drift: fast snappy turn-in, wide controllable tail slide, zero spin-outs!
       const speedFrac = clamp(state.vel / 22, 0, 1);
       state.steer = T.MathUtils.lerp(state.steer, steerIn * (input.drift ? 0.54 : 0.45), Math.min(1, dt * 10.0));
       const driftMult = input.drift ? 1.92 : 1.08;
       const lateralForce = steerIn * 17.2 * speedFrac * driftMult;
       const lateralGrip = input.drift ? 2.55 : 7.4;
       state.latVel += (lateralForce - state.latVel * lateralGrip) * dt;
-      // Curve centrifugal kick helps initiate silky drifts naturally around alpine hairpins
       const centKick = -curve(state.d) * state.vel * state.vel * (input.drift ? 0.012 : 0.004);
       state.latVel += centKick * dt;
       state.l += state.latVel * dt;
@@ -1028,10 +1144,12 @@ export async function mountGlacierStandalone() {
         state.l = maxL;
         state.latVel *= -0.28;
         state.vel *= 0.94;
+        lastImpactAmt = Math.max(lastImpactAmt, 0.45);
       } else if (state.l < -maxL) {
         state.l = -maxL;
         state.latVel *= -0.28;
         state.vel *= 0.94;
+        lastImpactAmt = Math.max(lastImpactAmt, 0.45);
       }
 
       const targetYaw = input.drift
@@ -1060,6 +1178,54 @@ export async function mountGlacierStandalone() {
         if (!r.finished && r.d >= LENGTH) {
           r.finished = true;
           r.finishTime = state.time;
+        }
+      }
+
+      // Solid car-to-car collision resolution (player <-> rivals + rival <-> rival) — ZERO ghosting through cars!
+      const CAR_HALF_W = 1.06;
+      const CAR_HALF_L = 2.42;
+      lastImpactAmt = Math.max(0, lastImpactAmt - dt * 3.5);
+      for (const r of rivals) {
+        const dd = state.d - r.d;
+        const dl = state.l - r.l;
+        const overlapL = CAR_HALF_W * 2 - Math.abs(dl);
+        const overlapD = CAR_HALF_L * 2 - Math.abs(dd);
+        if (overlapL > 0 && overlapD > 0) {
+          if (overlapL < overlapD * 0.85) {
+            const signL = dl >= 0 ? 1 : -1;
+            state.l = clamp(state.l + signL * overlapL * 0.65, -maxL, maxL);
+            r.l = clamp(r.l - signL * overlapL * 0.35, -4.6, 4.6);
+            state.latVel += signL * 4.5;
+            state.vel *= 0.96;
+          } else {
+            const signD = dd >= 0 ? 1 : -1;
+            state.d = Math.max(0, state.d + signD * overlapD * 0.65);
+            r.d = Math.max(0, r.d - signD * overlapD * 0.35);
+            const avgV = (state.vel + r.vel) * 0.5;
+            if (signD < 0) {
+              state.vel = Math.min(state.vel, avgV * 0.92);
+              r.vel = Math.max(r.vel, avgV * 1.04);
+            } else {
+              state.vel = Math.max(state.vel, avgV * 1.03);
+              r.vel = Math.min(r.vel, avgV * 0.92);
+            }
+          }
+          lastImpactAmt = Math.max(lastImpactAmt, 0.82);
+        }
+      }
+      for (let i = 0; i < rivals.length; i++) {
+        for (let j = i + 1; j < rivals.length; j++) {
+          const aR = rivals[i];
+          const bR = rivals[j];
+          const dd = aR.d - bR.d;
+          const dl = aR.l - bR.l;
+          const ovL = CAR_HALF_W * 2.05 - Math.abs(dl);
+          const ovD = CAR_HALF_L * 2.1 - Math.abs(dd);
+          if (ovL > 0 && ovD > 0) {
+            const signL = dl >= 0 ? 1 : -1;
+            aR.l = clamp(aR.l + signL * ovL * 0.5, -4.6, 4.6);
+            bR.l = clamp(bR.l - signL * ovL * 0.5, -4.6, 4.6);
+          }
         }
       }
 
@@ -1117,7 +1283,6 @@ export async function mountGlacierStandalone() {
       rig.style = targetNight < 0.01 && targetDusk >= 0.999 ? 'sunset' : 'afternoon';
       rig.update(d, now * 0.001);
       if (targetDusk > 0.001 && targetNight < 0.999) {
-        // Silky-smooth continuous blend between Day (0) and Sunset (1) over 1850..2150 m (zero snap!)
         u.dusk.value = targetDusk;
         const k = u.keyLight.value;
         const b = u.bounce.value;
@@ -1162,15 +1327,15 @@ export async function mountGlacierStandalone() {
       }
       playerCarObj.updateMatrixWorld(true);
 
-      // Update nitro exhaust flame glow
+      // Update sleek socket-locked nitro exhaust flames
       const usingNitroNow = !paused && input.nitro && state.nitro > 0.04 && !state.finished;
-      flameMat.opacity = usingNitroNow ? 0.65 + Math.random() * 0.25 : 0;
-      if (usingNitroNow) {
-        const fs = 0.85 + Math.random() * 0.45;
-        flameL.scale.set(1, fs, 1);
-        flameR.scale.set(1, fs, 1);
+      flameMat.opacity = usingNitroNow ? 0.72 + Math.random() * 0.26 : 0;
+      for (const fg of flameGroups) {
+        fg.visible = usingNitroNow;
+        if (usingNitroNow) {
+          fg.scale.set(0.9 + Math.random() * 0.25, 0.9 + Math.random() * 0.25, 0.8 + Math.random() * 0.65);
+        }
       }
-      flameL.visible = flameR.visible = usingNitroNow;
 
       // Update lightweight drift smoke / snow spray particles
       const driftingNow = !paused && state.vel > 10 && (input.drift && Math.abs(state.yaw) > 0.1 || Math.abs(state.latVel) > 3.6);
@@ -1248,17 +1413,56 @@ export async function mountGlacierStandalone() {
         }
       }
 
-      // Per-car SHUTO engine + turbo BOV + drift screech + brake audio
-      if (!paused) {
+      // Real Strada AudioDirector with per-car distinct engine bank + RPM tuning (ZERO whistle/sitti!)
+      if (audio && !paused) {
         try {
+          const kmh = state.vel * 3.6;
+          const gear = clamp(Math.floor(kmh / carVoice.gearSpan) + 1, 1, 7);
+          const gFrac = (kmh % carVoice.gearSpan) / carVoice.gearSpan;
+          const rpm = clamp((1050 + gFrac * (carVoice.redline - 1400) + (usingNitroNow ? 650 : 0)) * carVoice.rpmMul, 900, 9200);
+          const slip = clamp(Math.abs(state.latVel) / 10 + (input.drift && state.vel > 10 ? 0.55 : 0), 0, 1);
           audio.update({
+            d,
+            l: state.l,
             vel: state.vel,
-            latVel: state.latVel,
-            throttle: input.gas || input.nitro ? 1 : 0,
+            sideVel: state.latVel,
+            lat: state.latVel,
+            yaw: state.yaw,
+            camYaw: state.yaw * 0.45,
+            rpm,
+            gear,
+            carId: carVoice.id,
+            throttle: input.gas || usingNitroNow ? 1 : 0,
+            driveLoad: usingNitroNow ? 1 : input.gas ? 0.85 : 0.08,
             brake: state.brake,
-            drift: input.drift,
-            nitro: usingNitroNow,
-            wet: u.damp.value,
+            reverseHold: 0,
+            abs: state.brake && state.vel > 12 ? 0.35 : 0,
+            tcs: 0,
+            hand: input.drift ? 1 : 0,
+            steer: state.steer,
+            ay: 0,
+            heaveRate: 0,
+            rollRate: 0,
+            pitchRate: 0,
+            normalG: 1,
+            slip,
+            frontSlip: slip * 0.6,
+            rearSlip: slip,
+            wetness: u.damp.value,
+            rain: 0,
+            scrape: Math.max(lastImpactAmt, Math.abs(state.l) > PAVE - 0.9 ? 0.65 : 0),
+            grinding: 0,
+            curb: Math.abs(state.l) > PAVE - 1.1 ? 0.4 : 0,
+            shift: 0,
+            shiftLength: 0,
+            downshift: false,
+            bodyWear: 0,
+            wrecked: false,
+            finished: state.finished,
+            competing: true,
+            time: state.time,
+            nearby: [],
+            ride: null,
           });
         } catch (err) {
           if (!audioWarned) {
@@ -1317,7 +1521,7 @@ export async function mountGlacierStandalone() {
 
       snowfall.update({ d, yaw: state.yaw, vel: state.vel, sideVel: state.latVel }, camera, mainTarget.height);
 
-      // Night-only occasional chase helicopter fly-by with pulsed rotor slap audio!
+      // Night-only occasional chase helicopter fly-by with bright red strobe + custom/pulsed rotor audio!
       chaseHeli.update({
         d,
         carPos,
@@ -1327,8 +1531,8 @@ export async function mountGlacierStandalone() {
         dt,
         under: u.under.value,
         nightFactor: targetNight,
-        audioContext: audio.ac,
-        audioDest: audio.dest,
+        audioContext: audio?.ac || null,
+        audioDest: audio?.world || audio?.fx || audio?.ac?.destination || null,
         muted: prefs.muted,
         sfx: prefs.sfx,
         paused,
@@ -1369,14 +1573,34 @@ export async function mountGlacierStandalone() {
 
       if (frame % 2 === 0) {
         const place = 1 + rivals.filter((r) => r.d > state.d).length;
-        elPos.innerHTML = `${place}<span style="font-size:11px;color:rgba(255,255,255,0.55);">/6</span>`;
+        elPos.innerHTML = `<strong style="font-size:2em;line-height:1;">${place}</strong><small>/ 6</small>`;
         const sec = sections[stageAt(d)];
         const remVal = prefs.imperial ? Math.max(0, (LENGTH - d) / 1609.34).toFixed(1) + ' mi left' : Math.max(0, (LENGTH - d) / 1000).toFixed(1) + ' km left';
         elSec.textContent = `${sec.name} · ${remVal}`;
+        if (elProgress) {
+          elProgress.style.transform = `scaleX(${clamp(d / LENGTH, 0.01, 1)})`;
+        }
         elTime.textContent = timeStr(state.time);
+        const speedKmh = state.vel * 3.6;
         const speedVal = Math.round(state.vel * (prefs.imperial ? 2.23694 : 3.6));
-        elSpeed.textContent = String(speedVal);
-        elGear.textContent = String(clamp(Math.floor((state.vel * 3.6) / 42) + 1, 1, 7));
+        const gearVal = clamp(Math.floor(speedKmh / carVoice.gearSpan) + 1, 1, 7);
+        const gFrac = (speedKmh % carVoice.gearSpan) / carVoice.gearSpan;
+        const liveRpm = clamp((1050 + gFrac * (carVoice.redline - 1400) + (usingNitroNow ? 650 : 0)) * carVoice.rpmMul, 900, 9200);
+        const dialMax = 1000 * Math.ceil(8200 / 1000);
+        const rpmFrac = clamp(liveRpm / dialMax, 0, 1);
+        if (elNeedle) {
+          elNeedle.setAttribute('transform', `rotate(${(startAngle + sweep * rpmFrac).toFixed(2)} 132 132)`);
+        }
+        if (elRpmPath) {
+          elRpmPath.setAttribute('stroke-dasharray', `${(rpmFrac * 100).toFixed(2)} 100`);
+          elRpmPath.setAttribute('stroke', liveRpm > 0.89 * 8200 ? '#ff634a' : '#fff');
+        }
+        if (speedVal !== lastHudSpeed) {
+          lastHudSpeed = speedVal;
+          elSpeed.textContent = String(speedVal);
+          if (elSpeedFace) elSpeedFace.innerHTML = outlinedSpeed(speedVal);
+        }
+        elGear.textContent = String(gearVal);
         elNitroBar.style.width = `${Math.round(state.nitro * 100)}%`;
         drawMinimap(mapCtx, d, state.l, rivals);
       }

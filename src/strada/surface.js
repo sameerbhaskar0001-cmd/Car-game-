@@ -369,19 +369,24 @@ void main(){
   col*=1.-dampStone*(.217-.099*m);
   float sh=surfaceLight(P,n);
   float snow=snowField(P,normalize(N),alpine,stone.b,paint.r,.68*flint.a+.32*seam.g)*edge;
+  if(snowMode>.5){
+    // Clean smooth winter powder — kills distracting contour-line striping from rock strata!
+    snow=max(snow,smoothstep(.12,.68,n.y)*edge*.92);
+    sh=mix(sh,.94,snow*.42);
+  }
   vec3 micro=vec3(rock.r-.5,stone.g-.5,stone.r-.5);
   micro.xz+=(flint.rg-.5)*nearRock*.277;
-  micro.y+=strata*.143-channel*.086;
+  micro.y+=(strata*.143-channel*.086)*(1.-snowMode*.9);
   float duffAmount=sat(forest*(.417+.52*m+.291*litter)+.307*moss-.391*crease-.257*wall+.566*colony);
   float weight=(1.-smoothstep(10.,27.,dist))*(.943-.197*m)*(1.-.625*wall);
   duff(col,micro,P,n,r,large,seam,dist,duffAmount,weight);
   col=mix(col,firn(rock.b,sh),snow);
   micro-=n*dot(micro,n);
-  n=normalize(n+micro*(1.036-.751*snow));
+  n=normalize(n+micro*(1.036-.88*snow));
   float nl=max(0.,dot(n,sun));
   col*=ambientLight(n,P)+keyLight*(nl+.163)*sh;
-  col*=mix(.706+.429*large.b,.868+.143*large.b,snow);
-  col*=1.-min(.562,.49*concavity)*(1.-.39*snow);
+  col*=mix(.706+.429*large.b,.92+.08*large.b,snow);
+  col*=1.-min(.562,.49*concavity)*(1.-.55*snow);
   float glimmer=pow(sat(dot(n,safeNorm(sun+r))),32.);
   col+=keyLight*(sh*dampStone*glimmer*(.021+.155*ravine)*(1.-m*.71)*(1.-snow));
   if(reach>.68)col=mix(col,highlandColour(P,normalize(N)),smoothstep(.68,.837,reach));

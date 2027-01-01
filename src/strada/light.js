@@ -174,7 +174,8 @@ float staticShadow(vec3 p){
   return sunlit;
 }
 float surfaceLight(vec3 p,vec3 n){
-  float sh=staticShadow(p+n*.036+sun*.034);
+  float off=snowMode>.5?.42:.036;
+  float sh=staticShadow(p+n*off+sun*(snowMode>.5?.22:.034));
   return sh*(1.-under*.993);
 }
 float hash21(vec2 p){

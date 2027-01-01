@@ -1712,7 +1712,7 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
           name: mName,
           color: bodyCol,
           map: useOrigLivery ? origMap : null,
-          normalMap: srcMat.normalMap || null,
+          normalMap: obj.geometry?.attributes?.uv ? (srcMat.normalMap || null) : null,
           metalness: useOrigLivery
             ? (hasIridescentPreset ? 0.48 : paintMetalness)
             : bodyLuma > 0.52
@@ -3298,6 +3298,23 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
   const hasTwinMeasuredExhaust = exhaustLeftQuad.count >= 4 && exhaustRightQuad.count >= 4;
   const hasCenterMeasuredExhaust = !hasTwinMeasuredExhaust && (exhaustLeftQuad.count + exhaustRightQuad.count) >= 4;
   const hasMeasuredExhaust = hasTwinMeasuredExhaust || hasCenterMeasuredExhaust;
+  // Per-car verified diffuser/exhaust ratio fallbacks (relative to carWidth, carHeight, carLen)
+  const EXHAUST_LAYOUT_OVERRIDES = {
+    mclaren_p1_gtr: { mode: 'center', spreadX: 0.045, yFrac: 0.44, zFrac: -0.465 },
+    porsche_911: { mode: 'center', spreadX: 0.055, yFrac: 0.21, zFrac: -0.468 },
+    lamborghini_aventador: { mode: 'center', spreadX: 0.075, yFrac: 0.23, zFrac: -0.465 },
+    solstice_ie: { mode: 'center', spreadX: 0.06, yFrac: 0.36, zFrac: -0.462 },
+    valkyr_aero: { mode: 'center', spreadX: 0.05, yFrac: 0.34, zFrac: -0.455 },
+    v12_goblin: { mode: 'twin', spreadX: 0.16, yFrac: 0.20, zFrac: -0.462 },
+    lemans_proto: { mode: 'twin', spreadX: 0.13, yFrac: 0.24, zFrac: -0.460 },
+    scion_gt: { mode: 'twin', spreadX: 0.26, yFrac: 0.19, zFrac: -0.468 },
+    ferrari: { mode: 'twin', spreadX: 0.24, yFrac: 0.20, zFrac: -0.465 },
+    silver_arrow: { mode: 'twin', spreadX: 0.23, yFrac: 0.19, zFrac: -0.462 },
+    apex_g82: { mode: 'twin', spreadX: 0.21, yFrac: 0.17, zFrac: -0.464 },
+    razor_f82: { mode: 'twin', spreadX: 0.21, yFrac: 0.17, zFrac: -0.464 },
+    chevelle_ss: { mode: 'twin', spreadX: 0.24, yFrac: 0.15, zFrac: -0.466 },
+  };
+  const layoutOv = EXHAUST_LAYOUT_OVERRIDES[key] || null;
   const exhaustSockets = hasTwinMeasuredExhaust
     ? [
         {
@@ -3323,10 +3340,15 @@ export async function createSupercarInstance(carId, customPaintHex = null, optio
             { x: cx + spread, y: cy, z: cz },
           ];
         })()
-      : [
-          { x: -exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
-          { x: exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
-        ];
+      : layoutOv
+        ? [
+            { x: -carWidth * layoutOv.spreadX, y: carHeight * layoutOv.yFrac, z: carLen * layoutOv.zFrac },
+            { x: carWidth * layoutOv.spreadX, y: carHeight * layoutOv.yFrac, z: carLen * layoutOv.zFrac },
+          ]
+        : [
+            { x: -exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+            { x: exhaustOffsetXFallback, y: exhaustBaseYFallback, z: exhaustBaseZFallback },
+          ];
   const exhaustOffsetX = Math.max(Math.abs(exhaustSockets[0].x), Math.abs(exhaustSockets[1].x));
   const exhaustBaseY = (exhaustSockets[0].y + exhaustSockets[1].y) * 0.5;
   const exhaustBaseZ = (exhaustSockets[0].z + exhaustSockets[1].z) * 0.5;

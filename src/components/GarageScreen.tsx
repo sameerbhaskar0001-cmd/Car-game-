@@ -392,11 +392,10 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
   // Strada `.car` models keep only PAINT, GLASS, PLATE & NITRO — switch away cleanly from unsupported tabs
   useEffect(() => {
     if (
-      isStradaSelected &&
-      (customizeSubTab === 'livery' ||
-        customizeSubTab === 'rims' ||
-        customizeSubTab === 'spoiler' ||
-        customizeSubTab === 'glow')
+      customizeSubTab === 'livery' ||
+      customizeSubTab === 'rims' ||
+      (isStradaSelected &&
+        (customizeSubTab === 'spoiler' || customizeSubTab === 'glow'))
     ) {
       setCustomizeSubTab('paint');
     }
@@ -1596,8 +1595,6 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                 {(
                   [
                     { id: 'paint', label: 'PAINT' },
-                    { id: 'livery', label: 'LIVERY' },
-                    { id: 'rims', label: 'RIMS' },
                     { id: 'glass', label: 'GLASS' },
                     { id: 'plate', label: 'PLATE' },
                     { id: 'spoiler', label: 'WING' },
@@ -1609,10 +1606,7 @@ export const GarageScreen: React.FC<GarageScreenProps> = ({
                     (sub) =>
                       !(
                         isStradaSelected &&
-                        (sub.id === 'livery' ||
-                          sub.id === 'rims' ||
-                          sub.id === 'spoiler' ||
-                          sub.id === 'glow')
+                        (sub.id === 'spoiler' || sub.id === 'glow')
                       )
                   )
                   .map((sub) => (

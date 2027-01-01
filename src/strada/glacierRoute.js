@@ -103,26 +103,27 @@ const K = new Float64Array(SIZE);
 const S = new Float64Array(SIZE);
 const B = new Float64Array(SIZE);
 
-// Ground (22 m) -> Gradual Climb -> High Alpine Summit (520 m) -> Fast Finish (448 m)
+// Ground (22 m) -> Smooth Realistic Alpine Pass Climb (148 m summit) -> Scenic Finish (118 m)
+// Keeps distant switchbacks cleanly grounded instead of looking like floating sky dots!
 const elevationNodes = [
   [-700, 22],
   [0, 22],
-  [450, 26],
-  [950, 34],
-  [1450, 56],
-  [1820, 96],
-  [2180, 146],
-  [2420, 178],
-  [2720, 186], // Level viaduct bridge crossing ravine
-  [3080, 232],
-  [3500, 294],
-  [3950, 372],
-  [4450, 464],
-  [4950, 520], // Dramatic alpine peak summit
-  [5400, 496],
-  [5800, 460],
-  [6050, 448],
-  [6700, 442],
+  [450, 24],
+  [950, 28],
+  [1450, 38],
+  [1820, 52],
+  [2180, 68],
+  [2420, 76],
+  [2720, 78], // Level viaduct bridge crossing ravine
+  [3080, 92],
+  [3500, 108],
+  [3950, 126],
+  [4450, 142],
+  [4950, 148], // Realistic scenic snow summit
+  [5400, 138],
+  [5800, 124],
+  [6050, 118],
+  [6700, 116],
 ];
 
 // Curvy alpine touge: sweeping lakeside bends -> canyon S-curves -> thrilling summit drift hairpins -> finish sprint
@@ -255,42 +256,42 @@ export function glacierBankHeight(d, l, wx, wz) {
   const baseY = altitude(d) + l * bank(d);
   const absL = Math.abs(l);
   const edge = Math.max(0, absL - (PAVE + 1.25));
-  const roadFade = smooth(PAVE + 1.0, PAVE + 28.0, absL);
-  const detailFade = smooth(PAVE + 22.0, PAVE + 88.0, absL);
+  const roadFade = smooth(PAVE + 1.0, PAVE + 34.0, absL);
+  const detailFade = smooth(PAVE + 28.0, PAVE + 110.0, absL);
 
-  const onBridge = bridgeExtent(d);
-  const inTunnel = blend(d, tunnels, 10);
-  const lakeZone = smooth(80, 240, d) * (1 - smooth(1220, 1460, d));
+  const onBridge = blend(d, bridges, 48);
+  const inTunnel = blend(d, tunnels, 14);
+  const lakeZone = smooth(40, 240, d) * (1 - smooth(1180, 1520, d));
 
   // Smooth rolling snow meadow/ridge profile — keep near-road walls LOW so real Strada
   // `aretes.webp` alpine mountain peaks on the horizon sky dome shine unobstructed!
-  const ridgeNoise = fbm2(wx * 0.0055, wz * 0.0055);
-  const cragNoise = Math.pow(Math.abs(noise2(wx * 0.012 + 3.1, wz * 0.012 - 7.4) * 2 - 1), 1.5);
-  const detailNoise = (fbm2(wx * 0.018, wz * 0.018) - 0.5) * 3.2;
+  const ridgeNoise = fbm2(wx * 0.0045, wz * 0.0045);
+  const cragNoise = Math.pow(Math.abs(noise2(wx * 0.010 + 3.1, wz * 0.010 - 7.4) * 2 - 1), 1.6);
+  const detailNoise = (fbm2(wx * 0.014, wz * 0.014) - 0.5) * 2.2;
 
   let h = baseY - 0.25;
 
   if (l < 0 && lakeZone > 0.02) {
-    // Wide open scenic valley basin on the left dropping smoothly below the frozen glacier lake (16.5 m)
-    const drop = smooth(0, 36, edge) * Math.max(10.0, baseY - 7.5);
-    const farShoreRise = smooth(215, 360, edge) * (18 + ridgeNoise * 26 + cragNoise * 16);
-    h = mix(h, baseY - drop + farShoreRise, lakeZone);
+    // Wide silky-smooth basin dropping gently below the alpine lake (16.5 m) — zero cliff slab!
+    const drop = smooth(0, 52, edge) * Math.max(10.0, baseY - 11.5);
+    const farShoreRise = smooth(195, 360, edge) * (16 + ridgeNoise * 22 + cragNoise * 12);
+    const farBlend = smooth(0, 1, lakeZone);
+    h = mix(h, baseY - drop + farShoreRise, farBlend);
   } else {
-    // Smooth low-grade alpine snow shoulders & rolling valley hills (ZERO giant white walls blocking skyline!)
-    const climbFactor = mix(0.18, 0.34, smooth(1200, 4400, d));
-    const slope = Math.min(edge, 140) * (0.06 + climbFactor * 0.14) * (0.72 + ridgeNoise * 0.58);
-    const distantRoll = smooth(95, 320, edge) * (12 + ridgeNoise * 26 + cragNoise * 16);
+    // Smooth low-grade alpine snow shoulders & rolling valley hills
+    const climbFactor = mix(0.14, 0.26, smooth(1200, 4400, d));
+    const slope = Math.min(edge, 140) * (0.045 + climbFactor * 0.12) * (0.78 + ridgeNoise * 0.45);
+    const distantRoll = smooth(105, 340, edge) * (10 + ridgeNoise * 20 + cragNoise * 10);
     h = baseY - 0.24 + (slope + distantRoll) * roadFade + detailNoise * detailFade;
   }
 
-  // Deep canyon ravine directly beneath the steel viaduct bridge (2420–2720 m),
-  // clamped around -25.5 m near pylons so bridge_pylon_aframe foundation (-29.4 m scaled) plants solidly in rock!
+  // Smooth ravine directly beneath the steel viaduct bridge (2420–2720 m) — tapered cleanly across ±220 m!
   if (onBridge > 0.01) {
     const pylonFoot = smooth(2455, 2480, d) * (1 - smooth(2504, 2530, d)) +
       smooth(2610, 2635, d) * (1 - smooth(2660, 2685, d));
-    const maxDrop = mix(32, 23.5, clamp(pylonFoot, 0, 1));
-    const canyonDrop = (maxDrop - 6 + 6 * (1 - smooth(0, 42, absL))) * onBridge;
-    h -= canyonDrop;
+    const maxDrop = mix(28, 22.5, clamp(pylonFoot, 0, 1));
+    const canyonShape = 1 - smooth(18, 210, absL);
+    h -= maxDrop * canyonShape * onBridge;
   }
 
   // Keep terrain strictly below tunnel walls & ceiling across the full shell width (±16.5 m)

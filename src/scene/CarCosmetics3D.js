@@ -154,20 +154,50 @@ function getSharedUnderglowTexture() {
       ctx.restore();
     };
 
-    // Ambient outer wash tucked close to the sill perimeter
-    drawSoftEllipse(0, 0, w * 0.45, h * 0.46, 0.48, 0.30, 1.0);
-    // Vivid side-skirt LED neon bars (left & right sills)
-    drawSoftEllipse(-w * 0.25, 0, w * 0.17, h * 0.35, 0.94, 0.54, 1.0);
-    drawSoftEllipse(w * 0.25, 0, w * 0.17, h * 0.35, 0.94, 0.54, 1.0);
-    // Crisp front & rear bumper valance spill
-    drawSoftEllipse(0, -h * 0.29, w * 0.28, h * 0.13, 0.62, 0.30, 1.0);
-    drawSoftEllipse(0, h * 0.29, w * 0.28, h * 0.13, 0.62, 0.30, 1.0);
+    // Realistic 4-tube automotive LED neon reflection on asphalt (tight perimeter bloom + dark under-chassis pocket)
+    const drawNeonStrip = (x0, y0, x1, y1, outerW, coreW, outerA, coreA) => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      // Wide soft asphalt bounce spill
+      ctx.strokeStyle = `rgba(255,255,255,${outerA})`;
+      ctx.lineWidth = outerW;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      // Mid saturated neon halo
+      ctx.strokeStyle = `rgba(255,255,255,${(outerA * 1.65).toFixed(3)})`;
+      ctx.lineWidth = outerW * 0.48;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      // Tight crisp LED tube core reflection
+      ctx.strokeStyle = `rgba(255,255,255,${coreA})`;
+      ctx.lineWidth = coreW;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      ctx.restore();
+    };
+
+    // Subtle outer ambient pool hugging sills
+    drawSoftEllipse(0, 0, w * 0.46, h * 0.47, 0.22, 0.14, 1.0);
+    // Left & right side-skirt LED neon bars
+    drawNeonStrip(w * 0.17, h * 0.25, w * 0.17, h * 0.75, 42, 7, 0.22, 0.96);
+    drawNeonStrip(w * 0.83, h * 0.25, w * 0.83, h * 0.75, 42, 7, 0.22, 0.96);
+    // Front lip & rear diffuser LED neon bars
+    drawNeonStrip(w * 0.28, h * 0.16, w * 0.72, h * 0.16, 34, 6, 0.19, 0.88);
+    drawNeonStrip(w * 0.26, h * 0.84, w * 0.74, h * 0.84, 36, 6, 0.20, 0.90);
+
+    // Carve realistic dark center chassis occlusion cavity so light clearly radiates FROM under the edges!
+    const cavity = ctx.createRadialGradient(cx, cy, w * 0.06, cx, cy, w * 0.30);
+    cavity.addColorStop(0.0, 'rgba(0,0,0,0.82)');
+    cavity.addColorStop(0.55, 'rgba(0,0,0,0.45)');
+    cavity.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = cavity;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
 
     // Strict radial fade-to-zero mask guarantees zero visible rectangular quad border on any floor
-    const edgeMask = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.12, cx, cy, Math.max(w, h) * 0.49);
+    const edgeMask = ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.16, cx, cy, Math.max(w, h) * 0.49);
     edgeMask.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-    edgeMask.addColorStop(0.68, 'rgba(255,255,255,0.88)');
-    edgeMask.addColorStop(0.90, 'rgba(255,255,255,0.12)');
+    edgeMask.addColorStop(0.70, 'rgba(255,255,255,0.92)');
+    edgeMask.addColorStop(0.91, 'rgba(255,255,255,0.14)');
     edgeMask.addColorStop(1.0, 'rgba(255,255,255,0.0)');
     ctx.save();
     ctx.globalCompositeOperation = 'destination-in';
